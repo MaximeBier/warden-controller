@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, Remote, ServerDetails,
+    activity::Kind,
     hud::Extra,
     menu::{Param, Pick, choose, write},
     rank::{Rank, Right},
@@ -304,6 +305,8 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
             admin(&["buttons"], "", "Changes the buttons below the chat", Right::ServerSettings, Session::buttons),
+            admin(&["logs"], "[words]", "Displays what happened on the server", Right::ReadLogs, Session::logs)
+                .asks(&[write("Words", "kick").or("Everything")]),
         ],
     },
 ];
@@ -328,13 +331,17 @@ impl Session {
         let (name, arguments) = split(line);
         let name = name.to_lowercase();
         self.log_command(login, &name, arguments);
-        match name.as_str() {
+        self.recorded(login, line, |s| s.run_command(login, line, &name, arguments));
+    }
+
+    fn run_command(&mut self, login: &str, line: &str, name: &str, arguments: &str) {
+        match name {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),
-            _ => match find(PLAYER_COMMANDS, &name) {
+            _ => match find(PLAYER_COMMANDS, name) {
                 Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
-                None if find(ADMIN_COMMANDS, &name).is_some() => self.admin_command(login, line),
+                None if find(ADMIN_COMMANDS, name).is_some() => self.admin_command(login, line),
                 None => self.refuse(login, "Unknown command!"),
             },
         }
@@ -378,6 +385,7 @@ impl Session {
     fn admin_command(&mut self, login: &str, line: &str) {
         let (name, arguments) = split(line);
         let name = name.to_lowercase();
+        self.note_admin_command();
         if name.is_empty() || name == "help" {
             return self.admin_help(login);
         }
@@ -406,6 +414,7 @@ impl Session {
             return self.refuse(login, "This track has already been added to the jukebox!");
         }
         self.enqueue(login, &map);
+        self.note(Kind::Track, login, "");
         let (who, name) = (self.name_of(login), text::colored(&map.name));
         self.say(format!("{HIGHLIGHT}{name}$z$s{JUKEBOX} was added to the jukebox by {HIGHLIGHT}{who}$z$s{JUKEBOX}."));
     }
@@ -459,6 +468,7 @@ impl Session {
     fn force_skip(&mut self, login: &str) {
         let who = self.signed(login);
         self.say(format!("{who} skips challenge!"));
+        self.change_reason = Some(format!("skipped by {login}"));
         self.next_map();
     }
 
@@ -466,6 +476,7 @@ impl Session {
         if self.previous_map() {
             let who = self.signed(login);
             self.say(format!("{who} revisits previous challenge!"));
+            self.change_reason = Some(format!("previous track, by {login}"));
         } else {
             self.refuse(login, "No previous challenge!");
         }
@@ -485,6 +496,7 @@ impl Session {
     fn force_restart(&mut self, login: &str) {
         let who = self.signed(login);
         self.say(format!("{who} restarts challenge!"));
+        self.change_reason = Some(format!("restarted by {login}"));
         self.replay_map();
     }
 
@@ -495,6 +507,7 @@ impl Session {
         let who = self.signed(login);
         if pass {
             self.say(format!("{who} passes vote!"));
+            self.change_reason = Some(format!("vote passed by {login}"));
             self.next_map();
         } else {
             self.say(format!("{who} cancels vote!"));
@@ -521,7 +534,10 @@ impl Session {
 
     pub(super) fn tmx_done(&mut self, login: &str, id: i64, result: Result<TmxResult, String>) {
         match result {
-            Err(e) => self.refuse(login, e),
+            Err(e) => {
+                self.keep(Kind::Track, login, &format!("Track {id} of TMX"), &e);
+                self.refuse(login, e);
+            }
             Ok(TmxResult::NeedsConfirmation { name }) => {
                 let question = format!("{} is not on tmrpg.com", text::plain(&name));
                 self.ask(login, &question, "Add", format!("admin add {id} confirm"));
@@ -534,6 +550,7 @@ impl Session {
                 self.save_map_list();
                 let (who, name) = (self.signed(login), text::colored(&map.name));
                 self.say(format!("{who} adds track: {HIGHLIGHT}{name}"));
+                self.note(Kind::Track, login, format!("Added {} from TMX", map.name));
                 if map.uid != self.map.uid && !self.queue.iter().any(|q| q.uid == map.uid) {
                     self.enqueue(login, &map);
                 }

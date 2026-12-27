@@ -1069,7 +1069,8 @@ fn compared_with_replay_of(driver: &str, others: &[(&str, u32)], replays: &[u32]
     assert_eq!(asked_tmx(&g.wait(3)).len(), 1);
     let result = Ok(vec![run(driver, &[9_000, 19_000, 28_000])]);
     let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "hugo".into(), time: 28_000, result });
-    assert_eq!(chat(&out).len(), 1);
+    let end = chat(&out);
+    assert!(end.len() == 1 || end[0].1 == "> No checkpoint times for RPG 1.");
     compared(&out, "ann").unwrap().reference.clone()
 }
 
@@ -1839,4 +1840,124 @@ fn everybody_starts_a_vote_with_skip_and_ranks_go_on_with_next() {
     }
     assert!(said(&g.chat("ann", "/next"), "required admin rights"));
     assert_eq!(calls(&g.chat("boss", "/next")), ["NextChallenge"]);
+}
+
+#[test]
+fn a_record_that_stands_for_another_is_announced() {
+    let mut g = Game::new(Settings { tmx_replays: false, ..settings() });
+    g.start(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("ann", 28_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![remote_record("ann", 28_300, &[9_000, 19_000, 28_300])]));
+    // Uploaded by hand on the site: nobody else knows this run.
+    let recs = g.chat("ann", "/rpgrecs");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&recs, "ann") });
+    assert!(said(&out, "Getting RPG 1 checkpoint times"));
+    g.wait(1);
+    let out = g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+    assert_eq!(
+        chat(&out).into_iter().map(|(_, m)| m).collect::<Vec<_>>(),
+        ["> No checkpoint times for RPG 1.", "> Comparing with Dedi 1: ann 28.30"]
+    );
+    assert_eq!(compared(&out, "ann").unwrap().reference, "Dedi 1");
+}
+
+#[test]
+fn replays_in_the_time_of_an_rpg_record_are_read_ahead_without_hurry() {
+    let mut g = Game::with(&["ann"]);
+    g.chat("ann", "/c off");
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    let list = [(7, 28_000), (8, 28_500), (9, 29_000)].map(|(id, time)| on(id, time));
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list.into())) });
+    let read =
+        |login: &str, time, id| Action::ReadReplay { uid: "uid1".into(), login: login.into(), time, ids: vec![id] };
+    let found = |login: &str, time| Input::ReplayTimes {
+        uid: "uid1".into(),
+        login: login.into(),
+        time,
+        result: Ok(vec![run(login, &[9_000, 19_000, time])]),
+    };
+    assert_eq!(asked_tmx(&g.wait(3)), [read("x", 28_000, 7)]);
+    assert!(chat(&g.input(found("x", 28_000))).is_empty());
+    assert!(asked_tmx(&g.wait(9)).is_empty(), "without hurry");
+    assert_eq!(asked_tmx(&g.wait(1)), [read("y", 29_000, 9)]);
+    g.input(found("y", 29_000));
+    assert!(asked_tmx(&g.wait(60)).is_empty(), "nothing left");
+    assert!(said(&g.chat("ann", "/c 1"), "Comparing with RPG 1"));
+}
+
+#[test]
+fn the_logs_show_what_happened_and_nothing_private() {
+    let mut g = Game::new(Settings { activity_days: 30, ..settings() });
+    g.start(&["boss", "ann", "bob"]);
+    for (login, line) in [
+        ("ann", "/pm bob s3cret"),
+        ("ann", "/pm nobody s3cret"),
+        ("ann", "/pn bob s3cret"),
+        ("ann", "s3cret"),
+        ("boss", "/admin password s3cret"),
+        ("ann", "/kick bob"),
+        ("ann", "/juke 3"),
+        ("ann", "/skip"),
+        ("boss", "/+++"),
+    ] {
+        g.chat(login, line);
+    }
+    g.input(Input::Answer { login: "bob".into(), answer: action::VOTE_YES });
+    g.input(Input::MapBegan(map(3)));
+    g.input(Input::Left { login: "bob".into() });
+    // A button does the same as the words.
+    g.input(Input::Answer { login: "ann".into(), answer: action::RPG_RECORDS });
+    assert!(said(&g.chat("ann", "/logs"), "required admin rights"));
+
+    let rows = |out: &[Action]| -> Vec<String> {
+        let row = |r: &Vec<warden::ui::Cell>| {
+            r[1..].iter().map(|c| warden::game::text::plain(&c.text)).collect::<Vec<_>>().join("|")
+        };
+        window(out).rows.iter().filter(|r| r.len() == 3).map(row).collect()
+    };
+    let out = g.chat("boss", "/logs");
+    assert_eq!(
+        rows(&out),
+        [
+            "ann|/logs - Not allowed",
+            "ann|/rpgrecs",
+            "bob|Left after 0min",
+            "|Map 3 started (vote of ann, chosen by ann)",
+            "|Vote to skip passed, 2/2",
+            "bob|Voted Yes",
+            "boss|/+++",
+            "ann|/skip",
+            "ann|/juke 3",
+            "ann|/kick bob - Not allowed",
+            "boss|/admin password ***",
+            "ann|/pn - Refused",
+            "ann|/pm - Refused",
+            "ann|/pm bob",
+        ]
+    );
+    assert!(window(&out).title.starts_with("Logs: since "));
+    // Several filters at once, all with clicks.
+    let tab = |g: &mut Game, out: &[Action], name: &str| {
+        let w = window(out);
+        let answer = w.tabs.iter().chain(&w.chosen).find(|t| t.text.contains(name)).unwrap().action;
+        g.input(Input::Answer { login: "boss".into(), answer })
+    };
+    let votes = tab(&mut g, &out, "Votes");
+    assert_eq!(rows(&votes).len(), 4);
+    let both = tab(&mut g, &votes, "Admin");
+    assert_eq!(rows(&both).len(), 8, "with /logs itself");
+    let ann = g.input(Input::Answer { login: "boss".into(), answer: button(&both, "ann") });
+    assert_eq!(rows(&ann).len(), 3);
+    let failed = tab(&mut g, &ann, "Failed");
+    assert_eq!(rows(&failed).len(), 2);
+    assert_eq!(rows(&tab(&mut g, &failed, "Clear all")).len(), 14, "one page");
+    assert_eq!(rows(&g.chat("boss", "/logs kick")).len(), 1);
+    assert_eq!(rows(&g.chat("boss", "/logs type:command")).len(), 12);
+
+    // Old ones go away.
+    g.store.write(Write::ForgetActivity { before: g.now + 1 });
+    g.store.flush();
+    assert_eq!(texts(&g.chat("boss", "/logs")).len(), 1);
 }

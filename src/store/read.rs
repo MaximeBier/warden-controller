@@ -60,6 +60,29 @@ pub struct MapFacts {
     pub last_at: Option<i64>,
 }
 
+/// Something `/logs` shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    pub id: i64,
+    /// In the time of this machine.
+    pub day: String,
+    pub time: String,
+    pub login: String,
+    pub nickname: String,
+    pub text: String,
+    /// Empty when it worked.
+    pub failure: String,
+}
+
+/// Empty values let everything through.
+pub struct ActivityFilter<'a> {
+    pub kinds: &'a [&'static str],
+    pub player: &'a str,
+    pub failed: bool,
+    pub words: &'a str,
+    pub before: i64,
+}
+
 /// Reads happen in the main loop, so a slow one delays everything.
 fn note(sql: &str, start: Instant) {
     let time = start.elapsed();
@@ -172,6 +195,66 @@ impl Reader {
     }
 
     /// Something the admins chose in the game.
+    /// The latest events first. Commands are those of admins and votes too.
+    pub fn activity(&self, server: &str, filter: &ActivityFilter, limit: usize) -> Vec<Event> {
+        let mut sql = "SELECT a.id, strftime('%d/%m/%Y', a.at, 'unixepoch', 'localtime'),
+                strftime('%H:%M:%S', a.at, 'unixepoch', 'localtime'), a.login, coalesce(p.nickname, ''), a.text, a.failure
+             FROM activity a LEFT JOIN players p ON p.login = a.login
+             WHERE (a.server_id IS NULL OR a.server_id = (SELECT id FROM servers WHERE key = ?1))"
+            .to_owned();
+        let mut args = vec![server.to_owned()];
+        if !filter.kinds.is_empty() {
+            let kinds: Vec<_> = filter.kinds.iter().map(|k| format!("'{k}'")).collect();
+            sql += &format!(" AND (a.kind IN ({})", kinds.join(","));
+            sql += if filter.kinds.contains(&"command") { " OR a.text LIKE '/%')" } else { ")" };
+        }
+        if !filter.player.is_empty() {
+            args.push(filter.player.to_owned());
+            sql += &format!(" AND a.login = ?{} COLLATE NOCASE", args.len());
+        }
+        if filter.failed {
+            sql += " AND a.failure <> ''";
+        }
+        if filter.before > 0 {
+            sql += &format!(" AND a.id < {}", filter.before);
+        }
+        for word in filter.words.split_whitespace() {
+            args.push(word.to_owned());
+            sql += &format!(" AND instr(lower(a.text || ' ' || a.login || ' ' || a.failure), ?{}) > 0", args.len());
+        }
+        sql += &format!(" ORDER BY a.id DESC LIMIT {limit}");
+        self.list(&sql, rusqlite::params_from_iter(args), |r| {
+            Ok(Event {
+                id: r.get(0)?,
+                day: r.get(1)?,
+                time: r.get(2)?,
+                login: r.get(3)?,
+                nickname: r.get(4)?,
+                text: r.get(5)?,
+                failure: r.get(6)?,
+            })
+        })
+    }
+
+    /// Those with events, the most active first: login, nickname and events.
+    pub fn activity_players(&self, server: &str) -> Vec<(String, String, i64)> {
+        self.list(
+            "SELECT a.login, coalesce(p.nickname, ''), a.n FROM (
+                SELECT login, count(*) AS n FROM activity
+                WHERE login <> '' AND server_id = (SELECT id FROM servers WHERE key = ?1)
+                GROUP BY login ORDER BY n DESC LIMIT 200
+             ) a LEFT JOIN players p ON p.login = a.login ORDER BY a.n DESC",
+            [server],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
+    /// When the oldest event kept happened.
+    pub fn activity_since(&self) -> Option<String> {
+        let sql = "SELECT strftime('%d/%m/%Y %H:%M', min(at), 'unixepoch', 'localtime') FROM activity";
+        self.one(sql, [], |r| r.get(0)).flatten()
+    }
+
     pub fn setting(&self, server: &str, name: &str) -> Option<String> {
         self.one(
             "SELECT t.value FROM settings t JOIN servers s ON s.id = t.server_id WHERE s.key = ?1 AND t.name = ?2",

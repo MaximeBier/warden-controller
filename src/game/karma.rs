@@ -154,6 +154,7 @@ impl Session {
     fn tell_opinion(&mut self, login: &str, value: i64) {
         let Some((.., name, _)) = STEPS.iter().find(|(v, ..)| *v == value) else { return };
         tracing::info!("{login} thinks {} is {name}", self.map.uid);
+        self.note(super::activity::Kind::Vote, login, format!("This track is {name}"));
         let nickname = text::plain(&self.players[login].nickname);
         let message = format!("{HIGHLIGHT}{nickname}{KARMA} thinks this Track is {HIGHLIGHT}{name}{KARMA}!");
         for other in self.logins() {

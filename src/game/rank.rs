@@ -32,6 +32,8 @@ pub enum Right {
     DeleteRecord,
     ServerSettings,
     Restart,
+    /// See what everybody did.
+    ReadLogs,
 }
 
 impl Rank {
@@ -40,7 +42,7 @@ impl Rank {
         let needed = match right {
             AlwaysJoin | SkipMap => Rank::Friend,
             ReplayMap | ManageQueue | DecideVote | ManageMaps | Moderate => Rank::Moderator,
-            ManageRanks | RestartMap | DeleteRecord | ServerSettings | Restart => Rank::MasterAdmin,
+            ManageRanks | RestartMap | DeleteRecord | ServerSettings | Restart | ReadLogs => Rank::MasterAdmin,
         };
         self >= needed
     }

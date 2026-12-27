@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -11,9 +12,10 @@ use tokio::{
 };
 use warden::{
     config::Config,
-    log::Logger,
+    game::activity::Kind,
+    log::{Logger, take_problems},
     server::{self, Shared},
-    store::{self, Store, import},
+    store::{self, Store, Write, import},
 };
 
 const USAGE: &str = "\
@@ -88,6 +90,9 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     for server in shared.config.servers.clone() {
         servers.spawn(server::run(shared.clone(), server, stopped.clone(), restart.clone()));
     }
+    if shared.config.activity_days > 0 {
+        tokio::spawn(keep_problems(shared.store.clone(), i64::from(shared.config.activity_days)));
+    }
     if let Some(folder) = shared.config.backups.clone() {
         tokio::spawn(daily_backup(shared.clone(), folder));
     }
@@ -117,6 +122,37 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     shared.store.flush();
     drop(writer);
     Ok(())
+}
+
+/// Shows the problems of Warden in `/logs`, and forgets what is too old there.
+async fn keep_problems(store: Store, days: i64) {
+    const AGAIN: i64 = 600;
+    let mut told: HashMap<String, i64> = HashMap::new();
+    let mut forget_at = 0;
+    loop {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        if now >= forget_at {
+            forget_at = now + 24 * 3600;
+            store.write(Write::ForgetActivity { before: now - days * 24 * 3600 });
+        }
+        told.retain(|_, at| now - *at < AGAIN);
+        for (error, text) in take_problems() {
+            // The same problem with other numbers comes once in a while only.
+            let same: String = text.chars().filter(|c| !c.is_ascii_digit()).collect();
+            if told.insert(same.clone(), now).is_none() {
+                let failure = if error { "Error" } else { "Warning" }.to_owned();
+                store.write(Write::Activity {
+                    server: None,
+                    at: now,
+                    kind: Kind::Warden,
+                    login: String::new(),
+                    text: text.chars().take(300).collect(),
+                    failure,
+                });
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 }
 
 async fn daily_backup(shared: Arc<Shared>, folder: PathBuf) {

@@ -181,17 +181,18 @@ impl Session {
         }
     }
 
-    fn reference(&self, login: &str, target: Target) -> Option<Reference> {
+    /// The records this may stand for, the one asked for first.
+    fn candidates(&self, login: &str, target: Target) -> Vec<Reference> {
         let make = |&source: &Source| {
             let board = self.source(source)?;
             let rank = target.rank(board, login)?;
             Some(Reference::new(source, rank, board.all().get(rank - 1)?, &self.map))
         };
-        let candidates: Vec<Reference> = match target {
-            Target::Off => return None,
-            Target::Rank(source, _) => return make(&source),
+        match target {
+            Target::Off => Vec::new(),
+            Target::Rank(source, _) => make(&source).into_iter().collect(),
             // Not Dedimania before it is sure that the RPG times will not come.
-            Target::Main(_) if self.may_come(login, target) => return make(&SOURCES[0]),
+            Target::Main(_) if self.may_come(login, target) => make(&SOURCES[0]).into_iter().collect(),
             Target::Main(_) => SOURCES[..2].iter().filter_map(make).collect(),
             Target::Own => {
                 let mut own: Vec<_> = SOURCES.iter().filter_map(make).collect();
@@ -199,7 +200,11 @@ impl Session {
                 own
             }
             Target::Next => SOURCES.iter().filter_map(make).collect(),
-        };
+        }
+    }
+
+    fn reference(&self, login: &str, target: Target) -> Option<Reference> {
+        let candidates = self.candidates(login, target);
         // A record without checkpoint times is of little use when another has them.
         let best = candidates.iter().position(|r| !r.checkpoints.is_empty());
         if best.is_none()
@@ -400,6 +405,18 @@ impl Session {
         {
             tracing::info!("{login} asked for RPG {rank}, without checkpoints: {}", self.why_not_rpg(rank));
         }
+        // Another record took the place of the one asked for: never in silence.
+        let asked = match player.target {
+            Target::Main(_) | Target::Own => self.candidates(login, player.target).into_iter().next(),
+            _ => None,
+        };
+        let replaced = asked.filter(|a| {
+            a.checkpoints.is_empty() && player.reference.as_ref().is_some_and(|r| !r.checkpoints.is_empty())
+        });
+        let replaced = replaced.map(|a| match self.may_come(login, player.target) {
+            true => format!("Getting {HIGHLIGHT}{}{MESSAGE} checkpoint times...", a.label),
+            false => format!("No checkpoint times for {HIGHLIGHT}{}{MESSAGE}.", a.label),
+        });
         let message = match &player.reference {
             None => "No record to compare with.".into(),
             Some(r) if r.checkpoints.is_empty() => {
@@ -410,6 +427,9 @@ impl Session {
                 format!("Comparing with {HIGHLIGHT}{label}{MESSAGE}: {HIGHLIGHT}{name}$z$s {HIGHLIGHT}{time}")
             }
         };
+        if let Some(replaced) = replaced {
+            self.tell(login, replaced);
+        }
         self.tell(login, message);
     }
 

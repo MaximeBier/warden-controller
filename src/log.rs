@@ -8,15 +8,21 @@ use anyhow::{Context, Result};
 use std::{
     fs::File,
     io::{self, Write},
+    net::{Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::{Receiver, SyncSender, sync_channel},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+use tracing::{
+    Event, Level, Subscriber,
+    field::{Field, Visit},
+};
+use tracing_subscriber::layer::Context as Context_;
 use tracing_subscriber::{EnvFilter, Layer, Registry, fmt, layer::SubscriberExt, reload, util::SubscriberInitExt};
 
 /// Lines waiting for the disk. Above that they are dropped, and counted.
@@ -33,6 +39,59 @@ enum Line {
     Screen(Vec<u8>),
     File(Vec<u8>),
     End,
+}
+
+/// Warnings and errors waiting for `/logs`, with whether each one is an error.
+static PROBLEMS: Mutex<Vec<(bool, String)>> = Mutex::new(Vec::new());
+/// Waiting problems, at most.
+const PROBLEMS_WAITING: usize = 50;
+
+/// What went wrong since the last call.
+pub fn take_problems() -> Vec<(bool, String)> {
+    PROBLEMS.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default()
+}
+
+/// Remembers the problems for `/logs`.
+struct Problems;
+
+impl<S: Subscriber> Layer<S> for Problems {
+    fn on_event(&self, event: &Event<'_>, _: Context_<'_, S>) {
+        struct Message(String);
+        impl Visit for Message {
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        let mut message = Message(String::new());
+        event.record(&mut message);
+        // A failure of the database would come back here again and again.
+        if message.0.starts_with("could not save") {
+            return;
+        }
+        if let Ok(mut problems) = PROBLEMS.lock()
+            && problems.len() < PROBLEMS_WAITING
+        {
+            problems.push((*event.metadata().level() == Level::ERROR, without_addresses(&message.0)));
+        }
+    }
+}
+
+/// Neither IP addresses nor what follows the `?` of a link, which may hold a key.
+fn without_addresses(text: &str) -> String {
+    let word = |word: &str| {
+        let word = match word.split_once('?') {
+            Some((link, _)) if link.contains("://") => link,
+            _ => word,
+        };
+        let is_number = |c: char| c.is_ascii_digit() || c == '.';
+        let numbers = word.split(|c| !is_number(c)).filter(|n| n.trim_matches('.').parse::<Ipv4Addr>().is_ok());
+        let clean = numbers.fold(word.to_owned(), |all, n| all.replace(n, "***"));
+        let inner = clean.trim_matches(|c: char| !c.is_ascii_hexdigit() && c != ':');
+        if inner.parse::<Ipv6Addr>().is_ok() { clean.replace(inner, "***") } else { clean }
+    };
+    text.split(' ').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// Writes one line by handing it to the thread.
@@ -77,6 +136,7 @@ impl Logger {
         let events = EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
         tracing_subscriber::registry()
             .with(fmt::layer().with_ansi(false).with_writer(move || all.clone()).with_filter(level))
+            .with(Problems.with_filter(EnvFilter::new("off,warden=warn")))
             .with(
                 fmt::layer()
                     .with_ansi(false)
@@ -213,6 +273,19 @@ mod tests {
         drop(log);
         Rotating::open(folder.clone(), 100, 3).unwrap().write(b"next\n").unwrap();
         assert_eq!(read("warden.log"), "line8\nnext\n");
+    }
+
+    #[test]
+    fn addresses_stay_out() {
+        for (text, clean) in [
+            ("GetStatus: no answer in 1.5 s", "GetStatus: no answer in 1.5 s"),
+            ("error for url (http://a.b/x?login=a&key=b): 3", "error for url (http://a.b/x 3"),
+            ("no route to 10.0.0.1:5000, 2 left", "no route to ***:5000, 2 left"),
+            ("from [2001:db8::1] and tcp://192.168.1.2/", "from [***] and tcp://***/"),
+            ("slow: waited 12 ms", "slow: waited 12 ms"),
+        ] {
+            assert_eq!(without_addresses(text), clean);
+        }
     }
 
     #[test]

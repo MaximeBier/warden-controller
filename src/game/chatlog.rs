@@ -18,13 +18,13 @@ pub(super) struct ChatLine {
 }
 
 /// Cuts between words, or inside those longer than a row.
-fn wrap(text: &str) -> Vec<String> {
+pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
     let mut size = 0;
     for word in text.split_whitespace() {
         let word: Vec<char> = word.chars().collect();
-        for part in word.chunks(WIDTH) {
-            if size > 0 && size + 1 + part.len() > WIDTH {
+        for part in word.chunks(width) {
+            if size > 0 && size + 1 + part.len() > width {
                 rows.push(String::new());
                 size = 0;
             }
@@ -66,7 +66,7 @@ impl Session {
         let times: Vec<i64> = self.chat_history.iter().map(|l| l.at).collect();
         let mut rows = Vec::new();
         for (line, time) in self.chat_history.iter().zip(self.store.clock(&times)) {
-            for (i, part) in wrap(&line.text).into_iter().enumerate() {
+            for (i, part) in wrap(&line.text, WIDTH).into_iter().enumerate() {
                 let (time, name) = if i == 0 { (time.as_str(), line.nickname.as_str()) } else { ("", "") };
                 rows.push(vec![cell(time), cell(name), cell(part)]);
             }

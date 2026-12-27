@@ -111,6 +111,14 @@ pub(super) fn full_name(line: &str) -> Option<String> {
 }
 
 impl Session {
+    /// The command that the menu will not run for this player.
+    pub(super) fn refused_by_help<'a>(&self, login: &str, line: &'a str) -> Option<&'a str> {
+        let (name, rest) = split(line);
+        let (step, command) = split(rest);
+        let runs = matches!(name, "help" | "menu") && matches!(step, "do" | "run");
+        (runs && read(command).is_some() && !self.may_run(login, command)).then_some(command)
+    }
+
     pub(super) fn may_run(&self, login: &str, line: &str) -> bool {
         read(line).is_some_and(|(_, command, _)| self.allows(login, command))
     }

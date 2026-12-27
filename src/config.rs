@@ -19,6 +19,9 @@ pub struct Config {
     /// Look on TMX for the checkpoints of the RPG records players compare with.
     #[serde(default = "yes")]
     pub tmx_replays: bool,
+    /// How long `/logs` goes back. 0 keeps nothing.
+    #[serde(default = "default_activity_days")]
+    pub activity_days: u32,
     #[serde(default)]
     pub log: Log,
     pub servers: Vec<Server>,
@@ -158,6 +161,9 @@ fn yes() -> bool {
 }
 fn default_backups_kept() -> usize {
     14
+}
+fn default_activity_days() -> u32 {
+    30
 }
 fn default_address() -> String {
     "127.0.0.1:5000".into()

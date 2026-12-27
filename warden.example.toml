@@ -12,6 +12,10 @@ master_admins = ["your_login"]
 # Look on TMX for the checkpoints of the RPG records players compare with.
 tmx_replays = true
 
+# Commands, votes, arrivals and changes of map are kept that long for /logs.
+# 0 keeps nothing.
+activity_days = 30
+
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.
 [log]

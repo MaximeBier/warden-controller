@@ -26,6 +26,9 @@ const LONG_PAUSE: i64 = 10 * 60;
 const SEARCH_AGAIN: i64 = 7 * 24 * 3600;
 /// A map that comes back sooner keeps the best time known.
 const BEST_AGAIN: i64 = 3600;
+/// Replays read before anybody asks, at most per map, and seconds between them.
+const MAX_UNASKED: usize = 20;
+const UNASKED_PAUSE: i64 = 10;
 /// Seconds somebody waits for checkpoints before being told to try later.
 pub(super) const WAIT: i64 = 30;
 /// Replays with exactly the time of the record, at most.
@@ -71,6 +74,9 @@ pub(super) struct ReplaySearch {
     /// Whether the records in Rounds may still be asked for, then whether they are being read.
     rounds_wanted: bool,
     rounds_reading: bool,
+    /// Replays read on this map, and when the next one nobody asked for may come.
+    read: usize,
+    next_unasked: i64,
     pub track: Option<TmxTrack>,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
@@ -165,13 +171,16 @@ impl Session {
     /// Whether the checkpoints of that record may still come within seconds: one
     /// of the places that may have them was not read yet.
     pub(super) fn may_come(&self, login: &str, target: Target) -> bool {
-        if target.asks_rpg() {
+        if target.asks_rpg() || target == Target::Own {
             let rpg = self.board(Remote::Rpg).and_then(|b| b.all().get(target.rpg_rank(b, login)? - 1));
             let incomplete = rpg.is_some_and(|r| r.checkpoints.is_empty());
             let rounds = self.replays.rounds_wanted || self.replays.rounds_reading;
             // Without an RPG record, a rank alone means the one of Dedimania.
             let dedimania = incomplete || rpg.is_none() && matches!(target, Target::Main(_));
-            if self.is_loading(Remote::Rpg) || dedimania && self.is_loading(Remote::Dedimania) || incomplete && rounds {
+            if target.asks_rpg() && self.is_loading(Remote::Rpg)
+                || dedimania && self.is_loading(Remote::Dedimania)
+                || incomplete && rounds
+            {
                 return true;
             }
         }
@@ -232,7 +241,9 @@ impl Session {
             self.replays.busy = true;
             return self.act(Action::ListReplays { uid });
         }
-        let (Some((login, time)), Some(list)) = (wanted, &self.replays.list) else { return };
+        let (Some((login, time)), Some(list)) = (wanted.or_else(|| self.unread_replay()), &self.replays.list) else {
+            return;
+        };
         let this_one = |r: &&TmxReplay| login == login_of(r.id);
         let ids: Vec<i64> = list
             .iter()
@@ -245,7 +256,24 @@ impl Session {
             return self.replay_found(uid, login, time, Vec::new());
         }
         self.replays.busy = true;
+        self.replays.read += 1;
+        self.replays.next_unasked = self.now + UNASKED_PAUSE;
         self.act(Action::ReadReplay { uid, login, time, ids });
+    }
+
+    /// An RPG record that lacks checkpoints while TMX has a replay in this very
+    /// time. Read without hurry when nobody waits, so that a click finds it ready.
+    fn unread_replay(&self) -> Option<(String, u32)> {
+        if !self.settings.tmx_replays || self.replays.read >= MAX_UNASKED || self.now < self.replays.next_unasked {
+            return None;
+        }
+        let list = self.replays.list.as_ref()?;
+        let unread = |r: &&Record| {
+            r.checkpoints.is_empty()
+                && !self.replays.known.contains_key(&(r.login.clone(), r.time))
+                && list.iter().any(|t| t.time == r.time)
+        };
+        self.board(Remote::Rpg)?.all().iter().find(unread).map(|r| (r.login.clone(), r.time))
     }
 
     pub(super) fn replays_listed(&mut self, uid: &str, result: Result<TmxMap, String>) {
@@ -301,6 +329,12 @@ impl Session {
         }
         let after = self.board(Remote::Rpg).map_or(0, |b| count(b.all()));
         tracing::info!("RPG records of {uid} with checkpoints: {before} of {total}, now {after}");
+        let without = self.board(Remote::Rpg).map_or(&[][..], |b| b.all()).iter().zip(1..);
+        let without: Vec<_> = without
+            .filter(|(r, _)| r.checkpoints.is_empty())
+            .map(|(r, rank)| format!("{rank}. {} {}", r.login, r.time))
+            .collect();
+        tracing::info!("RPG records of {uid} without checkpoints: {}", without.join(", "));
     }
 
     pub(super) fn replay_read(&mut self, uid: String, login: String, time: u32, result: Result<Vec<TmxRun>, String>) {

@@ -70,6 +70,7 @@ pub async fn run(
         tmx_replays: shared.config.tmx_replays,
         vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
+        activity_days: shared.config.activity_days,
         match_settings: server.match_settings.clone(),
     };
     let (current_map, map_seen) = watch::channel(String::new());

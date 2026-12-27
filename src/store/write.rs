@@ -1,6 +1,7 @@
 use super::{pack, rank_code};
 use crate::game::{
     MapInfo,
+    activity::Kind,
     rank::Rank,
     replays::{TmxReplay, TmxTrack},
 };
@@ -12,30 +13,141 @@ use rusqlite::{Connection, OptionalExtension, params};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     Map(MapInfo),
-    RpgRanks { uid: String, logins: Vec<String> },
-    MapStars { uid: String, stars: i64 },
-    MapTmxId { uid: String, tmx_id: i64 },
-    Player { login: String, nickname: String, zone: String, at: i64 },
-    Run { server: String, uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
-    DeleteRecord { uid: String, login: String },
-    LiveRun { server: String, login: String, uid: String, checkpoints: Vec<u32> },
-    ClearLiveRun { server: String, login: String },
-    Queue { server: String, entries: Vec<(String, String)> },
-    Rank { login: String, rank: Rank, by: String, at: i64 },
-    Ban { login: String, until: Option<i64>, reason: String, by: String, at: i64 },
-    Unban { login: String },
-    Mute { login: String, by: String, at: i64 },
-    Unmute { login: String },
-    PlayTime { uid: String, login: String, spectating: bool, seconds: i64, at: i64 },
-    Setting { server: String, name: String, value: String },
-    Preference { login: String, name: String, value: String },
-    ReplayTimes { uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
-    RoundsRead { uid: String, at: i64 },
-    Tmx { uid: String, track: Option<TmxTrack>, replays: Vec<TmxReplay>, at: i64 },
-    Rating { uid: String, login: String, value: i64 },
-    Deliver { server: String, service: String, subject: String, payload: String, at: i64 },
-    Delivered { id: i64 },
-    DeliveryFailed { id: i64, error: String, not_before: i64, give_up: bool },
+    RpgRanks {
+        uid: String,
+        logins: Vec<String>,
+    },
+    MapStars {
+        uid: String,
+        stars: i64,
+    },
+    MapTmxId {
+        uid: String,
+        tmx_id: i64,
+    },
+    Player {
+        login: String,
+        nickname: String,
+        zone: String,
+        at: i64,
+    },
+    Run {
+        server: String,
+        uid: String,
+        login: String,
+        time: u32,
+        checkpoints: Vec<u32>,
+        at: i64,
+    },
+    DeleteRecord {
+        uid: String,
+        login: String,
+    },
+    LiveRun {
+        server: String,
+        login: String,
+        uid: String,
+        checkpoints: Vec<u32>,
+    },
+    ClearLiveRun {
+        server: String,
+        login: String,
+    },
+    Queue {
+        server: String,
+        entries: Vec<(String, String)>,
+    },
+    Rank {
+        login: String,
+        rank: Rank,
+        by: String,
+        at: i64,
+    },
+    Ban {
+        login: String,
+        until: Option<i64>,
+        reason: String,
+        by: String,
+        at: i64,
+    },
+    Unban {
+        login: String,
+    },
+    Mute {
+        login: String,
+        by: String,
+        at: i64,
+    },
+    Unmute {
+        login: String,
+    },
+    PlayTime {
+        uid: String,
+        login: String,
+        spectating: bool,
+        seconds: i64,
+        at: i64,
+    },
+    Setting {
+        server: String,
+        name: String,
+        value: String,
+    },
+    Preference {
+        login: String,
+        name: String,
+        value: String,
+    },
+    ReplayTimes {
+        uid: String,
+        login: String,
+        time: u32,
+        checkpoints: Vec<u32>,
+        at: i64,
+    },
+    RoundsRead {
+        uid: String,
+        at: i64,
+    },
+    Tmx {
+        uid: String,
+        track: Option<TmxTrack>,
+        replays: Vec<TmxReplay>,
+        at: i64,
+    },
+    Rating {
+        uid: String,
+        login: String,
+        value: i64,
+    },
+    Deliver {
+        server: String,
+        service: String,
+        subject: String,
+        payload: String,
+        at: i64,
+    },
+    Delivered {
+        id: i64,
+    },
+    /// Without a server, it is about Warden itself.
+    Activity {
+        server: Option<String>,
+        at: i64,
+        kind: Kind,
+        login: String,
+        text: String,
+        failure: String,
+    },
+    ForgetActivity {
+        before: i64,
+    },
+    DeliveryFailed {
+        id: i64,
+        error: String,
+        not_before: i64,
+        give_up: bool,
+    },
 }
 
 pub(super) fn server_id(db: &Connection, key: &str) -> Result<i64> {
@@ -147,6 +259,16 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::Mute { login, by, at } => {
             db.execute("INSERT OR REPLACE INTO mutes VALUES (?1, ?2, ?3)", params![login, by, at])?;
+        }
+        Write::Activity { server, at, kind, login, text, failure } => {
+            let server = server.as_ref().map(|key| server_id(db, key)).transpose()?;
+            db.prepare_cached(
+                "INSERT INTO activity(server_id, at, kind, login, text, failure) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?
+            .execute(params![server, at, kind.key(), login, text, failure])?;
+        }
+        Write::ForgetActivity { before } => {
+            db.execute("DELETE FROM activity WHERE at < ?1", [before])?;
         }
         Write::Unmute { login } => {
             db.execute("DELETE FROM mutes WHERE login = ?1", [login])?;

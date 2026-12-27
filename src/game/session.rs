@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
+    activity::{Kind, Running},
     buttons::BarButton,
     chatlog::ChatLine,
     commands::ban_text,
@@ -66,6 +67,8 @@ pub struct Settings {
     pub vote_needs_finish: bool,
     /// Exchange the ratings with other servers.
     pub share_karma: bool,
+    /// How long `/logs` goes back. 0 keeps nothing.
+    pub activity_days: u32,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
 }
@@ -359,6 +362,11 @@ pub struct Session {
     /// Who is muted, and by whom.
     pub(super) muted: HashMap<String, String>,
     pub(super) click: Option<Click>,
+    /// The command being run, for `/logs`.
+    pub(super) running: Option<Running>,
+    /// Why the map is about to change.
+    pub(super) change_reason: Option<String>,
+    begun: bool,
     /// Filled while the panels are drawn.
     record_buttons: RefCell<RecordButtons>,
     pub(super) map: MapInfo,
@@ -419,6 +427,9 @@ impl Session {
             ranks: store.ranks(),
             muted: store.mutes().into_iter().collect(),
             click: None,
+            running: None,
+            change_reason: None,
+            begun: false,
             record_buttons: RefCell::default(),
             settings,
             store,
@@ -520,6 +531,7 @@ impl Session {
             Input::TmxMap { by, id, result } => self.tmx_done(&by, id, result),
             Input::Tick => self.tick(),
             Input::Stopping => {
+                self.keep(Kind::Warden, "", "Warden stops", "");
                 for login in self.logins() {
                     self.count_play_time(&login);
                 }
@@ -560,6 +572,7 @@ impl Session {
 
     pub(super) fn refuse(&mut self, login: &str, message: impl AsRef<str>) {
         tracing::debug!("refused to {login}: {}", text::plain(message.as_ref()));
+        self.note_failure(login, message.as_ref());
         self.tell(login, format!("{ERROR}{}", message.as_ref()));
     }
 
@@ -637,6 +650,12 @@ impl Session {
             self.show_panels(&login);
             self.settle(&login);
         }
+        let what = if std::mem::replace(&mut self.begun, true) {
+            "Connected to the game server again"
+        } else {
+            "Warden started"
+        };
+        self.keep(Kind::Warden, "", &format!("{what}, {} players", self.players.len()), "");
         self.load_remote();
         self.read_server();
         // Times driven while Warden was away.
@@ -706,6 +725,7 @@ impl Session {
         }
         let login = info.login.clone();
         if let Some(reason) = self.barred(&login) {
+            self.keep(Kind::Player, &login, "Tried to join", &reason);
             self.call("Kick", vec![login.as_str().into(), reason.into()]);
             return;
         }
@@ -725,6 +745,7 @@ impl Session {
             line += &format!("  Ladder: {HIGHLIGHT}{}", player.ladder);
         }
         self.say(line);
+        self.keep(Kind::Player, &login, if first_visit { "Joined for the first time" } else { "Joined" }, "");
         self.players.insert(login.clone(), player);
         self.settle(&login);
         self.show_panels(&login);
@@ -754,6 +775,7 @@ impl Session {
         let Some(player) = self.players.remove(login) else { return };
         let stay = text::duration(self.now - player.joined_at);
         self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}{MESSAGE}.", player.name()));
+        self.keep(Kind::Player, login, &format!("Left after {stay}"), "");
         self.act(Action::ForgetScreen { login: login.to_owned() });
         self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });
         self.refresh_vote();
@@ -1001,6 +1023,10 @@ impl Session {
         self.ending = false;
         let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
         let previous = std::mem::take(&mut self.map);
+        let queued = self.queue.iter().find(|q| q.uid == map.uid).map(|q| format!("chosen by {}", q.login));
+        let reasons: Vec<_> = self.change_reason.take().into_iter().chain(queued).collect();
+        let reasons = if reasons.is_empty() { String::new() } else { format!(" ({})", reasons.join(", ")) };
+        self.keep(Kind::Track, "", &format!("{} started{reasons}", text::plain(&map.name)), "");
         for login in self.logins() {
             let player = self.players.get_mut(&login).unwrap();
             player.forget_run();
@@ -1020,6 +1046,7 @@ impl Session {
             self.settings.hold_map && !asked && !previous.file.is_empty() && self.now - self.held_at >= HOLD_PAUSE;
         if must_return {
             tracing::warn!("the game server left {} by itself, going back", previous.uid);
+            self.change_reason = Some("back to it".into());
             self.held_at = self.now;
             // Not a map that was really played.
             self.going_back = true;
@@ -1381,6 +1408,7 @@ impl Session {
             return self.refuse(login, "Spectators not allowed to start votes!");
         }
         self.vote = Some(Vote::new(login, self.now));
+        self.note(Kind::Vote, login, "Asked to skip the track");
         if self.voters().len() > 1 {
             let name = self.name_of(login);
             let keys = format!("{HIGHLIGHT}F5{VOTE}: yes, {HIGHLIGHT}F6{VOTE}: no.");
@@ -1397,6 +1425,7 @@ impl Session {
             return self.refuse(login, "Spectators not allowed to vote!");
         }
         if self.vote.as_mut().unwrap().cast(login, yes) {
+            self.note(Kind::Vote, login, if yes { "Voted Yes" } else { "Voted No" });
             self.refresh_vote();
         }
     }
@@ -1412,13 +1441,18 @@ impl Session {
 
     fn refresh_vote(&mut self) {
         let Some(vote) = &self.vote else { return };
+        let (yes, needed) = vote.count(&self.voters());
+        let asked_by = vote.started_by.clone();
         match vote.outcome(&self.voters(), self.now) {
             Some(Outcome::Passed) => {
                 self.say(format!("{VOTE}Vote Passed!"));
+                self.keep(Kind::Vote, "", &format!("Vote to skip passed, {yes}/{needed}"), "");
+                self.change_reason = Some(format!("vote of {asked_by}"));
                 self.next_map();
             }
             Some(Outcome::Failed) => {
                 self.say(format!("{VOTE}Vote Failed!"));
+                self.keep(Kind::Vote, "", &format!("Vote to skip failed, {yes}/{needed}"), "");
                 self.no_vote_before = self.now + VOTE_PAUSE;
                 self.end_vote();
             }
@@ -1468,6 +1502,7 @@ impl Session {
                     "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}{SERVER}.",
                     text::duration(IDLE_TO_SPECTATOR)
                 ));
+                self.keep(Kind::Player, &login, "Sent to the spectators, not playing", "");
                 self.call("ForceSpectator", vec![login.as_str().into(), 1.into()]);
                 self.release.push(login.clone());
                 // Even if the game server refuses, do not try again every second.
