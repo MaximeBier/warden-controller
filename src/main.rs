@@ -25,7 +25,8 @@ Commands:
   run               Look after the game servers (default)
   check             Check the configuration file
   import FILE       Import an XAseco or PyXaseco database (MySQL dump) into a new database
-  blacklist FILE    Import a shared TrackMania blacklist";
+  blacklist FILE    Import a shared TrackMania blacklist
+  stars FILE        Import the stars of the maps, one \"uid;stars\" per line";
 
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -72,6 +73,13 @@ fn main() -> Result<()> {
             for login in known {
                 println!("  {login}  (let them in with: /admin unban {login})");
             }
+            Ok(())
+        }
+        ["stars", file] => {
+            let text = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+            let mut db = store::open(&config.database)?;
+            let (lines, maps) = import::import_stars(&mut db, &String::from_utf8_lossy(&text))?;
+            println!("{lines} lines read, stars given to {maps} maps of this server.");
             Ok(())
         }
         _ => bail!("unknown command\n\n{USAGE}"),
