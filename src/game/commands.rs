@@ -147,7 +147,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 .asks(&[choose("Track", Pick::Tracks).or("Show the jukebox")]),
             player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)
                 .asks(&[choose("Track", Pick::Jukebox)]),
-            player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.skip(l)),
+            player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.start_vote(l)),
             player(&["y", "yes"], "", "Votes Yes (F5)", |s, l, _| s.cast(l, true)),
             player(&["n", "no"], "", "Votes No (F6)", |s, l, _| s.cast(l, false)),
         ],
@@ -196,8 +196,10 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
     Group {
         title: "Admin: tracks",
         commands: &[
-            admin(&["next", "skip"], "", "Skips the current track", Right::SkipMap, |s, l, _| s.force_skip(l))
-                .sure("Skip this track"),
+            admin(&["next", "skip"], "", "Skips the current track without a vote", Right::SkipMap, |s, l, _| {
+                s.force_skip(l)
+            })
+            .sure("Skip this track"),
             admin(&["previous", "prev"], "", "Loads the previous track", Right::ReplayMap, |s, l, _| {
                 s.force_previous(l)
             })
@@ -447,10 +449,6 @@ impl Session {
                 self.queue_window(login);
             }
         }
-    }
-
-    fn skip(&mut self, login: &str) {
-        if self.can(login, Right::SkipMap) { self.force_skip(login) } else { self.start_vote(login) }
     }
 
     /// `MasterAdmin Name`, for actions everybody sees.

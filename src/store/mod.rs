@@ -21,7 +21,7 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 9] = [
+const UPGRADES: [&str; 10] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -31,6 +31,7 @@ const UPGRADES: [&str; 9] = [
     include_str!("upgrade-7.sql"),
     include_str!("upgrade-8.sql"),
     include_str!("upgrade-9.sql"),
+    include_str!("upgrade-10.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {
@@ -181,6 +182,25 @@ fn backup(db: &Connection, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buttons_that_skipped_at_once_still_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let old = Connection::open(&path).unwrap();
+        for upgrade in &UPGRADES[..9] {
+            old.execute_batch(upgrade).unwrap();
+        }
+        old.execute_batch(
+            "PRAGMA user_version = 9; INSERT INTO servers(key) VALUES ('s');
+             INSERT INTO settings VALUES (1, 'admin buttons', '0 2 1 skip' || char(10) || '1 3 1 skipper' || char(10) || '2 4 1 admin skip');",
+        )
+        .unwrap();
+        drop(old);
+        let db = open(&path).unwrap();
+        let value: String = db.query_row("SELECT value FROM settings", [], |r| r.get(0)).unwrap();
+        assert_eq!(value, "0 2 1 admin next\n1 3 1 skipper\n2 4 1 admin next");
+    }
 
     #[test]
     fn an_older_database_is_upgraded() {

@@ -11,7 +11,7 @@
 
 use super::{
     Remote,
-    compare::Target,
+    compare::{Source, Target},
     records::{Leaderboard, Record},
     run::is_complete,
     session::{Action, RemoteState, Session},
@@ -26,6 +26,8 @@ const LONG_PAUSE: i64 = 10 * 60;
 const SEARCH_AGAIN: i64 = 7 * 24 * 3600;
 /// A map that comes back sooner keeps the best time known.
 const BEST_AGAIN: i64 = 3600;
+/// Seconds somebody waits for checkpoints before being told to try later.
+pub(super) const WAIT: i64 = 30;
 /// Replays with exactly the time of the record, at most.
 const MAX_READS: usize = 3;
 
@@ -66,8 +68,9 @@ pub(super) struct ReplaySearch {
     list: Option<Vec<TmxReplay>>,
     /// The same list as records, once it is there.
     board: Option<Leaderboard>,
-    /// Whether the records in Rounds may still be asked for.
+    /// Whether the records in Rounds may still be asked for, then whether they are being read.
     rounds_wanted: bool,
+    rounds_reading: bool,
     pub track: Option<TmxTrack>,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
@@ -155,12 +158,28 @@ impl Session {
         self.no_replay_before > self.now + PAUSE
     }
 
-    /// Whether the checkpoints of that record may still come within seconds.
+    pub(super) fn is_loading(&self, remote: Remote) -> bool {
+        matches!(self.remote.get(&remote), Some(RemoteState::Waiting | RemoteState::Loading))
+    }
+
+    /// Whether the checkpoints of that record may still come within seconds: one
+    /// of the places that may have them was not read yet.
     pub(super) fn may_come(&self, login: &str, target: Target) -> bool {
+        if target.asks_rpg() {
+            let rpg = self.board(Remote::Rpg).and_then(|b| b.all().get(target.rpg_rank(b, login)? - 1));
+            let incomplete = rpg.is_some_and(|r| r.checkpoints.is_empty());
+            let rounds = self.replays.rounds_wanted || self.replays.rounds_reading;
+            // Without an RPG record, a rank alone means the one of Dedimania.
+            let dedimania = incomplete || rpg.is_none() && matches!(target, Target::Main(_));
+            if self.is_loading(Remote::Rpg) || dedimania && self.is_loading(Remote::Dedimania) || incomplete && rounds {
+                return true;
+            }
+        }
+        if matches!(target, Target::Rank(Source::Remote(remote), _) if self.is_loading(remote)) {
+            return true;
+        }
         // After a failure, TMX is left alone for longer.
-        let answers = !self.tmx_failed();
-        target.asks_rpg() && matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::Waiting | RemoteState::Loading))
-            || answers && (self.wants_list(target) || self.wanted_replay(login, target).is_some())
+        !self.tmx_failed() && (self.wants_list(target) || self.wanted_replay(login, target).is_some())
     }
 
     /// Why an RPG record has no checkpoints, for the log.
@@ -187,25 +206,24 @@ impl Session {
     /// Called every second. Asks TMX one thing, if there is one to ask.
     pub(super) fn search_replays(&mut self) {
         // Dedimania comes first: it answers for many records at once.
-        let dedimania = self.remote.get(&Remote::Dedimania);
-        if self.replays.busy
-            || self.players.is_empty()
-            || self.now < self.no_replay_before
-            || matches!(dedimania, Some(RemoteState::Waiting | RemoteState::Loading))
+        if self.replays.busy || self.players.is_empty() || self.is_loading(Remote::Dedimania) {
+            return;
+        }
+        // Not between two maps: the answer to an old map must not come last.
+        if self.replays.rounds_wanted
+            && !self.ending
+            && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.checkpoints.is_empty()))
         {
+            self.replays.rounds_wanted = false;
+            self.replays.rounds_reading = true;
+            self.replays.busy = true;
+            return self.act(Action::LoadRounds(self.map.clone()));
+        }
+        if self.now < self.no_replay_before {
             return;
         }
         let wanted = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target));
         let uid = self.map.uid.clone();
-        // Not between two maps: the answer to an old map must not come last.
-        if self.replays.rounds_wanted
-            && self.racing
-            && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.checkpoints.is_empty()))
-        {
-            self.replays.rounds_wanted = false;
-            self.replays.busy = true;
-            return self.act(Action::LoadRounds(self.map.clone()));
-        }
         if self.replays.list.is_none()
             && (wanted.is_some()
                 || self.replays.best_is_old
@@ -260,10 +278,15 @@ impl Session {
             return;
         }
         self.replays.busy = false;
-        let rounds = match result {
-            Ok(records) => records,
-            Err(e) => return tracing::warn!("Rounds records of Dedimania unavailable: {e}"),
-        };
+        self.replays.rounds_reading = false;
+        match result {
+            Ok(records) => self.keep_rounds(uid, records),
+            Err(e) => tracing::warn!("Rounds records of Dedimania unavailable: {e}"),
+        }
+        self.tell_waiting();
+    }
+
+    fn keep_rounds(&mut self, uid: &str, rounds: Vec<Record>) {
         self.save(Write::RoundsRead { uid: uid.into(), at: self.now });
         let rpg = self.board(Remote::Rpg).map_or(&[][..], |b| b.all());
         let count = |all: &[Record]| all.iter().filter(|r| !r.checkpoints.is_empty()).count();
@@ -323,9 +346,21 @@ impl Session {
         self.refresh_all_compare();
         for login in self.logins() {
             let player = &self.players[&login];
-            if player.awaits_replay && !self.may_come(&login, player.target) {
-                self.players.get_mut(&login).unwrap().awaits_replay = false;
+            if player.awaits_times.is_some() && !self.may_come(&login, player.target) {
+                self.players.get_mut(&login).unwrap().awaits_times = None;
                 self.tell_reference(&login);
+            }
+        }
+    }
+
+    /// A service that does not answer keeps nobody waiting. What comes later still counts.
+    pub(super) fn end_waits(&mut self) {
+        for login in self.logins() {
+            let player = self.players.get_mut(&login).unwrap();
+            if player.awaits_times.is_some_and(|until| until <= self.now) {
+                player.awaits_times = None;
+                tracing::info!("{login} waited {WAIT} s for the times of {:?}", player.target);
+                self.refuse(&login, "Checkpoint times are not available yet, try again later!");
             }
         }
     }

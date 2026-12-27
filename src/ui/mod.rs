@@ -172,6 +172,8 @@ pub struct CompareLine {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Comparison {
+    /// The checkpoint times of the reference are being read.
+    Loading,
     /// The checkpoint times of the reference are not known.
     Unavailable,
     /// Not started yet: the final time of the reference.

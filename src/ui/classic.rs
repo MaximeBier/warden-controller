@@ -82,6 +82,7 @@ fn compare(line: &CompareLine) -> String {
     let (message, chrono) = (("TextRaceMessage", 0.3), ("TextRaceChrono", 0.5));
     let mut page = Page::new(Slot::Compare);
     let (gap, (style, scale)) = match line.comparison {
+        Comparison::Loading => ("$s$cccloading...".to_owned(), message),
         Comparison::Unavailable => ("$s$cccno checkpoint times".to_owned(), message),
         // Like PyXaseco, nothing before the first checkpoint.
         Comparison::ToBeat(_) => return page.finish(),
@@ -505,26 +506,20 @@ fn vote(panel: &VotePanel) -> String {
     }
     // The buttons of the vote of XAseco.
     let buttons = [
-        (0.4, true, "$f8fYes - F5", action::VOTE_YES, 1, "2a2d"),
-        (9.8, false, "$333No - F6", action::VOTE_NO, 2, "c22d"),
+        (0.4, true, "$f8fYes - F5", "$080Yes - F5", action::VOTE_YES, 1),
+        (9.8, false, "$333No - F6", "$c00No - F6", action::VOTE_NO, 2),
     ];
-    for (x, yes, text, action, key, chosen) in buttons {
+    for (x, yes, text, chosen, action, key) in buttons {
         let position = format!("{x} -2.75 0.1");
-        let own = panel.own == Some(yes);
-        let text = if own { text.replace("$f8f", "$fff").replace("$333", "$fff") } else { text.to_owned() };
-        if own {
-            // What this player chose, in a frame of its colour.
-            let position = format!("{:.2} -2.6 0.05", x - 0.15);
-            page.add("quad", &[("posn", &position), ("sizen", &"9.3 2.8"), ("bgcolor", &chosen)]);
-        }
-        let look = if own { FRAME } else { ("Bgs1InRace", "BgButtonSmall") };
+        // Only the colour of the text shows what this player chose.
+        let text = if panel.own == Some(yes) { chosen } else { text };
         page.add(
             "quad",
             &[
                 ("posn", &position),
                 ("sizen", &"9 2.5"),
-                ("style", &look.0),
-                ("substyle", &look.1),
+                ("style", &"Bgs1InRace"),
+                ("substyle", &"BgButtonSmall"),
                 ("action", &action),
                 ("actionkey", &key),
             ],

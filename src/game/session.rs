@@ -312,8 +312,8 @@ pub(super) struct Player {
     pub target: Target,
     /// The run `/compare` uses now.
     pub reference: Option<Reference>,
-    /// Told what they compare with once TMX has answered.
-    pub awaits_replay: bool,
+    /// Told what they compare with once its checkpoints are there, at this time at the latest.
+    pub awaits_times: Option<i64>,
     /// Who sent the last private message.
     pub answers_to: Option<String>,
     pub window: Option<OpenWindow>,
@@ -380,6 +380,8 @@ pub struct Session {
     change_asked: Option<i64>,
     going_back: bool,
     pub(super) racing: bool,
+    /// From the end of the map until the next one begins.
+    pub(super) ending: bool,
     /// Calls for a map change, kept until the race is on.
     waiting: Vec<Call>,
     held_at: i64,
@@ -442,6 +444,7 @@ impl Session {
             change_asked: None,
             going_back: false,
             racing: true,
+            ending: false,
             waiting: Vec::new(),
             held_at: i64::MIN / 2,
             release: Vec::new(),
@@ -608,6 +611,7 @@ impl Session {
         self.change_asked = None;
         self.going_back = false;
         self.racing = true;
+        self.ending = false;
         self.waiting.clear();
         if !same_map {
             self.open_map(map);
@@ -666,7 +670,7 @@ impl Session {
             watching: info.watching,
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             reference: None,
-            awaits_replay: false,
+            awaits_times: None,
             answers_to: None,
             window: None,
             windows_before: Vec::new(),
@@ -994,13 +998,14 @@ impl Session {
 
     fn map_began(&mut self, map: MapInfo) {
         self.racing = false;
+        self.ending = false;
         let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
         let previous = std::mem::take(&mut self.map);
         for login in self.logins() {
             let player = self.players.get_mut(&login).unwrap();
             player.forget_run();
             player.reference = None;
-            player.awaits_replay = false;
+            player.awaits_times = None;
         }
         if previous.uid == map.uid {
             // Replayed, by us or by the game server.
@@ -1040,6 +1045,7 @@ impl Session {
 
     fn map_ended(&mut self) {
         self.racing = false;
+        self.ending = true;
         for login in self.logins() {
             self.count_play_time(&login);
             self.close_window(&login);
@@ -1140,7 +1146,6 @@ impl Session {
             player.forget_run();
             // The reference may have changed since the last run.
             player.reference = None;
-            player.awaits_replay = false;
         }
         player.run.checkpoint(index, time);
         let checkpoints = player.run.checkpoints().to_vec();
@@ -1448,6 +1453,7 @@ impl Session {
         self.refresh_vote();
         self.end_questions();
         self.search_replays();
+        self.end_waits();
         self.load_karma();
         for login in self.logins() {
             let player = &self.players[&login];

@@ -221,7 +221,7 @@ async fn a_map_is_added_from_tmx() {
     game.expect("ChatSendServerMessage", "adds track: Nine").await;
     game.expect("SaveMatchSettings", "MatchSettings/warden.txt").await;
     assert!(dir.path().join("Challenges/Warden/123.Challenge.Gbx").is_file());
-    game.chat("boss", "/skip");
+    game.chat("boss", "/next");
     until("new map", || game.state.lock().unwrap().current == 3).await;
     warden.stop().await;
 }

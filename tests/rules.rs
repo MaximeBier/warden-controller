@@ -10,7 +10,7 @@ use warden::{
     },
     services::karma::GlobalKarma,
     store::{Store, Write},
-    ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Slot, Tiles, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Slot, Tiles, View, VotePanel, action},
 };
 
 const START: i64 = 1_800_000_000;
@@ -322,7 +322,7 @@ fn queued_maps_come_first() {
     // The queue survives a restart.
     g.session = Session::new(settings(), g.store.reader().unwrap());
     g.start(&["ann", "bob", "boss"]);
-    let out = g.chat("boss", "/skip");
+    let out = g.chat("boss", "/next");
     assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/3.Challenge.Gbx", "NextChallenge"]);
     assert!(calls(&g.arrive(3)).is_empty());
     assert!(said(&g.chat("ann", "/juke"), "No tracks in the jukebox"));
@@ -449,7 +449,7 @@ fn rights_follow_ranks() {
     }
     assert!(!texts(&g.chat("ann", "/admin help")).iter().any(|r| r.contains("/restart")));
     g.chat("boss", "/admin friend bob");
-    assert_eq!(calls(&g.chat("bob", "/skip")), ["NextChallenge"]);
+    assert_eq!(calls(&g.chat("bob", "/next")), ["NextChallenge"]);
     assert!(said(&g.chat("bob", "/admin replay"), "required admin rights"));
     assert_eq!(calls(&g.chat("ann", "/admin kick bob being rude")), ["Kick bob"]);
     let help = g.chat("ann", "/admin help");
@@ -496,11 +496,11 @@ fn replay_waits_for_the_next_change() {
     let out = g.chat("ann", "/replay");
     assert!(calls(&out).is_empty() && said(&out, "queues challenge for replay"));
     assert!(said(&g.chat("ann", "/replay"), "already getting replayed"));
-    assert_eq!(calls(&g.chat("boss", "/skip")), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
+    assert_eq!(calls(&g.chat("boss", "/next")), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
     g.input(Input::MapBegan(map(1)));
     g.input(Input::Racing(true));
     assert_eq!(
-        calls(&g.chat("boss", "/skip")),
+        calls(&g.chat("boss", "/next")),
         ["ChooseNextChallenge Challenges/3.Challenge.Gbx", "NextChallenge"],
         "only once more"
     );
@@ -842,8 +842,8 @@ fn the_choice_is_kept_and_ztrack_still_works() {
     assert!(said(&g.chat("ann", "/ztrack dedi 1"), "Comparing with Dedi 1"));
     // Never replaced in silence.
     let out = g.chat("ann", "/c rpg 1");
-    assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Unavailable);
-    assert!(said(&out, "Getting RPG 1 checkpoint times from TMX"));
+    assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Loading);
+    assert!(said(&out, "Getting RPG 1 checkpoint times"));
     assert!(said(&g.chat("ann", "/c rpg 7"), "No record RPG 7"));
     // Nothing is sent without a comparison, only the counter stays.
     assert!(g.chat("ann", "/compare off").contains(&Action::Hide { to: "ann".into(), slot: Slot::Compare }));
@@ -905,6 +905,9 @@ fn a_rank_alone_means_rpg_as_soon_as_it_has_checkpoint_times() {
     g.remote(Remote::Dedimania, dedi.clone());
     let without = Record { checkpoints: vec![], ..record("z", &[28_000]) };
     g.remote(Remote::Rpg, vec![without]);
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1"));
+    g.wait(1);
+    g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
     for command in ["/c 1", "/ztrack 1", "/compare 1"] {
         let out = g.chat("ann", command);
         assert!(said(&out, "Comparing with Dedi 1"));
@@ -922,9 +925,9 @@ fn a_rank_alone_means_rpg_as_soon_as_it_has_checkpoint_times() {
 #[test]
 fn a_change_asked_too_early_waits_for_the_race() {
     let mut g = Game::with(&["boss"]);
-    g.chat("boss", "/skip");
+    g.chat("boss", "/next");
     g.input(Input::MapBegan(map(2)));
-    assert!(calls(&g.chat("boss", "/skip")).is_empty());
+    assert!(calls(&g.chat("boss", "/next")).is_empty());
     assert_eq!(calls(&g.input(Input::Racing(true))), ["NextChallenge"]);
     assert!(calls(&g.input(Input::Racing(true))).is_empty(), "only once");
     // Never stuck, even if the game server forgets to tell.
@@ -982,7 +985,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     g.input(loaded(Remote::Rpg, records()));
     assert!(asked_tmx(&g.wait(1)).is_empty(), "Dedimania comes first");
     g.input(loaded(Remote::Dedimania, vec![]));
-    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times"));
     assert_eq!(asked_tmx(&g.wait(1)), [Action::ListReplays { uid: "uid1".into() }]);
     assert!(asked_tmx(&g.wait(1)).is_empty(), "one question at a time");
     let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| on(id, time));
@@ -1062,7 +1065,7 @@ fn compared_with_replay_of(driver: &str, others: &[(&str, u32)], replays: &[u32]
     g.wait(1);
     let list = replays.iter().enumerate().map(|(i, &time)| on(i as i64, time)).collect();
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list)) });
-    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times"));
     assert_eq!(asked_tmx(&g.wait(3)).len(), 1);
     let result = Ok(vec![run(driver, &[9_000, 19_000, 28_000])]);
     let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "hugo".into(), time: 28_000, result });
@@ -1758,4 +1761,82 @@ fn a_failed_read_in_rounds_is_done_again_with_the_map() {
     g.arrive(2);
     g.arrive(1);
     assert!(asks(&mut g));
+}
+
+#[test]
+fn a_record_is_never_said_to_lack_times_before_every_place_was_read() {
+    let started = || {
+        let mut g = Game::new(settings());
+        g.start(&["ann"]);
+        g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])]));
+        g
+    };
+    let rounds = |uid: &str, result| Input::RoundsRecords { uid: uid.into(), result };
+    let mut g = started();
+    // TMX had nothing for it the last time.
+    g.store.write(Write::ReplayTimes {
+        uid: "uid1".into(),
+        login: "x".into(),
+        time: 28_000,
+        checkpoints: vec![],
+        at: g.now,
+    });
+    g.arrive(2);
+    // Still loading on the game server: no reason to wait for the race.
+    g.input(Input::MapBegan(map(1)));
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])]));
+    let recs = g.chat("ann", "/rpgrecs");
+    let click = Input::Answer { login: "ann".into(), answer: button(&recs, "x") };
+    let out = g.input(click);
+    assert!(said(&out, "Getting RPG 1 checkpoint times..."), "Dedimania was not read");
+    assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Loading);
+    // Clicking again does not end the comparison.
+    let recs = g.chat("ann", "/rpgrecs");
+    assert!(said(&g.input(Input::Answer { login: "ann".into(), answer: button(&recs, "x") }), "Getting RPG 1"));
+    assert_eq!(chat(&g.input(loaded(Remote::Dedimania, vec![]))), []);
+    assert!(g.wait(1).contains(&Action::LoadRounds(map(1))));
+    assert!(chat(&g.input(rounds("uid2", Ok(vec![])))).is_empty(), "another map");
+    let out = g.input(rounds("uid1", Ok(vec![remote_record("x", 28_000, &[9_000, 19_000, 28_000])])));
+    assert_eq!(chat(&out), [("ann".into(), "> Comparing with RPG 1: x 28.00".into())]);
+    assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::ToBeat(28_000));
+
+    // Nowhere: said once everything was read, also after a failure.
+    let mut g = Game::new(Settings { tmx_replays: false, ..settings() });
+    g.start(&["ann"]);
+    g.input(Input::Racing(true));
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert!(said(&g.chat("ann", "/c rpg 1"), "Getting RPG 1"));
+    g.wait(1);
+    let out = g.input(rounds("uid1", Err("down".into())));
+    assert!(said(&out, "No checkpoint times for RPG 1"));
+    assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Unavailable);
+
+    // No answer at all.
+    let mut g = started();
+    assert!(said(&g.chat("ann", "/c dedi 1"), "Getting Dedimania records"));
+    assert!(said(&g.chat("ann", "/c rpg 2"), "Getting RPG 2"));
+    assert!(chat(&g.wait(29)).is_empty());
+    assert!(said(&g.wait(1), "not available yet"));
+    assert!(chat(&g.wait(60)).is_empty(), "only once");
+    // Nobody waits for the map before.
+    g.chat("ann", "/c rpg 2");
+    g.arrive(2);
+    assert!(!said(&g.wait(40), "not available yet"));
+}
+
+#[test]
+fn everybody_starts_a_vote_with_skip_and_ranks_go_on_with_next() {
+    let mut g = Game::with(&["ann", "bob", "boss", "cat"]);
+    g.input(Input::Changed { login: "cat".into(), nickname: "cat".into(), spectator: true, watching: None });
+    let out = g.chat("boss", "/skip");
+    assert!(calls(&out).is_empty());
+    for (login, own, may_vote) in [("boss", Some(true), true), ("ann", None, true), ("cat", None, false)] {
+        let panel = VotePanel { yes: 1, needed: 2, left: 60, own, may_vote };
+        let shown =
+            |a: &Action| matches!(a, Action::Show { to, view: View::Vote(v), .. } if to == login && *v == panel);
+        assert!(out.iter().any(shown), "{login} sees 1/2");
+    }
+    assert!(said(&g.chat("ann", "/next"), "required admin rights"));
+    assert_eq!(calls(&g.chat("boss", "/next")), ["NextChallenge"]);
 }

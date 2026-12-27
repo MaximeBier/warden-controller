@@ -71,6 +71,7 @@ fn compare(line: &CompareLine) -> String {
     let right = |scale, colour| Label { align: "right", scale, colour, ..Label::default() };
     let side = |ms: i64| if ms > 0 { "f76f" } else { "6bff" };
     match line.comparison {
+        Comparison::Loading => put(0.8, 9.0, "loading...", left()),
         Comparison::Unavailable => put(0.8, 9.0, "no checkpoint times", left()),
         Comparison::ToBeat(time) => {
             put(0.8, 3.5, "To beat", left());

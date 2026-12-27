@@ -6,6 +6,7 @@
 use super::{
     MapInfo, Remote,
     records::{Leaderboard, Record},
+    replays::WAIT,
     run::is_complete,
     session::{Player, RemoteState, Session},
     text::{
@@ -283,6 +284,7 @@ impl Session {
         let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total, raised };
         let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
             let comparison = match run.len().checked_sub(1) {
+                _ if r.checkpoints.is_empty() && self.may_come(&driver.login, driver.target) => Comparison::Loading,
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
@@ -330,8 +332,7 @@ impl Session {
                 return self.refuse(login, format!("No record {name} {rank} on this track!"));
             }
         }
-        let remotes = self.remote.values();
-        let loaded = remotes.clone().all(|r| !matches!(r, RemoteState::Waiting | RemoteState::Loading));
+        let loaded = !self.is_loading(Remote::Rpg) && !self.is_loading(Remote::Dedimania);
         if let Target::Main(rank) = target
             && loaded
             && self.reference(login, target).is_none()
@@ -343,7 +344,7 @@ impl Session {
         let player = self.players.get_mut(login).unwrap();
         player.target = target;
         player.reference = reference.clone();
-        player.awaits_replay = false;
+        player.awaits_times = None;
         let in_window = player.window.as_ref().is_some_and(|w| w.title.starts_with(WINDOW));
         self.show_compare(login);
         self.show_records_panel(login);
@@ -355,12 +356,15 @@ impl Session {
             return self.tell(login, "Comparison off.");
         }
         let searching = self.may_come(login, target);
-        self.players.get_mut(login).unwrap().awaits_replay = searching;
+        self.players.get_mut(login).unwrap().awaits_times = searching.then_some(self.now + WAIT);
         match reference {
             None if searching && target.tmx_rank().is_some() => self.tell(login, "Getting TMX records..."),
-            None if searching && target.asks_rpg() => self.tell(login, "Getting RPG records..."),
+            None if searching && target.asks_rpg() && self.is_loading(Remote::Rpg) => {
+                self.tell(login, "Getting RPG records...");
+            }
+            None if searching => self.tell(login, "Getting Dedimania records..."),
             Some(r) if r.checkpoints.is_empty() && searching => {
-                self.tell(login, format!("Getting {HIGHLIGHT}{}$z$s{MESSAGE} checkpoint times from TMX...", r.label));
+                self.tell(login, format!("Getting {HIGHLIGHT}{}$z$s{MESSAGE} checkpoint times...", r.label));
             }
             _ => self.tell_reference(login),
         }
@@ -374,6 +378,8 @@ impl Session {
         let Some((source, rank)) = found else { return self.refuse(login, "This record is gone!") };
         let own = who == login;
         let on = self.compares_with(login, source, who) || own && self.players[login].target == Target::Own;
+        // Whoever clicks again while the times are on their way still wants them.
+        let on = on && self.players[login].awaits_times.is_none();
         let target = match (on, own) {
             (true, _) => Target::Off,
             (_, true) => Target::Own,
