@@ -36,11 +36,11 @@ pub(super) struct Cell {
     text: String,
     command: Option<String>,
     url: Option<String>,
-    icon: Option<&'static str>,
+    icon: Option<ui::Icon>,
 }
 
 impl Cell {
-    pub fn icon(mut self, icon: &'static str) -> Self {
+    pub fn icon(mut self, icon: ui::Icon) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -85,7 +85,7 @@ pub(super) struct Question {
 #[derive(Clone)]
 pub(super) struct OpenWindow {
     pub title: String,
-    icon: (&'static str, &'static str),
+    icon: ui::Icon,
     width: f32,
     columns: Vec<f32>,
     heading: Vec<String>,
@@ -104,7 +104,7 @@ pub(super) struct OpenWindow {
 }
 
 impl OpenWindow {
-    pub fn new(title: impl Into<String>, icon: (&'static str, &'static str), columns: &[f32], rows: Vec<Row>) -> Self {
+    pub fn new(title: impl Into<String>, icon: ui::Icon, columns: &[f32], rows: Vec<Row>) -> Self {
         Self {
             title: title.into(),
             icon,

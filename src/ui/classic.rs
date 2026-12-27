@@ -502,7 +502,7 @@ fn admin(buttons: &[AdminButton]) -> String {
     page.add("quad", &[("sizen", &width), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
     for (i, button) in buttons.iter().enumerate() {
         // Some icons have wide borders.
-        let (x, y, size) = match button.icon {
+        let (x, y, size) = match button.icon.1 {
             "ArrowGreen" | "ArrowRed" => (0.0, 0.3, "2.1 2.7"),
             "Buddy" => (0.1, 0.0, "1.8 2.1"),
             _ => (0.0, -0.2, "1.7 1.7"),
@@ -512,8 +512,8 @@ fn admin(buttons: &[AdminButton]) -> String {
             &[
                 ("posn", &format!("{:.1} {y} 0.1", 1.0 + x + 3.0 * i as f32)),
                 ("sizen", &size),
-                ("style", &"Icons64x64_1"),
-                ("substyle", &button.icon),
+                ("style", &button.icon.0),
+                ("substyle", &button.icon.1),
                 ("action", &button.action),
             ],
         );
@@ -704,8 +704,8 @@ fn window(w: &Window) -> String {
                         ("pos", &format!("-{:.3} -{:.3} -0.2", x + cell_width / 2.0, y - 0.011)),
                         ("size", &"0.04 0.04"),
                         ("halign", &"center"),
-                        ("style", &"Icons64x64_1"),
-                        ("substyle", &icon),
+                        ("style", &icon.0),
+                        ("substyle", &icon.1),
                     ],
                 );
             }
@@ -803,7 +803,7 @@ mod tests {
         let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
         for page in [0, 1, 2] {
             let views = [
-                View::Admin(vec![AdminButton { icon: "Refresh", action: 50 }]),
+                View::Admin(vec![AdminButton { icon: ("Icons64x64_1", "Refresh"), action: 50 }]),
                 View::Menu,
                 View::Karma(KarmaPanel { karma: Some(76), votes: 5, global: None, own: Some(2), locked: false }),
                 View::Karma(KarmaPanel {

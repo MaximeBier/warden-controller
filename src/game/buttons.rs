@@ -11,34 +11,147 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{AdminButton, Slot, View, action},
+    ui::{AdminButton, Icon, Slot, View, action},
 };
 
 const TITLE: &str = "Admin buttons";
 const SETTING: &str = "admin buttons";
 const WINDOW_ICON: (&str, &str) = ("Icons128x128_1", "Options");
-pub(super) const ICONS: [&str; 21] = [
-    "ClipRewind",
-    "Refresh",
-    "ClipPlay",
-    "ArrowGreen",
-    "ArrowRed",
-    "Buddy",
-    "ClipPause",
-    "ArrowPrev",
-    "ArrowNext",
-    "ArrowFastPrev",
-    "ArrowFastNext",
-    "ArrowUp",
-    "ArrowDown",
-    "Add",
-    "Close",
-    "TrackInfo",
-    "Camera",
-    "ToolUp",
-    "ToolLeague1",
-    "StateFavourite",
-    "StarGold",
+/// Icons of the game to choose from, by style. A button is saved with the place
+/// of its icon, so new ones only go at the end.
+const ICONS: [(&str, &[&str]); 5] = [
+    (
+        "Icons64x64_1",
+        &[
+            "ClipRewind",
+            "Refresh",
+            "ClipPlay",
+            "ArrowGreen",
+            "ArrowRed",
+            "Buddy",
+            "ClipPause",
+            "ArrowPrev",
+            "ArrowNext",
+            "ArrowFastPrev",
+            "ArrowFastNext",
+            "ArrowUp",
+            "ArrowDown",
+            "Add",
+            "Close",
+            "TrackInfo",
+            "Camera",
+            "ToolUp",
+            "ToolLeague1",
+            "StateFavourite",
+            "StarGold",
+            "ArrowFirst",
+            "ArrowLast",
+            "ArrowBlue",
+            "Check",
+            "Finish",
+            "First",
+            "Second",
+            "Third",
+            "IconPlayers",
+            "IconServers",
+            "IconPlayersLadder",
+            "IconLeaguesLadder",
+            "Inbox",
+            "Outbox",
+            "NewMessage",
+            "LvlGreen",
+            "LvlYellow",
+            "LvlRed",
+            "MediaPlay",
+            "MediaStop",
+            "NotBuddy",
+            "OfficialRace",
+            "Opponents",
+            "QuitRace",
+            "RestartRace",
+            "StatePrivate",
+            "StateSuggested",
+            "TV",
+            "ToolRoot",
+            "ToolTree",
+            "Browser",
+            "Maximize",
+            "CameraLocal",
+            "RedHigh",
+            "YellowHigh",
+            "Green",
+        ],
+    ),
+    (
+        "Icons128x128_1",
+        &[
+            "Advanced",
+            "Back",
+            "Beginner",
+            "Browse",
+            "Buddies",
+            "Challenge",
+            "ChallengeAuthor",
+            "Coppers",
+            "Create",
+            "Credits",
+            "Custom",
+            "CustomStars",
+            "Download",
+            "Easy",
+            "Editor",
+            "Extreme",
+            "Forever",
+            "GhostEditor",
+            "Hard",
+            "Hotseat",
+            "Inputs",
+            "Invite",
+            "LadderPoints",
+            "Lan",
+            "Launch",
+            "Load",
+            "LoadTrack",
+            "Manialink",
+            "ManiaZones",
+            "MedalCount",
+            "MediaTracker",
+            "Medium",
+            "Multiplayer",
+            "Nations",
+            "NewTrack",
+            "Options",
+            "Padlock",
+            "Paint",
+            "Platform",
+            "Profile",
+            "ProfileAdvanced",
+            "ProfileVehicle",
+            "Puzzle",
+            "Quit",
+            "Race",
+            "Rankings",
+            "Replay",
+            "Save",
+            "ServersAll",
+            "ServersFavorites",
+            "ServersSuggested",
+            "Share",
+            "SkillPoints",
+            "Solo",
+            "Statistics",
+            "Stunts",
+            "United",
+            "Upload",
+            "Vehicles",
+        ],
+    ),
+    (
+        "Icons128x32_1",
+        &["RT_Cup", "RT_Laps", "RT_Rounds", "RT_Stunts", "RT_Team", "RT_TimeAttack", "Music", "Settings", "Sound"],
+    ),
+    ("MedalsBig", &["MedalBronze", "MedalSilver", "MedalGold", "MedalNadeo"]),
+    ("BgRaceScore2", &["Fame", "LadderRank", "Podium", "ScoreLink", "ScoreReplay", "Warmup"]),
 ];
 const DEFAULT: [(usize, &str); 6] = [
     (0, "admin previous"),
@@ -60,6 +173,14 @@ pub(super) struct BarButton {
     command: String,
 }
 
+fn icons() -> impl Iterator<Item = Icon> {
+    ICONS.iter().flat_map(|(style, names)| names.iter().map(move |name| (*style, *name)))
+}
+
+fn icon(place: usize) -> Icon {
+    icons().nth(place).unwrap_or((ICONS[0].0, ICONS[0].1[0]))
+}
+
 /// One line per button. What cannot be read is left out.
 fn read(text: &str) -> Vec<BarButton> {
     let line = |line: &str| {
@@ -67,7 +188,7 @@ fn read(text: &str) -> Vec<BarButton> {
         let mut number = || words.next()?.parse::<usize>().ok();
         let (id, icon, rank) = (number()? as i64, number()?, number()?);
         let button = BarButton { id, icon, rank: *RANKS.get(rank)?, command: words.next()?.to_owned() };
-        (icon < ICONS.len() && id < action::ADMIN_MAX as i64).then_some(button)
+        (icon < icons().count() && id < action::ADMIN_MAX as i64).then_some(button)
     };
     text.lines().filter_map(line).collect()
 }
@@ -102,7 +223,7 @@ impl Session {
             .bar
             .iter()
             .filter(allowed)
-            .map(|b| AdminButton { icon: ICONS[b.icon], action: action::ADMIN_BUTTONS + b.id })
+            .map(|b| AdminButton { icon: icon(b.icon), action: action::ADMIN_BUTTONS + b.id })
             .collect();
         if buttons.is_empty() {
             self.hide(login, Slot::Admin);
@@ -132,7 +253,7 @@ impl Session {
                     return self.pick_command(login, "add");
                 }
                 let Some(command) = self.command_for_button(login, rest) else { return };
-                let icon = (0..ICONS.len()).find(|i| self.bar.iter().all(|b| b.icon != *i)).unwrap_or(0);
+                let icon = (0..icons().count()).find(|i| self.bar.iter().all(|b| b.icon != *i)).unwrap_or(0);
                 self.bar.push(BarButton { id, icon, rank: Rank::Moderator, command });
             }
             ("reset", _) => self.bar = default(),
@@ -145,7 +266,7 @@ impl Session {
                 let title = format!("{TITLE}: Command");
                 return self.help_write(login, title, "Command", "add 685681", format!("admin buttons {rest}"));
             }
-            ("icon", Some(i)) => match ICONS.iter().position(|icon| *icon == value) {
+            ("icon", Some(i)) => match icons().position(|(_, name)| name == value) {
                 Some(icon) => self.bar[i].icon = icon,
                 None => return self.pick_icon(login, id),
             },
@@ -182,7 +303,7 @@ impl Session {
         let row = |b: &BarButton| -> Row {
             let change = |what: &str| format!("admin buttons {what} {}", b.id);
             vec![
-                button("", change("icon")).icon(ICONS[b.icon]),
+                button("", change("icon")).icon(icon(b.icon)),
                 button(format!("{HIGHLIGHT}/{}", menu::typed(&b.command)), change("command")),
                 button(format!("{}+", b.rank.title()), change("rank")),
                 button("Up", change("up")),
@@ -218,9 +339,10 @@ impl Session {
     }
 
     fn pick_icon(&mut self, login: &str, id: &str) {
-        const COLUMNS: usize = 7;
-        let one = |&icon: &&'static str| button("", format!("admin buttons icon {id} {icon}")).icon(icon);
-        let rows = ICONS.chunks(COLUMNS).map(|line| line.iter().map(one).collect()).collect();
+        const COLUMNS: usize = 10;
+        let one = |icon: &Icon| button("", format!("admin buttons icon {id} {}", icon.1)).icon(*icon);
+        let all: Vec<Icon> = icons().collect();
+        let rows = all.chunks(COLUMNS).map(|line| line.iter().map(one).collect()).collect();
         let window = OpenWindow::new("Icon of the button", WINDOW_ICON, &[1.0; COLUMNS], rows);
         self.open(login, window.passing());
     }
@@ -231,12 +353,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_icon_has_a_name_of_its_own() {
+        let names: std::collections::HashSet<_> = icons().map(|(_, name)| name).collect();
+        assert_eq!(names.len(), icons().count());
+        assert_eq!(icon(20).1, "StarGold", "those already chosen stay");
+    }
+
+    #[test]
     fn buttons_are_read_back() {
         let mut buttons = default();
         buttons[1].rank = Rank::MasterAdmin;
         buttons[2].command = "admin ban bob 3 too rude".into();
         assert_eq!(read(&write(&buttons)), buttons);
         assert!(read("").is_empty());
-        assert!(read("1 99 0 players\nnonsense\n1 2 9 players").is_empty());
+        assert!(read("1 999 0 players\nnonsense\n1 2 9 players").is_empty());
     }
 }

@@ -1527,7 +1527,7 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     let out = clicks(&mut g, "boss", list, &["Remove", "Add", "/kick"]);
     assert_eq!(window(&out).title, "Admin buttons");
     let shown = bar(&out, "boss").unwrap();
-    assert_eq!((shown.len(), shown[5]), (6, ("ClipRewind", action::ADMIN_BUTTONS)));
+    assert_eq!((shown.len(), shown[5]), (6, (("Icons64x64_1", "ClipRewind"), action::ADMIN_BUTTONS)));
     // It asks whom to kick.
     let ask = g.input(Input::Answer { login: "boss".into(), answer: action::ADMIN_BUTTONS });
     let sure = clicks(&mut g, "boss", ask, &["ann", "No reason"]);
@@ -1543,7 +1543,7 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     let out = g.chat("boss", "/buttons rank 0").into_iter().chain(out).collect::<Vec<_>>();
     assert_eq!(bar(&out, "ann"), None, "master admins only");
     let out = g.chat("boss", "/buttons rank 0");
-    assert_eq!(bar(&out, "ann").unwrap(), [("ClipRewind", action::ADMIN_BUTTONS)]);
+    assert_eq!(bar(&out, "ann").unwrap(), [(("Icons64x64_1", "ClipRewind"), action::ADMIN_BUTTONS)]);
     let restarted = g.start(&["ann"]);
     assert_eq!(bar(&restarted, "ann").unwrap().len(), 1, "kept");
 }

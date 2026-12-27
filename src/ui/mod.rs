@@ -86,6 +86,9 @@ impl Slot {
     }
 }
 
+/// Style and name of an icon of the game.
+pub type Icon = (&'static str, &'static str);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum View {
     Window(Window),
@@ -140,7 +143,7 @@ impl View {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AdminButton {
-    pub icon: &'static str,
+    pub icon: Icon,
     pub action: i64,
 }
 
@@ -251,7 +254,7 @@ pub struct Window {
     pub width: f32,
     /// Rows of the first page, so that the window keeps its size.
     pub lines: usize,
-    pub icon: (&'static str, &'static str),
+    pub icon: Icon,
     /// An arrow to the window before takes the place of the icon.
     pub back: bool,
     /// Relative widths of the columns.
@@ -320,7 +323,7 @@ pub struct Cell {
     /// Opens a web page instead.
     pub url: Option<String>,
     /// Drawn in the middle.
-    pub icon: Option<&'static str>,
+    pub icon: Option<Icon>,
 }
 
 pub trait Theme: Sync {
