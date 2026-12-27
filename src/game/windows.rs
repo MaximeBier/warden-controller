@@ -533,15 +533,22 @@ impl Session {
         if let Some(track) = self.replays.track {
             // The game only opens addresses in http.
             buttons.push(link("TMX page", format!("http://tmnf.exchange/trackshow/{}", track.id)));
+            // Maps have the same number there.
+            if !matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::UnknownMap)) {
+                buttons.push(link("tmrpg.com page", format!("http://tmrpg.com/maps?map={}", track.id)));
+            }
         }
         if self.can(login, Right::ManageMaps) {
             buttons.push(button("Remove this track", "admin remove"));
         }
-        if !buttons.is_empty() {
-            buttons.resize(2, cell(""));
-            rows.push(buttons);
+        while !buttons.is_empty() {
+            let mut row: Row = buttons.drain(..buttons.len().min(2)).collect();
+            row.resize(2, cell(""));
+            rows.push(row);
         }
-        let window = OpenWindow::new("Current Track", ("Icons128x128_1", "Challenge"), &[0.4, 0.6], rows);
+        let lines = rows.len();
+        let window =
+            OpenWindow::new("Current Track", ("Icons128x128_1", "Challenge"), &[0.4, 0.6], rows).rows_per_page(lines);
         self.open(login, window);
     }
 }

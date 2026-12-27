@@ -1365,8 +1365,8 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     ] {
         assert!(rows.contains(&row.to_owned()), "{row} in {rows:?}");
     }
-    let page = window(&out).rows.last().unwrap()[0].clone();
-    assert_eq!(page.url.as_deref(), Some("http://tmnf.exchange/trackshow/5"));
+    let pages: Vec<_> = window(&out).rows.last().unwrap().iter().map(|c| c.url.as_deref()).collect();
+    assert_eq!(pages, [Some("http://tmnf.exchange/trackshow/5"), Some("http://tmrpg.com/maps?map=5")]);
     assert!(!rows.iter().any(|r| r.contains("Remove")));
     // Kept for the next time, except the time since then.
     g.input(Input::MapEnded);
@@ -1377,6 +1377,18 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     assert!(rows.contains(&"Last played|3 days ago".into()), "{rows:?}");
     assert!(rows.contains(&"You spectated|2h 00min".into()), "{rows:?}");
     assert!(rows.contains(&"TMX awards|12".into()));
+}
+
+#[test]
+fn a_map_unknown_to_tmrpg_has_no_link_to_it() {
+    let mut g = Game::with(&["boss"]);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    // Three buttons take two rows.
+    let rows = texts(&g.chat("boss", "/map"));
+    assert_eq!(rows[rows.len() - 2..], ["TMX page|tmrpg.com page", "Remove this track|"]);
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(None) });
+    let rows = texts(&g.chat("boss", "/map"));
+    assert_eq!(rows.last().unwrap(), "TMX page|Remove this track");
 }
 
 #[test]
