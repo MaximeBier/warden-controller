@@ -1,10 +1,12 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
-use super::{RecordsPanel, Slot, Theme, View, VotePanel, Window, action, manialink::Page};
+use super::{RecordsPanel, Slot, Theme, View, VotePanel, Window, action, compare, counter, manialink::Page};
 use crate::game::text;
 use std::fmt::Display;
 
 pub struct Classic;
+
+const PANEL: super::Look = ("BgsPlayerCard", "BgRacePlayerName");
 
 impl Theme for Classic {
     fn name(&self) -> &'static str {
@@ -14,6 +16,8 @@ impl Theme for Classic {
     fn draw(&self, view: &View) -> String {
         match view {
             View::Window(w) => window(w),
+            View::Counter(c) => counter(*c, PANEL),
+            View::Compare(line) => compare(line, PANEL),
             View::Admin => admin(),
             View::Records(r) => records(r),
             View::Vote(v) => vote(v),
@@ -136,7 +140,9 @@ const WIDTH: f32 = 1.0;
 /// Windows use the old relative units of the game, like XAseco, where x grows
 /// to the left.
 fn window(w: &Window) -> String {
-    let body = w.rows.len() as f32 * LINE;
+    let tabs = usize::from(!w.tabs.is_empty());
+    let above = tabs + usize::from(!w.heading.is_empty());
+    let body = (w.rows.len() + above) as f32 * LINE;
     let half = WIDTH / 2.0;
     let mut page = Page::new(Slot::Window);
     let text_style = "TextTitle3";
@@ -205,8 +211,45 @@ fn window(w: &Window) -> String {
     );
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
+    let tab = WIDTH / w.tabs.len().max(1) as f32;
+    for (i, choice) in w.tabs.iter().enumerate() {
+        let (x, y) = (i as f32 * tab, HEADER + LINE);
+        page.add(
+            "quad",
+            &[
+                ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
+                ("size", &format!("{:.3} {:.3}", tab - 0.03, LINE + 0.005)),
+                ("style", &"Bgs1InRace"),
+                ("substyle", &(if choice.selected { "NavButtonBlink" } else { "NavButton" })),
+                ("action", &choice.action),
+            ],
+        )
+        .add(
+            "label",
+            &[
+                ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
+                ("size", &format!("{:.3} {:.3}", tab - 0.05, LINE + 0.02)),
+                ("style", &text_style),
+                ("text", &choice.text),
+            ],
+        );
+    }
+    let mut x = 0.0;
+    for (name, column) in w.heading.iter().zip(&w.columns) {
+        let width = column / total * WIDTH;
+        page.add(
+            "label",
+            &[
+                ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, HEADER + (tabs + 1) as f32 * LINE - 0.008)),
+                ("size", &format!("{:.3} {:.3}", width - 0.01, LINE + 0.02)),
+                ("style", &text_style),
+                ("text", &format!("$fc0{name}")),
+            ],
+        );
+        x += width;
+    }
     for (n, row) in w.rows.iter().enumerate() {
-        let y = HEADER + (n + 1) as f32 * LINE;
+        let y = HEADER + (above + n + 1) as f32 * LINE;
         let mut x = 0.0;
         for (i, cell) in row.iter().enumerate() {
             let width = if row.len() == 1 { WIDTH } else { w.columns.get(i).map_or(0.1, |c| c / total * WIDTH) };
@@ -227,7 +270,10 @@ fn window(w: &Window) -> String {
                 "label",
                 &[
                     ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
-                    ("size", &format!("{:.3} {:.3}", width - 0.05, LINE + 0.02)),
+                    (
+                        "size",
+                        &format!("{:.3} {:.3}", width - if w.heading.is_empty() { 0.05 } else { 0.01 }, LINE + 0.02),
+                    ),
                     ("halign", &"left"),
                     ("style", &text_style),
                     ("text", &cell.text),
@@ -266,7 +312,7 @@ fn window(w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Cell, Screens};
+    use super::super::{Cell, CompareLine, Comparison, Counter, Gap, RecordList, RecordRow, Screens, themes};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -288,16 +334,34 @@ mod tests {
     #[test]
     fn every_view_is_well_formed() {
         let cell = |text: &str, action| Cell { text: text.into(), action };
+        let list = |title: &str| RecordList {
+            title: title.into(),
+            action: 8,
+            rows: [1, 5].map(|rank| RecordRow { rank, time: 1, name: "<&>".into(), own: rank == 5 }).into(),
+        };
+        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison });
         for page in [0, 1, 2] {
             let views = [
                 View::Admin,
                 View::Keys,
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
+                View::Records(RecordsPanel {
+                    main: Some(list("RPG & co")),
+                    locals: list("Local"),
+                    ..Default::default()
+                }),
+                View::Counter(Counter { passed: 0, total: None }),
+                View::Counter(Counter { passed: 2, total: Some(9) }),
+                run(Comparison::Unavailable),
+                run(Comparison::ToBeat(1)),
+                run(Comparison::Gap(Gap { total: 61_000, section: -10 })),
                 View::Vote(VotePanel { yes: 1, needed: 2 }),
                 View::Window(Window {
                     title: "A & \"B\" <c>".into(),
                     icon: ("BgRaceScore2", "Podium"),
                     columns: vec![0.2, 0.8],
+                    heading: vec!["CP".into(), "Me & you".into()],
+                    tabs: vec![super::super::Tab { text: "<Off>".into(), action: 10_002, selected: page == 1 }],
                     rows: vec![
                         vec![cell("$f00<&\">", None), cell("x", Some(10_001))],
                         vec![cell("whole", None)],
@@ -307,7 +371,9 @@ mod tests {
                     pages: 3,
                 }),
             ];
-            views.iter().for_each(|v| check(&Classic.draw(v)));
+            for theme in themes() {
+                views.iter().for_each(|v| check(&theme.draw(v)));
+            }
         }
     }
 

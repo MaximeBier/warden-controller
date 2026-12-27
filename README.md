@@ -9,9 +9,10 @@ Status: first version under development. It is tested against a stand-in for the
 - Records with all their checkpoints, a local top 100, and the records of tmrpg.com and Dedimania. One chat message covers all rankings.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for tmrpg.com or Dedimania stay on disk until they are delivered.
 - No time limit. The map changes only by a vote, or when somebody with the right to do so asks for it.
+- `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. By default, the record just ahead of the player's own.
 - A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
 - Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
-- Players see the panels and windows they know from XAseco. Looks are separate from the rules, so others can be added; each player picks one in `/warden`.
+- Players see the panels and windows they know from XAseco. Each player can choose another look in `/warden`, such as `compact`, with one panel for all records.
 - Several game servers in one process, with the same players and records.
 - Import of an existing XAseco or PyXaseco database.
 

@@ -9,12 +9,22 @@ pub mod color {
     pub const RANK: &str = "$ff3";
     pub const ERROR: &str = "$f00$i";
     pub const ADMIN: &str = "$ff0";
+    /// Gaps of a run: faster, slower.
+    pub const AHEAD: &str = "$6bf";
+    pub const BEHIND: &str = "$f76";
 }
 
 /// `12:34.56`, or `1:02:03.45` from one hour. Hundredths are cut, not rounded.
 pub fn time(ms: u32) -> String {
     let (h, m, s, c) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms / 10 % 100);
     if h > 0 { format!("{h}:{m:02}:{s:02}.{c:02}") } else { format!("{m}:{s:02}.{c:02}") }
+}
+
+/// `+1.23`, `-1:02.30`. Negative is faster.
+pub fn gap(ms: i64) -> String {
+    let (sign, ms) = (["-", "", "+"][(ms.signum() + 1) as usize], ms.unsigned_abs());
+    let (m, s, c) = (ms / 60_000, ms / 1000 % 60, ms / 10 % 100);
+    if m > 0 { format!("{sign}{m}:{s:02}.{c:02}") } else { format!("{sign}{s}.{c:02}") }
 }
 
 /// `3h 05min` or `12min`, for play time.
@@ -102,6 +112,7 @@ mod tests {
         assert_eq!(time(59_999), "0:59.99");
         assert_eq!(time(754_560), "12:34.56");
         assert_eq!(time(5_400_010), "1:30:00.01");
+        assert_eq!([gap(-1_230), gap(62_300), gap(50), gap(0)], ["-1.23", "+1:02.30", "+0.05", "0.00"]);
         assert_eq!(duration(3 * 3600 + 5 * 60 + 59), "3h 05min");
     }
 

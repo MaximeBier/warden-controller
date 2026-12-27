@@ -6,7 +6,7 @@ use warden::{
         rank::Rank, records::Record,
     },
     store::{Store, Write},
-    ui::{Slot, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action},
 };
 
 const START: i64 = 1_800_000_000;
@@ -37,6 +37,8 @@ fn person(login: &str) -> PlayerInfo {
         zone: "World|France".into(),
         ladder: 42,
         spectator: false,
+        id: login.bytes().map(i64::from).sum(),
+        watching: None,
     }
 }
 
@@ -330,7 +332,7 @@ fn skipping_takes_more_than_half_of_the_drivers() {
 #[test]
 fn spectators_do_not_block_a_vote() {
     let mut g = Game::with(&["ann", "bob"]);
-    g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true });
+    g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: None });
     assert!(said(&g.chat("bob", "/skip"), "Only players who are driving"));
     assert_eq!(calls(&g.chat("ann", "/skip")), ["NextChallenge"]);
 }
@@ -431,7 +433,7 @@ fn unknown_maps_need_a_confirmation() {
 fn play_time_is_counted_per_map_and_mode() {
     let mut g = Game::with(&["ann"]);
     g.now += 100;
-    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true });
+    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: None });
     g.now += 50;
     let out = g.input(Input::Left { login: "ann".into() });
     let time = out.iter().find_map(|a| match a {
@@ -449,4 +451,131 @@ fn panels_can_be_hidden_for_good() {
     g.input(Input::Left { login: "ann".into() });
     let out = g.input(Input::Joined(person("ann")));
     assert!(!out.iter().any(|a| matches!(a, Action::Show { view: View::Records(_), .. })));
+}
+
+/// The last comparison sent to a player.
+fn compared(actions: &[Action], login: &str) -> Option<CompareLine> {
+    actions.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Compare(line), .. } if to == login => Some(line.clone()),
+        _ => None,
+    })
+}
+
+fn counter(actions: &[Action], login: &str) -> Option<Counter> {
+    actions.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Counter(c), .. } if to == login => Some(*c),
+        _ => None,
+    })
+}
+
+fn record(login: &str, times: &[u32]) -> Record {
+    let time = *times.last().unwrap();
+    Record { login: login.into(), nickname: login.into(), time, set_at: 0, checkpoints: times.to_vec() }
+}
+
+impl Game {
+    fn remote(&mut self, remote: Remote, records: Vec<Record>) -> Vec<Action> {
+        let result = Ok(RemoteRecords { records, stars: None });
+        self.input(Input::RemoteRecords { remote, uid: "uid1".into(), result })
+    }
+
+    fn pass(&mut self, login: &str, index: usize, time: u32) -> Vec<Action> {
+        self.input(Input::Checkpoint { login: login.into(), time, index })
+    }
+}
+
+#[test]
+fn a_run_is_compared_with_the_record_just_ahead() {
+    let mut g = Game::with(&["ann"]);
+    g.remote(
+        Remote::Dedimania,
+        vec![
+            record("x", &[9_000, 19_000, 29_000]),
+            record("y", &[10_000, 20_000, 30_000]),
+            record("ann", &[11_000, 21_000, 31_000]),
+        ],
+    );
+    // tmrpg.com does not give checkpoint times: Dedimania has them.
+    let mut far = record("z", &[28_000]);
+    far.checkpoints.clear();
+    let out = g.remote(Remote::Rpg, vec![far]);
+    let line = compared(&out, "ann").unwrap();
+    assert_eq!(&*line.reference, "Dedi 2");
+    assert_eq!(line.comparison, Comparison::ToBeat(30_000));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2) }));
+
+    let line = compared(&g.pass("ann", 0, 9_500), "ann").unwrap();
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: -500, section: -500 }));
+    let line = compared(&g.pass("ann", 1, 20_100), "ann").unwrap();
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 600 }));
+    // The new record changes the ranks, not the line of the run that just ended.
+    g.pass("ann", 2, 29_900);
+    let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
+    let line = compared(&out, "ann").unwrap();
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2) }));
+    assert_eq!(&*line.reference, "Dedi 2");
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
+    // Back at the start, the next record is another one.
+    let line = compared(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").unwrap();
+    assert_eq!((&*line.reference, line.comparison), ("Dedi 1", Comparison::ToBeat(29_000)));
+}
+
+#[test]
+fn the_choice_is_kept_and_ztrack_still_works() {
+    let mut g = Game::with(&["ann"]);
+    g.remote(Remote::Rpg, vec![Record { checkpoints: vec![], ..record("z", &[28_000]) }]);
+    g.remote(Remote::Dedimania, vec![record("x", &[9_000, 19_000, 29_000])]);
+    assert!(said(&g.chat("ann", "/ztrack dedi 1"), "Comparing with Dedi 1"));
+    // Never replaced in silence.
+    let out = g.chat("ann", "/c rpg 1");
+    assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Unavailable);
+    assert!(said(&out, "not known"));
+    assert!(said(&g.chat("ann", "/c rpg 7"), "only 1"));
+    // Nothing is sent without a comparison, only the counter stays.
+    assert!(g.chat("ann", "/compare off").contains(&Action::Hide { to: "ann".into(), slot: Slot::Compare }));
+    g.input(Input::Left { login: "ann".into() });
+    let out = g.input(Input::Joined(person("ann")));
+    assert_eq!(compared(&out, "ann"), None);
+    assert!(counter(&out, "ann").is_some());
+}
+
+#[test]
+fn spectators_see_the_run_they_watch() {
+    let mut g = Game::with(&["ann", "bob"]);
+    let ann = person("ann").id;
+    g.remote(Remote::Dedimania, vec![record("x", &[9_000, 19_000, 29_000])]);
+    g.pass("ann", 0, 9_100);
+    let watch = |watching| Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching };
+    let line = compared(&g.input(watch(Some(ann))), "bob").unwrap();
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 100 }));
+    assert_eq!(counter(&g.pass("ann", 1, 19_000), "bob").unwrap().passed, 2);
+    let out = g.input(watch(None));
+    assert!(out.contains(&Action::Hide { to: "bob".into(), slot: Slot::Compare }));
+}
+
+#[test]
+fn the_window_compares_every_checkpoint() {
+    let mut g = Game::new(settings());
+    let long = MapInfo { checkpoints: Some(40), ..map(1) };
+    g.input(Input::Started { map: long, maps: vec![], players: vec![person("ann")], ranking: vec![] });
+    let times: Vec<u32> = (1..=40).map(|i| i * 1_000).collect();
+    g.remote(Remote::Dedimania, vec![record("x", &times)]);
+    for i in 0..30 {
+        g.pass("ann", i, (i as u32 + 1) * 1_000 + 50);
+    }
+    let out = g.chat("ann", "/c");
+    let w = window(&out);
+    assert_eq!((w.page, w.pages, w.rows.len()), (1, 2, 13), "opens where the player is");
+    assert_eq!(
+        w.rows[0][..5].iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+        ["27", "0:27.05", "0:27.00", "$f76+0.05", "$6bf0.00"]
+    );
+    assert_eq!(w.rows[0][5].text, "F");
+    // Another choice, one click away, without closing the window.
+    let off = w.tabs.iter().find(|t| t.text == "Off").unwrap().action;
+    let out = g.input(Input::Answer { login: "ann".into(), answer: off });
+    assert!(window(&out).tabs.iter().any(|t| t.text == "Off" && t.selected));
+    let out = g.chat("ann", "/dedirecs");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Compare") });
+    assert!(said(&out, "Comparing with Dedi 1"));
 }

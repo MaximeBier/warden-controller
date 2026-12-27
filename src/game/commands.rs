@@ -51,6 +51,12 @@ static PLAYER_COMMANDS: &[Command] = &[
     player(&["recs", "records"], "", "Records of this server", |s, l, _| s.records_window(l)),
     player(&["rpgrecs"], "", "Records on tmrpg.com", |s, l, _| s.remote_window(l, Remote::Rpg)),
     player(&["dedirecs"], "", "Records on Dedimania", |s, l, _| s.remote_window(l, Remote::Dedimania)),
+    player(
+        &["compare", "c", "ztrack"],
+        "[rpg|dedi|local <rank>|me|next|off]",
+        "Your run against a record, at each checkpoint",
+        Session::compare,
+    ),
     player(&["map", "track"], "", "About the current map", |s, l, _| s.map_window(l)),
     player(&["players"], "", "Who is here", |s, l, _| s.players_window(l)),
     player(&["pm"], "<login> <message>", "Private message", Session::private_message),
@@ -130,6 +136,7 @@ impl Session {
             "admin" | "ad" => self.admin_command(login, arguments),
             _ => match find(PLAYER_COMMANDS, &name) {
                 Some(command) => (command.run)(self, login, arguments),
+                None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare")),
                 None => self.refuse(login, format!("Unknown command. See {HIGHLIGHT}/help")),
             },
         }

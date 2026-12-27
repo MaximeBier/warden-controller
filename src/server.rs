@@ -3,7 +3,10 @@
 
 use crate::{
     config::{self, Access, Config},
-    game::{Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult},
+    game::{
+        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
+        spectator_status,
+    },
     rpc::{Call, Callback, Client, RpcError, Value},
     services::{self, Failure, dedimania, retry_delay, tmrpg, tmx},
     store::{Store, Write},
@@ -244,10 +247,12 @@ impl Runner {
             "EndChallenge" => Input::MapEnded,
             "PlayerInfoChanged" => {
                 let info = p(0);
+                let (spectator, watching) = spectator_status(info.get("SpectatorStatus").int());
                 Input::Changed {
                     login: info.get("Login").str().to_owned(),
                     nickname: info.get("NickName").str().to_owned(),
-                    spectator: info.get("SpectatorStatus").int() % 10 != 0,
+                    spectator,
+                    watching,
                 }
             }
             _ => return None,
@@ -435,12 +440,17 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
         .iter()
         // The server lists itself too, marked in the flags.
         .filter(|p| p.get("Flags").int() / 100_000 % 10 == 0)
-        .map(|p| PlayerInfo {
-            login: p.get("Login").str().to_owned(),
-            nickname: p.get("NickName").str().to_owned(),
-            zone: String::new(),
-            ladder: p.get("LadderRanking").int(),
-            spectator: p.get("SpectatorStatus").int() % 10 != 0,
+        .map(|p| {
+            let (spectator, watching) = spectator_status(p.get("SpectatorStatus").int());
+            PlayerInfo {
+                login: p.get("Login").str().to_owned(),
+                nickname: p.get("NickName").str().to_owned(),
+                zone: String::new(),
+                ladder: p.get("LadderRanking").int(),
+                spectator,
+                id: p.get("PlayerId").int(),
+                watching,
+            }
         })
         .collect())
 }

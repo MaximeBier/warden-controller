@@ -39,8 +39,66 @@ impl Page {
         self
     }
 
+    /// A piece to put into another page.
+    pub fn part() -> Self {
+        Self { out: String::new() }
+    }
+
+    pub fn append(&mut self, part: Page) -> &mut Self {
+        self.out.push_str(&part.out);
+        self
+    }
+
     pub fn finish(mut self) -> String {
         self.out.push_str("</manialink>");
         self.out
     }
+}
+
+/// How a label looks, in the units of the game screen.
+pub struct Label {
+    pub align: &'static str,
+    pub size: u8,
+    pub scale: f32,
+    pub colour: &'static str,
+}
+
+impl Default for Label {
+    fn default() -> Self {
+        Self { align: "left", size: 1, scale: 1.0, colour: "ffff" }
+    }
+}
+
+/// `width` is the room for the text, which the game squeezes when needed.
+pub fn label(page: &mut Page, (x, y, z): (f32, f32, f32), width: f32, text: &str, look: Label) {
+    page.add(
+        "label",
+        &[
+            ("posn", &format!("{x:.2} {y:.2} {z}")),
+            ("sizen", &format!("{width:.2} 2")),
+            ("halign", &look.align),
+            ("valign", &"center"),
+            ("textsize", &look.size),
+            ("scale", &look.scale),
+            ("textcolor", &look.colour),
+            ("text", &text),
+        ],
+    );
+}
+
+/// A picture of the game, clickable when it has an action.
+pub fn quad(
+    page: &mut Page,
+    (x, y, z): (f32, f32, f32),
+    (width, height): (f32, f32),
+    (style, substyle): (&str, &str),
+    action: Option<i64>,
+) {
+    let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} {height:.2}"));
+    let mut attributes: Vec<(&str, &dyn Display)> =
+        vec![("posn", &position), ("sizen", &size), ("style", &style), ("substyle", &substyle)];
+    if let Some(action) = &action {
+        attributes.push(("action", action));
+    }
+    page.add("quad", &attributes);
 }

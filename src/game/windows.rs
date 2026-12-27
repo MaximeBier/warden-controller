@@ -5,6 +5,7 @@
 
 use super::{
     Remote, Session,
+    compare::Source,
     rank::Right,
     records::{Leaderboard, Record},
     session::{LOCAL_TOP, RemoteState},
@@ -34,11 +35,21 @@ pub(super) fn button(text: impl Into<String>, command: impl Into<String>) -> Cel
     Cell { text: text.into(), command: Some(command.into()) }
 }
 
+/// A choice above the rows.
+pub(super) struct Tab {
+    pub text: String,
+    pub command: String,
+    pub selected: bool,
+}
+
 pub(super) struct OpenWindow {
-    title: String,
+    pub title: String,
     icon: (&'static str, &'static str),
     columns: Vec<f32>,
+    heading: Vec<String>,
+    tabs: Vec<Tab>,
     rows: Vec<Row>,
+    rows_per_page: usize,
     page: usize,
     block: i64,
     commands: Vec<String>,
@@ -46,28 +57,57 @@ pub(super) struct OpenWindow {
 
 impl OpenWindow {
     pub fn new(title: impl Into<String>, icon: (&'static str, &'static str), columns: &[f32], rows: Vec<Row>) -> Self {
-        Self { title: title.into(), icon, columns: columns.to_vec(), rows, page: 0, block: 0, commands: Vec::new() }
+        Self {
+            title: title.into(),
+            icon,
+            columns: columns.to_vec(),
+            heading: Vec::new(),
+            tabs: Vec::new(),
+            rows,
+            rows_per_page: ROWS,
+            page: 0,
+            block: 0,
+            commands: Vec::new(),
+        }
+    }
+
+    pub fn heading(mut self, names: &[&str]) -> Self {
+        self.heading = names.iter().map(|&n| n.to_owned()).collect();
+        self
+    }
+
+    pub fn tabs(mut self, tabs: Vec<Tab>) -> Self {
+        self.tabs = tabs;
+        self
+    }
+
+    pub fn rows_per_page(mut self, rows: usize) -> Self {
+        self.rows_per_page = rows;
+        self
     }
 
     /// Opens on the page that holds this row.
     pub fn at_row(mut self, row: usize) -> Self {
-        self.page = row / ROWS;
+        self.page = row / self.rows_per_page;
         self
     }
 
     fn pages(&self) -> usize {
-        self.rows.len().div_ceil(ROWS).max(1)
+        self.rows.len().div_ceil(self.rows_per_page).max(1)
     }
 
     fn view(&mut self) -> View {
         self.commands.clear();
         self.page = self.page.min(self.pages() - 1);
         let first = action::DYNAMIC + self.block * BLOCK;
+        self.commands.extend(self.tabs.iter().map(|t| t.command.clone()));
+        let tabs = self.tabs.iter().zip(first..);
+        let tabs = tabs.map(|(t, action)| ui::Tab { text: t.text.clone(), action, selected: t.selected }).collect();
         let rows = self
             .rows
             .iter()
-            .skip(self.page * ROWS)
-            .take(ROWS)
+            .skip(self.page * self.rows_per_page)
+            .take(self.rows_per_page)
             .map(|row| {
                 row.iter()
                     .map(|c| {
@@ -84,6 +124,8 @@ impl OpenWindow {
             title: self.title.clone(),
             icon: self.icon,
             columns: self.columns.clone(),
+            heading: self.heading.clone(),
+            tabs,
             rows,
             page: self.page,
             pages: self.pages(),
@@ -134,7 +176,7 @@ impl Session {
     }
 
     pub(super) fn records_window(&mut self, login: &str) {
-        let rows = record_rows(&self.local, login, LOCAL_TOP);
+        let rows = self.record_rows(&self.local, Source::Local, login, LOCAL_TOP);
         let title = format!("Local Records on {}", text::plain(&self.map.name));
         self.show_records(login, title, rows, &self.local.clone());
     }
@@ -151,7 +193,7 @@ impl Session {
             }
             Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
         };
-        let rows = record_rows(&board, login, usize::MAX);
+        let rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
         let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({s} stars)")).unwrap_or_default();
         self.show_records(login, format!("{name} Records on {}{stars}", text::plain(&self.map.name)), rows, &board);
     }
@@ -161,7 +203,7 @@ impl Session {
             return self.tell(login, "There is no record on this map yet.");
         }
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
-        let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.1, 0.6, 0.3], rows);
+        let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.1, 0.5, 0.22, 0.18], rows);
         self.open(login, window.at_row(own));
     }
 
@@ -277,14 +319,18 @@ impl Session {
     }
 }
 
-fn record_rows(board: &Leaderboard, login: &str, limit: usize) -> Vec<Row> {
-    let row = |(i, r): (usize, &Record)| {
-        let mark = if r.login == login { HIGHLIGHT } else { "" };
-        vec![
-            cell(format!("{mark}{}.", i + 1)),
-            cell(text::colored(&r.nickname)),
-            cell(format!("{mark}{}", text::time(r.time))),
-        ]
-    };
-    board.all().iter().take(limit).enumerate().map(row).collect()
+impl Session {
+    fn record_rows(&self, board: &Leaderboard, source: Source, login: &str, limit: usize) -> Vec<Row> {
+        let row = |(i, r): (usize, &Record)| {
+            let own = r.login == login;
+            let mark = if own { HIGHLIGHT } else { "" };
+            vec![
+                cell(format!("{mark}{}.", i + 1)),
+                cell(text::colored(&r.nickname)),
+                cell(format!("{mark}{}", text::time(r.time))),
+                if own { cell("") } else { self.compare_button(login, source, i + 1) },
+            ]
+        };
+        board.all().iter().take(limit).enumerate().map(row).collect()
+    }
 }

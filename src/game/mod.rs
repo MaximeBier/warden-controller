@@ -1,6 +1,7 @@
 //! The rules of the server, without any input or output.
 
 mod commands;
+mod compare;
 pub mod rank;
 pub mod records;
 pub mod run;
@@ -50,6 +51,15 @@ pub struct PlayerInfo {
     pub zone: String,
     pub ladder: i64,
     pub spectator: bool,
+    /// Number the game server gives to the player while they are here.
+    pub id: i64,
+    /// The `id` of the player this spectator watches.
+    pub watching: Option<i64>,
+}
+
+/// Reads `SpectatorStatus`: is it a spectator, and of whom?
+pub fn spectator_status(status: i64) -> (bool, Option<i64>) {
+    (status % 10 != 0, Some(status / 10_000).filter(|&id| id > 0 && id != 255))
 }
 
 impl PlayerInfo {
@@ -62,6 +72,8 @@ impl PlayerInfo {
             zone: v.get("Path").str().to_owned(),
             ladder: world.get("Ranking").int(),
             spectator: v.get("IsSpectator").bool(),
+            id: v.get("PlayerId").int(),
+            watching: None,
         }
     }
 }

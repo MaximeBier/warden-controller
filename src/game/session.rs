@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
+    compare::{Reference, Target},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     run::{Finish, Run, is_complete},
@@ -12,7 +13,7 @@ use super::{
 use crate::{
     rpc::{Call, Value},
     store::{Reader, Write},
-    ui::{RecordsPanel, Slot, View, VotePanel, action, themes},
+    ui::{RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -67,6 +68,7 @@ pub enum Input {
         login: String,
         nickname: String,
         spectator: bool,
+        watching: Option<i64>,
     },
     Chat {
         login: String,
@@ -173,6 +175,13 @@ pub(super) struct Player {
     /// Since when the current stretch of play time runs.
     counted_from: i64,
     pub run: Run,
+    /// Checkpoints of the run that just ended, until the next one starts.
+    pub arrived: Vec<u32>,
+    pub id: i64,
+    pub watching: Option<i64>,
+    pub target: Target,
+    /// The run `/compare` uses now.
+    pub reference: Option<Reference>,
     pub window: Option<OpenWindow>,
     windows_opened: i64,
 }
@@ -180,6 +189,16 @@ pub(super) struct Player {
 impl Player {
     pub fn name(&self) -> String {
         text::colored(&self.nickname)
+    }
+
+    /// Times at the checkpoints passed so far, or of the run that just ended.
+    pub fn progress(&self) -> &[u32] {
+        if self.run.checkpoints().is_empty() { &self.arrived } else { self.run.checkpoints() }
+    }
+
+    pub fn forget_run(&mut self) {
+        self.run = Run::default();
+        self.arrived.clear();
     }
 
     /// Number of the next window, starting again after `limit`.
@@ -218,6 +237,21 @@ pub struct Session {
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
     out: Vec<Action>,
+}
+
+/// The first record, then `around` others close to the player's own.
+fn record_list(title: impl Into<String>, action: i64, board: &Leaderboard, login: &str, around: usize) -> RecordList {
+    let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
+    let last_start = board.all().len().saturating_sub(around).max(1);
+    let start = own.saturating_sub(around / 2).clamp(1, last_start);
+    let rows = board.all().iter().enumerate().filter(|&(i, _)| i == 0 || (start..start + around).contains(&i));
+    let row = |(i, r): (usize, &Record)| RecordRow {
+        rank: i + 1,
+        time: r.time,
+        name: text::colored(&r.nickname),
+        own: r.login == login,
+    };
+    RecordList { title: title.into(), action, rows: rows.map(row).collect() }
 }
 
 pub(super) enum RemoteState {
@@ -265,7 +299,9 @@ impl Session {
             Input::Started { map, maps, players, ranking } => self.started(map, maps, players, ranking),
             Input::Joined(info) => self.joined(info),
             Input::Left { login } => self.left(&login),
-            Input::Changed { login, nickname, spectator } => self.changed(&login, nickname, spectator),
+            Input::Changed { login, nickname, spectator, watching } => {
+                self.changed(&login, nickname, spectator, watching)
+            }
             Input::Chat { login, text } => {
                 self.active(&login);
                 if let Some(line) = text.trim().strip_prefix('/') {
@@ -284,6 +320,7 @@ impl Session {
                 if map.uid == self.map.uid && map.checkpoints.is_some() {
                     self.save(Write::Map(map.clone()));
                     self.map = map;
+                    self.refresh_all_compare();
                 }
             }
             Input::MapList(maps) => self.maps = maps,
@@ -414,6 +451,11 @@ impl Session {
             last_active: self.now,
             counted_from: self.now,
             run: Run::default(),
+            arrived: Vec::new(),
+            id: info.id,
+            watching: info.watching,
+            target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
+            reference: None,
             window: None,
             windows_opened: 0,
         }
@@ -498,15 +540,17 @@ impl Session {
         self.refresh_vote();
     }
 
-    fn changed(&mut self, login: &str, nickname: String, spectator: bool) {
+    fn changed(&mut self, login: &str, nickname: String, spectator: bool, watching: Option<i64>) {
         let Some(player) = self.players.get(login) else { return };
         if player.spectator != spectator {
             self.count_play_time(login);
         }
         let player = self.players.get_mut(login).unwrap();
+        let view_changed = (player.spectator, player.watching) != (spectator, watching);
+        player.watching = watching;
         if player.spectator != spectator {
             player.spectator = spectator;
-            player.run = Run::default();
+            player.forget_run();
             // Going back to the track is an activity, being sent away is not.
             if !spectator {
                 player.last_active = self.now;
@@ -515,6 +559,9 @@ impl Session {
         }
         if !nickname.is_empty() {
             self.players.get_mut(login).unwrap().nickname = nickname;
+        }
+        if view_changed {
+            self.refresh_compare(login);
         }
     }
 
@@ -549,6 +596,7 @@ impl Session {
                 self.hide(login, Slot::Admin);
             }
         }
+        self.refresh_compare(login);
         self.show_vote(login);
     }
 
@@ -586,14 +634,31 @@ impl Session {
             local: best(Some(&self.local)),
             rpg: best(self.board(Remote::Rpg)),
             dedimania: best(self.board(Remote::Dedimania)),
+            main: self.main_list(login),
+            locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, login, 3),
         };
         self.show(login, View::Records(panel));
+    }
+
+    /// tmrpg.com when it has records of this map, else Dedimania.
+    fn main_list(&self, login: &str) -> Option<RecordList> {
+        let filled = |remote| self.board(remote).filter(|b| !b.all().is_empty());
+        if let Some(board) = filled(Remote::Rpg) {
+            let stars = match self.remote.get(&Remote::Rpg) {
+                Some(RemoteState::Ready { stars: Some(stars @ 1..), .. }) => format!(" ({stars}$ff0*$z)"),
+                _ => String::new(),
+            };
+            let title = format!("RPG Records{stars}");
+            return Some(record_list(title, action::RPG_RECORDS, board, login, 5));
+        }
+        filled(Remote::Dedimania).map(|b| record_list("Dedimania", action::DEDIMANIA_RECORDS, b, login, 5))
     }
 
     pub(super) fn refresh_records_panels(&mut self) {
         for login in self.logins() {
             self.show_records_panel(&login);
         }
+        self.refresh_all_compare();
     }
 
     pub(super) fn logins(&self) -> Vec<String> {
@@ -651,11 +716,14 @@ impl Session {
         let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
         let previous = std::mem::take(&mut self.map);
         for login in self.logins() {
-            self.players.get_mut(&login).unwrap().run = Run::default();
+            let player = self.players.get_mut(&login).unwrap();
+            player.forget_run();
+            player.reference = None;
         }
         if previous.uid == map.uid {
             // Replayed, by us or by the game server.
             self.map = previous;
+            self.refresh_all_compare();
             return;
         }
         let must_return =
@@ -756,6 +824,11 @@ impl Session {
     fn checkpoint(&mut self, login: &str, time: u32, index: usize) {
         self.active(login);
         let Some(player) = self.players.get_mut(login) else { return };
+        if index == 0 {
+            player.forget_run();
+            // The reference may have changed since the last run.
+            player.reference = None;
+        }
         player.run.checkpoint(index, time);
         let checkpoints = player.run.checkpoints().to_vec();
         self.save(Write::LiveRun {
@@ -764,6 +837,7 @@ impl Session {
             uid: self.map.uid.clone(),
             checkpoints,
         });
+        self.refresh_compare(login);
     }
 
     fn finish(&mut self, login: &str, time: u32) {
@@ -776,9 +850,15 @@ impl Session {
             self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });
         }
         match finish {
-            Finish::Abandoned => {}
+            Finish::Abandoned => {
+                self.players.get_mut(login).unwrap().forget_run();
+                self.refresh_compare(login);
+            }
             Finish::Valid { time, checkpoints } => {
-                let nickname = self.players[login].nickname.clone();
+                let player = self.players.get_mut(login).unwrap();
+                player.arrived.clone_from(&checkpoints);
+                let nickname = player.nickname.clone();
+                self.show_compare(login);
                 self.record(ServerTime { login: login.to_owned(), nickname, time, checkpoints }, false);
             }
             Finish::ToConfirm { time } => {
@@ -1038,6 +1118,7 @@ impl Session {
             action::LOCAL_RECORDS => self.command(login, "recs"),
             action::DEDIMANIA_RECORDS => self.command(login, "dedirecs"),
             action::RPG_RECORDS => self.command(login, "rpgrecs"),
+            action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
             action::VOTE_NO if self.vote.is_some() => self.cast(login, false),
             action::TOGGLE_PANELS => self.toggle_panels(login),

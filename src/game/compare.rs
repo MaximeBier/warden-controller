@@ -1,0 +1,386 @@
+//! `/compare`: the current run against another one, checkpoint by checkpoint.
+//!
+//! Every run to compare with becomes a [`Reference`], wherever it comes from.
+//! It is chosen at the start of a run and stays the same until its end.
+
+use super::{
+    MapInfo, Remote,
+    records::{Leaderboard, Record},
+    run::is_complete,
+    session::{Player, RemoteState, Session},
+    text::{
+        self,
+        color::{AHEAD, BEHIND, HIGHLIGHT},
+    },
+    windows::{OpenWindow, Tab, button, cell},
+};
+use crate::{
+    store::Write,
+    ui::{CompareLine, Comparison, Counter, Gap, Slot, View},
+};
+
+pub(super) const WINDOW: &str = "Compare";
+/// Checkpoints on one page of the window, in two halves.
+const HALF_PAGE: usize = 13;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Local,
+    Remote(Remote),
+}
+
+/// The ranking that matters most comes first.
+const SOURCES: [Source; 3] = [Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Local];
+
+impl Source {
+    fn key(self) -> &'static str {
+        match self {
+            Source::Local => "local",
+            Source::Remote(Remote::Rpg) => "rpg",
+            Source::Remote(Remote::Dedimania) => "dedi",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Source::Local => "Local",
+            Source::Remote(Remote::Rpg) => "RPG",
+            Source::Remote(Remote::Dedimania) => "Dedi",
+        }
+    }
+}
+
+/// What a player wants to compare with, on every map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Target {
+    Off,
+    /// The record just ahead of the player's own. New players start with this.
+    #[default]
+    Next,
+    Own,
+    Rank(Source, usize),
+}
+
+impl Target {
+    /// Reads `rpg 3`, `dedi`, `me`, `next`, `off`, like `/ztrack` did.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.to_lowercase();
+        let mut words = text.split_whitespace();
+        let source = match words.next()? {
+            "off" => return Some(Target::Off),
+            "next" | "auto" => return Some(Target::Next),
+            "me" | "pb" | "own" => return Some(Target::Own),
+            "local" => Source::Local,
+            "rpg" => Source::Remote(Remote::Rpg),
+            "dedi" | "dedimania" => Source::Remote(Remote::Dedimania),
+            _ => return None,
+        };
+        let rank = words.next().map_or(Some(1), |n| n.parse().ok())?;
+        (rank > 0).then_some(Target::Rank(source, rank))
+    }
+
+    /// The words [`Target::parse`] understands.
+    fn words(self) -> String {
+        match self {
+            Target::Off => "off".into(),
+            Target::Next => "next".into(),
+            Target::Own => "me".into(),
+            Target::Rank(source, rank) => format!("{} {rank}", source.key()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Reference {
+    /// `RPG 51`
+    label: String,
+    nickname: String,
+    time: u32,
+    /// Finish included, empty when unknown.
+    checkpoints: Vec<u32>,
+}
+
+impl Reference {
+    fn new(source: Source, rank: usize, record: &Record, map: &MapInfo) -> Self {
+        let known = is_complete(&record.checkpoints, record.time, map.checkpoints);
+        Self {
+            label: format!("{} {rank}", source.label()),
+            nickname: record.nickname.clone(),
+            time: record.time,
+            checkpoints: if known { record.checkpoints.clone() } else { Vec::new() },
+        }
+    }
+
+    /// Gap at the checkpoint `i` of a run. Negative when the run is ahead.
+    fn gap(&self, run: &[u32], i: usize) -> Option<Gap> {
+        let section = |times: &[u32]| {
+            Some(i64::from(*times.get(i)?) - i.checked_sub(1).map_or(0, |before| i64::from(times[before])))
+        };
+        let total = i64::from(*run.get(i)?) - i64::from(*self.checkpoints.get(i)?);
+        Some(Gap { total, section: section(run)? - section(&self.checkpoints)? })
+    }
+}
+
+impl Session {
+    fn source(&self, source: Source) -> Option<&Leaderboard> {
+        match source {
+            Source::Local => Some(&self.local),
+            Source::Remote(remote) => self.board(remote),
+        }
+    }
+
+    fn reference(&self, login: &str, target: Target) -> Option<Reference> {
+        let make = |source, rank: usize| {
+            let record = self.source(source)?.all().get(rank - 1)?;
+            Some(Reference::new(source, rank, record, &self.map))
+        };
+        let candidates: Vec<Reference> = match target {
+            Target::Off => return None,
+            Target::Rank(source, rank) => return make(source, rank),
+            Target::Own => {
+                let own = |&s: &Source| make(s, self.source(s)?.of(login)?.0);
+                let mut own: Vec<_> = SOURCES.iter().filter_map(own).collect();
+                own.sort_by_key(|r| r.time);
+                own
+            }
+            Target::Next => {
+                let next = |&s: &Source| {
+                    let board = self.source(s)?;
+                    // The last one for a newcomer, their own record for the first.
+                    make(s, board.of(login).map_or(board.all().len(), |(rank, _)| (rank - 1).max(1)).max(1))
+                };
+                SOURCES.iter().filter_map(next).collect()
+            }
+        };
+        // A record without checkpoint times is of little use when another has them.
+        let best = candidates.iter().position(|r| !r.checkpoints.is_empty()).unwrap_or(0);
+        candidates.into_iter().nth(best)
+    }
+
+    /// Whose run this player sees: their own, or the one they are watching.
+    fn driver<'a>(&'a self, viewer: &'a Player) -> Option<&'a Player> {
+        if !viewer.spectator {
+            return Some(viewer);
+        }
+        let watched = viewer.watching?;
+        self.players.values().find(|p| p.id == watched && !p.spectator)
+    }
+
+    /// Chooses the reference again, except in the middle of a run.
+    pub(super) fn refresh_compare(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let settled = player.reference.as_ref().is_some_and(|r| !r.checkpoints.is_empty());
+        if player.progress().is_empty() || !settled {
+            let reference = self.reference(login, player.target);
+            self.players.get_mut(login).unwrap().reference = reference;
+        }
+        self.show_compare(login);
+    }
+
+    pub(super) fn refresh_all_compare(&mut self) {
+        for login in self.logins() {
+            self.refresh_compare(&login);
+        }
+    }
+
+    /// For the player and everybody watching them.
+    pub(super) fn show_compare(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let id = player.id;
+        self.show_line(login);
+        let watch = |p: &&Player| p.spectator && p.watching == Some(id) && p.login != login;
+        let watchers: Vec<String> = self.players.values().filter(watch).map(|p| p.login.clone()).collect();
+        for watcher in watchers {
+            self.show_line(&watcher);
+        }
+    }
+
+    fn show_line(&mut self, login: &str) {
+        let Some(viewer) = self.players.get(login) else { return };
+        let Some(driver) = self.driver(viewer) else {
+            self.hide(login, Slot::Counter);
+            return self.hide(login, Slot::Compare);
+        };
+        let run = driver.progress();
+        // Players do not count the finish line.
+        let total = self.map.checkpoints.map(|n| n as usize - 1);
+        let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total };
+        let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
+            let comparison = match run.len().checked_sub(1) {
+                _ if r.checkpoints.is_empty() => Comparison::Unavailable,
+                None => Comparison::ToBeat(r.time),
+                Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
+            };
+            CompareLine { reference: r.label.clone(), comparison }
+        });
+        self.show(login, View::Counter(counter));
+        match line {
+            Some(line) => self.show(login, View::Compare(line)),
+            None => self.hide(login, Slot::Compare),
+        }
+    }
+
+    // ---- command ----------------------------------------------------------
+
+    pub(super) fn compare(&mut self, login: &str, arguments: &str) {
+        // `/ztrack cps` listed the times.
+        if matches!(arguments, "" | "cps" | "sectors" | "show") {
+            return self.compare_window(login);
+        }
+        let Some(target) = Target::parse(arguments) else {
+            return self.refuse(login, format!("Try {HIGHLIGHT}/c rpg 1$z$s, dedi 1, local 1, me, next or off"));
+        };
+        if let Target::Rank(source, rank) = target {
+            let name = source.label();
+            if let Source::Remote(remote) = source {
+                match self.remote.get(&remote) {
+                    None => return self.refuse(login, format!("{name} records are off on this server.")),
+                    Some(RemoteState::Failed) => {
+                        return self.refuse(login, format!("{name} records are not available right now."));
+                    }
+                    _ => {}
+                }
+            }
+            let count = self.source(source).map(|b| b.all().len());
+            if let Some(count) = count.filter(|&c| c < rank) {
+                return self.refuse(login, format!("There are only {count} {name} records on this map."));
+            }
+        }
+        self.save(Write::Preference { login: login.into(), name: "compare".into(), value: target.words() });
+        let reference = self.reference(login, target);
+        let player = self.players.get_mut(login).unwrap();
+        player.target = target;
+        player.reference = reference.clone();
+        let in_window = player.window.as_ref().is_some_and(|w| w.title.starts_with(WINDOW));
+        self.show_compare(login);
+        if in_window {
+            return self.compare_window(login);
+        }
+        self.close_window(login);
+        match reference {
+            _ if target == Target::Off => self.tell(login, "Comparison is off."),
+            None => self.tell(login, "Comparing as soon as there is a record to compare with."),
+            Some(r) => {
+                let missing = if r.checkpoints.is_empty() { ". Its checkpoint times are not known" } else { "" };
+                let (name, time) = (text::colored(&r.nickname), text::time(r.time));
+                let label = &r.label;
+                self.tell(
+                    login,
+                    format!("Comparing with {HIGHLIGHT}{label}$z$s: {name}$z$s {HIGHLIGHT}{time}$z$s{missing}"),
+                );
+            }
+        }
+    }
+
+    pub(super) fn compare_window(&mut self, login: &str) {
+        let viewer = &self.players[login];
+        let driver = self.driver(viewer).unwrap_or(viewer);
+        let target = viewer.target;
+        let reference = driver.reference.clone().filter(|_| target != Target::Off);
+
+        let mut choices = vec![("Next record", Target::Next), ("My record", Target::Own)];
+        for (source, name) in SOURCES.into_iter().zip(["RPG 1", "Dedi 1", "Local 1"]) {
+            let on = match source {
+                Source::Local => true,
+                Source::Remote(remote) => self.remote.contains_key(&remote),
+            };
+            if on {
+                choices.push((name, Target::Rank(source, 1)));
+            }
+        }
+        choices.push(("Off", Target::Off));
+        let tabs = choices
+            .into_iter()
+            .map(|(name, t)| Tab {
+                text: name.into(),
+                command: format!("compare {}", t.words()),
+                selected: t == target,
+            })
+            .collect();
+
+        // Before the start, the best run of the driver takes the place of the current one.
+        let mut run = driver.progress().to_vec();
+        let mut mine = if driver.login == login { "Me" } else { "Watched" };
+        if run.is_empty()
+            && let Some(own) = self.reference(&driver.login, Target::Own).filter(|r| !r.checkpoints.is_empty())
+        {
+            run = own.checkpoints;
+            mine = "Record";
+        }
+        let (title, theirs) = match &reference {
+            Some(r) => (
+                format!("{WINDOW}: {} {}$z {}", r.label, text::plain(&r.nickname), text::time(r.time)),
+                &r.checkpoints[..],
+            ),
+            None => (WINDOW.to_owned(), &[][..]),
+        };
+        let count = self.map.checkpoints.map_or(0, |n| n as usize).max(run.len()).max(theirs.len());
+        let gap = |ms: i64| cell(format!("{}{}", if ms > 0 { BEHIND } else { AHEAD }, text::gap(ms)));
+        let time = |t: Option<&u32>| cell(t.map_or_else(|| "--".into(), |&t| text::time(t)));
+        let half = |i: usize| {
+            if i >= count {
+                return vec![cell(""); 5];
+            }
+            let gaps = reference.as_ref().and_then(|r| r.gap(&run, i));
+            vec![
+                cell(if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }),
+                time(run.get(i)),
+                time(theirs.get(i)),
+                gaps.map_or_else(|| cell(""), |g| gap(g.total)),
+                gaps.map_or_else(|| cell(""), |g| gap(g.section)),
+            ]
+        };
+        let mut rows = Vec::new();
+        for page in (0..count).step_by(2 * HALF_PAGE) {
+            for i in page..(page + HALF_PAGE).min(count) {
+                let mut row = half(i);
+                row.extend(half(i + HALF_PAGE));
+                rows.push(row);
+            }
+        }
+        if rows.is_empty() {
+            rows.push(vec![cell("The times appear once somebody has finished this map.")]);
+        }
+        let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
+        let heading: Vec<&str> = ["CP", mine, "Them", "Gap", "Section"].repeat(2);
+        let columns = [0.05, 0.13, 0.13, 0.1, 0.1].repeat(2);
+        let window = OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
+            .rows_per_page(HALF_PAGE)
+            .heading(&heading)
+            .tabs(tabs)
+            .at_row(page * HALF_PAGE);
+        self.open(login, window);
+    }
+
+    /// The button at the end of a line of records.
+    pub(super) fn compare_button(&self, login: &str, source: Source, rank: usize) -> super::windows::Cell {
+        if self.players[login].target == Target::Rank(source, rank) {
+            cell("Comparing")
+        } else {
+            button("Compare", format!("compare {} {rank}", source.key()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn targets_are_read_back() {
+        for (text, target) in [
+            ("dedi 1", Target::Rank(Source::Remote(Remote::Dedimania), 1)),
+            ("RPG", Target::Rank(Source::Remote(Remote::Rpg), 1)),
+            ("local 12", Target::Rank(Source::Local, 12)),
+            ("auto", Target::Next),
+            ("pb", Target::Own),
+            ("off", Target::Off),
+        ] {
+            assert_eq!(Target::parse(text), Some(target));
+            assert_eq!(Target::parse(&target.words()), Some(target));
+        }
+        for wrong in ["", "rpg 0", "rpg x", "rpg -1", "somebody"] {
+            assert_eq!(Target::parse(wrong), None);
+        }
+    }
+}
