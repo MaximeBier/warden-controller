@@ -2040,3 +2040,81 @@ fn a_change_asked_before_a_relaunch_is_not_undone() {
     });
     assert_eq!(calls(&g.arrive(3)), ["ChooseNextChallenge Challenges/2.Challenge.Gbx", "NextChallenge"]);
 }
+
+#[test]
+fn the_title_of_the_records_leads_to_the_page_of_the_map() {
+    let mut g = Game::new(settings());
+    let named = MapInfo { name: "$f00[Rpg] a]b $$5".into(), ..map(1) };
+    g.input(Input::Started { map: named, maps: vec![], players: vec![person("ann")], ranking: vec![] });
+    let rpg = RemoteRecords { records: vec![remote_record("hugo", 28_000, &[])], stars: Some(1) };
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(Some(rpg)) });
+    let out = g.chat("ann", "/rpgrecs");
+    assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1 star)");
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(1, 29_000)])) });
+    let page = "http://tmrpg.com/maps?map=5";
+    let out = g.chat("ann", "/rpgrecs");
+    assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1 star)"));
+    let out = g.chat("ann", "/tmxrecs");
+    assert_eq!(window(&out).title, "TMX Records on $l[http://tmnf.exchange/trackshow/5][Rpg] a]b $$5$l");
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    assert!(window(&g.chat("ann", "/recs")).title.contains(page));
+    // No link to a page that does not exist.
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(None) });
+    assert_eq!(window(&g.chat("ann", "/recs")).title, "Local Records on [Rpg] a]b $$5");
+}
+
+#[test]
+fn the_time_of_a_record_opens_all_its_checkpoints() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(
+        Remote::Rpg,
+        vec![
+            remote_record("x", 28_000, &[8_000, 18_000, 28_000]),
+            remote_record("y", 29_000, &[]),
+            remote_record("z", 30_000, &[9_000, 20_000, 30_000]),
+        ],
+    ));
+    let list = g.chat("ann", "/rpgrecs");
+    assert!(window(&list).rows[1][3].action.is_none(), "nothing to show");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&list, "28.00") });
+    let w = window(&out);
+    assert_eq!((&*w.title, w.back), ("Checkpoints: RPG 1 x$z 28.00", true));
+    assert_eq!(
+        texts(&out),
+        ["1|8.00|8.00||||||", "2|18.00|10.00||||||", "F|28.00|10.00||||||"].map(|r| format!("{r}|"))
+    );
+    // The next one with times, then against the own best time.
+    g.drive("ann", &[9_100, 19_000, 30_500]);
+    let list = g.chat("ann", "/rpgrecs");
+    g.input(Input::Answer { login: "ann".into(), answer: button(&list, "28.00") });
+    g.chat("ann", "/c off");
+    let out = g.chat("ann", "/cptms rpg 1");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "RPG 3") });
+    assert_eq!(window(&out).heading[3], "You 30.50");
+    assert!(texts(&out)[1].starts_with("2|20.00|11.00|$6bf-1.00|$6bf-1.10|"), "{:?}", texts(&out));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Compare") });
+    assert!(said(&out, "Comparing with RPG 3"));
+    assert!(said(&g.chat("ann", "/cptms rpg 2"), "No checkpoint times for RPG 2."));
+    assert!(said(&g.chat("ann", "/cptms rpg 9"), "No such record"));
+    assert!(window(&g.chat("ann", "/cptms")).title.contains("RPG 4"));
+}
+
+#[test]
+fn section_records_show_who_was_the_fastest_where() {
+    let mut g = Game::with(&["ann", "bob"]);
+    assert!(said(&g.chat("ann", "/secrecs"), "No section records"));
+    g.drive("ann", &[9_000, 20_000, 30_000]);
+    g.drive("bob", &[10_000, 19_000, 31_000]);
+    let out = g.chat("ann", "/secrecs");
+    let rows = [
+        "1|$0f0ann|$ffc9.00|9.00|",
+        "2|$0f0bob|9.00|11.00|$f76+2.00",
+        "F|$0f0ann|$ffc10.00|10.00|",
+        "|Ideal time|28.00|30.00|$f76+2.00",
+    ];
+    assert_eq!(texts(&out), rows);
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "bob") });
+    assert_eq!((&*window(&out).title, window(&out).back), ("Section 2", true));
+    assert_eq!(texts(&out)[1], "$ffc2.|$0f0ann|$ffcann|$ffc11.00|$f76+2.00");
+    assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Section F");
+}

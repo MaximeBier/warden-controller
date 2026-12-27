@@ -5,6 +5,7 @@
 
 use super::{
     Remote, Session,
+    checkpoints::times_command,
     compare::{Source, compare_command},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
@@ -17,7 +18,7 @@ use super::{
 use crate::ui::{self, Slot, View, action};
 
 const ROWS: usize = 15;
-const RECORDS_ICON: ui::Icon = ("BgRaceScore2", "Podium");
+pub(super) const RECORDS_ICON: ui::Icon = ("BgRaceScore2", "Podium");
 /// For windows with many columns, as wide as those of XAseco.
 pub(super) const WIDE: f32 = 1.22;
 /// Buttons per opened page. Old windows keep other numbers, so a late click
@@ -375,8 +376,7 @@ impl Session {
 
     pub(super) fn records_window(&mut self, login: &str) {
         let rows = self.record_rows(&self.local, Source::Local, login, LOCAL_TOP);
-        let title = format!("Local Records on {}", text::plain(&self.map.name));
-        self.show_records(login, title, rows, &self.local.clone());
+        self.show_records(login, "Local", "", rows, &self.local.clone());
     }
 
     /// TMX gives no logins, and its list was read with the map.
@@ -397,7 +397,7 @@ impl Session {
         for row in &mut rows {
             row.remove(2);
         }
-        let title = format!("TMX Records on {}", text::plain(&self.map.name));
+        let title = format!("TMX Records on {}", self.map_link(self.tmx_page()));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.13, 0.61, 0.26], rows);
         self.open(login, window.heading(&["Rank", "Player", "Time"]));
     }
@@ -418,15 +418,37 @@ impl Session {
             Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
         };
         let rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
-        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({s} stars)")).unwrap_or_default();
-        self.show_records(login, format!("{name} Records on {}{stars}", text::plain(&self.map.name)), rows, &board);
+        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({s} star{})", if s == 1 { "" } else { "s" }));
+        self.show_records(login, name, &stars.unwrap_or_default(), rows, &board);
     }
 
-    fn show_records(&mut self, login: &str, title: String, rows: Vec<Row>, board: &Leaderboard) {
+    /// Maps have the same number on tmrpg.com, which does not know them all.
+    /// The game only opens addresses in http.
+    fn tmrpg_page(&self) -> Option<String> {
+        let track = self.replays.track?;
+        let known = !matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::UnknownMap));
+        known.then(|| format!("http://tmrpg.com/maps?map={}", track.id))
+    }
+
+    fn tmx_page(&self) -> Option<String> {
+        Some(format!("http://tmnf.exchange/trackshow/{}", self.replays.track?.id))
+    }
+
+    /// The name of the map in a title, underlined when it leads to a page.
+    fn map_link(&self, url: Option<String>) -> String {
+        let name = text::plain(&self.map.name);
+        match url {
+            Some(url) => format!("$l[{url}]{name}$l"),
+            None => name,
+        }
+    }
+
+    fn show_records(&mut self, login: &str, name: &str, after: &str, rows: Vec<Row>, board: &Leaderboard) {
         if rows.is_empty() {
             return self.tell(login, "No records on this track!");
         }
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
+        let title = format!("{name} Records on {}{after}", self.map_link(self.tmrpg_page()));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.11, 0.43, 0.42, 0.26], rows)
             .wide()
             .heading(&["Rank", "Player", "Login", "Time"])
@@ -560,14 +582,8 @@ impl Session {
         ]);
         let mut rows: Vec<Row> = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
         let mut buttons = Vec::new();
-        if let Some(track) = self.replays.track {
-            // The game only opens addresses in http.
-            buttons.push(link("TMX page", format!("http://tmnf.exchange/trackshow/{}", track.id)));
-            // Maps have the same number there.
-            if !matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::UnknownMap)) {
-                buttons.push(link("tmrpg.com page", format!("http://tmrpg.com/maps?map={}", track.id)));
-            }
-        }
+        buttons.extend(self.tmx_page().map(|url| link("TMX page", url)));
+        buttons.extend(self.tmrpg_page().map(|url| link("tmrpg.com page", url)));
         if self.can(login, Right::ManageMaps) {
             buttons.push(button("Remove this track", "admin remove"));
         }
@@ -600,7 +616,10 @@ impl Session {
                 cell(format!("{mark}{}.", i + 1)),
                 button(name, compare_command(source, &r.login)),
                 cell(format!("{mark}{}", r.login)),
-                cell(format!("{mark}{}", text::time(r.time))),
+                match self.has_times(r) {
+                    true => button(format!("{mark}{}", text::time(r.time)), times_command(source, &r.login)),
+                    false => cell(format!("{mark}{}", text::time(r.time))),
+                },
             ]
         };
         board.all().iter().take(limit).enumerate().map(row).collect()

@@ -60,6 +60,15 @@ pub struct MapFacts {
     pub last_at: Option<i64>,
 }
 
+/// The best time of a player between two checkpoints. `section` counts from 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SectionTime {
+    pub section: usize,
+    pub time: u32,
+    pub login: String,
+    pub nickname: String,
+}
+
 /// Something `/logs` shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
@@ -418,6 +427,24 @@ impl Reader {
             |r| Ok((Spent { driving: r.get(0)?, watching: r.get(1)? }, r.get(2)?)),
         )
         .unwrap_or_default()
+    }
+
+    /// Best time of each player in a section, the first ones first. All sections without one.
+    pub fn sections(&self, uid: &str, section: Option<usize>) -> Vec<SectionTime> {
+        self.list(
+            "SELECT s.section, s.time, p.login, p.nickname FROM sections s
+             JOIN maps m ON m.id = s.map_id JOIN players p ON p.id = s.player_id
+             WHERE m.uid = ?1 AND s.section BETWEEN ?2 AND ?3 ORDER BY s.section, s.time, s.run_id",
+            params![uid, section.unwrap_or(0) as i64, section.map_or(i64::MAX, |s| s as i64)],
+            |r| {
+                Ok(SectionTime {
+                    section: r.get::<_, i64>(0)? as usize,
+                    time: r.get(1)?,
+                    login: r.get(2)?,
+                    nickname: r.get(3)?,
+                })
+            },
+        )
     }
 
     /// Deliveries that may be tried now, oldest first.

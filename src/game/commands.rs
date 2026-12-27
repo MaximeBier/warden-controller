@@ -107,6 +107,9 @@ const TARGETS: Pick = Pick::List(&[
     ("Off", "off"),
 ]);
 
+const RECORDS: Pick =
+    Pick::List(&[("RPG 1", "rpg 1"), ("Dedi 1", "dedi 1"), ("Local 1", "local 1"), ("TMX 1", "tmx 1")]);
+
 pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Records",
@@ -126,6 +129,14 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 Session::compare,
             )
             .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
+            player(
+                &["cptms", "sectms"],
+                "[rank|rpg|dedi|local|tmx <rank>|me]",
+                "Displays all checkpoint times of a record",
+                Session::times,
+            )
+            .asks(&[choose("Record", RECORDS).or("My best time").or_write("rpg 5")]),
+            player(&["secrecs"], "[section]", "Displays the best time of each section", Session::sections),
         ],
     },
     Group {

@@ -22,7 +22,7 @@ use crate::{
 
 pub(super) const WINDOW: &str = "Compare";
 /// Checkpoints on one page of the window, in two halves.
-const HALF_PAGE: usize = 13;
+pub(super) const HALF_PAGE: usize = 13;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Source {
@@ -33,10 +33,10 @@ pub(super) enum Source {
 }
 
 /// Where a record is chosen by itself. The ranking that matters most comes first.
-const SOURCES: [Source; 3] = [Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Local];
+pub(super) const SOURCES: [Source; 3] = [Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Local];
 
 impl Source {
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Source::Local => "local",
             Source::Tmx => "tmx",
@@ -139,18 +139,18 @@ impl Target {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Reference {
-    source: Source,
-    login: String,
+    pub source: Source,
+    pub login: String,
     /// `RPG 51`
-    label: String,
-    nickname: String,
-    time: u32,
+    pub label: String,
+    pub nickname: String,
+    pub time: u32,
     /// Finish included, empty when unknown.
-    checkpoints: Vec<u32>,
+    pub checkpoints: Vec<u32>,
 }
 
 impl Reference {
-    fn new(source: Source, rank: usize, record: &Record, map: &MapInfo) -> Self {
+    pub fn new(source: Source, rank: usize, record: &Record, map: &MapInfo) -> Self {
         let known = is_complete(&record.checkpoints, record.time, map.checkpoints);
         Self {
             source,
@@ -163,7 +163,7 @@ impl Reference {
     }
 
     /// Gap at the checkpoint `i` of a run. Negative when the run is ahead.
-    fn gap(&self, run: &[u32], i: usize) -> Option<Gap> {
+    pub fn gap(&self, run: &[u32], i: usize) -> Option<Gap> {
         let section = |times: &[u32]| {
             Some(i64::from(*times.get(i)?) - i.checked_sub(1).map_or(0, |before| i64::from(times[before])))
         };
@@ -173,7 +173,7 @@ impl Reference {
 }
 
 impl Session {
-    fn source(&self, source: Source) -> Option<&Leaderboard> {
+    pub(super) fn source(&self, source: Source) -> Option<&Leaderboard> {
         match source {
             Source::Local => Some(&self.local),
             Source::Remote(remote) => self.board(remote),
@@ -203,7 +203,7 @@ impl Session {
         }
     }
 
-    fn reference(&self, login: &str, target: Target) -> Option<Reference> {
+    pub(super) fn reference(&self, login: &str, target: Target) -> Option<Reference> {
         let candidates = self.candidates(login, target);
         // A record without checkpoint times is of little use when another has them.
         let best = candidates.iter().position(|r| !r.checkpoints.is_empty());

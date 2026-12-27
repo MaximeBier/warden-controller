@@ -3,6 +3,7 @@
 pub mod activity;
 mod buttons;
 mod chatlog;
+mod checkpoints;
 mod commands;
 mod compare;
 mod hud;
