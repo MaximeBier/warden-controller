@@ -1,0 +1,32 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "Cargo.*", ".github/workflows/build.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # An older system, so that the program also runs on it.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: cd target/release && sha256sum warden | tee warden.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warden-linux-x86_64
+          path: |
+            target/release/warden
+            target/release/warden.sha256
+          retention-days: 30
