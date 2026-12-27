@@ -150,8 +150,9 @@ impl Reader {
         )
     }
 
-    pub fn mutes(&self) -> Vec<String> {
-        self.list("SELECT login FROM mutes ORDER BY login", [], |r| r.get(0))
+    /// Who is muted, and by whom.
+    pub fn mutes(&self) -> Vec<(String, String)> {
+        self.list("SELECT login, muted_by FROM mutes ORDER BY login", [], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     pub fn on_shared_blacklist(&self, login: &str) -> bool {

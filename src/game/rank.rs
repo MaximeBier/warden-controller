@@ -15,9 +15,9 @@ pub enum Right {
     AlwaysJoin,
     /// Skip the map without a vote.
     SkipMap,
-    /// Replay the map or go back to the previous one.
+    /// Queue the map again or go back to the previous one.
     ReplayMap,
-    /// `/restart`, the other name of `/replay`.
+    /// Restart the map at once, whatever others are driving.
     RestartMap,
     /// Remove maps queued by others.
     ManageQueue,

@@ -202,10 +202,12 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 s.force_previous(l)
             })
             .sure("Go back to the previous track"),
-            admin(&["replay"], "", "Restarts the current track", Right::ReplayMap, |s, l, _| s.force_replay(l))
-                .sure("Restart this track"),
-            admin(&["restart", "res"], "", "Same as /replay", Right::RestartMap, |s, l, _| s.force_replay(l))
-                .sure("Restart this track"),
+            admin(&["replay"], "", "Replays the current track", Right::ReplayMap, |s, l, _| s.replay_next(l))
+                .sure("Replay this track next"),
+            admin(&["restart", "res"], "", "Restarts the current track", Right::RestartMap, |s, l, _| {
+                s.force_restart(l)
+            })
+            .sure("Restart this track"),
             admin(&["pass"], "", "Passes the current vote", Right::DecideVote, |s, l, _| s.decide(l, true)),
             admin(&["cancel", "can"], "", "Cancels the current vote", Right::DecideVote, |s, l, _| s.decide(l, false)),
             admin(&["clearqueue", "cjb"], "", "Clears the entire jukebox", Right::ManageQueue, |s, l, _| {
@@ -471,7 +473,18 @@ impl Session {
         }
     }
 
-    fn force_replay(&mut self, login: &str) {
+    /// At the start of the queue: nobody loses their run.
+    fn replay_next(&mut self, login: &str) {
+        if self.queue.iter().any(|q| q.uid == self.map.uid) {
+            return self.refuse(login, "Track is already getting replayed!");
+        }
+        self.queue.insert(0, Queued { uid: self.map.uid.clone(), login: login.to_owned() });
+        self.save_queue();
+        let who = self.signed(login);
+        self.say(format!("{who} queues challenge for replay!"));
+    }
+
+    fn force_restart(&mut self, login: &str) {
         let who = self.signed(login);
         self.say(format!("{who} restarts challenge!"));
         self.replay_map();
@@ -588,7 +601,7 @@ impl Session {
         if !self.players.contains_key(to) {
             return self.refuse(login, not_a_player(to));
         }
-        if self.muted.contains(login) {
+        if self.muted.contains_key(login) {
             return self.refuse(login, "You are muted!");
         }
         if let Some(player) = self.players.get_mut(to) {
@@ -632,6 +645,19 @@ impl Session {
         allowed
     }
 
+    /// What somebody with a higher rank did stays.
+    pub(super) fn may_undo(&self, login: &str, by: &str) -> bool {
+        self.rank_of(login) >= self.rank_of(by)
+    }
+
+    pub(super) fn may_unmute(&self, login: &str, target: &str) -> bool {
+        target != login && self.muted.get(target).is_some_and(|by| self.may_undo(login, by))
+    }
+
+    fn refuse_undo(&mut self, login: &str, by: &str) {
+        self.refuse(login, format!("Only a {} can undo this!", self.rank_of(by).title()));
+    }
+
     fn warn(&mut self, login: &str, arguments: &str) {
         let Some((target, _)) = self.present(login, arguments) else { return };
         if !self.outranks(login, target) {
@@ -666,9 +692,10 @@ impl Session {
 
     fn mute(&mut self, login: &str, arguments: &str) {
         let Some((target, _)) = self.present(login, arguments) else { return };
-        if !self.outranks(login, target) || !self.muted.insert(target.to_owned()) {
+        if !self.outranks(login, target) || self.muted.contains_key(target) {
             return;
         }
+        self.muted.insert(target.to_owned(), login.to_owned());
         self.save(Write::Mute { login: target.into(), by: login.into(), at: self.now });
         self.call("Ignore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
@@ -680,9 +707,16 @@ impl Session {
 
     fn unmute(&mut self, login: &str, arguments: &str) {
         let (target, _) = split(arguments);
-        if !self.muted.remove(target) {
+        let Some(by) = self.muted.get(target).cloned() else {
             return self.refuse(login, "This player is not muted!");
+        };
+        if target == login {
+            return self.refuse(login, "You are muted!");
         }
+        if !self.may_undo(login, &by) {
+            return self.refuse_undo(login, &by);
+        }
+        self.muted.remove(target);
         self.save(Write::Unmute { login: target.into() });
         self.call("UnIgnore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
@@ -697,6 +731,10 @@ impl Session {
         }
         if !self.outranks(login, target) {
             return;
+        }
+        let earlier = self.store.bans(self.now).into_iter().find(|b| b.login == target);
+        if let Some(ban) = earlier.filter(|b| !self.may_undo(login, &b.by)) {
+            return self.refuse_undo(login, &ban.by);
         }
         let (length, reason) = split(rest);
         let hours = length.parse::<i64>().ok().filter(|h| (1..=24 * 365).contains(h));
@@ -722,8 +760,11 @@ impl Session {
 
     fn unban(&mut self, login: &str, arguments: &str) {
         let (target, _) = split(arguments);
-        let banned = self.store.bans(self.now).iter().any(|b| b.login == target);
-        if !banned && !self.store.on_shared_blacklist(target) {
+        let ban = self.store.bans(self.now).into_iter().find(|b| b.login == target);
+        if let Some(ban) = ban.as_ref().filter(|b| !self.may_undo(login, &b.by)) {
+            return self.refuse_undo(login, &ban.by);
+        }
+        if ban.is_none() && !self.store.on_shared_blacklist(target) {
             return self.refuse(login, format!("{} is not a banned player!", text::plain(target)));
         }
         self.save(Write::Unban { login: target.into() });
@@ -744,7 +785,11 @@ impl Session {
                     cell(left),
                     cell(text::colored(&b.reason)),
                     cell(self.name_of(&b.by)),
-                    button("Unban", format!("admin unban {}", b.login)),
+                    if self.may_undo(login, &b.by) {
+                        button("Unban", format!("admin unban {}", b.login))
+                    } else {
+                        cell("")
+                    },
                 ]
             })
             .collect();

@@ -448,6 +448,55 @@ fn rights_follow_ranks() {
     assert!(shown("/ban") && !shown("/delrec"));
 }
 
+#[test]
+fn a_moderator_undoes_nothing_of_a_higher_rank() {
+    let mut g = Game::with(&["ann", "bob", "carl", "eve", "boss"]);
+    for line in ["/mod ann", "/mod carl", "/mute ann", "/mute bob", "/ban zoe forever"] {
+        g.chat("boss", line);
+    }
+    assert!(said(&g.chat("ann", "/unmute ann"), "You are muted!"), "nobody lifts their own mute");
+    assert!(said(&g.chat("ann", "/unmute bob"), "Only a MasterAdmin can undo this!"));
+    assert!(said(&g.chat("ann", "/unban zoe"), "Only a MasterAdmin can undo this!"));
+    assert!(said(&g.chat("ann", "/ban zoe 1"), "Only a MasterAdmin can undo this!"), "nor shorten a ban");
+    g.store.flush();
+    let mutes = g.store.reader().unwrap().mutes();
+    assert_eq!(mutes, [("ann".into(), "boss".into()), ("bob".into(), "boss".into())], "known after a relaunch");
+    let bans = g.chat("ann", "/bans");
+    assert!(!texts(&bans).iter().any(|r| r.contains("Unban")));
+    g.chat("ann", "/mute eve");
+    assert!(said(&g.chat("carl", "/unmute eve"), "un-mutes eve"), "moderators are equal");
+    let list = g.chat("carl", "/players");
+    for row in &window(&list).rows {
+        let buttons = row.iter().filter(|c| c.action.is_some()).count();
+        let expected = match row[1].text.as_str() {
+            "eve" => 4,
+            "bob" => 3,
+            _ => 0,
+        };
+        assert_eq!(buttons, expected, "only what would work on {}", row[1].text);
+    }
+    assert!(said(&g.chat("boss", "/unmute ann"), "un-mutes ann"));
+    assert!(said(&g.chat("boss", "/unban zoe"), "un-bans zoe"));
+}
+
+#[test]
+fn replay_waits_for_the_next_change() {
+    let mut g = Game::with(&["ann", "boss"]);
+    g.chat("ann", "/juke 3");
+    g.chat("boss", "/mod ann");
+    let out = g.chat("ann", "/replay");
+    assert!(calls(&out).is_empty() && said(&out, "queues challenge for replay"));
+    assert!(said(&g.chat("ann", "/replay"), "already getting replayed"));
+    assert_eq!(calls(&g.chat("boss", "/skip")), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
+    g.input(Input::MapBegan(map(1)));
+    g.input(Input::Racing(true));
+    assert_eq!(
+        calls(&g.chat("boss", "/skip")),
+        ["ChooseNextChallenge Challenges/3.Challenge.Gbx", "NextChallenge"],
+        "only once more"
+    );
+}
+
 /// Clicks through windows, from the one these actions show.
 fn clicks(g: &mut Game, login: &str, mut out: Vec<Action>, labels: &[&str]) -> Vec<Action> {
     for label in labels {
@@ -871,7 +920,7 @@ fn a_change_asked_too_early_waits_for_the_race() {
     assert!(calls(&g.input(Input::Racing(true))).is_empty(), "only once");
     // Never stuck, even if the game server forgets to tell.
     g.input(Input::MapBegan(map(3)));
-    g.chat("boss", "/admin replay");
+    g.chat("boss", "/admin restart");
     assert!(calls(&g.wait(29)).is_empty());
     assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
 }

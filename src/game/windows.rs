@@ -457,15 +457,17 @@ impl Session {
                 let status = if p.spectator { " (spec)" } else { "" };
                 let mut row = vec![cell(format!("{}$z{status}", p.name())), cell(&*p.login), cell(p.rank.title())];
                 if moderator {
-                    let muted = self.muted.contains(&p.login);
-                    let mute = if muted { "unmute" } else { "mute" };
-                    for (label, command) in [
-                        ("Warn", "warn"),
-                        (if muted { "Unmute" } else { "Mute" }, mute),
-                        ("Kick", "kick"),
-                        ("Ban", "ban"),
-                    ] {
-                        row.push(button(label, format!("admin {command} {}", p.login)));
+                    // Only what would not be refused.
+                    let below = self.rank_of(login) > p.rank;
+                    let mute = match self.muted.contains_key(&p.login) {
+                        true => ("Unmute", "unmute", self.may_unmute(login, &p.login)),
+                        false => ("Mute", "mute", below),
+                    };
+                    for (label, command, allowed) in
+                        [("Warn", "warn", below), mute, ("Kick", "kick", below), ("Ban", "ban", below)]
+                    {
+                        let action = || button(label, format!("admin {command} {}", p.login));
+                        row.push(if allowed { action() } else { cell("") });
                     }
                     if ranks {
                         row.push(match p.rank {

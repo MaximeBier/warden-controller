@@ -47,7 +47,7 @@ impl Session {
         if text.trim().is_empty() {
             return;
         }
-        if self.muted.contains(login) {
+        if self.muted.contains_key(login) {
             // The game server shows it to nobody, and does not say so.
             return self.refuse(login, "You are muted!");
         }

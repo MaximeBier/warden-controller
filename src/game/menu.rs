@@ -286,8 +286,13 @@ impl Session {
             Pick::Nowhere => Vec::new(),
             Pick::List(list) => list.iter().map(|(text, value)| choice((*text).into(), "", value)).collect(),
             Pick::Players => self.players.keys().filter(|l| *l != login).map(known).collect(),
-            Pick::Muted => sorted(self.muted.iter().map(known).collect()),
-            Pick::Banned => self.store.bans(self.now).iter().map(|b| known(&b.login)).collect(),
+            Pick::Muted => {
+                sorted(self.muted.keys().filter(|target| self.may_unmute(login, target)).map(known).collect())
+            }
+            Pick::Banned => {
+                let bans = self.store.bans(self.now);
+                bans.iter().filter(|b| self.may_undo(login, &b.by)).map(|b| known(&b.login)).collect()
+            }
             Pick::Ranked(rank) => {
                 sorted(self.ranks.iter().filter(|(_, r)| **r == rank).map(|(l, _)| known(l)).collect())
             }

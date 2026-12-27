@@ -356,7 +356,8 @@ pub struct Session {
     pub(super) now: i64,
     pub(super) players: BTreeMap<String, Player>,
     pub(super) ranks: HashMap<String, Rank>,
-    pub(super) muted: HashSet<String>,
+    /// Who is muted, and by whom.
+    pub(super) muted: HashMap<String, String>,
     pub(super) click: Option<Click>,
     /// Filled while the panels are drawn.
     record_buttons: RefCell<RecordButtons>,
@@ -738,7 +739,7 @@ impl Session {
             at: self.now,
         };
         self.save(write);
-        if self.muted.contains(login) {
+        if self.muted.contains_key(login) {
             self.call("Ignore", vec![login.into()]);
             self.refuse(login, "You are muted!");
         }
@@ -1004,6 +1005,7 @@ impl Session {
         if previous.uid == map.uid {
             // Replayed, by us or by the game server.
             self.map = previous;
+            self.leave_queue(&map.uid);
             for login in self.logins() {
                 self.show_panels(&login);
             }
@@ -1025,13 +1027,7 @@ impl Session {
             let extra = self.history.len().saturating_sub(50);
             self.history.drain(..extra);
         }
-        let before = self.queue.len();
-        if let Some(i) = self.queue.iter().position(|q| q.uid == map.uid) {
-            self.queue.remove(i);
-        }
-        if self.queue.len() != before {
-            self.save_queue();
-        }
+        self.leave_queue(&map.uid);
         self.open_map(map);
         self.load_remote();
         // New limits count from the next map on.
@@ -1057,6 +1053,14 @@ impl Session {
 
     pub(super) fn find_map(&self, uid: &str) -> Option<&MapInfo> {
         self.maps.iter().find(|m| m.uid == uid)
+    }
+
+    /// Its turn has come.
+    fn leave_queue(&mut self, uid: &str) {
+        if let Some(i) = self.queue.iter().position(|q| q.uid == uid) {
+            self.queue.remove(i);
+            self.save_queue();
+        }
     }
 
     pub(super) fn save_queue(&mut self) {
