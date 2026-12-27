@@ -168,7 +168,7 @@ async fn the_map_is_held() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     // The game server goes to another map by itself.
     game.state.lock().unwrap().current = 1;
-    game.emit("BeginChallenge", vec![support::challenge(2), false.into(), false.into()]);
+    game.change_to(support::challenge(2));
     until("return", || game.state.lock().unwrap().current == 0).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(game.count("NextChallenge", ""), 1);

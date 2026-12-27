@@ -19,6 +19,8 @@ pub fn members(list: Vec<(&str, Value)>) -> Value {
 }
 
 pub struct State {
+    /// A map change is going on, so another one is refused.
+    pub changing: bool,
     pub calls: Vec<(String, Vec<Value>)>,
     pub maps: Vec<Value>,
     pub current: usize,
@@ -57,6 +59,7 @@ impl FakeServer {
             current: 0,
             next: None,
             players: vec![],
+            changing: false,
             ranking: vec![],
             tracks,
         };
@@ -113,6 +116,20 @@ impl FakeServer {
                 else => return Ok(()),
             }
         }
+    }
+
+    /// The events of a map change, in the order of a real server.
+    pub fn change_to(&self, map: Value) {
+        self.state.lock().unwrap().changing = true;
+        self.emit("StatusChanged", vec![2.into(), "Launching".into()]);
+        self.emit("BeginChallenge", vec![map, false.into(), false.into()]);
+        self.emit("StatusChanged", vec![3.into(), "Running - Synchronization".into()]);
+        let server = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            server.state.lock().unwrap().changing = false;
+            server.emit("StatusChanged", vec![4.into(), "Running - Play".into()]);
+        });
     }
 
     fn answer(&self, call: &Call) -> Result<Value, String> {
@@ -175,13 +192,14 @@ impl FakeServer {
                 s.maps.push(map);
                 true.into()
             }
+            "NextChallenge" if s.changing => return Err("Change in progress.".into()),
             "NextChallenge" => {
                 s.current = s.next.take().unwrap_or((s.current + 1) % s.maps.len());
                 s.ranking.clear();
                 let map = s.maps[s.current].clone();
                 drop(s);
                 self.emit("EndChallenge", vec![]);
-                self.emit("BeginChallenge", vec![map, false.into(), false.into()]);
+                self.change_to(map);
                 true.into()
             }
             "SaveBestGhostsReplay" => {

@@ -24,6 +24,8 @@ const IDLE_TO_SPECTATOR: i64 = 30 * 60;
 const IDLE_IN_VOTES: i64 = 10 * 60;
 /// A map change is expected for this long after it was asked for.
 const CHANGE_WINDOW: i64 = 180;
+/// A map change waits at most this long for the race to be on.
+const CHANGE_WAIT: i64 = 30;
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
 const VOTE_PAUSE: i64 = 60;
@@ -90,6 +92,8 @@ pub enum Input {
     },
     MapBegan(MapInfo),
     MapEnded,
+    /// Whether the race is on. During a map change, the game server refuses another one.
+    Racing(bool),
     /// Answers to [`Action::ReadMap`], [`Action::ReadMapList`] and [`Action::ReadRanking`].
     Map(MapInfo),
     MapList(Vec<MapInfo>),
@@ -233,6 +237,9 @@ pub struct Session {
     /// When Warden last asked for a map change.
     change_asked: Option<i64>,
     going_back: bool,
+    racing: bool,
+    /// Calls for a map change, kept until the race is on.
+    waiting: Vec<Call>,
     held_at: i64,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
@@ -288,6 +295,8 @@ impl Session {
             no_vote_before: 0,
             change_asked: None,
             going_back: false,
+            racing: true,
+            waiting: Vec::new(),
             held_at: i64::MIN / 2,
             release: Vec::new(),
             out: Vec::new(),
@@ -318,6 +327,12 @@ impl Session {
             Input::Finish { login, time } => self.finish(&login, time),
             Input::MapBegan(map) => self.map_began(map),
             Input::MapEnded => self.map_ended(),
+            Input::Racing(on) => {
+                self.racing = on;
+                if on {
+                    self.send_waiting();
+                }
+            }
             Input::Map(map) => {
                 if map.uid == self.map.uid && map.checkpoints.is_some() {
                     self.save(Write::Map(map.clone()));
@@ -412,6 +427,8 @@ impl Session {
         self.vote = None;
         self.change_asked = None;
         self.going_back = false;
+        self.racing = true;
+        self.waiting.clear();
         if !same_map {
             self.open_map(map);
         }
@@ -723,6 +740,7 @@ impl Session {
     }
 
     fn map_began(&mut self, map: MapInfo) {
+        self.racing = false;
         let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
         let previous = std::mem::take(&mut self.map);
         for login in self.logins() {
@@ -743,11 +761,12 @@ impl Session {
         if must_return {
             tracing::warn!("the game server left {} by itself, going back", previous.uid);
             self.held_at = self.now;
-            self.change_asked = Some(self.now);
             // Not a map that was really played.
             self.going_back = true;
-            self.call("ChooseNextChallenge", vec![previous.file.as_str().into()]);
-            self.call("NextChallenge", vec![]);
+            self.request_change(vec![
+                Call::new("ChooseNextChallenge", vec![previous.file.as_str().into()]),
+                Call::new("NextChallenge", vec![]),
+            ]);
         } else if !previous.uid.is_empty() && !std::mem::take(&mut self.going_back) {
             self.history.push(previous.uid);
             let extra = self.history.len().saturating_sub(50);
@@ -769,6 +788,7 @@ impl Session {
     }
 
     fn map_ended(&mut self) {
+        self.racing = false;
         for login in self.logins() {
             self.count_play_time(&login);
             self.close_window(&login);
@@ -803,11 +823,29 @@ impl Session {
 
     fn change_map(&mut self, file: Option<String>) {
         self.end_vote();
+        let choose = file.map(|file| Call::new("ChooseNextChallenge", vec![file.into()]));
+        self.request_change(choose.into_iter().chain([Call::new("NextChallenge", vec![])]).collect());
+    }
+
+    /// Now, or as soon as the race is on. A later request takes the place of a waiting one.
+    fn request_change(&mut self, calls: Vec<Call>) {
         self.change_asked = Some(self.now);
-        if let Some(file) = file {
-            self.call("ChooseNextChallenge", vec![file.into()]);
+        self.waiting = calls;
+        if self.racing {
+            self.send_waiting();
         }
-        self.call("NextChallenge", vec![]);
+    }
+
+    fn send_waiting(&mut self) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        self.change_asked = Some(self.now);
+        // Another one would be refused until the next race.
+        self.racing = false;
+        for call in std::mem::take(&mut self.waiting) {
+            self.act(Action::Call(call));
+        }
     }
 
     pub(super) fn previous_map(&mut self) -> bool {
@@ -823,8 +861,7 @@ impl Session {
 
     pub(super) fn replay_map(&mut self) {
         self.end_vote();
-        self.change_asked = Some(self.now);
-        self.call("ChallengeRestart", vec![]);
+        self.request_change(vec![Call::new("ChallengeRestart", vec![])]);
     }
 
     pub(super) fn save_map_list(&mut self) {
@@ -1099,6 +1136,10 @@ impl Session {
     // ---- time passing -----------------------------------------------------
 
     fn tick(&mut self) {
+        if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
+            self.racing = true;
+            self.send_waiting();
+        }
         for login in std::mem::take(&mut self.release) {
             // Lets the player come back to the track whenever they want.
             self.call("ForceSpectator", vec![login.into(), 0.into()]);

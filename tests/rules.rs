@@ -100,6 +100,13 @@ impl Game {
         self.input(Input::Finish { login: login.into(), time: *times.last().unwrap() })
     }
 
+    /// The game server changes the map and starts the race.
+    fn arrive(&mut self, n: u32) -> Vec<Action> {
+        let mut out = self.input(Input::MapBegan(map(n)));
+        out.extend(self.input(Input::Racing(true)));
+        out
+    }
+
     fn wait(&mut self, seconds: i64) -> Vec<Action> {
         self.now += seconds;
         self.input(Input::Tick)
@@ -266,11 +273,13 @@ fn a_deleted_record_does_not_come_back() {
 #[test]
 fn the_map_never_changes_by_itself() {
     let mut g = Game::with(&["ann"]);
-    let out = g.input(Input::MapBegan(map(2)));
+    // The game server refuses to leave a map it is still loading.
+    assert!(calls(&g.input(Input::MapBegan(map(2)))).is_empty());
+    let out = g.input(Input::Racing(true));
     assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
-    assert!(calls(&g.input(Input::MapBegan(map(1)))).is_empty());
+    assert!(calls(&g.arrive(1)).is_empty());
     // The game server insists: do not fight it forever.
-    assert!(calls(&g.input(Input::MapBegan(map(3)))).is_empty());
+    assert!(calls(&g.arrive(3)).is_empty());
 }
 
 #[test]
@@ -285,7 +294,7 @@ fn queued_maps_come_first() {
     g.start(&["ann", "bob", "boss"]);
     let out = g.chat("boss", "/skip");
     assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/3.Challenge.Gbx", "NextChallenge"]);
-    assert!(calls(&g.input(Input::MapBegan(map(3)))).is_empty());
+    assert!(calls(&g.arrive(3)).is_empty());
     assert!(said(&g.chat("ann", "/juke"), "queue is empty"));
     // Back to where we were.
     let out = g.chat("boss", "/admin previous");
@@ -599,4 +608,19 @@ fn a_rank_alone_means_rpg_as_soon_as_it_has_checkpoint_times() {
     let out = g.remote(Remote::Rpg, vec![record("z", &[8_000, 18_000, 28_000])]);
     let line = compared(&out, "ann").unwrap();
     assert_eq!((&*line.reference, line.comparison), ("RPG 1", Comparison::ToBeat(28_000)));
+}
+
+#[test]
+fn a_change_asked_too_early_waits_for_the_race() {
+    let mut g = Game::with(&["boss"]);
+    g.chat("boss", "/skip");
+    g.input(Input::MapBegan(map(2)));
+    assert!(calls(&g.chat("boss", "/skip")).is_empty());
+    assert_eq!(calls(&g.input(Input::Racing(true))), ["NextChallenge"]);
+    assert!(calls(&g.input(Input::Racing(true))).is_empty(), "only once");
+    // Never stuck, even if the game server forgets to tell.
+    g.input(Input::MapBegan(map(3)));
+    g.chat("boss", "/admin replay");
+    assert!(calls(&g.wait(29)).is_empty());
+    assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
 }

@@ -245,6 +245,8 @@ impl Runner {
             "PlayerFinish" if p(0).int() != 0 => Input::Finish { login: login(1), time: time(2) },
             "BeginChallenge" => Input::MapBegan(MapInfo::from_value(&p(0))),
             "EndChallenge" => Input::MapEnded,
+            // 4 is the race itself; the others are steps of a map change.
+            "StatusChanged" => Input::Racing(p(0).int() == 4),
             "PlayerInfoChanged" => {
                 let info = p(0);
                 let (spectator, watching) = spectator_status(info.get("SpectatorStatus").int());
