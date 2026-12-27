@@ -756,7 +756,7 @@ fn karma(actions: &[Action], login: &str) -> Option<KarmaPanel> {
 
 #[test]
 fn players_rate_a_map_they_have_finished() {
-    let mut g = Game::new(settings());
+    let mut g = Game::new(Settings { vote_needs_finish: true, ..settings() });
     g.store.write(Write::Map(map(1)));
     g.store.write(Write::Rating { uid: "uid1".into(), login: "old".into(), value: -1 });
     g.store.flush();
@@ -784,6 +784,11 @@ fn players_rate_a_map_they_have_finished() {
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
     assert_eq!(window(&g.chat("bob", "/karma details")).rows.len(), 6);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
+    // Without the setting, anybody can vote.
+    let mut free = Game::new(settings());
+    let out = free.start(&["ann"]);
+    assert!(!karma(&out, "ann").unwrap().locked);
+    assert!(said(&free.chat("ann", "/+++"), "Vote successful"));
 
     g.arrive(2);
     let out = g.arrive(1);
@@ -863,4 +868,19 @@ fn ratings_are_shared_only_when_configured() {
     assert!(votes[0].payload.contains(r#""login":"bob","vote":3"#), "{}", votes[0].payload);
     g.input(Input::VoteSent { uid: "uid1".into() });
     assert_eq!(asked(&g.wait(1)), 1, "read again with the vote");
+}
+
+#[test]
+fn the_boxes_of_the_game_make_room_for_the_panels() {
+    let boxes = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Game { boxes }, .. } => Some(*boxes),
+            _ => None,
+        })
+    };
+    let mut g = Game::new(settings());
+    assert_eq!(boxes(&g.start(&["ann"])), Some(false));
+    let f7 = Input::Answer { login: "ann".into(), answer: action::TOGGLE_PANELS };
+    assert_eq!(boxes(&g.input(f7.clone())), Some(true));
+    assert_eq!(boxes(&g.input(f7)), Some(false));
 }

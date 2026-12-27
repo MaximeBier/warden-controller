@@ -23,6 +23,7 @@ impl Theme for Classic {
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
             View::Karma(k) => karma(*k),
+            View::Game { boxes } => game(*boxes),
             View::Menu => menu(),
             View::Admin => admin(),
             View::Records(r) => records(r),
@@ -103,40 +104,53 @@ fn records(panel: &RecordsPanel) -> String {
         label(&mut page, 5.0, row_y(i), "left", &time, *action);
     }
     page.close("frame");
-    record_list(&mut page, 22.1, &panel.locals);
+    record_list(&mut page, LOCALS_Y, &panel.locals);
     if let Some(list) = &panel.main {
-        record_list(&mut page, 0.7, list);
+        record_list(&mut page, MAIN_Y, list);
     }
     page.finish()
 }
 
-const PANEL: (&str, &str) = ("BgsPlayerCard", "BgRacePlayerName");
-const TITLE: (&str, &str) = ("BgsPlayerCard", "ProgressBar");
+/// The dark background of XAseco, for the panels as well as the bars on them.
+const PANEL: (&str, &str) = ("BgsPlayerCard", "BgCardSystem");
+/// From top to bottom: map, ratings and records.
+const MAP_Y: f32 = 48.0;
+const KARMA_Y: f32 = 39.1;
+const LOCALS_Y: f32 = 28.2;
+const MAIN_Y: f32 = 6.9;
+const LIST_HEIGHT: f32 = 21.0;
 const PANEL_WIDTH: f32 = 15.5;
 
 /// A panel on the right side of the screen, with its title bar.
 fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &str, action: i64) {
     page.open("frame", &[("posn", &format!("49.2 {y} 0"))]);
     quad(page, (0.0, 0.0, 0.0), (PANEL_WIDTH, height), PANEL, None);
-    quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.4, 2.0), TITLE, Some(action));
+    quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.8, 2.0), PANEL, Some(action));
     quad(page, (0.7, -0.2, 0.2), (1.9, 2.3), icon, None);
     label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
 }
 
 /// Ten lines: the first three records, then those around the player.
 fn record_list(page: &mut Page, y: f32, list: &RecordList) {
-    const HEIGHT: f32 = 21.0;
-    side_panel(page, y, HEIGHT, ("Icons128x128_1", "Rankings"), &list.title, list.action);
-    quad(page, (0.4, -2.6, 0.05), (PANEL_WIDTH - 0.4, 5.5), ("BgsPlayerCard", "BgCardSystem"), None);
-    for (x, width, colour) in [(0.4, 1.75, "aaa5"), (2.15, 3.2, "aaa3")] {
+    side_panel(page, y, LIST_HEIGHT, ("Icons128x128_1", "Rankings"), &list.title, list.action);
+    for (x, width, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, PANEL_WIDTH - 6.45, "aaa1")] {
         page.add(
             "quad",
             &[
                 ("posn", &format!("{x} -2.6 0.02")),
-                ("sizen", &format!("{width} {:.1}", HEIGHT - 3.0)),
+                ("sizen", &format!("{width:.2} {:.1}", LIST_HEIGHT - 3.1)),
                 ("bgcolor", &colour),
             ],
         );
+    }
+    quad(page, (0.4, -2.6, 0.05), (PANEL_WIDTH - 0.8, 5.7), PANEL, None);
+    if let Some(i) = list.rows.iter().position(|r| r.own) {
+        let y = -2.7 - i as f32 * 1.8;
+        if i >= 3 {
+            quad(page, (0.4, y, 0.05), (PANEL_WIDTH - 0.8, 2.0), PANEL, None);
+        }
+        quad(page, (-1.9, y, 0.05), (2.0, 2.0), PANEL, None);
+        quad(page, (-1.7, y - 0.2, 0.1), (1.6, 1.6), ("Icons64x64_1", "ArrowNext"), None);
     }
     let own = list.rows.iter().find(|r| r.own).map(|r| r.rank);
     for (i, row) in list.rows.iter().enumerate() {
@@ -158,7 +172,7 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
 
 fn current_map(map: &MapPanel) -> String {
     let mut page = Page::new(Slot::Map);
-    side_panel(&mut page, 48.0, 8.6, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
+    side_panel(&mut page, MAP_Y, 8.6, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
     label(&mut page, (1.0, -3.55, 0.2), 13.6, &map.name, Label::default());
     label(&mut page, (1.0, -5.3, 0.2), 13.6, &format!("by {}", map.author), Label { scale: 0.9, ..Label::default() });
     if let Some(time) = map.author_time {
@@ -189,19 +203,22 @@ fn karma_score(page: &mut Page, x: f32, name: &str, karma: Option<usize>, votes:
     label(page, (x + 0.3, -7.0, 0.2), 6.6, votes, Label { scale: 0.85, colour: "0f3f", ..Label::default() });
 }
 
-/// The widget of ManiaKarma: ten cups, the karma and six buttons.
+/// The widget of ManiaKarma: a bar of ten steps, the karma and six buttons.
 fn karma(panel: KarmaPanel) -> String {
     let mut page = Page::new(Slot::Karma);
-    side_panel(&mut page, 32.86, 10.6, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
-    // The cups follow all servers together, when this one shares its ratings.
+    side_panel(&mut page, KARMA_Y, 10.6, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    // The bar follows all servers together, when this one shares its ratings.
     let global = match panel.global {
         Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),
         Some(_) | None => panel.karma,
     };
     let won = global.unwrap_or(0) / 10;
     for i in 0..10 {
-        let cup = if i < won { "CupFinisher" } else { "CupPotentialFinisher" };
-        quad(&mut page, (2.0 + i as f32 * 1.15, -2.7, 0.2), (1.3, 1.9), ("BgRaceScore2", cup), None);
+        // Higher and higher, like the cups of ManiaKarma, which are pictures on a web site.
+        let (x, height) = (2.1 + i as f32 * 1.18, 1.0 + i as f32 * 0.1);
+        let (position, size) = (format!("{x:.2} {:.2} 0.2", height - 4.7), format!("1 {height:.1}"));
+        let colour = if i < won { "fc0f" } else { "fff3" };
+        page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
     }
     match panel.global {
         None => karma_score(&mut page, 2.1, "LOCAL", panel.karma, &votes_text(panel.votes)),
@@ -311,6 +328,19 @@ fn admin() -> String {
     }
     page.close("frame");
     page.finish()
+}
+
+/// Not a panel: tells the game which of its own boxes to draw.
+fn game(boxes: bool) -> String {
+    let visible = |name: &str, on: bool| format!("<{name} visible=\"{on}\"/>");
+    let mut out = String::from("<manialinks><manialink id=\"0\"><line></line></manialink><custom_ui>");
+    for name in ["challenge_info", "net_infos"] {
+        out += &visible(name, boxes);
+    }
+    for name in ["chat", "checkpoint_list", "round_scores", "scoretable"] {
+        out += &visible(name, true);
+    }
+    out + "</custom_ui></manialinks>"
 }
 
 /// Off screen, only there to catch F7.
@@ -560,6 +590,7 @@ mod tests {
                 }),
                 View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
+                View::Game { boxes: false },
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {
                     main: Some(list("RPG & co")),

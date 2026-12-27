@@ -58,6 +58,8 @@ pub struct Settings {
     pub send_dedimania: bool,
     /// Look on TMX for the checkpoints of RPG records.
     pub tmx_replays: bool,
+    /// Rate a map only after a finish.
+    pub vote_needs_finish: bool,
     /// Exchange the ratings with other servers.
     pub share_karma: bool,
     /// Where to save the map list, relative to the tracks folder.
@@ -679,6 +681,8 @@ impl Session {
         let Some(player) = self.players.get(login) else { return };
         let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
         self.show(login, View::Keys);
+        // Warden shows the same things at the same place.
+        self.show(login, View::Game { boxes: hidden });
         if hidden {
             for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);

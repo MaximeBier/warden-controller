@@ -110,16 +110,19 @@ impl Session {
             None if shared.failed => GlobalScore::Unavailable,
             None => GlobalScore::Loading,
         });
-        let locked = own.is_none() && self.local.of(login).is_none();
+        let locked = self.must_finish(login);
         self.show(
             login,
             View::Karma(KarmaPanel { karma: self.karma(), votes: self.ratings.len(), global, own, locked }),
         );
     }
 
+    fn must_finish(&self, login: &str) -> bool {
+        self.settings.vote_needs_finish && self.vote_of(login).is_none() && self.local.of(login).is_none()
+    }
+
     pub(super) fn rate(&mut self, login: &str, value: i64) {
-        // As with ManiaKarma, one finish is needed first.
-        if self.local.of(login).is_none() && self.vote_of(login).is_none() {
+        if self.must_finish(login) {
             return self.refuse(login, "You need to finish this track before voting!");
         }
         let before = self.ratings.insert(login.to_owned(), value);

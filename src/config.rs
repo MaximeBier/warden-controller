@@ -72,6 +72,9 @@ pub struct Server {
     pub other_servers: String,
     #[serde(default = "yes")]
     pub hold_map: bool,
+    /// Only players who finished the map once may rate it.
+    #[serde(default)]
+    pub vote_needs_finish: bool,
     #[serde(default = "default_match_settings")]
     pub match_settings: String,
     pub dedimania: Option<Dedimania>,

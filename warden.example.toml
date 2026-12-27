@@ -35,6 +35,9 @@ other_servers = ""
 # Go back to the map when the game server changes it by itself.
 hold_map = true
 
+# Only let players rate a map after they finished it once.
+vote_needs_finish = false
+
 # Warden saves the map list there, in the Tracks folder of the game server.
 match_settings = "MatchSettings/warden.txt"
 

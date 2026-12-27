@@ -52,6 +52,7 @@ pub enum Slot {
     Menu,
     Vote,
     Keys,
+    Game,
 }
 
 impl Slot {
@@ -67,6 +68,7 @@ impl Slot {
             Slot::Menu => 8,
             Slot::Karma => 9,
             Slot::Keys => 90,
+            Slot::Game => 0,
         }
     }
 }
@@ -83,6 +85,10 @@ pub enum View {
     Records(RecordsPanel),
     /// The map being played.
     Map(MapPanel),
+    /// The boxes of the game itself at the top right: map, previous and best time.
+    Game {
+        boxes: bool,
+    },
     /// What players think of the map.
     Karma(KarmaPanel),
     /// Opens the commands.
@@ -102,6 +108,7 @@ impl View {
             View::Records(_) => Slot::Records,
             View::Map(_) => Slot::Map,
             View::Karma(_) => Slot::Karma,
+            View::Game { .. } => Slot::Game,
             View::Menu => Slot::Menu,
             View::Vote(_) => Slot::Vote,
             View::Keys => Slot::Keys,

@@ -67,6 +67,7 @@ pub async fn run(
         send_rpg: shared.config.tmrpg.send,
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
+        vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
         match_settings: server.match_settings.clone(),
     };
