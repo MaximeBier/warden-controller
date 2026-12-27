@@ -456,18 +456,19 @@ fn vote(panel: &VotePanel) -> String {
     page.finish()
 }
 
+/// Next to the menu, on the same line.
 fn admin() -> String {
     let buttons = [
-        ("1 -0.4 2", "1.7 1.7", "ClipRewind", action::ADMIN_PREVIOUS),
-        ("4 -0.4 2", "1.7 1.8", "Refresh", action::ADMIN_REPLAY),
-        ("7 -0.4 2", "1.7 1.7", "ClipPlay", action::ADMIN_NEXT),
-        ("10 0.1 2", "2.1 2.8", "ArrowGreen", action::ADMIN_PASS),
-        ("13 0.1 2", "2.1 2.8", "ArrowRed", action::ADMIN_CANCEL),
-        ("16.1 -0.2 2", "1.8 2.1", "Buddy", action::ADMIN_PLAYERS),
+        ("1 -0.2 0.1", "1.7 1.7", "ClipRewind", action::ADMIN_PREVIOUS),
+        ("4 -0.15 0.1", "1.7 1.8", "Refresh", action::ADMIN_REPLAY),
+        ("7 -0.2 0.1", "1.7 1.7", "ClipPlay", action::ADMIN_NEXT),
+        ("10 0.3 0.1", "2.1 2.7", "ArrowGreen", action::ADMIN_PASS),
+        ("13 0.3 0.1", "2.1 2.7", "ArrowRed", action::ADMIN_CANCEL),
+        ("16.1 0 0.1", "1.8 2.1", "Buddy", action::ADMIN_PLAYERS),
     ];
     let mut page = Page::new(Slot::Admin);
-    page.open("frame", &[("posn", &"-33.5 -45.6 0")]);
-    page.add("quad", &[("sizen", &"18.8 2.5"), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
+    page.open("frame", &[("posn", &"-56.1 47.8 0")]);
+    page.add("quad", &[("sizen", &"18.8 2.1"), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
     for (pos, size, icon, action) in buttons {
         page.add(
             "quad",

@@ -25,8 +25,8 @@ pub(super) struct Param {
     from: Pick,
     /// What a choice without any value is called, when there can be none.
     none: Option<&'static str>,
-    /// It may be written instead. Only for the last one of a command.
-    pub written: bool,
+    /// It may be written instead, as in this example. Only for the last one of a command.
+    pub written: Option<&'static str>,
 }
 
 /// Where the choices come from.
@@ -45,11 +45,11 @@ pub(super) enum Pick {
 }
 
 pub(super) const fn choose(title: &'static str, from: Pick) -> Param {
-    Param { title, from, none: None, written: false }
+    Param { title, from, none: None, written: None }
 }
 
-pub(super) const fn write(title: &'static str) -> Param {
-    Param { title, from: Pick::Nowhere, none: None, written: true }
+pub(super) const fn write(title: &'static str, example: &'static str) -> Param {
+    Param { title, from: Pick::Nowhere, none: None, written: Some(example) }
 }
 
 impl Param {
@@ -58,8 +58,8 @@ impl Param {
         self
     }
 
-    pub const fn or_write(mut self) -> Self {
-        self.written = true;
+    pub const fn or_write(mut self, example: &'static str) -> Self {
+        self.written = Some(example);
         self
     }
 }
@@ -160,8 +160,8 @@ impl Session {
 
         let choices = self.choices(login, param.from, words.unwrap_or_default());
         let title = format!("/{line}: {}", param.title);
-        if param.written && param.none.is_none() && choices.is_empty() {
-            return self.help_write(login, title, param.title, format!("help run {line}"));
+        if let Some(example) = param.written.filter(|_| param.none.is_none() && choices.is_empty()) {
+            return self.help_write(login, title, param.title, example, format!("help run {line}"));
         }
         let mut rows: Vec<Row> = Vec::new();
         if let Some(none) = param.none.filter(|_| words.is_none()) {
@@ -170,7 +170,7 @@ impl Session {
         rows.extend(
             choices.into_iter().map(|c| vec![button(c.text, format!("help do {line} {}", c.value)), cell(c.detail)]),
         );
-        if param.written {
+        if param.written.is_some() {
             rows.push(vec![button("Write it...", format!("help write {line}")), cell("")]);
         }
         if rows.is_empty() {
@@ -183,8 +183,16 @@ impl Session {
         self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().tabs(tabs).passing());
     }
 
-    fn help_write(&mut self, login: &str, title: String, what: &str, prefix: String) {
-        let rows = vec![vec![cell(format!("Write in the chat:  {HIGHLIGHT}/ {}", what.to_lowercase()))]];
+    fn help_write(&mut self, login: &str, title: String, what: &str, example: &str, prefix: String) {
+        let rows = [
+            "Write in the chat:".to_owned(),
+            String::new(),
+            format!("$o$ff0\"/ [your {}]\"", what.to_lowercase()),
+            String::new(),
+            format!("Example:  $ff0/ {example}"),
+        ]
+        .map(|line| vec![cell(line)])
+        .to_vec();
         let question = Question { prefix, until: 0 };
         self.open(login, OpenWindow::new(title, ICON, &[1.0], rows).passing().question(question));
     }
@@ -278,10 +286,12 @@ impl Session {
             return self.refuse(login, NO_RIGHT);
         }
         let param = command.params.get(given.split_whitespace().count());
-        let (what, prefix) = match param {
-            Some(param) if step == "write" => (param.title, format!("help run {line}")),
-            _ => ("Words", format!("help do {line} {WORDS}")),
+        let (what, example, prefix) = match param {
+            Some(Param { title, written: Some(example), .. }) if step == "write" => {
+                (*title, *example, format!("help run {line}"))
+            }
+            _ => ("Words", "short rpg", format!("help do {line} {WORDS}")),
         };
-        self.help_write(login, format!("/{line}: {what}"), what, prefix);
+        self.help_write(login, format!("/{line}: {what}"), what, example, prefix);
     }
 }

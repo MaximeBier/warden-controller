@@ -518,10 +518,15 @@ impl Session {
 
     pub(super) fn say(&mut self, message: impl AsRef<str>) {
         tracing::debug!("chat: {}", text::plain(message.as_ref()));
-        self.act(Action::Chat { to: None, text: format!("{SERVER}>> {MESSAGE}{}", message.as_ref()) });
+        self.act(Action::Chat { to: None, text: format!("{SERVER}>> {MESSAGE}{}", text::sentence(message.as_ref())) });
     }
 
     pub(super) fn tell(&mut self, login: &str, message: impl AsRef<str>) {
+        self.whisper(login, text::sentence(message.as_ref()));
+    }
+
+    /// Without a full stop: these are the words of a player.
+    pub(super) fn whisper(&mut self, login: &str, message: impl AsRef<str>) {
         let text = format!("{SERVER}> {MESSAGE}{}", message.as_ref());
         self.act(Action::Chat { to: Some(login.to_owned()), text });
     }

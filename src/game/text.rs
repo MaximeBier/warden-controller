@@ -106,6 +106,13 @@ pub fn colored(s: &str) -> String {
 }
 
 /// Text for a case-insensitive search.
+/// With a full stop at the end, unless it has its own or ends with a value,
+/// such as a time, that a point would change.
+pub fn sentence(s: &str) -> String {
+    let ends_with_a_word = plain(s).trim_end().chars().last().is_some_and(|c| c.is_alphabetic() || c == ')');
+    format!("{s}{}", if ends_with_a_word { "." } else { "" })
+}
+
 pub fn searchable(s: &str) -> String {
     plain(s).to_lowercase()
 }
@@ -113,6 +120,14 @@ pub fn searchable(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sentences_end_with_a_full_stop() {
+        assert_eq!(
+            ["left after $fff7 min", "Skipped!", "ann 28.00", "(done)"].map(sentence),
+            ["left after $fff7 min.", "Skipped!", "ann 28.00", "(done)."]
+        );
+    }
 
     #[test]
     fn times() {

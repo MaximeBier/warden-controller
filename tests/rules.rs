@@ -89,8 +89,15 @@ impl Game {
     fn input(&mut self, input: Input) -> Vec<Action> {
         let actions = self.session.handle(self.now, input);
         for a in &actions {
-            if let Action::Save(w) = a {
-                self.store.write(w.clone());
+            match a {
+                Action::Save(w) => self.store.write(w.clone()),
+                // Private messages are the words of a player.
+                Action::Chat { text, .. } if !warden::game::text::plain(text).starts_with("> [") => {
+                    let line = warden::game::text::plain(text);
+                    let end = line.trim_end().chars().last().unwrap();
+                    assert!(".!?]".contains(end) || end.is_ascii_digit(), "no full stop: {line}");
+                }
+                _ => {}
             }
         }
         self.store.flush();

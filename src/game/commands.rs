@@ -63,7 +63,7 @@ impl Command {
 }
 
 const PLAYER: Param = choose("Player", Pick::Players);
-const REASON: Param = write("Reason").or("No reason");
+const REASON: Param = write("Reason", "being rude").or("No reason");
 const LENGTHS: &[(&str, &str)] = &[
     ("1 hour", "1"),
     ("3 hours", "3"),
@@ -111,7 +111,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 "Compares your run with a record",
                 Session::compare,
             )
-            .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write()]),
+            .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
         ],
     },
     Group {
@@ -123,7 +123,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             })
             .asks(&[choose("Words", Pick::List(&[("Not finished", "nofin"), ("Finished", "finished")]))
                 .or("All tracks")
-                .or_write()]),
+                .or_write("short rpg")]),
             player(&["juke", "jukebox"], "[number]", "Sets track to be played next", Session::juke).asks(&[choose(
                 "Track",
                 Pick::Tracks,
@@ -156,7 +156,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
             player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message)
-                .asks(&[PLAYER, write("Message")]),
+                .asks(&[PLAYER, write("Message", "good luck")]),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
         ],
     },
@@ -195,7 +195,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             })
             .sure("Clear the jukebox"),
             admin(&["add"], "<TMX id>", "Adds a track from TMX", Right::ManageMaps, Session::add_map)
-                .asks(&[write("TMX id")]),
+                .asks(&[write("TMX id", "1234567")]),
             // This one and the deletion of a record ask by themselves.
             admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map)
                 .asks(&[choose("Track", Pick::Tracks).or("This track")]),
@@ -257,27 +257,27 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(&["name"], "<text>", "Changes the name of the server", Right::ServerSettings, |s, l, a| {
                 s.set_text(l, "SetServerName", a, false)
             })
-            .asks(&[write("Name")]),
+            .asks(&[write("Name", "My RPG server")]),
             admin(&["comment"], "[text]", "Changes the server comment", Right::ServerSettings, |s, l, a| {
                 s.set_text(l, "SetServerComment", a, true)
             })
-            .asks(&[write("Comment").or("No comment")]),
+            .asks(&[write("Comment", "Have fun").or("No comment")]),
             admin(&["password"], "[text]", "Changes the player password", Right::ServerSettings, |s, l, a| {
                 s.set_text(l, "SetServerPassword", a, true)
             })
-            .asks(&[write("Password").or("No password")]),
+            .asks(&[write("Password", "abcd").or("No password")]),
             admin(&["specpassword"], "[text]", "Changes the spectator password", Right::ServerSettings, |s, l, a| {
                 s.set_text(l, "SetServerPasswordForSpectator", a, true)
             })
-            .asks(&[write("Password").or("No password")]),
+            .asks(&[write("Password", "abcd").or("No password")]),
             admin(&["maxplayers"], "<number>", "Sets a new maximum of players", Right::ServerSettings, |s, l, a| {
                 s.set_number(l, "SetMaxPlayers", a)
             })
-            .asks(&[choose("Number", PLACES).or_write()]),
+            .asks(&[choose("Number", PLACES).or_write("24")]),
             admin(&["maxspecs"], "<number>", "Sets a new maximum of spectators", Right::ServerSettings, |s, l, a| {
                 s.set_number(l, "SetMaxSpectators", a)
             })
-            .asks(&[choose("Number", PLACES).or_write()]),
+            .asks(&[choose("Number", PLACES).or_write("24")]),
             admin(&["relaunch"], "", "Restarts Warden", Right::Restart, |s, l, _| s.restart(l)).sure("Restart Warden"),
         ],
     },
@@ -550,8 +550,8 @@ impl Session {
             "[{HIGHLIGHT}{from}$z$s{MESSAGE} to {HIGHLIGHT}{dest}$z$s{MESSAGE}] {HIGHLIGHT}{}",
             text::colored(message)
         );
-        self.tell(to, &line);
-        self.tell(login, &line);
+        self.whisper(to, &line);
+        self.whisper(login, &line);
     }
 
     /// A player who is here, the only valid target of some commands.
@@ -868,7 +868,7 @@ mod tests {
         for command in PLAYER_COMMANDS.iter().chain(ADMIN_COMMANDS).flat_map(|g| g.commands) {
             let (name, params) = (command.names[0], command.params);
             assert!(!params.is_empty() || !command.arguments.starts_with('<'), "{name}");
-            let written = params.iter().position(|p| p.written);
+            let written = params.iter().position(|p| p.written.is_some());
             assert!(written.is_none_or(|i| i == params.len() - 1), "{name}: a text comes last");
         }
     }
