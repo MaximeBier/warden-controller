@@ -73,6 +73,12 @@ struct UploadUrl {
 }
 
 pub async fn send(http: &Client, config: &Tmrpg, delivery: &Delivery) -> Result<(), Failure> {
+    // The map may have been driven while the site did not answer.
+    match records(http, config, &delivery.uid).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(Failure::Final("the site does not know this map".into())),
+        Err(e) => return Err(Failure::Retry(e.to_string())),
+    }
     let replay = match tokio::fs::read(&delivery.file).await {
         Ok(bytes) if bytes.starts_with(b"GBX") => bytes,
         Ok(_) => return Err(Failure::Final("the saved replay is not valid".into())),

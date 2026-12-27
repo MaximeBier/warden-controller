@@ -189,7 +189,7 @@ fn one_message_covers_all_rankings() {
     let load = |remote, records| Input::RemoteRecords {
         remote,
         uid: "uid1".into(),
-        result: Ok(RemoteRecords { records, stars: Some(4) }),
+        result: Ok(Some(RemoteRecords { records, stars: Some(4) })),
     };
     g.input(load(Remote::Rpg, vec![remote("x", 20_000), remote("ann", 35_000)]));
     g.input(load(Remote::Dedimania, vec![remote("ann", 25_000)]));
@@ -487,7 +487,7 @@ fn record(login: &str, times: &[u32]) -> Record {
 
 impl Game {
     fn remote(&mut self, remote: Remote, records: Vec<Record>) -> Vec<Action> {
-        let result = Ok(RemoteRecords { records, stars: None });
+        let result = Ok(Some(RemoteRecords { records, stars: None }));
         self.input(Input::RemoteRecords { remote, uid: "uid1".into(), result })
     }
 
@@ -633,7 +633,7 @@ fn remote_record(login: &str, time: u32, checkpoints: &[u32]) -> Record {
 }
 
 fn loaded(remote: Remote, records: Vec<Record>) -> Input {
-    Input::RemoteRecords { remote, uid: "uid1".into(), result: Ok(RemoteRecords { records, stars: None }) }
+    Input::RemoteRecords { remote, uid: "uid1".into(), result: Ok(Some(RemoteRecords { records, stars: None })) }
 }
 
 /// What Warden asks TMX.
@@ -711,4 +711,22 @@ fn a_service_that_gets_no_times_is_not_said_to_have_them() {
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
     assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local, 1. RPG".into())]);
     assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))));
+}
+
+/// Whether a new local record is announced for RPG, and whether its replay is kept to be sent.
+fn rpg_outcome(answer: Result<Option<RemoteRecords>, String>) -> (bool, bool) {
+    let mut g = Game::with(&["ann"]);
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: answer });
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert!(said(&out, "1. Local"));
+    (said(&out, "RPG"), out.iter().any(|a| matches!(a, Action::SendReplay { .. })))
+}
+
+#[test]
+fn an_unknown_map_is_not_an_empty_one() {
+    let empty = RemoteRecords { records: vec![], stars: Some(3) };
+    assert_eq!(rpg_outcome(Ok(None)), (false, false), "unknown there");
+    assert_eq!(rpg_outcome(Ok(Some(empty))), (true, true), "known, without records");
+    // The replay waits on disk; the map is checked again before it leaves.
+    assert_eq!(rpg_outcome(Err("timeout".into())), (false, true), "the site does not answer");
 }

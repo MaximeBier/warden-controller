@@ -196,6 +196,9 @@ impl Session {
         let name = remote.name();
         let (board, stars) = match self.remote.get(&remote) {
             None => return self.refuse(login, format!("{name} records are disabled on this server!")),
+            Some(RemoteState::UnknownMap) => {
+                return self.refuse(login, format!("No {name} records on this track!"));
+            }
             Some(RemoteState::Failed) => {
                 return self.refuse(login, format!("{name} records are unavailable!"));
             }

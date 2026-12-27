@@ -499,13 +499,13 @@ async fn load_remote(
     client: &Client,
     remote: Remote,
     map: &MapInfo,
-) -> Result<RemoteRecords> {
+) -> Result<Option<RemoteRecords>> {
     match remote {
-        Remote::Rpg => Ok(tmrpg::records(&shared.http, &shared.config.tmrpg, &map.uid).await?.unwrap_or_default()),
+        Remote::Rpg => tmrpg::records(&shared.http, &shared.config.tmrpg, &map.uid).await,
         Remote::Dedimania => {
             let account = server.dedimania.as_ref().context("not configured")?;
             let info = server_info(client).await?;
-            dedimania::records(&shared.http, account, map, &info).await.map_err(|e| match e {
+            dedimania::records(&shared.http, account, map, &info).await.map(Some).map_err(|e| match e {
                 Failure::Retry(e) | Failure::Final(e) => anyhow::anyhow!(e),
             })
         }

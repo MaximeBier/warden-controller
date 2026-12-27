@@ -108,7 +108,8 @@ pub enum Input {
     RemoteRecords {
         remote: Remote,
         uid: String,
-        result: Result<RemoteRecords, String>,
+        /// `None` when the service does not know the map.
+        result: Result<Option<RemoteRecords>, String>,
     },
     /// Answers to [`Action::ListReplays`] and [`Action::ReadReplay`].
     Replays {
@@ -304,6 +305,8 @@ pub(super) enum RemoteState {
         board: Leaderboard,
         stars: Option<i64>,
     },
+    /// No ranking there, and nothing to send.
+    UnknownMap,
     Failed,
 }
 
@@ -762,13 +765,14 @@ impl Session {
         }
     }
 
-    fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<RemoteRecords, String>) {
+    fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<Option<RemoteRecords>, String>) {
         if uid != self.map.uid {
             return;
         }
         let Some(state) = self.remote.get_mut(&remote) else { return };
         *state = match result {
-            Ok(r) => RemoteState::Ready { board: Leaderboard::new(r.records), stars: r.stars },
+            Ok(None) => RemoteState::UnknownMap,
+            Ok(Some(r)) => RemoteState::Ready { board: Leaderboard::new(r.records), stars: r.stars },
             Err(e) => {
                 tracing::warn!("{} records unavailable: {e}", remote.name());
                 RemoteState::Failed
@@ -1024,8 +1028,8 @@ impl Session {
                     None => false,
                 },
                 // The other time is unknown: a new local record is worth sending.
-                Some(_) => local.is_some(),
-                None => false,
+                Some(RemoteState::Waiting | RemoteState::Loading | RemoteState::Failed) => local.is_some(),
+                Some(RemoteState::UnknownMap) | None => false,
             };
             if gain {
                 self.deliver(remote, &record);

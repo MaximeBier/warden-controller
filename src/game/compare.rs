@@ -257,6 +257,9 @@ impl Session {
             if let Source::Remote(remote) = source {
                 match self.remote.get(&remote) {
                     None => return self.refuse(login, format!("{name} records are disabled on this server!")),
+                    Some(RemoteState::UnknownMap) => {
+                        return self.refuse(login, format!("No {name} records on this track!"));
+                    }
                     Some(RemoteState::Failed) => {
                         return self.refuse(login, format!("{name} records are unavailable!"));
                     }
@@ -268,7 +271,7 @@ impl Session {
             }
         }
         let remotes = self.remote.values();
-        let loaded = remotes.clone().all(|r| matches!(r, RemoteState::Ready { .. } | RemoteState::Failed));
+        let loaded = remotes.clone().all(|r| !matches!(r, RemoteState::Waiting | RemoteState::Loading));
         if let Target::Main(rank) = target
             && loaded
             && self.reference(login, target).is_none()

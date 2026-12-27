@@ -217,7 +217,7 @@ async fn a_map_is_added_from_tmx() {
     game.chat("boss", "/admin add 503");
     game.expect("ChatSendServerMessageToLogin", "TMX is not responding, try again later!").await;
     game.chat("boss", "/admin add 123");
-    game.expect("ChatSendServerMessage", "adds track: $fffNine").await;
+    game.expect("ChatSendServerMessage", "adds track: Nine").await;
     game.expect("SaveMatchSettings", "MatchSettings/warden.txt").await;
     assert!(dir.path().join("Challenges/Warden/123.Challenge.Gbx").is_file());
     game.chat("boss", "/skip");
@@ -312,5 +312,29 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
     game.chat("ann", "/c 1");
     game.expect("ChatSendServerMessageToLogin", "Comparing with").await;
     assert_eq!(game.count("ChatSendServerMessageToLogin", "checkpoint times"), 0);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn no_replay_leaves_for_a_map_the_site_does_not_know() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let site_down = Arc::new(AtomicBool::new(true));
+    let down = site_down.clone();
+    let (site, requests) =
+        web(move |_, _| if down.load(Ordering::SeqCst) { (503, vec![]) } else { (404, vec![]) }).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    until("records asked", || !requests.lock().unwrap().is_empty()).await;
+    site_down.store(false, Ordering::SeqCst);
+    for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &[10_000, 20_000, 30_000]);
+    let reader = warden.store.reader().unwrap();
+    until("replay given up", || reader.outbox_counts("tmrpg") == (0, 1)).await;
+    assert!(requests.lock().unwrap().iter().all(|(r, _)| r.starts_with("GET")), "nothing was sent");
+    assert_eq!(game.count("ChatSendServerMessage", "RPG"), 0);
     warden.stop().await;
 }
