@@ -85,9 +85,9 @@ pub enum View {
     Records(RecordsPanel),
     /// The map being played.
     Map(MapPanel),
-    /// The boxes of the game itself at the top right: map, previous and best time.
+    /// The box of the game itself that shows the map at the top right.
     Game {
-        boxes: bool,
+        map_box: bool,
     },
     /// What players think of the map.
     Karma(KarmaPanel),
@@ -172,8 +172,9 @@ pub struct RecordList {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordRow {
-    pub rank: usize,
-    pub time: u32,
+    /// Without a rank nor a time: the player, who has no record yet.
+    pub rank: Option<usize>,
+    pub time: Option<u32>,
     pub name: String,
     pub own: bool,
 }

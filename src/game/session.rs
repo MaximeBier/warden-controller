@@ -348,21 +348,26 @@ pub struct Session {
     out: Vec<Action>,
 }
 
-/// The first three records, then seven others around the player's own.
-fn record_list(title: impl Into<String>, action: i64, board: &Leaderboard, login: &str) -> RecordList {
+/// Ten lines: the first three records, then the others around the player's own.
+/// A player without a record comes last, without a time.
+fn record_list(title: impl Into<String>, action: i64, board: &Leaderboard, player: &Player) -> RecordList {
     const TOP: usize = 3;
-    const AROUND: usize = 7;
+    const LINES: usize = 10;
+    let login = &*player.login;
+    let missing = board.of(login).is_none();
+    let around = LINES - TOP - usize::from(missing);
     let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
-    let last_start = board.all().len().saturating_sub(AROUND).max(TOP);
-    let start = own.saturating_sub(AROUND / 2).clamp(TOP, last_start);
-    let rows = board.all().iter().enumerate().filter(|&(i, _)| i < TOP || (start..start + AROUND).contains(&i));
+    let last_start = board.all().len().saturating_sub(around).max(TOP);
+    let start = own.saturating_sub(around / 2).clamp(TOP, last_start);
+    let rows = board.all().iter().enumerate().filter(|&(i, _)| i < TOP || (start..start + around).contains(&i));
     let row = |(i, r): (usize, &Record)| RecordRow {
-        rank: i + 1,
-        time: r.time,
+        rank: Some(i + 1),
+        time: Some(r.time),
         name: text::colored(&r.nickname),
         own: r.login == login,
     };
-    RecordList { title: title.into(), action, rows: rows.map(row).collect() }
+    let last = missing.then(|| RecordRow { rank: None, time: None, name: player.name(), own: true });
+    RecordList { title: title.into(), action, rows: rows.map(row).chain(last).collect() }
 }
 
 pub(super) enum RemoteState {
@@ -730,7 +735,7 @@ impl Session {
         let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
         self.show(login, View::Keys);
         // Warden shows the same things at the same place.
-        self.show(login, View::Game { boxes: hidden });
+        self.show(login, View::Game { map_box: hidden });
         if hidden {
             for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
@@ -780,23 +785,21 @@ impl Session {
     }
 
     fn show_records_panel(&mut self, login: &str) {
-        if self.players.get(login).is_none_or(|p| p.panels_hidden) {
-            return;
-        }
+        let Some(player) = self.players.get(login).filter(|p| !p.panels_hidden) else { return };
         let best = |board: Option<&Leaderboard>| board.and_then(|b| b.best()).map(|r| r.time);
         let panel = RecordsPanel {
             personal: self.personal_best(login),
             local: best(Some(&self.local)),
             rpg: best(self.board(Remote::Rpg)),
             dedimania: best(self.board(Remote::Dedimania)),
-            main: self.main_list(login),
-            locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, login),
+            main: self.main_list(player),
+            locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, player),
         };
         self.show(login, View::Records(panel));
     }
 
     /// tmrpg.com when it has records of this map, else Dedimania.
-    fn main_list(&self, login: &str) -> Option<RecordList> {
+    fn main_list(&self, player: &Player) -> Option<RecordList> {
         let filled = |remote| self.board(remote).filter(|b| !b.all().is_empty());
         if let Some(board) = filled(Remote::Rpg) {
             let stars = match self.remote.get(&Remote::Rpg) {
@@ -804,9 +807,9 @@ impl Session {
                 _ => String::new(),
             };
             let title = format!("RPG Records{stars}");
-            return Some(record_list(title, action::RPG_RECORDS, board, login));
+            return Some(record_list(title, action::RPG_RECORDS, board, player));
         }
-        filled(Remote::Dedimania).map(|b| record_list("Dedimania Records", action::DEDIMANIA_RECORDS, b, login))
+        filled(Remote::Dedimania).map(|b| record_list("Dedimania Records", action::DEDIMANIA_RECORDS, b, player))
     }
 
     pub(super) fn refresh_records_panels(&mut self) {

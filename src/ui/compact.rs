@@ -100,7 +100,8 @@ fn records(panel: &RecordsPanel) -> String {
         y -= 3.6;
         let mut previous = 0;
         for row in &list.rows {
-            if row.rank > previous + 1 {
+            let (Some(rank), Some(time)) = (row.rank, row.time) else { continue };
+            if rank > previous + 1 {
                 // Some ranks are left out here.
                 body.add(
                     "quad",
@@ -112,20 +113,20 @@ fn records(panel: &RecordsPanel) -> String {
                 );
                 y -= 0.25;
             }
-            previous = row.rank;
+            previous = rank;
             if row.own {
                 quad(&mut body, (0.3, y + 0.9, 0.12), (WIDTH - 0.3, ROW), OWN, None);
             }
-            let colour = match row.rank {
+            let colour = match rank {
                 _ if row.own => GREEN,
                 1..=3 => YELLOW,
                 _ => "ffff",
             };
-            let rank =
+            let look =
                 Label { align: "right", scale: 0.85, colour: if row.own { "ffff" } else { GREY }, ..Label::default() };
-            label(&mut body, (2.3, y, 0.2), 1.7, &row.rank.to_string(), rank);
-            let time = Label { align: "right", scale: 0.9, colour, ..Label::default() };
-            label(&mut body, (6.7, y, 0.2), 4.0, &text::time(row.time), time);
+            label(&mut body, (2.3, y, 0.2), 1.7, &rank.to_string(), look);
+            let look = Label { align: "right", scale: 0.9, colour, ..Label::default() };
+            label(&mut body, (6.7, y, 0.2), 4.0, &text::time(time), look);
             label(&mut body, (7.2, y, 0.2), WIDTH - 8.1, &row.name, Label { scale: 0.9, ..Label::default() });
             y -= ROW;
         }

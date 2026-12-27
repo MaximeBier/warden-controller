@@ -20,7 +20,11 @@ pub mod color {
 /// `12:34.56`, or `1:02:03.45` from one hour. Hundredths are cut, not rounded.
 pub fn time(ms: u32) -> String {
     let (h, m, s, c) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms / 10 % 100);
-    if h > 0 { format!("{h}:{m:02}:{s:02}.{c:02}") } else { format!("{m}:{s:02}.{c:02}") }
+    match (h, m) {
+        (0, 0) => format!("{s}.{c:02}"),
+        (0, _) => format!("{m}:{s:02}.{c:02}"),
+        _ => format!("{h}:{m:02}:{s:02}.{c:02}"),
+    }
 }
 
 /// `+1.23`, `-1:02.30`. Negative is faster.
@@ -112,7 +116,7 @@ mod tests {
 
     #[test]
     fn times() {
-        assert_eq!(time(59_999), "0:59.99");
+        assert_eq!((time(8_990), time(59_999)), ("8.99".into(), "59.99".into()));
         assert_eq!(time(754_560), "12:34.56");
         assert_eq!(time(5_400_010), "1:30:00.01");
         assert_eq!([gap(-1_230), gap(62_300), gap(50), gap(0)], ["-1.23", "+1:02.30", "+0.05", "0.00"]);

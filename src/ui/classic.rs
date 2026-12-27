@@ -23,7 +23,7 @@ impl Theme for Classic {
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
             View::Karma(k) => karma(*k),
-            View::Game { boxes } => game(*boxes),
+            View::Game { map_box } => game(*map_box),
             View::Menu => menu(),
             View::Admin => admin(),
             View::Records(r) => records(r),
@@ -113,11 +113,11 @@ fn records(panel: &RecordsPanel) -> String {
 
 /// The dark background of XAseco, for the panels as well as the bars on them.
 const PANEL: (&str, &str) = ("BgsPlayerCard", "BgCardSystem");
-/// From top to bottom: map, ratings and records.
+/// From top to bottom: map, previous and best time drawn by the game, ratings and records.
 const MAP_Y: f32 = 48.0;
-const KARMA_Y: f32 = 39.1;
-const LOCALS_Y: f32 = 28.2;
-const MAIN_Y: f32 = 6.9;
+const KARMA_Y: f32 = 32.86;
+const LOCALS_Y: f32 = 22.1;
+const MAIN_Y: f32 = 0.7;
 const LIST_HEIGHT: f32 = 21.0;
 const PANEL_WIDTH: f32 = 15.5;
 
@@ -133,14 +133,12 @@ fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &
 /// Ten lines: the first three records, then those around the player.
 fn record_list(page: &mut Page, y: f32, list: &RecordList) {
     side_panel(page, y, LIST_HEIGHT, ("Icons128x128_1", "Rankings"), &list.title, list.action);
+    // The columns end with the last line: the rest of the panel stays dark.
+    let filled = list.rows.len() as f32 * 1.8 + 0.3;
     for (x, width, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, PANEL_WIDTH - 6.45, "aaa1")] {
         page.add(
             "quad",
-            &[
-                ("posn", &format!("{x} -2.6 0.02")),
-                ("sizen", &format!("{width:.2} {:.1}", LIST_HEIGHT - 3.1)),
-                ("bgcolor", &colour),
-            ],
+            &[("posn", &format!("{x} -2.6 0.02")), ("sizen", &format!("{width:.2} {filled:.1}")), ("bgcolor", &colour)],
         );
     }
     quad(page, (0.4, -2.6, 0.05), (PANEL_WIDTH - 0.8, 5.7), PANEL, None);
@@ -149,23 +147,27 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
         if i >= 3 {
             quad(page, (0.4, y, 0.05), (PANEL_WIDTH - 0.8, 2.0), PANEL, None);
         }
-        quad(page, (-1.9, y, 0.05), (2.0, 2.0), PANEL, None);
-        quad(page, (-1.7, y - 0.2, 0.1), (1.6, 1.6), ("Icons64x64_1", "ArrowNext"), None);
+        if list.rows[i].rank.is_some() {
+            quad(page, (-1.9, y, 0.05), (2.0, 2.0), PANEL, None);
+            quad(page, (-1.7, y - 0.2, 0.1), (1.6, 1.6), ("Icons64x64_1", "ArrowNext"), None);
+        }
     }
-    let own = list.rows.iter().find(|r| r.own).map(|r| r.rank);
+    let own = list.rows.iter().find(|r| r.own).and_then(|r| r.rank);
     for (i, row) in list.rows.iter().enumerate() {
         let y = -3.6 - i as f32 * 1.8;
         let look = |align, colour| Label { align, colour, scale: 0.9, ..Label::default() };
         let colour = match row.rank {
             _ if row.own => "3f5f",
-            1..=3 => "ff0f",
+            Some(1..=3) => "ff0f",
             // Better than the player, then worse.
-            rank if own.is_none_or(|own| rank < own) => "f00f",
+            Some(rank) if own.is_none_or(|own| rank < own) => "f00f",
             _ => "cccf",
         };
-        label(page, (2.0, y, 0.2), 1.7, &format!("{}.", row.rank), look("right", "ffff"));
-        label(page, (5.2, y, 0.2), 3.0, &text::time(row.time), look("right", colour));
-        label(page, (5.4, y - 0.15, 0.2), 9.9, &row.name, look("left", "ffff"));
+        let rank = row.rank.map_or_else(|| "--".to_owned(), |rank| format!("{rank}."));
+        let time = row.time.map_or_else(|| "--".to_owned(), text::time);
+        label(page, (2.3, y, 0.2), 1.9, &rank, look("right", "ffff"));
+        label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
+        label(page, (6.1, y, 0.2), 9.8, &row.name, look("left", "ffff"));
     }
     page.close("frame");
 }
@@ -196,29 +198,34 @@ fn karma_score(page: &mut Page, x: f32, name: &str, karma: Option<usize>, votes:
         Some(_) => "0f0f",
     };
     let value = karma.map_or_else(|| "--".to_owned(), |k| k.to_string());
-    let line = format!("{x} -4.95 0.2");
-    page.add("quad", &[("posn", &line), ("sizen", &"0.1 2.7"), ("bgcolor", &"fff5")]);
-    label(page, (x + 0.3, -5.6, 0.2), 3.0, name, Label { scale: 0.65, ..Label::default() });
-    label(page, (x + 3.6, -5.6, 0.2), 3.0, &format!("$o{value}"), Label { scale: 0.9, colour, ..Label::default() });
-    label(page, (x + 0.3, -7.0, 0.2), 6.6, votes, Label { scale: 0.85, colour: "0f3f", ..Label::default() });
+    let line = format!("{x} -5.4 0.2");
+    page.add("quad", &[("posn", &line), ("sizen", &"0.1 2.85"), ("bgcolor", &"fff5")]);
+    label(page, (x + 0.3, -5.95, 0.2), 3.0, name, Label { scale: 0.65, ..Label::default() });
+    label(page, (x + 3.6, -5.95, 0.2), 3.0, &format!("$o{value}"), Label { scale: 0.9, colour, ..Label::default() });
+    label(page, (x + 0.3, -7.3, 0.2), 6.6, votes, Label { scale: 0.85, colour: "0f3f", ..Label::default() });
 }
 
-/// The widget of ManiaKarma: a bar of ten steps, the karma and six buttons.
+/// Pictures of ManiaKarma, read by the game of each player like on other servers.
+const CUPS: &str = "http://maniacdn.net/undef.de/xaseco1/mania-karma/cup_";
+const CUP_OFFSETS: [f32; 10] = [0.8, 0.85, 0.85, 0.875, 0.9, 0.925, 0.95, 0.975, 1.0, 1.025];
+
+/// The widget of ManiaKarma: ten cups, the karma and six buttons.
 fn karma(panel: KarmaPanel) -> String {
     let mut page = Page::new(Slot::Karma);
-    side_panel(&mut page, KARMA_Y, 10.6, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    side_panel(&mut page, KARMA_Y, 10.7, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
     // The bar follows all servers together, when this one shares its ratings.
     let global = match panel.global {
         Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),
         Some(_) | None => panel.karma,
     };
     let won = global.unwrap_or(0) / 10;
-    for i in 0..10 {
-        // Higher and higher, like the cups of ManiaKarma, which are pictures on a web site.
-        let (x, height) = (2.1 + i as f32 * 1.18, 1.0 + i as f32 * 0.1);
-        let (position, size) = (format!("{x:.2} {:.2} 0.2", height - 4.7), format!("1 {height:.1}"));
-        let colour = if i < won { "fc0f" } else { "fff3" };
-        page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
+    for (i, offset) in CUP_OFFSETS.into_iter().enumerate() {
+        // Each one a little larger than the one before, and in front of it.
+        let growth = i as f32 / 10.0 * offset;
+        let position = format!("{:.2} -4.95 0.{}", 2.23 + offset * i as f32, 20 + i);
+        let size = format!("{:.2} {:.2}", 1.1 + growth, 1.5 + growth);
+        let image = format!("{CUPS}{}.png", if i < won { "gold" } else { "silver" });
+        page.add("quad", &[("posn", &position), ("sizen", &size), ("valign", &"bottom"), ("image", &image)]);
     }
     match panel.global {
         None => karma_score(&mut page, 2.1, "LOCAL", panel.karma, &votes_text(panel.votes)),
@@ -242,7 +249,7 @@ fn karma(panel: KarmaPanel) -> String {
             _ => free,
         };
         // The game highlights this kind of label under the mouse.
-        let (position, vote) = (format!("{x:.2} -8.3 0.3"), action::KARMA_VOTES.start() + i as i64);
+        let (position, vote) = (format!("{x:.2} -8.55 0.3"), action::KARMA_VOTES.start() + i as i64);
         page.add(
             "label",
             &[
@@ -255,7 +262,7 @@ fn karma(panel: KarmaPanel) -> String {
             ],
         );
         let look = Label { align: "center", scale: 0.8, colour: text_colour, ..Label::default() };
-        label(&mut page, (x + 0.9, -9.0, 0.4), 1.8, text, look);
+        label(&mut page, (x + 0.9, -9.25, 0.4), 1.8, text, look);
     }
     page.close("frame");
     page.finish()
@@ -264,8 +271,8 @@ fn karma(panel: KarmaPanel) -> String {
 fn menu() -> String {
     let mut page = Page::new(Slot::Menu);
     page.open("frame", &[("posn", &"-49.7 47.7 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), ("Bgs1InRace", "NavButton"), Some(action::MENU));
-    quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "Manialink"), None);
+    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), PANEL, Some(action::MENU));
+    quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "United"), None);
     label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
     page.close("frame");
     page.finish()
@@ -331,13 +338,11 @@ fn admin() -> String {
 }
 
 /// Not a panel: tells the game which of its own boxes to draw.
-fn game(boxes: bool) -> String {
+fn game(map_box: bool) -> String {
     let visible = |name: &str, on: bool| format!("<{name} visible=\"{on}\"/>");
     let mut out = String::from("<manialinks><manialink id=\"0\"><line></line></manialink><custom_ui>");
-    for name in ["challenge_info", "net_infos"] {
-        out += &visible(name, boxes);
-    }
-    for name in ["chat", "checkpoint_list", "round_scores", "scoretable"] {
+    out += &visible("challenge_info", map_box);
+    for name in ["net_infos", "chat", "checkpoint_list", "round_scores", "scoretable"] {
         out += &visible(name, true);
     }
     out + "</custom_ui></manialinks>"
@@ -573,7 +578,9 @@ mod tests {
         let list = |title: &str| RecordList {
             title: title.into(),
             action: 8,
-            rows: [1, 5].map(|rank| RecordRow { rank, time: 1, name: "<&>".into(), own: rank == 5 }).into(),
+            rows: [Some(1), Some(5), None]
+                .map(|rank| RecordRow { rank, time: rank.map(|_| 1), name: "<&>".into(), own: rank.is_none() })
+                .into(),
         };
         let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
         for page in [0, 1, 2] {
@@ -590,7 +597,7 @@ mod tests {
                 }),
                 View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
-                View::Game { boxes: false },
+                View::Game { map_box: false },
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {
                     main: Some(list("RPG & co")),
@@ -633,7 +640,7 @@ mod tests {
         assert!(screens.show("a", "classic", &panel(1000)).is_some());
         assert!(screens.show("a", "classic", &panel(1000)).is_none());
         assert!(screens.show("b", "classic", &panel(1000)).is_some());
-        assert!(screens.show("a", "unknown theme", &panel(2000)).unwrap().contains("0:02.00"));
+        assert!(screens.show("a", "unknown theme", &panel(2000)).unwrap().contains("2.00"));
         assert!(screens.hide("a", Slot::Vote).is_none());
         assert!(screens.hide("a", Slot::Records).is_some());
         screens.forget("b");

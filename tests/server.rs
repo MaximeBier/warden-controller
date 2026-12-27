@@ -106,14 +106,14 @@ async fn a_whole_evening() {
 
     game.join("ann");
     game.expect("ChatSendServerMessage", "New Player: ann joined").await;
-    game.expect("SendDisplayManialinkPageToLogin", "0:20.00").await;
+    game.expect("SendDisplayManialinkPageToLogin", "20.00").await;
 
     // A record, sent to the site although it is down at first.
     for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
         game.checkpoint("ann", i as i32, time);
     }
     game.finish("ann", &[10_000, 20_000, 30_000]);
-    game.expect("ChatSendServerMessage", "ann finished in 0:30.00: 1. Local, 2. RPG").await;
+    game.expect("ChatSendServerMessage", "ann finished in 30.00: 1. Local, 2. RPG").await;
     until("first try", || requests.lock().unwrap().iter().any(|(r, _)| r.starts_with("POST"))).await;
     assert_eq!(warden.store.reader().unwrap().outbox_counts("tmrpg"), (1, 0), "the replay still waits");
 
@@ -130,7 +130,7 @@ async fn a_whole_evening() {
     game.checkpoint("ann", 1, 18_000);
     game.checkpoint("ann", 2, 27_000);
     game.finish("ann", &[9_000, 18_000, 27_000]);
-    game.expect("ChatSendServerMessage", "ann finished in 0:27.00 (-0:03.00)").await;
+    game.expect("ChatSendServerMessage", "ann finished in 27.00 (-3.00)").await;
     assert_eq!(game.count("ChatSendServerMessage", "ann joined"), 1);
 
     // The site is back: the best replay leaves, once.

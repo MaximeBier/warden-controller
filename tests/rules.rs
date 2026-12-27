@@ -171,18 +171,18 @@ fn button(actions: &[Action], label: &str) -> i64 {
 fn a_first_record_is_saved_and_announced_once() {
     let mut g = Game::with(&["ann"]);
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
-    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local Record!".into())]);
+    assert_eq!(chat(&out), [("".into(), ">> ann finished in 30.00: 1. Local Record!".into())]);
     let saved = g.store.reader().unwrap().records("uid1");
     assert_eq!((saved[0].time, saved[0].checkpoints.clone()), (30_000, vec![10_000, 20_000, 30_000]));
 
     assert!(chat(&g.drive("ann", &[10_000, 20_000, 31_000])).is_empty(), "a slower run says nothing");
     g.now += 60;
     let out = g.drive("ann", &[11_000, 21_000, 30_000]);
-    assert_eq!(chat(&out), [("".into(), ">> ann equaled his/her 1. Local Record!  Time: 0:30.00".into())]);
+    assert_eq!(chat(&out), [("".into(), ">> ann equaled his/her 1. Local Record!  Time: 30.00".into())]);
     let equal = g.store.reader().unwrap().records("uid1");
     assert_eq!((equal[0].set_at, &equal[0].checkpoints), (saved[0].set_at, &saved[0].checkpoints), "not replaced");
     let out = g.drive("ann", &[9_000, 19_000, 28_765]);
-    assert!(said(&out, "finished in 0:28.76 (-0:01.23): 1. Local"), "{:?}", chat(&out));
+    assert!(said(&out, "finished in 28.76 (-1.23): 1. Local"), "{:?}", chat(&out));
 }
 
 #[test]
@@ -205,13 +205,13 @@ fn one_message_covers_all_rankings() {
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
     assert_eq!(chat(&out).len(), 1);
     // The personal best is the Dedimania one, so no gain is claimed.
-    assert!(said(&out, "ann finished in 0:30.00: 1. Local, 2. RPG"), "{:?}", chat(&out));
+    assert!(said(&out, "ann finished in 30.00: 1. Local, 2. RPG"), "{:?}", chat(&out));
     assert!(out.contains(&Action::SendReplay { uid: "uid1".into(), login: "ann".into(), time: 30_000 }));
     assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))), "slower than on Dedimania");
 
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
     assert_eq!(chat(&out).len(), 1);
-    assert!(said(&out, "ann equaled his/her 1. Local, 2. RPG Record!  Time: 0:30.00"), "{:?}", chat(&out));
+    assert!(said(&out, "ann equaled his/her 1. Local, 2. RPG Record!  Time: 30.00"), "{:?}", chat(&out));
     assert!(!out.iter().any(|a| matches!(a, Action::SendReplay { .. })), "nothing new to send");
 }
 
@@ -598,7 +598,7 @@ fn the_window_compares_every_checkpoint() {
     assert_eq!((w.page, w.pages, w.rows.len()), (1, 2, 13), "opens where the player is");
     assert_eq!(
         w.rows[0][..5].iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
-        ["27", "0:27.05", "0:27.00", "$f76+0.05", "$6bf0.00"]
+        ["27", "27.05", "27.00", "$f76+0.05", "$6bf0.00"]
     );
     assert_eq!(w.rows[0][5].text, "F");
     // Another choice, one click away, without closing the window.
@@ -700,7 +700,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     let line = compared(&out, "ann").unwrap();
     assert_eq!((line.reference.as_str(), line.comparison), ("RPG 1", Comparison::ToBeat(28_000)));
 
-    assert_eq!(chat(&out), [("ann".into(), "> Comparing with RPG 1: x 0:28.00".into())]);
+    assert_eq!(chat(&out), [("ann".into(), "> Comparing with RPG 1: x 28.00".into())]);
 
     // The list says that the second one has no replay: no need to ask.
     g.chat("ann", "/c 2");
@@ -712,7 +712,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     g.arrive(1);
     g.input(loaded(Remote::Rpg, records()));
     g.input(loaded(Remote::Dedimania, vec![]));
-    assert!(said(&g.chat("ann", "/c 1"), "Comparing with RPG 1: x 0:28.00"));
+    assert!(said(&g.chat("ann", "/c 1"), "Comparing with RPG 1: x 28.00"));
     assert!(asked_tmx(&g.wait(60)).is_empty());
 }
 
@@ -843,7 +843,7 @@ fn a_service_that_gets_no_times_is_not_said_to_have_them() {
     g.input(loaded(Remote::Rpg, vec![]));
     g.input(loaded(Remote::Dedimania, vec![remote_record("x", 40_000, &[])]));
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
-    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local, 1. RPG Record!".into())]);
+    assert_eq!(chat(&out), [("".into(), ">> ann finished in 30.00: 1. Local, 1. RPG Record!".into())]);
     assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))));
 }
 
@@ -992,7 +992,7 @@ fn ratings_are_shared_only_when_configured() {
 fn the_boxes_of_the_game_make_room_for_the_panels() {
     let boxes = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { view: View::Game { boxes }, .. } => Some(*boxes),
+            Action::Show { view: View::Game { map_box }, .. } => Some(*map_box),
             _ => None,
         })
     };
@@ -1001,4 +1001,19 @@ fn the_boxes_of_the_game_make_room_for_the_panels() {
     let f7 = Input::Answer { login: "ann".into(), answer: action::TOGGLE_PANELS };
     assert_eq!(boxes(&g.input(f7.clone())), Some(true));
     assert_eq!(boxes(&g.input(f7)), Some(false));
+}
+
+#[test]
+fn a_player_without_a_record_comes_last_in_the_panel() {
+    let mut g = Game::with(&["ann"]);
+    let records = (1..=20).map(|i| remote_record(&format!("p{i}"), 20_000 + i, &[])).collect();
+    let out = g.input(loaded(Remote::Rpg, records));
+    let panel = out.iter().rev().find_map(|a| match a {
+        Action::Show { view: View::Records(p), .. } => Some(p.clone()),
+        _ => None,
+    });
+    let rows = panel.unwrap().main.unwrap().rows;
+    let ranks: Vec<_> = rows.iter().map(|r| r.rank).collect();
+    assert_eq!((ranks.len(), ranks[3], ranks[8], ranks[9]), (10, Some(4), Some(9), None));
+    assert_eq!((rows[9].own, rows[9].time), (true, None));
 }
