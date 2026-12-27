@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, Clock, CompareLine, Comparison, Counter, GAME_PARTS, GlobalScore, KarmaPanel, Live, MapPanel,
-    RecordList, RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
+    AdminButton, Clock, CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, Live, MapPanel, RecordList,
+    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -23,7 +23,7 @@ impl Theme for Classic {
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
             View::Karma(k) => karma(*k),
-            View::Game { hidden } => game(hidden),
+            View::Game { map_box } => game(*map_box),
             View::Menu => menu(),
             View::Admin(buttons) => admin(buttons),
             View::Records(r) => records(r),
@@ -523,10 +523,15 @@ fn admin(buttons: &[AdminButton]) -> String {
 }
 
 /// Not a panel: tells the game which of its own boxes to draw.
-fn game(hidden: &[&str]) -> String {
+///
+/// Nothing hides the previous and best times: every other part was tried in the
+/// game, and only `chat` changed anything during a race.
+fn game(map_box: bool) -> String {
+    let visible = |name: &str, on: bool| format!("<{name} visible=\"{on}\"/>");
     let mut out = String::from("<manialinks><manialink id=\"0\"><line></line></manialink><custom_ui>");
-    for part in GAME_PARTS {
-        out += &format!("<{part} visible=\"{}\"/>", !hidden.contains(&part));
+    out += &visible("challenge_info", map_box);
+    for name in ["notice", "net_infos", "chat", "checkpoint_list", "round_scores", "scoretable"] {
+        out += &visible(name, true);
     }
     out + "</custom_ui></manialinks>"
 }
@@ -826,7 +831,7 @@ mod tests {
                         })
                         .into(),
                 }),
-                View::Game { hidden: vec!["challenge_info"] },
+                View::Game { map_box: false },
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {
                     main: Some(list("RPG & co")),

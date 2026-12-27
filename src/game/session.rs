@@ -20,7 +20,7 @@ use crate::{
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
     store::{Reader, Spent, Write},
-    ui::{MAP_BOX, MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
+    ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -302,8 +302,6 @@ pub(super) struct Player {
     pub reference: Option<Reference>,
     /// Told what they compare with once TMX has answered.
     pub awaits_replay: bool,
-    /// What this player hides of the game itself, to try.
-    pub game_hidden: BTreeSet<&'static str>,
     /// Who sent the last private message.
     pub answers_to: Option<String>,
     pub window: Option<OpenWindow>,
@@ -658,7 +656,6 @@ impl Session {
             reference: None,
             awaits_replay: false,
             answers_to: None,
-            game_hidden: BTreeSet::new(),
             window: None,
             windows_before: Vec::new(),
             windows_opened: 0,
@@ -792,7 +789,7 @@ impl Session {
         let hidden = player.panels_hidden;
         self.show(login, View::Keys);
         // Warden shows the same things at the same place.
-        self.show_game(login);
+        self.show(login, View::Game { map_box: hidden });
         if hidden {
             for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
@@ -813,15 +810,6 @@ impl Session {
         }
         self.refresh_compare(login);
         self.show_vote(login);
-    }
-
-    pub(super) fn show_game(&mut self, login: &str) {
-        let Some(player) = self.players.get(login) else { return };
-        let mut hidden: Vec<_> = player.game_hidden.iter().copied().collect();
-        if !player.panels_hidden && !hidden.contains(&MAP_BOX) {
-            hidden.push(MAP_BOX);
-        }
-        self.show(login, View::Game { hidden });
     }
 
     pub(super) fn toggle_panels(&mut self, login: &str) {

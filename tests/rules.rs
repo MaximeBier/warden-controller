@@ -1241,7 +1241,7 @@ fn ratings_are_shared_only_when_configured() {
 fn the_boxes_of_the_game_make_room_for_the_panels() {
     let boxes = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { view: View::Game { hidden }, .. } => Some(!hidden.contains(&"challenge_info")),
+            Action::Show { view: View::Game { map_box }, .. } => Some(*map_box),
             _ => None,
         })
     };
@@ -1486,16 +1486,6 @@ fn a_run_is_compared_with_a_replay_of_tmx() {
     let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "#7".into(), time: 28_000, result });
     assert!(said(&out, "Comparing with TMX 1: driver7 28.00"), "{:?}", chat(&out));
     assert!(said(&g.chat("ann", "/c tmx 3"), "No record TMX 3"));
-}
-
-#[test]
-fn an_admin_tries_what_the_game_can_hide() {
-    let mut g = Game::with(&["ann", "boss"]);
-    let out = g.chat("boss", "/ui");
-    let out = clicks(&mut g, "boss", out, &["net_infos"]);
-    let shown = |a: &Action| matches!(a, Action::Show { to, view: View::Game { hidden }, .. } if to == "boss" && hidden.contains(&"net_infos"));
-    assert!(out.iter().any(shown));
-    assert!(said(&g.chat("ann", "/ui"), "required admin rights"));
 }
 
 #[test]

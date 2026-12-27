@@ -291,8 +291,6 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
             admin(&["buttons"], "", "Changes the buttons below the chat", Right::ServerSettings, Session::buttons),
-            // To find out what each switch of the game hides.
-            admin(&["ui"], "", "Hides parts of the game, for you only", Right::ServerSettings, Session::game_ui),
         ],
     },
 ];
@@ -842,25 +840,6 @@ impl Session {
         let who = self.signed(login);
         self.say(format!("{who} relaunches Warden!"));
         self.act(Action::Restart);
-    }
-
-    fn game_ui(&mut self, login: &str, switch: &str) {
-        let Some(player) = self.players.get_mut(login) else { return };
-        if let Some(name) = ui::GAME_PARTS.into_iter().find(|n| *n == switch) {
-            if !player.game_hidden.remove(name) {
-                player.game_hidden.insert(name);
-            }
-            tracing::info!("{login} hides these parts of the game: {:?}", player.game_hidden);
-        }
-        let hidden = player.game_hidden.clone();
-        self.show_game(login);
-        let row = |name: &str| {
-            let state = if hidden.contains(name) { "Hidden" } else { "$0f0Shown" };
-            vec![button(name, format!("admin ui {name}")), cell(state)]
-        };
-        // Warden already hides the map.
-        let rows = ui::GAME_PARTS.into_iter().filter(|n| *n != ui::MAP_BOX).map(row).collect();
-        self.open(login, OpenWindow::new("Game display", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows));
     }
 
     fn warden(&mut self, login: &str, arguments: &str) {
