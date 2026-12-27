@@ -395,7 +395,7 @@ impl Session {
         self.say(format!("{HIGHLIGHT}{who}$z$s{JUKEBOX} dropped {HIGHLIGHT}{name}$z$s{JUKEBOX} from the jukebox!"));
         if self.players[login].window.is_some() {
             if self.queue.is_empty() {
-                self.close_window(login);
+                self.close_list(login);
             } else {
                 self.queue_window(login);
             }
@@ -644,7 +644,7 @@ impl Session {
             let mut row: Row = choices.map(|(t, v)| button(t, format!("admin ban {target} {v}"))).to_vec();
             row.push(button("Cancel", "close"));
             let rows = vec![vec![cell(format!("Ban {name}$z ({target})"))], vec![], row];
-            return self.open(login, OpenWindow::new("Ban", ("Icons64x64_1", "TrackInfo"), &[0.2; 5], rows));
+            return self.open(login, OpenWindow::new("Ban", ("Icons64x64_1", "TrackInfo"), &[0.2; 5], rows).passing());
         }
         self.close_window(login);
         let until = hours.map(|h| self.now + h * 3600);
@@ -664,7 +664,7 @@ impl Session {
             return self.refuse(login, format!("{} is not a banned player!", text::plain(target)));
         }
         self.save(Write::Unban { login: target.into() });
-        self.close_window(login);
+        self.close_list(login);
         let (who, name) = (self.signed(login), self.name_of(target));
         self.say(format!("{who} un-bans {HIGHLIGHT}{name}$z$s{ADMIN}!"));
     }
@@ -714,7 +714,7 @@ impl Session {
             return self.refuse(login, format!("{} is not a {}!", text::plain(target), rank.title()));
         }
         self.set_rank(target, Rank::Player, login);
-        self.close_window(login);
+        self.close_list(login);
         let (who, name) = (self.signed(login), self.name_of(target));
         self.tell(login, format!("{who} removes {} {HIGHLIGHT}{name}$z$s{ADMIN}!", rank.title()));
     }

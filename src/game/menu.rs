@@ -15,8 +15,6 @@ use super::{
     windows::{OpenWindow, Question, Row, Tab, button, cell},
 };
 
-/// Seconds to write an answer.
-const ANSWER_TIME: i64 = 60;
 const ICON: (&str, &str) = ("BgRaceScore2", "Warmup");
 /// Starts the words to look for in a list of tracks.
 const WORDS: &str = "?";
@@ -90,10 +88,6 @@ impl Session {
             "do" => self.help_do(login, line),
             "run" => self.help_run(login, line),
             "write" | "search" => self.help_ask(login, step, line),
-            "go" => {
-                self.close_window(login);
-                self.command(login, line);
-            }
             _ if read(arguments).is_some() => self.help_do(login, arguments),
             _ => self.help_home(login),
         }
@@ -136,7 +130,7 @@ impl Session {
         if rows.is_empty() {
             return self.help_home(login);
         }
-        self.open(login, OpenWindow::new(title, ICON, &[0.45, 0.55], rows).wide().tabs(vec![back("help")]));
+        self.open(login, OpenWindow::new(title, ICON, &[0.45, 0.55], rows).wide());
     }
 
     /// `/admin help`: all of them in one list.
@@ -147,12 +141,12 @@ impl Session {
         }
         let title = format!("{} commands", self.rank_of(login).title());
         let window = OpenWindow::new(title, ("Icons128x128_1", "ProfileAdvanced"), &[0.45, 0.55], rows);
-        self.open(login, window.wide().tabs(vec![back("help")]));
+        self.open(login, window.wide());
     }
 
     /// Asks for the next thing the command needs, or runs it.
     fn help_do(&mut self, login: &str, line: &str) {
-        let Some((group, command, given)) = read(line) else { return self.help_home(login) };
+        let Some((_, command, given)) = read(line) else { return self.help_home(login) };
         if !self.allows(login, command) {
             return self.refuse(login, NO_RIGHT);
         }
@@ -166,9 +160,8 @@ impl Session {
 
         let choices = self.choices(login, param.from, words.unwrap_or_default());
         let title = format!("/{line}: {}", param.title);
-        let to_group = back(&format!("help in {}", group.title));
         if param.written && param.none.is_none() && choices.is_empty() {
-            return self.help_write(login, title, param.title, format!("help run {line}"), to_group);
+            return self.help_write(login, title, param.title, format!("help run {line}"));
         }
         let mut rows: Vec<Row> = Vec::new();
         if let Some(none) = param.none.filter(|_| words.is_none()) {
@@ -183,17 +176,17 @@ impl Session {
         if rows.is_empty() {
             return self.refuse(login, if words.is_some() { "No tracks found!" } else { "Nothing to choose from!" });
         }
-        let mut tabs = vec![to_group];
+        let mut tabs = Vec::new();
         if matches!(param.from, Pick::Tracks) {
             tabs.push(Tab { text: "Search".into(), command: format!("help search {line}"), selected: words.is_some() });
         }
-        self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().tabs(tabs));
+        self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().tabs(tabs).passing());
     }
 
-    fn help_write(&mut self, login: &str, title: String, what: &str, prefix: String, back: Tab) {
+    fn help_write(&mut self, login: &str, title: String, what: &str, prefix: String) {
         let rows = vec![vec![cell(format!("Write in the chat:  {HIGHLIGHT}/ {}", what.to_lowercase()))]];
-        let question = Question { prefix, until: self.now + ANSWER_TIME };
-        self.open(login, OpenWindow::new(title, ICON, &[1.0], rows).tabs(vec![back]).question(question));
+        let question = Question { prefix, until: 0 };
+        self.open(login, OpenWindow::new(title, ICON, &[1.0], rows).passing().question(question));
     }
 
     /// The command somebody finished by writing `/ ...`.
@@ -212,7 +205,7 @@ impl Session {
         };
         for login in self.logins() {
             if late(self, &login) {
-                self.close_window(&login);
+                self.leave_choice(&login);
             }
         }
     }
@@ -223,8 +216,7 @@ impl Session {
         if !self.allows(login, command) {
             return self.refuse(login, NO_RIGHT);
         }
-        let go = format!("help go {line}");
-        let Some(sure) = command.sure else { return self.command(login, &go) };
+        let Some(sure) = command.sure else { return self.command(login, line) };
         let (first, rest) = split(given);
         let first = if first.is_empty() { String::new() } else { format!(" {}$z", self.name_of(first)) };
         // `1 day` rather than the 24 that the command takes.
@@ -235,7 +227,7 @@ impl Session {
         };
         let rest = label.map_or_else(|| rest.to_owned(), |text| format!("{text} {more}").trim_end().to_owned());
         let rest = if rest.is_empty() { String::new() } else { format!(": {}", text::plain(&rest)) };
-        self.ask(login, &format!("{sure}{first}{rest}"), "Yes", go);
+        self.ask(login, &format!("{sure}{first}{rest}"), "Yes", line.to_owned());
     }
 
     fn choices(&self, login: &str, from: Pick, words: &str) -> Vec<Choice> {
@@ -281,20 +273,15 @@ impl Session {
 
     /// A button that leads to writing: `write` for the value, `search` for words.
     pub(super) fn help_ask(&mut self, login: &str, step: &str, line: &str) {
-        let Some((group, command, given)) = read(line) else { return self.help_home(login) };
+        let Some((_, command, given)) = read(line) else { return self.help_home(login) };
         if !self.allows(login, command) {
             return self.refuse(login, NO_RIGHT);
         }
-        let back = back(&format!("help in {}", group.title));
         let param = command.params.get(given.split_whitespace().count());
         let (what, prefix) = match param {
             Some(param) if step == "write" => (param.title, format!("help run {line}")),
             _ => ("Words", format!("help do {line} {WORDS}")),
         };
-        self.help_write(login, format!("/{line}: {what}"), what, prefix, back);
+        self.help_write(login, format!("/{line}: {what}"), what, prefix);
     }
-}
-
-fn back(command: &str) -> Tab {
-    Tab { text: "Back".into(), command: command.into(), selected: false }
 }

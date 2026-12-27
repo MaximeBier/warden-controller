@@ -153,7 +153,8 @@ fn window(w: &Window) -> String {
     page.open("frame", &[("posn", &format!("{} {:.2} 20", -WIDTH / 2.0, height / 2.0 + 3.0))]);
     quad(&mut page, (0.0, 0.0, 0.0), (WIDTH, height), ("Bgs1InRace", "BgWindow1"), None);
     quad(&mut page, (0.8, -0.9, 0.1), (WIDTH - 1.6, 5.0), ("Bgs1InRace", "BgTitle2"), None);
-    quad(&mut page, (1.7, -1.4, 0.2), (4.2, 3.8), w.icon, None);
+    let (icon, back) = if w.back { (super::classic::BACK, Some(action::BACK)) } else { (w.icon, None) };
+    quad(&mut page, (1.7, -1.4, 0.2), (4.2, 3.8), icon, back);
     label(&mut page, (6.8, -3.3, 0.2), 60.0, &w.title, Label { size: 3, ..Label::default() });
     if w.pages > 1 {
         let number = format!("{}/{}", w.page + 1, w.pages);

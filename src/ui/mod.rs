@@ -14,6 +14,8 @@ use std::collections::HashMap;
 /// From [`action::DYNAMIC`] on, numbers belong to the open window.
 pub mod action {
     pub const CLOSE: i64 = 0;
+    /// To the window this one was opened from.
+    pub const BACK: i64 = 6;
     pub const FIRST_PAGE: i64 = -4;
     pub const PREVIOUS_PAGE: i64 = -2;
     pub const NEXT_PAGE: i64 = 2;
@@ -241,6 +243,8 @@ pub struct Window {
     /// Rows of the first page, so that the window keeps its size.
     pub lines: usize,
     pub icon: (&'static str, &'static str),
+    /// An arrow to the window before takes the place of the icon.
+    pub back: bool,
     /// Relative widths of the columns.
     pub columns: Vec<f32>,
     /// Names of the columns, if any.

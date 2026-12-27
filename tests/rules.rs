@@ -434,10 +434,11 @@ fn commands_run_from_the_menu() {
     assert!(!window(&home).rows.iter().any(|r| r[0].text.starts_with("Admin")), "only what this rank may do");
     let out = clicks(&mut g, "ann", home, &["Tracks", "/juke", "Map 2"]);
     assert!(said(&out, "Map 2 was added to the jukebox"));
-    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Window }));
+    assert_eq!(window(&out).title, "Tracks", "back to the list");
     // The window of the menu leads back.
     let out = g.input(Input::Answer { login: "ann".into(), answer: action::MENU });
-    let out = clicks(&mut g, "ann", out, &["Records", "Back"]);
+    clicks(&mut g, "ann", out, &["Records"]);
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
     assert_eq!(window(&out).title, "Commands");
 
     let out = g.chat("boss", "/help");
@@ -447,7 +448,92 @@ fn commands_run_from_the_menu() {
     assert_eq!(calls(&clicks(&mut g, "boss", sure, &["Yes"])), ["Kick bob"]);
     assert!(said(&g.chat("ann", "/help do admin kick bob"), "required admin rights"));
     assert!(said(&g.chat("ann", "/help run admin kick bob"), "required admin rights"));
-    assert!(said(&g.chat("ann", "/help go admin kick bob"), "required admin rights"));
+}
+
+/// The window on the screen after these actions, when it changed.
+fn window_after(actions: &[Action], login: &str) -> Option<Option<warden::ui::Window>> {
+    actions.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Window(w), .. } if to == login => Some(Some(w.clone())),
+        Action::Hide { to, slot: Slot::Window } if to == login => Some(None),
+        _ => None,
+    })
+}
+
+#[test]
+fn no_command_of_the_menu_is_a_dead_end() {
+    let fresh = || {
+        let mut g = Game::with(&["ann", "bob", "boss"]);
+        g.drive("ann", &[10_000, 20_000, 30_000]);
+        for line in ["/admin friend ann", "/admin mod bob", "/admin mute ann", "/admin ban zoe 1", "/juke 2"] {
+            g.chat("boss", line);
+        }
+        g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[9_000, 19_000, 28_000])]));
+        g.input(loaded(Remote::Dedimania, vec![remote_record("x", 28_000, &[9_000, 19_000, 28_000])]));
+        g.chat("boss", "hello");
+        g
+    };
+    let click = |g: &mut Game, answer| g.input(Input::Answer { login: "boss".into(), answer });
+    let home = window(&fresh().chat("boss", "/help")).clone();
+    assert!(!home.back, "typed in the chat");
+    let mut seen = 0;
+    for group in &home.rows {
+        let rows = window(&fresh().chat("boss", &format!("/help in {}", group[0].text))).rows.len();
+        for n in 0..rows {
+            let mut g = fresh();
+            let out = g.chat("boss", "/help");
+            let list = window(&clicks(&mut g, "boss", out, &[&group[0].text])).clone();
+            assert!(list.back);
+            let name = &list.rows[n][0].text;
+            // Takes the first choice each time, until the command is run.
+            let mut now = list.clone();
+            let mut next = list.rows[n][0].action;
+            for _ in 0..6 {
+                let out = match next {
+                    Some(action) => click(&mut g, action),
+                    None => g.chat("boss", "/ 5"),
+                };
+                match window_after(&out, "boss") {
+                    Some(shown) => now = shown.unwrap_or_else(|| panic!("{name} closes the menu")),
+                    None => break,
+                }
+                if !now.title.starts_with('/') && now.title != "Are you sure?" {
+                    break;
+                }
+                let first = now.rows.iter().flatten().find_map(|c| c.action);
+                next = first;
+            }
+            if now.title != list.title && now.title != "Commands" {
+                assert!(now.back, "{name}: no way back from {}", now.title);
+                let out = click(&mut g, action::BACK);
+                now = window_after(&out, "boss").unwrap().unwrap();
+            }
+            let expected = if name.contains("/help") { "Commands" } else { &list.title };
+            assert_eq!(&now.title, expected, "{name}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 40);
+}
+
+#[test]
+fn windows_lead_back_to_the_one_before() {
+    let mut g = Game::new(settings());
+    let maps: Vec<_> = (1..=40).map(map).collect();
+    g.input(Input::Started { map: map(1), maps, players: vec![person("ann")], ranking: vec![] });
+    let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
+    let out = g.chat("ann", "/help");
+    let out = clicks(&mut g, "ann", out, &["Tracks", "/list", "All tracks"]);
+    assert!(window(&out).back);
+    // The same list, on the same page.
+    click(&mut g, action::NEXT_PAGE);
+    assert_eq!(window(&click(&mut g, action::BACK)).title, "Tracks");
+    assert_eq!(window(&click(&mut g, action::BACK)).title, "Commands");
+    let out = g.chat("ann", "/warden");
+    assert!(!window(&out).back, "typed: nothing before it");
+    let out = clicks(&mut g, "ann", out, &["Server tiles"]);
+    assert!(!window(&out).back, "still the same window");
+    click(&mut g, action::CLOSE);
+    assert!(click(&mut g, action::BACK).is_empty());
 }
 
 #[test]

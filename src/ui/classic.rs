@@ -116,6 +116,8 @@ fn records(panel: &RecordsPanel) -> String {
     page.finish()
 }
 
+/// Instead of the icon of a window that was opened from another one.
+pub const BACK: (&str, &str) = ("Icons64x64_1", "ArrowPrev");
 /// The dark background of XAseco, for the panels as well as the bars on them.
 const PANEL: (&str, &str) = ("BgsPlayerCard", "BgCardSystem");
 /// From top to bottom, with the same space between them: map, previous and best
@@ -536,28 +538,30 @@ fn window(w: &Window) -> String {
                 ("style", &"Bgs1InRace"),
                 ("substyle", &"BgTitle2"),
             ],
-        )
-        .add(
-            "quad",
-            &[
-                ("pos", &"-0.055 -0.045 -0.2"),
-                ("size", &format!("{HEADER} {HEADER}")),
-                ("halign", &"center"),
-                ("valign", &"center"),
-                ("style", &w.icon.0),
-                ("substyle", &w.icon.1),
-            ],
-        )
-        .add(
-            "label",
-            &[
-                ("pos", &"-0.10 -0.025 -0.2"),
-                ("size", &format!("{:.3} {HEADER}", width - 0.27)),
-                ("halign", &"left"),
-                ("style", &"TextTitle2"),
-                ("text", &w.title),
-            ],
         );
+    let size = format!("{HEADER} {HEADER}");
+    let icon = if w.back { BACK } else { w.icon };
+    let mut attributes: Vec<(&str, &dyn Display)> = vec![
+        ("pos", &"-0.055 -0.045 -0.2"),
+        ("size", &size),
+        ("halign", &"center"),
+        ("valign", &"center"),
+        ("style", &icon.0),
+        ("substyle", &icon.1),
+    ];
+    if w.back {
+        attributes.push(("action", &action::BACK));
+    }
+    page.add("quad", &attributes).add(
+        "label",
+        &[
+            ("pos", &"-0.10 -0.025 -0.2"),
+            ("size", &format!("{:.3} {HEADER}", width - 0.27)),
+            ("halign", &"left"),
+            ("style", &"TextTitle2"),
+            ("text", &w.title),
+        ],
+    );
     if w.pages > 1 {
         page.add(
             "label",
@@ -772,6 +776,7 @@ mod tests {
                 View::Window(Window {
                     title: "A & \"B\" <c>".into(),
                     icon: ("BgRaceScore2", "Podium"),
+                    back: page == 1,
                     width: 1.22,
                     lines: 4,
                     columns: vec![0.2, 0.8],

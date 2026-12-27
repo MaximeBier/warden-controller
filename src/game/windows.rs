@@ -20,6 +20,10 @@ pub(super) const WIDE: f32 = 1.22;
 /// cannot hit the wrong button.
 const BLOCK: i64 = 200;
 const BLOCKS: i64 = 1000;
+/// Seconds to write an answer.
+pub(super) const ANSWER_TIME: i64 = 60;
+/// Windows a player can go back through.
+const DEPTH: usize = 10;
 
 pub(super) type Row = Vec<Cell>;
 
@@ -38,18 +42,29 @@ pub(super) fn button(text: impl Into<String>, command: impl Into<String>) -> Cel
 }
 
 /// A choice above the rows.
+#[derive(Clone)]
 pub(super) struct Tab {
     pub text: String,
     pub command: String,
     pub selected: bool,
 }
 
+/// A button being handled.
+pub(super) struct Click {
+    login: String,
+    /// The window it was on, until another one opens.
+    origin: Option<OpenWindow>,
+    opened: bool,
+}
+
 /// The next words of this player after `/` finish this command.
+#[derive(Clone)]
 pub(super) struct Question {
     pub prefix: String,
     pub until: i64,
 }
 
+#[derive(Clone)]
 pub(super) struct OpenWindow {
     pub title: String,
     icon: (&'static str, &'static str),
@@ -63,6 +78,10 @@ pub(super) struct OpenWindow {
     block: i64,
     commands: Vec<String>,
     pub question: Option<Question>,
+    /// Only there until the player chose something.
+    pub passing: bool,
+    /// Whether there is a window to go back to.
+    back: bool,
 }
 
 impl OpenWindow {
@@ -80,6 +99,8 @@ impl OpenWindow {
             block: 0,
             commands: Vec::new(),
             question: None,
+            passing: false,
+            back: false,
         }
     }
 
@@ -96,6 +117,17 @@ impl OpenWindow {
     pub fn tabs(mut self, tabs: Vec<Tab>) -> Self {
         self.tabs = tabs;
         self
+    }
+
+    pub fn passing(mut self) -> Self {
+        self.passing = true;
+        self
+    }
+
+    /// Whether this is the same window with other contents.
+    fn replaces(&self, other: &Self) -> bool {
+        let name = |w: &Self| w.title.split(':').next().unwrap_or_default().to_owned();
+        self.icon == other.icon && name(self) == name(other)
     }
 
     pub fn question(mut self, question: Question) -> Self {
@@ -145,6 +177,7 @@ impl OpenWindow {
         View::Window(ui::Window {
             title: self.title.clone(),
             icon: self.icon,
+            back: self.back,
             width: self.width,
             lines: self.rows.len().min(self.rows_per_page),
             columns: self.columns.clone(),
@@ -158,12 +191,85 @@ impl OpenWindow {
 }
 
 impl Session {
-    pub(super) fn open(&mut self, login: &str, mut window: OpenWindow) {
+    /// Opens a window, with a way back when it comes from a click in another one.
+    pub(super) fn open(&mut self, login: &str, window: OpenWindow) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        match self.click.as_mut().filter(|c| c.login == login) {
+            None => player.windows_before.clear(),
+            Some(click) => {
+                click.opened = true;
+                let origin = click.origin.take().filter(|o| !window.replaces(o));
+                if let Some(origin) = origin.filter(|o| window.passing || !o.passing) {
+                    if player.windows_before.len() == DEPTH {
+                        player.windows_before.remove(0);
+                    }
+                    player.windows_before.push(origin);
+                }
+                // The choices made on the way are over.
+                while !window.passing && player.windows_before.last().is_some_and(|w| w.passing) {
+                    player.windows_before.pop();
+                }
+            }
+        }
+        self.put(login, window);
+    }
+
+    fn put(&mut self, login: &str, mut window: OpenWindow) {
         let Some(player) = self.players.get_mut(login) else { return };
         window.block = player.next_block(BLOCKS);
+        window.back = !player.windows_before.is_empty();
+        if let Some(question) = &mut window.question {
+            question.until = self.now + ANSWER_TIME;
+        }
         let view = window.view();
         player.window = Some(window);
         self.show(login, view);
+    }
+
+    /// Runs the command of a button, or one that was finished in the chat.
+    pub(super) fn click(&mut self, login: &str, command: &str) {
+        let Some(origin) = self.players.get(login).and_then(|p| p.window.clone()) else { return };
+        let passing = origin.passing;
+        self.click = Some(Click { login: login.to_owned(), origin: Some(origin), opened: false });
+        self.command(login, command);
+        let opened = self.click.take().is_some_and(|c| c.opened);
+        // Once something is chosen, back to where the choice started.
+        if !opened && passing {
+            self.leave_choice(login);
+        } else if let Some(player) = self.players.get_mut(login).filter(|p| p.window.is_none()) {
+            player.windows_before.clear();
+        }
+    }
+
+    pub(super) fn leave_choice(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        while player.windows_before.last().is_some_and(|w| w.passing) {
+            player.windows_before.pop();
+        }
+        self.go_back(login);
+    }
+
+    /// To the window before, or to none.
+    pub(super) fn go_back(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        match player.windows_before.pop() {
+            Some(window) => self.put(login, window),
+            None => self.close_window(login),
+        }
+    }
+
+    /// After a line was taken away from a list: the list has nothing more to show.
+    pub(super) fn close_list(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        match &player.window {
+            Some(w) if !w.passing => {
+                if let Some(click) = &mut self.click {
+                    click.opened = true;
+                }
+                self.go_back(login);
+            }
+            _ => self.close_window(login),
+        }
     }
 
     pub(super) fn close_window(&mut self, login: &str) {
@@ -184,7 +290,7 @@ impl Session {
             action::LAST_PAGE => usize::MAX,
             _ => window.page,
         };
-        self.open(login, window);
+        self.put(login, window);
     }
 
     pub(super) fn window_command(&self, login: &str, answer: i64) -> Option<String> {
@@ -196,7 +302,10 @@ impl Session {
     /// Asks before something that cannot be undone.
     pub(super) fn ask(&mut self, login: &str, question: &str, yes: &str, command: String) {
         let rows = vec![vec![cell(question)], vec![], vec![button(yes, command), button("Cancel", "close"), cell("")]];
-        self.open(login, OpenWindow::new("Are you sure?", ("Icons64x64_1", "TrackInfo"), &[0.35, 0.25, 0.4], rows));
+        self.open(
+            login,
+            OpenWindow::new("Are you sure?", ("Icons64x64_1", "TrackInfo"), &[0.35, 0.25, 0.4], rows).passing(),
+        );
     }
 
     pub(super) fn records_window(&mut self, login: &str) {

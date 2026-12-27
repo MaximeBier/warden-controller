@@ -13,7 +13,7 @@ use super::{
     run::{Finish, Run, is_complete},
     text::{self, color::*},
     vote::{Outcome, Vote},
-    windows::OpenWindow,
+    windows::{Click, OpenWindow},
 };
 use crate::{
     rpc::{Call, Value},
@@ -292,6 +292,8 @@ pub(super) struct Player {
     /// Told what they compare with once TMX has answered.
     pub awaits_replay: bool,
     pub window: Option<OpenWindow>,
+    /// Those it was opened from, the first one first.
+    pub windows_before: Vec<OpenWindow>,
     windows_opened: i64,
 }
 
@@ -330,6 +332,7 @@ pub struct Session {
     pub(super) players: BTreeMap<String, Player>,
     pub(super) ranks: HashMap<String, Rank>,
     pub(super) muted: HashSet<String>,
+    pub(super) click: Option<Click>,
     pub(super) map: MapInfo,
     map_since: i64,
     pub(super) local: Leaderboard,
@@ -401,6 +404,7 @@ impl Session {
         Self {
             ranks: store.ranks(),
             muted: store.mutes().into_iter().collect(),
+            click: None,
             settings,
             store,
             queue,
@@ -444,8 +448,10 @@ impl Session {
             Input::Chat { login, text } => {
                 self.active(&login);
                 if let Some(line) = text.trim().strip_prefix('/') {
-                    let answered = self.answered(&login, line);
-                    self.command(&login, answered.as_deref().unwrap_or(line));
+                    match self.answered(&login, line) {
+                        Some(command) => self.click(&login, &command),
+                        None => self.command(&login, line),
+                    }
                 } else if let Some(value) = karma::step(text.trim()) {
                     self.rate(&login, value);
                 } else {
@@ -631,6 +637,7 @@ impl Session {
             reference: None,
             awaits_replay: false,
             window: None,
+            windows_before: Vec::new(),
             windows_opened: 0,
         }
     }
@@ -1377,6 +1384,7 @@ impl Session {
         }
         match answer {
             action::CLOSE => self.close_window(login),
+            action::BACK => self.go_back(login),
             action::FIRST_PAGE..=action::LAST_PAGE => self.turn_page(login, answer),
             action::LOCAL_RECORDS => self.command(login, "recs"),
             action::DEDIMANIA_RECORDS => self.command(login, "dedirecs"),
@@ -1402,7 +1410,7 @@ impl Session {
             action::ADMIN_PLAYERS => self.command(login, "players"),
             n if n >= action::DYNAMIC => {
                 if let Some(command) = self.window_command(login, n) {
-                    self.command(login, &command);
+                    self.click(login, &command);
                 }
             }
             _ => {}
