@@ -43,6 +43,8 @@ pub mod action {
     /// Plus the number of the player to watch.
     pub const WATCH: std::ops::RangeInclusive<i64> = 5_000..=9_999;
     pub const DYNAMIC: i64 = 10_000;
+    /// Plus the number of the record to compare with.
+    pub const RECORDS: i64 = 1_000_000;
 }
 
 /// One place on screen, holding at most one view.
@@ -200,6 +202,10 @@ pub struct RecordRow {
     pub time: Option<u32>,
     pub name: String,
     pub own: bool,
+    /// Whether the player compares with this one.
+    pub compared: bool,
+    /// Compares with it.
+    pub action: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -4,7 +4,7 @@ use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
     chatlog::ChatLine,
     commands::ban_text,
-    compare::{Reference, Target},
+    compare::{RecordButtons, Reference, Source, Target},
     hud::{Extra, Hud, ServerDetails},
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
@@ -21,6 +21,7 @@ use crate::{
     store::{Reader, Write},
     ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Without activity for this long, a player who is still at the start becomes
@@ -333,6 +334,8 @@ pub struct Session {
     pub(super) ranks: HashMap<String, Rank>,
     pub(super) muted: HashSet<String>,
     pub(super) click: Option<Click>,
+    /// Filled while the panels are drawn.
+    record_buttons: RefCell<RecordButtons>,
     pub(super) map: MapInfo,
     map_since: i64,
     pub(super) local: Leaderboard,
@@ -349,7 +352,7 @@ pub struct Session {
     /// When Warden last asked for a map change.
     change_asked: Option<i64>,
     going_back: bool,
-    racing: bool,
+    pub(super) racing: bool,
     /// Calls for a map change, kept until the race is on.
     waiting: Vec<Call>,
     held_at: i64,
@@ -364,26 +367,6 @@ pub struct Session {
 
 /// Ten lines: the first three records, then the others around the player's own.
 /// A player without a record comes last, without a time.
-fn record_list(title: impl Into<String>, action: i64, board: &Leaderboard, player: &Player) -> RecordList {
-    const TOP: usize = 3;
-    const LINES: usize = 10;
-    let login = &*player.login;
-    let missing = board.of(login).is_none();
-    let around = LINES - TOP - usize::from(missing);
-    let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
-    let last_start = board.all().len().saturating_sub(around).max(TOP);
-    let start = own.saturating_sub(around / 2).clamp(TOP, last_start);
-    let rows = board.all().iter().enumerate().filter(|&(i, _)| i < TOP || (start..start + around).contains(&i));
-    let row = |(i, r): (usize, &Record)| RecordRow {
-        rank: Some(i + 1),
-        time: Some(r.time),
-        name: text::colored(&r.nickname),
-        own: r.login == login,
-    };
-    let last = missing.then(|| RecordRow { rank: None, time: None, name: player.name(), own: true });
-    RecordList { title: title.into(), action, rows: rows.map(row).chain(last).collect() }
-}
-
 pub(super) enum RemoteState {
     /// Nobody is there to look at it yet.
     Waiting,
@@ -405,6 +388,7 @@ impl Session {
             ranks: store.ranks(),
             muted: store.mutes().into_iter().collect(),
             click: None,
+            record_buttons: RefCell::default(),
             settings,
             store,
             queue,
@@ -825,7 +809,7 @@ impl Session {
             .min()
     }
 
-    fn show_records_panel(&mut self, login: &str) {
+    pub(super) fn show_records_panel(&mut self, login: &str) {
         let Some(player) = self.players.get(login).filter(|p| !p.panels_hidden) else { return };
         let best = |board: Option<&Leaderboard>| board.and_then(|b| b.best()).map(|r| r.time);
         let panel = RecordsPanel {
@@ -834,7 +818,7 @@ impl Session {
             tmx: self.replays.best,
             rpg: best(self.board(Remote::Rpg)),
             main: self.main_list(player),
-            locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, player),
+            locals: self.record_list("Local Records", action::LOCAL_RECORDS, Source::Local, &self.local, player),
         };
         self.show(login, View::Records(panel));
     }
@@ -848,9 +832,47 @@ impl Session {
                 _ => String::new(),
             };
             let title = format!("RPG Records{stars}");
-            return Some(record_list(title, action::RPG_RECORDS, board, player));
+            return Some(self.record_list(title, action::RPG_RECORDS, Source::Remote(Remote::Rpg), board, player));
         }
-        filled(Remote::Dedimania).map(|b| record_list("Dedimania Records", action::DEDIMANIA_RECORDS, b, player))
+        let source = Source::Remote(Remote::Dedimania);
+        filled(Remote::Dedimania)
+            .map(|b| self.record_list("Dedimania Records", action::DEDIMANIA_RECORDS, source, b, player))
+    }
+
+    fn record_list(
+        &self,
+        title: impl Into<String>,
+        action: i64,
+        source: Source,
+        board: &Leaderboard,
+        player: &Player,
+    ) -> RecordList {
+        const TOP: usize = 3;
+        const LINES: usize = 10;
+        let login = &*player.login;
+        let missing = board.of(login).is_none();
+        let around = LINES - TOP - usize::from(missing);
+        let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
+        let last_start = board.all().len().saturating_sub(around).max(TOP);
+        let start = own.saturating_sub(around / 2).clamp(TOP, last_start);
+        let rows = board.all().iter().enumerate().filter(|&(i, _)| i < TOP || (start..start + around).contains(&i));
+        let row = |(i, r): (usize, &Record)| RecordRow {
+            rank: Some(i + 1),
+            time: Some(r.time),
+            name: text::colored(&r.nickname),
+            own: r.login == login,
+            compared: self.compares_with(login, source, &r.login),
+            action: Some(self.record_buttons.borrow_mut().action(source, &r.login)),
+        };
+        let last = missing.then(|| RecordRow {
+            rank: None,
+            time: None,
+            name: player.name(),
+            own: true,
+            compared: false,
+            action: None,
+        });
+        RecordList { title: title.into(), action, rows: rows.map(row).chain(last).collect() }
     }
 
     pub(super) fn refresh_records_panels(&mut self) {
@@ -874,6 +896,7 @@ impl Session {
         self.map_since = self.now;
         self.remote.clear();
         self.new_replay_search();
+        self.record_buttons.get_mut().new_map();
         self.load_ratings();
         if self.settings.rpg {
             self.remote.insert(Remote::Rpg, RemoteState::Waiting);
@@ -1414,6 +1437,12 @@ impl Session {
             action::ADMIN_PASS => self.command(login, "admin pass"),
             action::ADMIN_CANCEL => self.command(login, "admin cancel"),
             action::ADMIN_PLAYERS => self.command(login, "players"),
+            n if n >= action::RECORDS => {
+                let command = self.record_buttons.get_mut().command(n);
+                if let Some(command) = command {
+                    self.command(login, &command);
+                }
+            }
             n if n >= action::DYNAMIC => {
                 if let Some(command) = self.window_command(login, n) {
                     self.click(login, &command);

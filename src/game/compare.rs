@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{CompareLine, Comparison, Counter, Gap, Slot, View},
+    ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action},
 };
 
 pub(super) const WINDOW: &str = "Compare";
@@ -125,6 +125,8 @@ impl Target {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Reference {
+    source: Source,
+    login: String,
     /// `RPG 51`
     label: String,
     nickname: String,
@@ -137,6 +139,8 @@ impl Reference {
     fn new(source: Source, rank: usize, record: &Record, map: &MapInfo) -> Self {
         let known = is_complete(&record.checkpoints, record.time, map.checkpoints);
         Self {
+            source,
+            login: record.login.clone(),
             label: format!("{} {rank}", source.label()),
             nickname: record.nickname.clone(),
             time: record.time,
@@ -218,7 +222,17 @@ impl Session {
         let settled = player.reference.as_ref().is_some_and(|r| !r.checkpoints.is_empty());
         if player.progress().is_empty() || !settled {
             let reference = self.reference(login, player.target);
-            self.players.get_mut(login).unwrap().reference = reference;
+            let player = self.players.get_mut(login).unwrap();
+            let same = |a: &Reference, b: &Reference| (a.source, &a.login) == (b.source, &b.login);
+            let changed = match (&player.reference, &reference) {
+                (Some(a), Some(b)) => !same(a, b),
+                (a, b) => a.is_some() || b.is_some(),
+            };
+            player.reference = reference;
+            // Its line is marked. The scoreboard hides the panels between two maps.
+            if changed && self.racing {
+                self.show_records_panel(login);
+            }
         }
         self.show_compare(login);
     }
@@ -274,6 +288,9 @@ impl Session {
         if matches!(arguments, "" | "cps" | "sectors" | "show") {
             return self.compare_window(login);
         }
+        if let Some((source, who)) = arguments.strip_prefix("with ").and_then(|a| a.split_once(' ')) {
+            return self.compare_with(login, source, who);
+        }
         let Some(target) = Target::parse(arguments) else {
             return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, me, next or off");
         };
@@ -311,6 +328,7 @@ impl Session {
         player.awaits_replay = false;
         let in_window = player.window.as_ref().is_some_and(|w| w.title.starts_with(WINDOW));
         self.show_compare(login);
+        self.show_records_panel(login);
         if in_window {
             return self.compare_window(login);
         }
@@ -327,6 +345,27 @@ impl Session {
             }
             _ => self.tell_reference(login),
         }
+    }
+
+    /// A click on a record: it is found again by its player, because ranks may
+    /// have changed since it was drawn. A second click ends the comparison.
+    fn compare_with(&mut self, login: &str, source: &str, who: &str) {
+        let source = SOURCES.into_iter().find(|s| s.key() == source);
+        let found = source.and_then(|s| Some((s, self.source(s)?.of(who)?.0)));
+        let Some((source, rank)) = found else { return self.refuse(login, "This record is gone!") };
+        let own = who == login;
+        let on = self.compares_with(login, source, who) || own && self.players[login].target == Target::Own;
+        let target = match (on, own) {
+            (true, _) => Target::Off,
+            (_, true) => Target::Own,
+            _ => Target::Rank(source, rank),
+        };
+        self.compare(login, &target.words());
+    }
+
+    pub(super) fn compares_with(&self, login: &str, source: Source, who: &str) -> bool {
+        let reference = self.players.get(login).and_then(|p| p.reference.as_ref());
+        reference.is_some_and(|r| r.source == source && r.login == who)
     }
 
     pub(super) fn tell_reference(&mut self, login: &str) {
@@ -432,9 +471,38 @@ impl Session {
     }
 }
 
+/// Numbers for the buttons of the records in the panels.
+#[derive(Default)]
+pub(super) struct RecordButtons {
+    records: Vec<(Source, String)>,
+    /// Numbers of the maps before: a late click must not hit another record.
+    used: i64,
+}
+
+impl RecordButtons {
+    pub fn new_map(&mut self) {
+        self.used += self.records.len() as i64;
+        self.records.clear();
+    }
+
+    pub fn action(&mut self, source: Source, login: &str) -> i64 {
+        let known = self.records.iter().position(|(s, l)| *s == source && l == login);
+        let index = known.unwrap_or_else(|| {
+            self.records.push((source, login.to_owned()));
+            self.records.len() - 1
+        });
+        action::RECORDS + self.used + index as i64
+    }
+
+    pub fn command(&self, answer: i64) -> Option<String> {
+        let index = usize::try_from(answer - action::RECORDS - self.used).ok()?;
+        self.records.get(index).map(|(source, login)| compare_command(*source, login))
+    }
+}
+
 /// What a click on a record runs.
-pub(super) fn compare_command(source: Source, rank: usize) -> String {
-    format!("compare {} {rank}", source.key())
+pub(super) fn compare_command(source: Source, who: &str) -> String {
+    format!("compare with {} {who}", source.key())
 }
 
 #[cfg(test)]

@@ -457,6 +457,58 @@ fn commands_run_from_the_menu() {
     assert!(said(&g.chat("ann", "/help run admin kick bob"), "required admin rights"));
 }
 
+#[test]
+fn a_click_on_a_record_compares_with_it() {
+    let mut g = Game::with(&["ann", "bob"]);
+    let times = |t: u32| [9_000, 19_000, t];
+    let records = || ["x", "y", "z"].iter().zip([28_000, 29_000, 30_000]).map(|(l, t)| remote_record(l, t, &times(t)));
+    let out = g.input(loaded(Remote::Dedimania, records().collect()));
+    let panel = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Records(p), .. } if to == "ann" => Some(p.main.clone().unwrap().rows),
+            _ => None,
+        })
+    };
+    let marked = |out: &[Action]| {
+        let rows = panel(out).unwrap();
+        rows.iter().filter(|r| r.compared).map(|r| r.rank.unwrap()).collect::<Vec<_>>()
+    };
+    let y = panel(&out).unwrap()[1].action.unwrap();
+    let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
+    let out = click(&mut g, y);
+    assert!(said(&out, "Comparing with Dedi 2: y"));
+    assert_eq!(marked(&out), [2]);
+    let out = click(&mut g, y);
+    assert!(said(&out, "Comparison off."));
+    assert!(marked(&out).is_empty());
+
+    // Somebody passed in between: the button still means the same player.
+    let mut more: Vec<_> = records().collect();
+    more.insert(0, remote_record("w", 27_000, &times(27_000)));
+    g.input(loaded(Remote::Dedimania, more));
+    assert!(said(&click(&mut g, y), "Comparing with Dedi 3: y"));
+    // The line of the player: their own time, once there is one.
+    let own = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Records(p), .. } if to == "ann" => {
+                p.locals.rows.iter().find(|r| r.own).map(|r| r.action)
+            }
+            _ => None,
+        })
+    };
+    let out = g.drive("ann", &[10_000, 20_000, 31_000]);
+    let mine = own(&out).unwrap().unwrap();
+    assert!(said(&click(&mut g, mine), ": ann 31.00"));
+    assert!(said(&click(&mut g, mine), "Comparison off."));
+    // In the whole list too.
+    let list = g.chat("ann", "/dedirecs");
+    let line = button(&list, "z");
+    assert!(said(&click(&mut g, line), "Comparing with Dedi 4: z"));
+    // Buttons of the map before mean nothing.
+    g.arrive(2);
+    assert!(click(&mut g, y).is_empty());
+}
+
 /// The window on the screen after these actions, when it changed.
 fn window_after(actions: &[Action], login: &str) -> Option<Option<warden::ui::Window>> {
     actions.iter().rev().find_map(|a| match a {

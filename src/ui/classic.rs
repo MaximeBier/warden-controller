@@ -141,6 +141,22 @@ fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &
     label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
 }
 
+/// Lighter under the mouse, invisible otherwise.
+fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64) {
+    let (position, size) = (format!("{x} {y:.2} 0.3"), format!("{width:.1} {height:.1}"));
+    page.add(
+        "label",
+        &[
+            ("posn", &position),
+            ("sizen", &size),
+            ("focusareacolor1", &"0000"),
+            ("focusareacolor2", &"fff4"),
+            ("action", &action),
+            ("text", &" "),
+        ],
+    );
+}
+
 /// The first three lines are always there.
 fn list_height(list: &RecordList) -> f32 {
     3.0 + list.rows.len().max(3) as f32 * 1.8
@@ -193,6 +209,14 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
         label(page, (2.3, y, 0.2), 1.9, &rank, look("right", "ffff"));
         label(page, (names - 0.15, y, 0.2), time_width + 0.1, &time, look("right", colour));
         label(page, (names + 0.05, y, 0.2), EDGE - PANEL_X - names, &row.name, look("left", "ffff"));
+        let position = format!("0.4 {:.1} 0.06", y + 0.9);
+        let size = format!("{:.1} 1.8", PANEL_WIDTH - 0.8);
+        if row.compared {
+            page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &"0cf6")]);
+        }
+        if let Some(action) = &row.action {
+            click_area(page, (0.4, y + 0.9), (PANEL_WIDTH - 0.8, 1.8), *action);
+        }
     }
     page.close("frame");
 }
@@ -200,6 +224,7 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
 fn current_map(map: &MapPanel) -> String {
     let mut page = Page::new(Slot::Map);
     side_panel(&mut page, MAP_Y, 8.43, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
+    click_area(&mut page, (0.4, -2.5), (PANEL_WIDTH - 0.8, 5.6), action::MAP);
     label(&mut page, (1.0, -3.55, 0.2), 13.6, &map.name, Label::default());
     label(&mut page, (1.0, -5.3, 0.2), 13.6, &format!("by {}", map.author), Label { scale: 0.9, ..Label::default() });
     if let Some(time) = map.author_time {
@@ -723,7 +748,14 @@ mod tests {
             title: title.into(),
             action: 8,
             rows: [Some(1), Some(5), None]
-                .map(|rank| RecordRow { rank, time: rank.map(|_| 1), name: "<&>".into(), own: rank.is_none() })
+                .map(|rank| RecordRow {
+                    rank,
+                    time: rank.map(|_| 1),
+                    name: "<&>".into(),
+                    own: rank.is_none(),
+                    compared: rank == Some(5),
+                    action: rank.map(|_| 1_000_000),
+                })
                 .into(),
         };
         let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });

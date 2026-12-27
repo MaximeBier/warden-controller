@@ -4,6 +4,8 @@
 pub mod color {
     pub const SERVER: &str = "$ff0";
     pub const HIGHLIGHT: &str = "$fff";
+    /// The record a player compares with, in a list.
+    pub const COMPARED: &str = "$0cf";
     pub const MESSAGE: &str = "$39f";
     pub const RECORD: &str = "$0f3";
     pub const RANK: &str = "$ff3";

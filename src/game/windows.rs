@@ -9,7 +9,10 @@ use super::{
     rank::Right,
     records::{Leaderboard, Record},
     session::{LOCAL_TOP, RemoteState},
-    text::{self, color::HIGHLIGHT},
+    text::{
+        self,
+        color::{COMPARED, HIGHLIGHT},
+    },
 };
 use crate::ui::{self, Slot, View, action};
 
@@ -465,11 +468,18 @@ impl Session {
     fn record_rows(&self, board: &Leaderboard, source: Source, login: &str, limit: usize) -> Vec<Row> {
         let row = |(i, r): (usize, &Record)| {
             let own = r.login == login;
-            let mark = if own { HIGHLIGHT } else { "" };
+            let compared = self.compares_with(login, source, &r.login);
+            let mark = if compared {
+                COMPARED
+            } else if own {
+                HIGHLIGHT
+            } else {
+                ""
+            };
             let name = text::colored(&r.nickname);
             vec![
                 cell(format!("{mark}{}.", i + 1)),
-                if own { cell(name) } else { button(name, compare_command(source, i + 1)) },
+                button(name, compare_command(source, &r.login)),
                 cell(format!("{mark}{}", r.login)),
                 cell(format!("{mark}{}", text::time(r.time))),
             ]
