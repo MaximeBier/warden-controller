@@ -26,7 +26,8 @@ const BLOCK: i64 = 200;
 const BLOCKS: i64 = 1000;
 /// Seconds to write an answer.
 pub(super) const ANSWER_TIME: i64 = 60;
-const PLAYERS: &str = "Players";
+const PLAYERS: &str = "Players: ";
+pub(super) const RANKS: &str = "Friends and moderators";
 /// Windows a player can go back through.
 const DEPTH: usize = 10;
 
@@ -305,9 +306,18 @@ impl Session {
     /// To the window before, or to none.
     pub(super) fn go_back(&mut self, login: &str) {
         let Some(player) = self.players.get_mut(login) else { return };
-        match player.windows_before.pop() {
-            Some(window) => self.put(login, window),
-            None => self.close_window(login),
+        let Some(window) = player.windows_before.pop() else { return self.close_window(login) };
+        // A rank may have changed since.
+        let again = if window.title.starts_with(PLAYERS) {
+            Some(self.players_list(login))
+        } else if window.title == RANKS {
+            self.ranks_list(login)
+        } else {
+            return self.put(login, window);
+        };
+        match again {
+            Some(again) => self.put(login, OpenWindow { page: window.page, ..again }),
+            None => self.go_back(login),
         }
     }
 
@@ -433,8 +443,13 @@ impl Session {
     }
 
     pub(super) fn players_window(&mut self, login: &str) {
+        let window = self.players_list(login);
+        self.open(login, window);
+    }
+
+    fn players_list(&self, login: &str) -> OpenWindow {
         let moderator = self.can(login, Right::Moderate);
-        let friends = self.can(login, Right::ManageFriends);
+        let ranks = self.can(login, Right::ManageRanks);
         let rows = self
             .players
             .values()
@@ -452,21 +467,32 @@ impl Session {
                     ] {
                         row.push(button(label, format!("admin {command} {}", p.login)));
                     }
-                    row.push(match p.rank {
-                        Rank::Player if friends => button("Add friend", format!("admin friend {}", p.login)),
-                        Rank::Friend if friends => button("Unfriend", format!("admin unfriend {}", p.login)),
-                        _ => cell(""),
-                    });
+                    if ranks {
+                        row.push(match p.rank {
+                            Rank::Player => button("Add friend", format!("admin friend {}", p.login)),
+                            Rank::Friend => button("Unfriend", format!("admin unfriend {}", p.login)),
+                            _ => cell(""),
+                        });
+                        // Moderators have more power: these ask once more.
+                        row.push(match p.rank {
+                            Rank::Player | Rank::Friend => button("Add mod", format!("help run admin mod {}", p.login)),
+                            Rank::Moderator => button("Remove mod", format!("help run admin unmod {}", p.login)),
+                            Rank::MasterAdmin => cell(""),
+                        });
+                    }
                 } else {
                     row.push(cell(p.zone.strip_prefix("World|").unwrap_or(&p.zone)));
                 }
                 row
             })
             .collect::<Vec<_>>();
-        let columns: &[f32] =
-            if moderator { &[0.24, 0.16, 0.13, 0.09, 0.11, 0.08, 0.08, 0.15] } else { &[0.35, 0.2, 0.15, 0.3] };
-        let title = format!("{PLAYERS}: {}", rows.len());
-        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Buddies"), columns, rows).wide());
+        let columns: &[f32] = match (moderator, ranks) {
+            (_, true) => &[0.19, 0.14, 0.13, 0.085, 0.105, 0.075, 0.075, 0.135, 0.145],
+            (true, _) => &[0.29, 0.2, 0.15, 0.09, 0.11, 0.08, 0.08],
+            _ => &[0.35, 0.2, 0.15, 0.3],
+        };
+        let title = format!("{PLAYERS}{}", rows.len());
+        OpenWindow::new(title, ("Icons128x128_1", "Buddies"), columns, rows).wide()
     }
 
     pub(super) fn queue_window(&mut self, login: &str) {

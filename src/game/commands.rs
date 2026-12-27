@@ -7,7 +7,7 @@ use super::{
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
-    windows::{OpenWindow, Row, button, cell},
+    windows::{OpenWindow, RANKS, Row, button, cell},
 };
 use crate::{store::Write, ui};
 
@@ -202,10 +202,10 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 s.force_previous(l)
             })
             .sure("Go back to the previous track"),
-            admin(&["replay", "restart", "res"], "", "Restarts the current track", Right::ReplayMap, |s, l, _| {
-                s.force_replay(l)
-            })
-            .sure("Restart this track"),
+            admin(&["replay"], "", "Restarts the current track", Right::ReplayMap, |s, l, _| s.force_replay(l))
+                .sure("Restart this track"),
+            admin(&["restart", "res"], "", "Same as /replay", Right::RestartMap, |s, l, _| s.force_replay(l))
+                .sure("Restart this track"),
             admin(&["pass"], "", "Passes the current vote", Right::DecideVote, |s, l, _| s.decide(l, true)),
             admin(&["cancel", "can"], "", "Cancels the current vote", Right::DecideVote, |s, l, _| s.decide(l, false)),
             admin(&["clearqueue", "cjb"], "", "Clears the entire jukebox", Right::ManageQueue, |s, l, _| {
@@ -245,24 +245,24 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(&["unban"], "<login>", "UnBans a player from server", Right::Moderate, Session::unban)
                 .asks(&[choose("Player", Pick::Banned)]),
             admin(&["bans"], "", "Displays current ban list", Right::Moderate, |s, l, _| s.bans_window(l)),
-            admin(&["friend"], "<login>", "Adds a new friend", Right::ManageFriends, |s, l, a| {
+            admin(&["friend"], "<login>", "Adds a new friend", Right::ManageRanks, |s, l, a| {
                 s.give_rank(l, a, Rank::Friend)
             })
             .asks(&[PLAYER]),
-            admin(&["unfriend"], "<login>", "Removes a friend", Right::ManageFriends, |s, l, a| {
+            admin(&["unfriend"], "<login>", "Removes a friend", Right::ManageRanks, |s, l, a| {
                 s.take_rank(l, a, Rank::Friend)
             })
             .asks(&[choose("Player", Pick::Ranked(Rank::Friend))])
             .sure("Remove friend"),
-            admin(&["ranks", "friends"], "", "Displays friends and moderators", Right::ManageFriends, |s, l, _| {
+            admin(&["ranks", "friends"], "", "Displays friends and moderators", Right::Moderate, |s, l, _| {
                 s.ranks_window(l)
             }),
-            admin(&["mod"], "<login>", "Adds a new moderator", Right::ManageModerators, |s, l, a| {
+            admin(&["mod"], "<login>", "Adds a new moderator", Right::ManageRanks, |s, l, a| {
                 s.give_rank(l, a, Rank::Moderator)
             })
             .asks(&[PLAYER])
             .sure("Add moderator"),
-            admin(&["unmod"], "<login>", "Removes a moderator", Right::ManageModerators, |s, l, a| {
+            admin(&["unmod"], "<login>", "Removes a moderator", Right::ManageRanks, |s, l, a| {
                 s.take_rank(l, a, Rank::Moderator)
             })
             .asks(&[choose("Player", Pick::Ranked(Rank::Moderator))])
@@ -786,30 +786,31 @@ impl Session {
     }
 
     fn ranks_window(&mut self, login: &str) {
+        match self.ranks_list(login) {
+            Some(window) => self.open(login, window),
+            None => self.tell(login, "No friend or moderator found!"),
+        }
+    }
+
+    pub(super) fn ranks_list(&self, login: &str) -> Option<OpenWindow> {
         let mut ranks: Vec<_> = self.ranks.iter().map(|(l, r)| (l.clone(), *r)).collect();
         ranks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         if ranks.is_empty() {
-            return self.tell(login, "No friend or moderator found!");
+            return None;
         }
+        let may_remove = self.can(login, Right::ManageRanks);
         let rows = ranks
             .into_iter()
             .map(|(target, rank)| {
-                let (command, right) = match rank {
-                    Rank::Moderator => ("unmod", Right::ManageModerators),
-                    _ => ("unfriend", Right::ManageFriends),
-                };
-                let remove = if self.can(login, right) {
-                    button("Remove", format!("admin {command} {target}"))
-                } else {
-                    cell("")
+                let remove = match rank {
+                    _ if !may_remove => cell(""),
+                    Rank::Moderator => button("Remove", format!("help run admin unmod {target}")),
+                    _ => button("Remove", format!("admin unfriend {target}")),
                 };
                 vec![cell(self.name_of(&target)), cell(target), cell(rank.title()), remove]
             })
             .collect();
-        self.open(
-            login,
-            OpenWindow::new("Friends and moderators", ("Icons128x128_1", "Buddies"), &[0.4, 0.25, 0.2, 0.15], rows),
-        );
+        Some(OpenWindow::new(RANKS, ("Icons128x128_1", "Buddies"), &[0.4, 0.25, 0.2, 0.15], rows))
     }
 
     // ---- server and preferences -------------------------------------------

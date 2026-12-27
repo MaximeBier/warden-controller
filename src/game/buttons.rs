@@ -227,7 +227,7 @@ impl BarButton {
         self.friends || menu::right_of(&self.command).is_none_or(|r| self.rank.can(r))
     }
 
-    /// Kicking, bans and ranks stay with the moderators.
+    /// Kicking and bans stay with the moderators, ranks with the master admin.
     fn can_be_allowed(&self) -> bool {
         use Right::*;
         let right = menu::right_of(&self.command);
@@ -239,7 +239,7 @@ impl Session {
     /// Commands above the rank of friends that the master admin gave them.
     pub(super) fn given_to_friends(&self, login: &str, name: &str) -> bool {
         self.rank_of(login) >= Rank::Friend
-            && self.bar.iter().any(|b| b.friends && menu::admin_name(&b.command) == Some(name))
+            && self.bar.iter().any(|b| b.friends && b.can_be_allowed() && menu::admin_name(&b.command) == Some(name))
     }
 
     fn warn_unusable(&mut self, login: &str, index: usize) {

@@ -423,7 +423,23 @@ fn rights_follow_ranks() {
     g.chat("boss", "/admin mod ann");
     assert!(said(&g.chat("ann", "/admin mod bob"), "required admin rights"));
     assert!(said(&g.chat("ann", "/admin kick boss"), "is a MasterAdmin"));
-    assert!(said(&g.chat("ann", "/admin friend bob"), "adds Friend bob"));
+    for line in
+        ["/admin friend bob", "/friend bob", "/unfriend bob", "/mod bob", "/unmod ann", "/help run admin mod bob"]
+    {
+        assert!(said(&g.chat("ann", line), "required admin rights"), "only the master admin changes ranks: {line}");
+    }
+    for line in ["/players", "/ranks"] {
+        let list = g.chat("ann", line);
+        let words = ["friend", "Unfriend", "mod", "Remove"];
+        let buttons = window(&list).rows.iter().flatten().filter(|c| c.action.is_some());
+        assert!(!buttons.into_iter().any(|c| words.iter().any(|w| c.text.contains(w))), "{line}");
+    }
+    for line in ["/restart", "/res", "/admin restart", "/admin res", "/help run admin restart"] {
+        let out = g.chat("ann", line);
+        assert!(calls(&out).is_empty() && said(&out, "required admin rights"), "{line}");
+    }
+    assert!(!texts(&g.chat("ann", "/admin help")).iter().any(|r| r.contains("/restart")));
+    g.chat("boss", "/admin friend bob");
     assert_eq!(calls(&g.chat("bob", "/skip")), ["NextChallenge"]);
     assert!(said(&g.chat("bob", "/admin replay"), "required admin rights"));
     assert_eq!(calls(&g.chat("ann", "/admin kick bob being rude")), ["Kick bob"]);
@@ -1506,13 +1522,26 @@ fn a_private_message_is_answered() {
 }
 
 #[test]
-fn friends_are_made_from_the_list_of_players() {
+fn friends_and_moderators_are_made_from_the_list_of_players() {
     let mut g = Game::with(&["ann", "boss"]);
     let list = g.chat("boss", "/players");
     let out = clicks(&mut g, "boss", list, &["Add friend"]);
     assert!(said(&out, "adds Friend ann"));
     let out = clicks(&mut g, "boss", out, &["Unfriend"]);
     assert!(texts(&out).iter().any(|r| r.contains("Add friend")));
+    let sure = clicks(&mut g, "boss", out, &["Add mod"]);
+    assert!(!said(&sure, "Moderator"));
+    assert!(texts(&sure).iter().any(|r| r.contains("Add moderator") && r.contains("ann")), "{:?}", texts(&sure));
+    let out = clicks(&mut g, "boss", sure, &["Yes"]);
+    assert!(said(&out, "adds Moderator ann"));
+    assert!(texts(&out).iter().any(|r| r.contains("Moderator") && r.contains("Remove mod")), "back to a fresh list");
+    let out = clicks(&mut g, "boss", out, &["Remove mod", "Yes"]);
+    assert!(said(&out, "removes Moderator ann"));
+    assert!(texts(&out).iter().any(|r| r.contains("ann") && r.contains("Add mod")));
+    g.chat("boss", "/mod ann");
+    let list = g.chat("boss", "/ranks");
+    let out = clicks(&mut g, "boss", list, &["Remove", "Yes"]);
+    assert!(said(&out, "removes Moderator ann"));
 }
 
 #[test]

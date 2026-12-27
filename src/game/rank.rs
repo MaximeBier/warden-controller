@@ -17,6 +17,8 @@ pub enum Right {
     SkipMap,
     /// Replay the map or go back to the previous one.
     ReplayMap,
+    /// `/restart`, the other name of `/replay`.
+    RestartMap,
     /// Remove maps queued by others.
     ManageQueue,
     /// Force the result of a vote.
@@ -25,8 +27,8 @@ pub enum Right {
     ManageMaps,
     /// Warn, kick, mute and ban.
     Moderate,
-    ManageFriends,
-    ManageModerators,
+    /// Make friends and moderators, or take their rank away.
+    ManageRanks,
     DeleteRecord,
     ServerSettings,
     Restart,
@@ -37,8 +39,8 @@ impl Rank {
         use Right::*;
         let needed = match right {
             AlwaysJoin | SkipMap => Rank::Friend,
-            ReplayMap | ManageQueue | DecideVote | ManageMaps | Moderate | ManageFriends => Rank::Moderator,
-            ManageModerators | DeleteRecord | ServerSettings | Restart => Rank::MasterAdmin,
+            ReplayMap | ManageQueue | DecideVote | ManageMaps | Moderate => Rank::Moderator,
+            ManageRanks | RestartMap | DeleteRecord | ServerSettings | Restart => Rank::MasterAdmin,
         };
         self >= needed
     }
