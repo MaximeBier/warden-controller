@@ -2,6 +2,7 @@
 
 mod commands;
 mod compare;
+pub mod karma;
 pub mod rank;
 pub mod records;
 pub mod replays;

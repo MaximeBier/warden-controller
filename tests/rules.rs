@@ -6,7 +6,7 @@ use warden::{
         rank::Rank, records::Record, replays::TmxReplay,
     },
     store::{Store, Write},
-    ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, KarmaPanel, Slot, View, action},
 };
 
 const START: i64 = 1_800_000_000;
@@ -172,6 +172,11 @@ fn a_first_record_is_saved_and_announced_once() {
     assert_eq!((saved[0].time, saved[0].checkpoints.clone()), (30_000, vec![10_000, 20_000, 30_000]));
 
     assert!(chat(&g.drive("ann", &[10_000, 20_000, 31_000])).is_empty(), "a slower run says nothing");
+    g.now += 60;
+    let out = g.drive("ann", &[11_000, 21_000, 30_000]);
+    assert_eq!(chat(&out), [("".into(), ">> ann equaled his/her 1. Local Record!  Time: 0:30.00".into())]);
+    let equal = g.store.reader().unwrap().records("uid1");
+    assert_eq!((equal[0].set_at, &equal[0].checkpoints), (saved[0].set_at, &saved[0].checkpoints), "not replaced");
     let out = g.drive("ann", &[9_000, 19_000, 28_765]);
     assert!(said(&out, "finished in 0:28.76 (-0:01.23): 1. Local"), "{:?}", chat(&out));
 }
@@ -199,6 +204,11 @@ fn one_message_covers_all_rankings() {
     assert!(said(&out, "ann finished in 0:30.00: 1. Local, 2. RPG"), "{:?}", chat(&out));
     assert!(out.contains(&Action::SendReplay { uid: "uid1".into(), login: "ann".into(), time: 30_000 }));
     assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))), "slower than on Dedimania");
+
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(chat(&out).len(), 1);
+    assert!(said(&out, "ann equaled his/her 1. Local, 2. RPG Record!  Time: 0:30.00"), "{:?}", chat(&out));
+    assert!(!out.iter().any(|a| matches!(a, Action::SendReplay { .. })), "nothing new to send");
 }
 
 #[test]
@@ -729,4 +739,41 @@ fn an_unknown_map_is_not_an_empty_one() {
     assert_eq!(rpg_outcome(Ok(Some(empty))), (true, true), "known, without records");
     // The replay waits on disk; the map is checked again before it leaves.
     assert_eq!(rpg_outcome(Err("timeout".into())), (false, true), "the site does not answer");
+}
+
+fn karma(actions: &[Action], login: &str) -> Option<KarmaPanel> {
+    actions.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Karma(k), .. } if to == login => Some(*k),
+        _ => None,
+    })
+}
+
+#[test]
+fn players_rate_a_map_they_have_finished() {
+    let mut g = Game::new(settings());
+    g.store.write(Write::Map(map(1)));
+    g.store.write(Write::Rating { uid: "uid1".into(), login: "old".into(), value: -1 });
+    g.store.flush();
+    let out = g.start(&["ann", "bob"]);
+    let panel = KarmaPanel { karma: Some(40), votes: 1, own: None, locked: true };
+    assert_eq!(karma(&out, "ann"), Some(panel), "earlier votes count");
+    assert!(said(&g.chat("ann", "/+++"), "You need to finish this track"));
+
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(karma(&out, "ann"), Some(KarmaPanel { locked: false, ..panel }));
+    // The first button is the best vote.
+    let out = g.input(Input::Answer { login: "ann".into(), answer: *action::KARMA_VOTES.start() });
+    assert_eq!(chat(&out), [("ann".into(), "> Vote successful for Track Map 1!".into())]);
+    assert_eq!(karma(&out, "bob"), Some(KarmaPanel { karma: Some(70), votes: 2, own: None, locked: true }));
+    assert!(said(&g.chat("ann", "+++"), "already voted"), "without a slash too");
+    let out = g.chat("ann", "/--");
+    assert!(said(&out, "Vote changed for Track Map 1!"));
+    assert_eq!(karma(&out, "ann"), Some(KarmaPanel { karma: Some(30), votes: 2, own: Some(-2), locked: false }));
+    assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
+    assert_eq!(window(&g.chat("bob", "/karma details")).rows.len(), 6);
+    assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
+
+    g.arrive(2);
+    let out = g.arrive(1);
+    assert_eq!(karma(&out, "ann").unwrap().own, Some(-2), "kept in the database");
 }

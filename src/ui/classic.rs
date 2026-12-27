@@ -1,11 +1,12 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    CompareLine, Comparison, Counter, MapPanel, RecordList, RecordsPanel, Slot, Theme, View, VotePanel, Window, action,
+    CompareLine, Comparison, Counter, KarmaPanel, MapPanel, RecordList, RecordsPanel, Slot, Theme, View, VotePanel,
+    Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
-use crate::game::text;
+use crate::game::{karma::STEPS, text};
 use std::fmt::Display;
 
 pub struct Classic;
@@ -21,6 +22,7 @@ impl Theme for Classic {
             View::Counter(c) => counter(*c),
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
+            View::Karma(k) => karma(*k),
             View::Menu => menu(),
             View::Admin => admin(),
             View::Records(r) => records(r),
@@ -150,6 +152,56 @@ fn current_map(map: &MapPanel) -> String {
     if let Some(time) = map.author_time {
         quad(&mut page, (0.8, -6.2, 0.2), (1.6, 1.9), ("BgRaceScore2", "ScoreReplay"), None);
         label(&mut page, (2.7, -7.2, 0.2), 5.0, &text::time(time), Label { scale: 0.82, ..Label::default() });
+    }
+    page.close("frame");
+    page.finish()
+}
+
+/// The widget of ManiaKarma: ten cups, the karma and six buttons.
+fn karma(panel: KarmaPanel) -> String {
+    let mut page = Page::new(Slot::Karma);
+    side_panel(&mut page, 32.86, 10.6, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    let won = panel.karma.unwrap_or(0) / 10;
+    for i in 0..10 {
+        let cup = if i < won { "CupFinisher" } else { "CupPotentialFinisher" };
+        quad(&mut page, (2.0 + i as f32 * 1.15, -2.7, 0.2), (1.3, 1.9), ("BgRaceScore2", cup), None);
+    }
+    let colour = match panel.karma {
+        None => "ffff",
+        Some(0..=30) => "f00f",
+        Some(31..=60) => "ff0f",
+        Some(_) => "0f0f",
+    };
+    let value = panel.karma.map_or_else(|| "--".to_owned(), |k| k.to_string());
+    let votes = format!("{} {}", panel.votes, if panel.votes == 1 { "vote" } else { "votes" });
+    label(&mut page, (2.1, -6.0, 0.2), 3.0, "LOCAL", Label { scale: 0.65, ..Label::default() });
+    label(&mut page, (5.6, -6.0, 0.2), 3.0, &format!("$o{value}"), Label { scale: 0.9, colour, ..Label::default() });
+    let right = Label { align: "right", scale: 0.85, colour: "0f3f", ..Label::default() };
+    label(&mut page, (13.5, -6.0, 0.2), 6.0, &votes, right);
+    for (i, (value, text, ..)) in STEPS.into_iter().enumerate() {
+        let x = 1.83 + 2.0 * i as f32;
+        let (free, text_colour) = if value > 0 { ("dfdf", "070f") } else { ("fddf", "700f") };
+        let own = panel.own == Some(value);
+        let background = match (own, panel.locked) {
+            (true, _) => "9cff",
+            (_, true) => "f70f",
+            _ => free,
+        };
+        // The game highlights this kind of label under the mouse.
+        let (position, vote) = (format!("{x:.2} -7.9 0.3"), action::KARMA_VOTES.start() + i as i64);
+        page.add(
+            "label",
+            &[
+                ("posn", &position),
+                ("sizen", &"1.8 1.4"),
+                ("focusareacolor1", &background),
+                ("focusareacolor2", &if own { background } else { "ffff" }),
+                ("action", &vote),
+                ("text", &" "),
+            ],
+        );
+        let look = Label { align: "center", scale: 0.8, colour: text_colour, ..Label::default() };
+        label(&mut page, (x + 0.9, -8.6, 0.4), 1.8, text, look);
     }
     page.close("frame");
     page.finish()
@@ -461,6 +513,7 @@ mod tests {
             let views = [
                 View::Admin,
                 View::Menu,
+                View::Karma(KarmaPanel { karma: Some(76), votes: 5, own: Some(2), locked: false }),
                 View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),

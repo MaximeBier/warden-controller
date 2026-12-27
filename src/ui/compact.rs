@@ -21,7 +21,7 @@ impl Theme for Compact {
             View::Counter(c) => counter(*c),
             View::Compare(line) => compare(line),
             View::Records(r) => records(r),
-            View::Map(_) | View::Menu | View::Admin | View::Vote(_) | View::Keys => Classic.draw(view),
+            View::Map(_) | View::Karma(_) | View::Menu | View::Admin | View::Vote(_) | View::Keys => Classic.draw(view),
         }
     }
 }

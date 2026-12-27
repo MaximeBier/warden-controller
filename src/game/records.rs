@@ -42,6 +42,11 @@ impl Leaderboard {
         self.records.iter().enumerate().find(|(_, r)| r.login == login).map(|(i, r)| (i + 1, r))
     }
 
+    /// Rank of the player when this time is exactly their record.
+    pub fn equaled(&self, login: &str, time: u32) -> Option<usize> {
+        self.of(login).filter(|(_, r)| r.time == time).map(|(rank, _)| rank)
+    }
+
     /// Adds a run. Returns `None` when it does not beat the player's record.
     pub fn submit(&mut self, record: Record) -> Option<Improvement> {
         let previous = self.of(&record.login).map(|(rank, r)| (rank, r.time));

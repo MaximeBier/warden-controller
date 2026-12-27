@@ -32,6 +32,9 @@ pub mod action {
     pub const ADMIN_PASS: i64 = 25;
     pub const ADMIN_CANCEL: i64 = 26;
     pub const ADMIN_PLAYERS: i64 = 27;
+    pub const KARMA: i64 = 30;
+    /// The six votes, from best to worst.
+    pub const KARMA_VOTES: std::ops::RangeInclusive<i64> = 31..=36;
     pub const TOGGLE_PANELS: i64 = 90;
     pub const DYNAMIC: i64 = 10_000;
 }
@@ -45,6 +48,7 @@ pub enum Slot {
     Admin,
     Records,
     Map,
+    Karma,
     Menu,
     Vote,
     Keys,
@@ -61,6 +65,7 @@ impl Slot {
             Slot::Vote => 5,
             Slot::Map => 7,
             Slot::Menu => 8,
+            Slot::Karma => 9,
             Slot::Keys => 90,
         }
     }
@@ -78,6 +83,8 @@ pub enum View {
     Records(RecordsPanel),
     /// The map being played.
     Map(MapPanel),
+    /// What players think of the map.
+    Karma(KarmaPanel),
     /// Opens the commands.
     Menu,
     Vote(VotePanel),
@@ -94,6 +101,7 @@ impl View {
             View::Admin => Slot::Admin,
             View::Records(_) => Slot::Records,
             View::Map(_) => Slot::Map,
+            View::Karma(_) => Slot::Karma,
             View::Menu => Slot::Menu,
             View::Vote(_) => Slot::Vote,
             View::Keys => Slot::Keys,
@@ -164,6 +172,17 @@ pub struct MapPanel {
     pub name: String,
     pub author: String,
     pub author_time: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KarmaPanel {
+    /// From 0 to 100.
+    pub karma: Option<usize>,
+    pub votes: usize,
+    /// The vote of this player, from -3 to 3.
+    pub own: Option<i64>,
+    /// This player may not vote yet.
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -136,6 +136,16 @@ impl Reader {
         )
     }
 
+    /// What each player thinks of a map, from -3 to 3.
+    pub fn ratings(&self, uid: &str) -> Vec<(String, i64)> {
+        self.list(
+            "SELECT p.login, r.score FROM ratings r JOIN maps m ON m.id = r.map_id JOIN players p ON p.id = r.player_id
+             WHERE m.uid = ?1",
+            [uid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
     /// Checkpoints read from the replays of TMX, by login and time. They are
     /// empty when TMX did not have them, which counts only after `since`.
     pub fn replay_times(&self, uid: &str, since: i64) -> Vec<((String, u32), Vec<u32>)> {

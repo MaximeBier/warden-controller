@@ -11,6 +11,7 @@ pub mod color {
     pub const ADMIN: &str = "$ff0";
     pub const JUKEBOX: &str = "$fa0";
     pub const VOTE: &str = "$f8f";
+    pub const KARMA: &str = "$ff0";
     /// Gaps of a run: faster, slower.
     pub const AHEAD: &str = "$6bf";
     pub const BEHIND: &str = "$f76";

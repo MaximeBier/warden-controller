@@ -4,6 +4,7 @@ use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
     commands::ban_text,
     compare::{Reference, Target},
+    karma::{self, STEPS},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     replays::{ReplaySearch, TmxReplay},
@@ -260,6 +261,8 @@ pub struct Session {
     map_since: i64,
     pub(super) local: Leaderboard,
     pub(super) remote: HashMap<Remote, RemoteState>,
+    /// Votes about this map, from -3 to 3.
+    pub(super) ratings: HashMap<String, i64>,
     pub(super) maps: Vec<MapInfo>,
     pub(super) queue: Vec<Queued>,
     /// UIDs of the maps played before this one, latest last.
@@ -325,6 +328,7 @@ impl Session {
             map_since: 0,
             local: Leaderboard::default(),
             remote: HashMap::new(),
+            ratings: HashMap::new(),
             replays: ReplaySearch::default(),
             no_replay_before: 0,
             maps: Vec::new(),
@@ -355,6 +359,8 @@ impl Session {
                 self.active(&login);
                 if let Some(line) = text.trim().strip_prefix('/') {
                     self.command(&login, line);
+                } else if let Some(value) = karma::step(text.trim()) {
+                    self.rate(&login, value);
                 }
             }
             Input::Answer { login, answer } => {
@@ -645,7 +651,7 @@ impl Session {
         let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
         self.show(login, View::Keys);
         if hidden {
-            for slot in [Slot::Records, Slot::Map, Slot::Menu, Slot::Admin] {
+            for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
         } else {
@@ -656,6 +662,7 @@ impl Session {
                 author_time: self.map.author_time,
             };
             self.show(login, View::Map(map));
+            self.show_karma(login);
             self.show(login, View::Menu);
             if moderator {
                 self.show(login, View::Admin);
@@ -724,6 +731,7 @@ impl Session {
     pub(super) fn refresh_records_panels(&mut self) {
         for login in self.logins() {
             self.show_records_panel(&login);
+            self.show_karma(&login);
         }
         self.refresh_all_compare();
     }
@@ -741,6 +749,7 @@ impl Session {
         self.map_since = self.now;
         self.remote.clear();
         self.new_replay_search();
+        self.load_ratings();
         if self.settings.rpg {
             self.remote.insert(Remote::Rpg, RemoteState::Waiting);
         }
@@ -837,7 +846,7 @@ impl Session {
             self.count_play_time(&login);
             self.close_window(&login);
             // The scoreboard comes now.
-            for slot in [Slot::Records, Slot::Map, Slot::Counter, Slot::Compare] {
+            for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
                 self.hide(&login, slot);
             }
         }
@@ -1008,6 +1017,11 @@ impl Session {
         // already loaded, so nobody waits for a web site.
         let mut ranks = Vec::new();
         let mut announce_all = false;
+        let mut equaled: Vec<String> = Vec::new();
+        if let Some(rank) = self.local.equaled(&record.login, record.time) {
+            equaled.push(format!("{RANK}{rank}.{RECORD} Local"));
+            announce_all |= rank <= LOCAL_TOP;
+        }
         let local = self.local.submit(record.clone());
         if let Some(gain) = &local {
             ranks.push(format!("{RANK}{}.{RECORD} Local", gain.rank));
@@ -1025,7 +1039,13 @@ impl Session {
                         announce_all = true;
                         true
                     }
-                    None => false,
+                    None => {
+                        if let Some(rank) = board.equaled(&record.login, record.time) {
+                            equaled.push(format!("{RANK}{rank}.{RECORD} {}", remote.name()));
+                            announce_all = true;
+                        }
+                        false
+                    }
                 },
                 // The other time is unknown: a new local record is worth sending.
                 Some(RemoteState::Waiting | RemoteState::Loading | RemoteState::Failed) => local.is_some(),
@@ -1035,18 +1055,26 @@ impl Session {
                 self.deliver(remote, &record);
             }
         }
-        if ranks.is_empty() {
+        if ranks.is_empty() && equaled.is_empty() {
             return;
         }
         if !quiet {
+            let nickname = text::colored(&record.nickname);
+            let time = text::time(record.time);
             let gain = best.filter(|&b| b > record.time).map(|b| format!(" $n(-{})$m", text::time(b - record.time)));
-            let message = format!(
-                "{RECORD}{HIGHLIGHT}{}$z$s{RECORD} finished in {HIGHLIGHT}{}{RECORD}{}: {}",
-                text::colored(&record.nickname),
-                text::time(record.time),
-                gain.unwrap_or_default(),
-                ranks.join(", ")
-            );
+            let message = if ranks.is_empty() {
+                format!(
+                    "{RECORD}{HIGHLIGHT}{nickname}$z$s{RECORD} equaled his/her {} Record!  Time: {HIGHLIGHT}{time}",
+                    equaled.join(", ")
+                )
+            } else {
+                ranks.extend(equaled.iter().map(|rank| format!("equaled {rank}")));
+                format!(
+                    "{RECORD}{HIGHLIGHT}{nickname}$z$s{RECORD} finished in {HIGHLIGHT}{time}{RECORD}{}: {}",
+                    gain.unwrap_or_default(),
+                    ranks.join(", ")
+                )
+            };
             if announce_all {
                 self.say(message);
             } else {
@@ -1225,6 +1253,10 @@ impl Session {
             action::RPG_RECORDS => self.command(login, "rpgrecs"),
             action::MENU => self.command(login, "help"),
             action::MAP => self.command(login, "map"),
+            action::KARMA => self.karma_window(login),
+            n if action::KARMA_VOTES.contains(&n) => {
+                self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)
+            }
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
             action::VOTE_NO if self.vote.is_some() => self.cast(login, false),
