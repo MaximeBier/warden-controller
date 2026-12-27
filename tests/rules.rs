@@ -735,7 +735,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     let line = compared(&out, "ann").unwrap();
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::ToBeat(30_000));
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false, look: 0 }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false }));
 
     let line = compared(&g.pass("ann", 0, 9_500), "ann").unwrap();
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -500, section: -500 }));
@@ -745,7 +745,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     g.pass("ann", 2, 29_900);
     let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
     let line = compared(&out, "ann").unwrap();
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false, look: 0 }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false }));
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
     assert!(!line.raised, "the lines never move while somebody drives");
@@ -1546,16 +1546,4 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     assert_eq!(bar(&out, "ann").unwrap(), [(("Icons64x64_1", "ClipRewind"), action::ADMIN_BUTTONS)]);
     let restarted = g.start(&["ann"]);
     assert_eq!(bar(&restarted, "ann").unwrap().len(), 1, "kept");
-}
-
-#[test]
-fn the_master_admin_tries_the_looks_alone() {
-    let mut g = Game::with(&["ann", "boss"]);
-    let out = g.chat("boss", "/look");
-    let line = compared(&out, "boss").unwrap();
-    assert_eq!((line.look, counter(&out, "boss").unwrap().look), (1, 1));
-    assert_eq!(compared(&out, "ann"), None);
-    assert_eq!(compared(&g.chat("boss", "/look 6"), "boss").unwrap().look, 6);
-    assert_eq!(counter(&g.chat("boss", "/look"), "boss").unwrap().look, 0);
-    assert_eq!(compared(&g.chat("ann", "/look"), "ann"), None);
 }

@@ -274,8 +274,6 @@ pub enum Action {
 }
 
 pub(super) struct Player {
-    /// Look of the comparison on trial.
-    pub look: usize,
     pub login: String,
     pub nickname: String,
     pub zone: String,
@@ -633,7 +631,6 @@ impl Session {
     fn new_player(&self, info: PlayerInfo) -> Player {
         let mut preferences = self.store.preferences(&info.login);
         Player {
-            look: 0,
             rank: self.rank_of(&info.login),
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
             extras: Extra::ALL

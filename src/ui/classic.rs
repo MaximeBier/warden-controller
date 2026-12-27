@@ -2,7 +2,7 @@
 
 use super::{
     AdminButton, Clock, CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, Live, MapPanel, RecordList,
-    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action, looks,
+    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -19,9 +19,7 @@ impl Theme for Classic {
     fn draw(&self, view: &View) -> String {
         match view {
             View::Window(w) => window(w),
-            View::Counter(c) if c.look > 0 => looks::counter(*c),
             View::Counter(c) => counter(*c),
-            View::Compare(line) if line.look > 0 => looks::compare(line),
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
             View::Karma(k) => karma(*k),
@@ -41,54 +39,70 @@ impl Theme for Classic {
 
 /// For spectators only: the cameras of the game start at -33.7, everything
 /// raised stays above.
-pub(super) const RAISE: f32 = 9.1;
-
-/// Two centred lines without a background, not even under the mouse.
-fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2]) -> String {
-    let mut page = Page::new(slot);
-    page.open("frame", &[("posn", &format!("0 {y} 0"))]);
-    label(&mut page, (0.0, 0.0, 0.1), 16.0, small.0, small.1);
-    label(&mut page, (0.0, -1.9, 0.1), 16.0, big.0, big.1);
-    page.close("frame");
-    page.finish()
-}
+const RAISE: f32 = 9.1;
 
 fn centred(scale: f32, colour: &'static str) -> Label {
     Label { align: "center", scale, colour, ..Label::default() }
 }
 
+/// The frame of the counter of XAseco: 16 wide, with the comparison below it.
 fn counter(counter: Counter) -> String {
-    let total = counter.total.map(|n| format!(" of $o{n}")).unwrap_or_default();
-    let count = format!("$s$o{}$o{total}", counter.passed);
-    two_lines(
-        Slot::Counter,
-        -34.2 + if counter.raised { RAISE } else { 0.0 },
-        [("$sCHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))],
-    )
+    let total = counter.total.map(|n| format!(" $oof$o {n}")).unwrap_or_default();
+    let count = format!("$o{}{total}", counter.passed);
+    let mut page = Page::new(Slot::Counter);
+    page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised)))]);
+    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), PANEL, None);
+    for (y, scale, colour, text, style) in
+        [("-0.65", 0.6, "fc0f", "CHECKPOINT", None), ("-1.8", 0.9, "ddef", &*count, Some("TextTitle2"))]
+    {
+        let position = format!("0 {y} 0.01");
+        let mut attributes: Vec<(&str, &dyn Display)> = vec![("posn", &position), ("halign", &"center")];
+        if let Some(style) = &style {
+            attributes.push(("style", style));
+        }
+        attributes.extend::<[(&str, &dyn Display); 4]>([
+            ("textsize", &1),
+            ("scale", &scale),
+            ("textcolor", &colour),
+            ("text", &text),
+        ]);
+        page.add("label", &attributes);
+    }
+    page.close("frame");
+    page.finish()
 }
 
+fn counter_top(raised: bool) -> f32 {
+    -34.1 + if raised { RAISE } else { 0.0 }
+}
+
+/// Between the counter and the race time, in the font of the race time.
 fn compare(line: &CompareLine) -> String {
-    let (gap, look) = match line.comparison {
-        Comparison::Unavailable => ("$sno checkpoint times".to_owned(), centred(0.8, "cccf")),
-        Comparison::ToBeat(time) => (format!("$s{}", text::time(time)), centred(1.35, "ff0f")),
+    let (message, chrono) = (("TextRaceMessage", 0.3), ("TextRaceChrono", 0.5));
+    let (gap, (style, scale)) = match line.comparison {
+        Comparison::Unavailable => ("$s$cccno checkpoint times".to_owned(), message),
+        Comparison::ToBeat(time) => (format!("$s$ff0{}", text::time(time)), chrono),
         Comparison::Gap(gap) => {
-            (format!("$s$o{}", text::gap(gap.total)), centred(1.35, if gap.total > 0 { "f44f" } else { "4bff" }))
+            (format!("$s{}{}", if gap.total > 0 { "$f00" } else { "$00f" }, text::gap(gap.total)), chrono)
         }
     };
-    // One plain box, as wide for a short gap as for a long one. It ends right
-    // above the race time.
-    let (width, height) = (15.0, 4.8);
-    let y = -37.9 + if line.raised { RAISE } else { 0.0 };
     let mut page = Page::new(Slot::Compare);
-    page.open("frame", &[("posn", &format!("0 {y:.1} 0"))]);
-    page.add(
-        "quad",
-        &[("posn", &format!("{} 0 0", -width / 2.0)), ("sizen", &format!("{width} {height}")), ("bgcolor", &"000a")],
-    );
-    label(&mut page, (0.0, -1.2, 0.1), width - 1.0, &format!("$svs {}", line.reference), centred(0.85, "ffff"));
-    label(&mut page, (0.0, -3.25, 0.1), width - 1.0, &gap, look);
+    page.open("frame", &[("posn", &format!("0 {:.1} 1", counter_top(line.raised) - 4.8))]);
+    for (y, (style, scale), text) in [("0", message, &line.reference), ("-1.8", (style, scale), &gap)] {
+        page.add(
+            "label",
+            &[
+                ("posn", &format!("0 {y} 0.1")),
+                ("scale", &scale),
+                ("halign", &"center"),
+                ("valign", &"center"),
+                ("style", &style),
+                ("text", text),
+            ],
+        );
+    }
     // A click opens the window.
-    click_area(&mut page, (-width / 2.0, 0.0), (width, height), action::COMPARE, "0000");
+    click_area(&mut page, (-8.0, 0.7), (16.0, 3.8), action::COMPARE, "0000");
     page.close("frame");
     page.finish()
 }
@@ -157,7 +171,7 @@ fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &
 const HOVER: &str = "fff4";
 
 /// Invisible, except for the colour it has under the mouse.
-pub(super) fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
+fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
     let (position, size) = (format!("{x} {y:.2} 0.3"), format!("{width:.1} {height:.1}"));
     page.add(
         "label",
@@ -802,8 +816,7 @@ mod tests {
                 })
                 .into(),
         };
-        let run =
-            |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true, look: 0 });
+        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
         for page in [0, 1, 2] {
             let views = [
                 View::Admin(vec![AdminButton { icon: ("Icons64x64_1", "Refresh"), action: 50 }]),
@@ -845,8 +858,8 @@ mod tests {
                     locals: list("Local"),
                     ..Default::default()
                 }),
-                View::Counter(Counter { passed: 0, total: None, raised: false, look: 0 }),
-                View::Counter(Counter { passed: 2, total: Some(9), raised: true, look: 0 }),
+                View::Counter(Counter { passed: 0, total: None, raised: false }),
+                View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
                 run(Comparison::Unavailable),
                 run(Comparison::ToBeat(1)),
                 run(Comparison::Gap(Gap { total: 61_000, section: -10 })),
