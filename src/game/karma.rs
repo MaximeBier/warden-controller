@@ -168,7 +168,7 @@ impl Session {
         let karma = all.or_else(|| self.karma()).map_or_else(|| "--".to_owned(), |k| k.to_string());
         self.tell(
             login,
-            format!("{KARMA}Karma of {HIGHLIGHT}{}{KARMA} is {HIGHLIGHT}{karma}", text::plain(&self.map.name)),
+            format!("{KARMA}Karma of {HIGHLIGHT}{}{KARMA} is {HIGHLIGHT}{karma}{KARMA}.", text::plain(&self.map.name)),
         );
     }
 

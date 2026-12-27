@@ -110,22 +110,25 @@ fn records(panel: &RecordsPanel) -> String {
     page.close("frame");
     record_list(&mut page, LOCALS_Y, &panel.locals);
     if let Some(list) = &panel.main {
-        record_list(&mut page, MAIN_Y, list);
+        // Right below, however short the first one is.
+        record_list(&mut page, LOCALS_Y - list_height(&panel.locals) - GAP, list);
     }
     page.finish()
 }
 
 /// The dark background of XAseco, for the panels as well as the bars on them.
 const PANEL: (&str, &str) = ("BgsPlayerCard", "BgCardSystem");
-/// From top to bottom, with the same space between them: map, ratings and records.
+/// From top to bottom, with the same space between them: map, previous and best
+/// time drawn by the game from 48.9 39.17 to 64 32.9, ratings and records.
 const MAP_Y: f32 = 48.0;
-const KARMA_Y: f32 = 39.3;
-const LOCALS_Y: f32 = 28.3;
-const MAIN_Y: f32 = 6.9;
+const KARMA_Y: f32 = 32.5;
+const LOCALS_Y: f32 = 21.5;
 const KARMA_HEIGHT: f32 = 10.6;
-const LIST_HEIGHT: f32 = 21.0;
-const PANEL_X: f32 = 48.7;
-const PANEL_WIDTH: f32 = 16.0;
+const PANEL_X: f32 = 48.9;
+const PANEL_WIDTH: f32 = 15.8;
+const GAP: f32 = 0.4;
+/// Where a text must end: the panels go a little beyond the screen.
+const EDGE: f32 = 63.7;
 
 /// A panel on the right side of the screen, with its title bar.
 fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &str, action: i64) {
@@ -136,15 +139,29 @@ fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &
     label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
 }
 
+/// The first three lines are always there.
+fn list_height(list: &RecordList) -> f32 {
+    3.0 + list.rows.len().max(3) as f32 * 1.8
+}
+
 /// Ten lines: the first three records, then those around the player.
 fn record_list(page: &mut Page, y: f32, list: &RecordList) {
-    side_panel(page, y, LIST_HEIGHT, ("Icons128x128_1", "Rankings"), &list.title, list.action);
+    side_panel(page, y, list_height(list), ("Icons128x128_1", "Rankings"), &list.title, list.action);
     // The columns end with the last line: the rest of the panel stays dark.
     let filled = list.rows.len() as f32 * 1.8 + 0.3;
-    for (x, width, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, PANEL_WIDTH - 6.45, "aaa1")] {
+    // `1:07:41.58` takes more room than `7:41.58`.
+    let hours = list.rows.iter().filter_map(|r| r.time).any(|t| t >= 3_600_000);
+    let time_width = if hours { 5.0 } else { 3.65 };
+    let names = 2.4 + time_width;
+    let name_width = PANEL_WIDTH - 0.4 - names;
+    for (x, width, colour) in [(0.4, 2.0, "aaa5"), (2.4, time_width, "aaa3"), (names, name_width, "aaa1")] {
         page.add(
             "quad",
-            &[("posn", &format!("{x} -2.6 0.02")), ("sizen", &format!("{width:.2} {filled:.1}")), ("bgcolor", &colour)],
+            &[
+                ("posn", &format!("{x:.2} -2.6 0.02")),
+                ("sizen", &format!("{width:.2} {filled:.1}")),
+                ("bgcolor", &colour),
+            ],
         );
     }
     quad(page, (0.4, -2.6, 0.05), (PANEL_WIDTH - 0.8, 5.7), PANEL, None);
@@ -172,15 +189,15 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
         let rank = row.rank.map_or_else(|| "--".to_owned(), |rank| format!("{rank}."));
         let time = row.time.map_or_else(|| "--".to_owned(), text::time);
         label(page, (2.3, y, 0.2), 1.9, &rank, look("right", "ffff"));
-        label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
-        label(page, (6.1, y, 0.2), 9.8, &row.name, look("left", "ffff"));
+        label(page, (names - 0.15, y, 0.2), time_width + 0.1, &time, look("right", colour));
+        label(page, (names + 0.05, y, 0.2), EDGE - PANEL_X - names, &row.name, look("left", "ffff"));
     }
     page.close("frame");
 }
 
 fn current_map(map: &MapPanel) -> String {
     let mut page = Page::new(Slot::Map);
-    side_panel(&mut page, MAP_Y, 8.3, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
+    side_panel(&mut page, MAP_Y, 8.43, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
     label(&mut page, (1.0, -3.55, 0.2), 13.6, &map.name, Label::default());
     label(&mut page, (1.0, -5.3, 0.2), 13.6, &format!("by {}", map.author), Label { scale: 0.9, ..Label::default() });
     if let Some(time) = map.author_time {
@@ -219,12 +236,6 @@ const CUP_OFFSETS: [f32; 10] = [0.8, 0.85, 0.85, 0.875, 0.9, 0.925, 0.95, 0.975,
 fn karma(panel: KarmaPanel) -> String {
     let mut page = Page::new(Slot::Karma);
     side_panel(&mut page, KARMA_Y, KARMA_HEIGHT, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
-    // The game draws the previous and best times here, from 48.9 39.1 to 64 32.8,
-    // and cannot be told not to. Two solid quads leave the round corners free.
-    for (x, y) in [(0.0, 0.5), (0.4, 0.1)] {
-        let (position, size) = (format!("{x} -{y} 0"), format!("{:.1} {:.1}", PANEL_WIDTH - x, KARMA_HEIGHT - 2.0 * y));
-        page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &"555f")]);
-    }
     // The bar follows all servers together, when this one shares its ratings.
     let global = match panel.global {
         Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),
@@ -412,35 +423,34 @@ fn row_y(i: usize) -> f32 {
     -((8 + 18 * i) as f32) / 10.0
 }
 
+/// On the left, between the rank drawn by the game and the name of the server:
+/// away from the chat.
 fn vote(panel: &VotePanel) -> String {
     let mut page = Page::new(Slot::Vote);
-    let yes = format!("$0f0Yes - F5  $fff{}/{}", panel.yes, panel.needed);
-    let buttons = [("-56.8", yes.as_str(), action::VOTE_YES, 1), ("-46", "$f00No - F6", action::VOTE_NO, 2)];
-    for (x, label, action, key) in buttons {
-        page.open("frame", &[("posn", &format!("{x} -45.6 0"))])
-            .add(
-                "quad",
-                &[
-                    ("sizen", &"10 2.5"),
-                    ("halign", &"center"),
-                    ("style", &"Bgs1InRace"),
-                    ("substyle", &"BgButtonSmall"),
-                    ("action", &action),
-                    ("actionkey", &key),
-                ],
-            )
-            .add(
-                "label",
-                &[
-                    ("posn", &"0 -0.3 2"),
-                    ("sizen", &"9 1.5"),
-                    ("halign", &"center"),
-                    ("style", &"TextButtonSmall"),
-                    ("text", &label),
-                ],
-            )
-            .close("frame");
+    page.open("frame", &[("posn", &"-64.4 28.6 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (17.2, 5.5), PANEL, None);
+    quad(&mut page, (0.4, -0.36, 0.1), (16.4, 2.0), PANEL, None);
+    quad(&mut page, (0.7, -0.4, 0.2), (1.9, 1.9), ("Icons64x64_1", "ClipPlay"), None);
+    label(&mut page, (3.2, -1.36, 0.2), 9.6, "Skip this track?", Label::default());
+    let count = format!("{}/{}", panel.yes, panel.needed);
+    label(&mut page, (16.3, -1.36, 0.2), 3.4, &count, Label { align: "right", ..Label::default() });
+    let buttons = [(0.4, "$0f0Yes  $fffF5", action::VOTE_YES, 1), (8.8, "$f00No  $fffF6", action::VOTE_NO, 2)];
+    for (x, text, action, key) in buttons {
+        let position = format!("{x} -2.75 0.1");
+        page.add(
+            "quad",
+            &[
+                ("posn", &position),
+                ("sizen", &"8 2.3"),
+                ("style", &PANEL.0),
+                ("substyle", &PANEL.1),
+                ("action", &action),
+                ("actionkey", &key),
+            ],
+        );
+        label(&mut page, (x + 4.0, -3.9, 0.2), 7.4, text, Label { align: "center", ..Label::default() });
     }
+    page.close("frame");
     page.finish()
 }
 

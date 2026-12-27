@@ -352,7 +352,7 @@ fn skipping_takes_more_than_half_of_the_drivers() {
     g.input(Input::MapBegan(map(2)));
     g.chat("ann", "/skip");
     assert!(said(&g.wait(60), "Vote Failed"));
-    assert!(said(&g.chat("ann", "/skip"), "Next vote possible in 60 seconds"));
+    assert!(said(&g.chat("ann", "/skip"), "Next vote available in 60 seconds"));
 }
 
 #[test]
@@ -906,7 +906,7 @@ fn the_chat_log_holds_only_the_public_chat() {
         g.chat("ann", text);
     }
     g.chat("boss", "/admin mute bob");
-    g.chat("bob", "let me talk");
+    assert!(said(&g.chat("bob", "let me talk"), "You are muted!"));
     let rows = window(&g.chat("ann", "/chatlog")).rows.clone();
     let texts: Vec<&str> = rows.iter().map(|r| r[2].text.as_str()).collect();
     assert_eq!(texts[0], "hello");

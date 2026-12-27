@@ -709,7 +709,7 @@ impl Session {
         self.count_play_time(login);
         let Some(player) = self.players.remove(login) else { return };
         let stay = text::duration(self.now - player.joined_at);
-        self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}", player.name()));
+        self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}{MESSAGE}.", player.name()));
         self.act(Action::ForgetScreen { login: login.to_owned() });
         self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });
         self.refresh_vote();
@@ -1269,7 +1269,7 @@ impl Session {
         }
         if self.now < self.no_vote_before {
             let wait = self.no_vote_before - self.now;
-            return self.refuse(login, format!("Next vote possible in {wait} seconds!"));
+            return self.refuse(login, format!("Next vote available in {wait} seconds!"));
         }
         if !self.voters().contains(&login) {
             return self.refuse(login, "Spectators not allowed to start votes!");
@@ -1277,7 +1277,7 @@ impl Session {
         self.vote = Some(Vote::new(login, self.now));
         if self.voters().len() > 1 {
             let name = self.name_of(login);
-            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to skip this track"));
+            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to skip this track."));
         }
         self.refresh_vote();
     }
@@ -1358,7 +1358,7 @@ impl Session {
             if at_start && self.now - player.last_active >= IDLE_TO_SPECTATOR {
                 let name = player.name();
                 self.say(format!(
-                    "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}",
+                    "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}{SERVER}.",
                     text::duration(IDLE_TO_SPECTATOR)
                 ));
                 self.call("ForceSpectator", vec![login.as_str().into(), 1.into()]);

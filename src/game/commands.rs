@@ -308,7 +308,7 @@ impl Session {
             "admin" | "ad" => self.admin_command(login, arguments),
             _ => match find(PLAYER_COMMANDS, &name) {
                 Some((_, command)) => (command.run)(self, login, arguments),
-                None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare")),
+                None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
                 None => self.refuse(login, "Unknown command!"),
             },
         }
@@ -358,7 +358,7 @@ impl Session {
         }
         self.enqueue(login, &map);
         let (who, name) = (self.name_of(login), text::colored(&map.name));
-        self.say(format!("{HIGHLIGHT}{name}$z$s{JUKEBOX} was added to the jukebox by {HIGHLIGHT}{who}"));
+        self.say(format!("{HIGHLIGHT}{name}$z$s{JUKEBOX} was added to the jukebox by {HIGHLIGHT}{who}$z$s{JUKEBOX}."));
     }
 
     fn enqueue(&mut self, login: &str, map: &MapInfo) {
@@ -528,7 +528,7 @@ impl Session {
         let name_key = format!("deleted:{}", self.map.uid);
         self.save(Write::Preference { login: owner, name: name_key, value: time.to_string() });
         let who = self.signed(login);
-        self.say(format!("{who} removes record {HIGHLIGHT}{rank}{ADMIN} by {HIGHLIGHT}{name}"));
+        self.say(format!("{who} removes record {HIGHLIGHT}{rank}{ADMIN} by {HIGHLIGHT}{name}$z$s{ADMIN}!"));
         self.refresh_records_panels();
     }
 
@@ -591,7 +591,7 @@ impl Session {
         .to_vec();
         self.open(target, OpenWindow::new("Warning", ("Icons64x64_1", "TrackInfo"), &[1.0], rows));
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} warned {HIGHLIGHT}{name}$z$s{ADMIN} !"));
+        self.say(format!("{who} warned {HIGHLIGHT}{name}$z$s{ADMIN}!"));
     }
 
     fn kick(&mut self, login: &str, arguments: &str) {
@@ -600,7 +600,7 @@ impl Session {
             return;
         }
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} kicked {HIGHLIGHT}{name}$z$s{ADMIN} !"));
+        self.say(format!("{who} kicked {HIGHLIGHT}{name}$z$s{ADMIN}!"));
         let reason = if reason.is_empty() { "" } else { reason };
         self.call("Kick", vec![target.into(), reason.into()]);
     }
@@ -613,7 +613,7 @@ impl Session {
         self.save(Write::Mute { login: target.into(), by: login.into(), at: self.now });
         self.call("Ignore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} mutes {HIGHLIGHT}{name}$z$s{ADMIN} !"));
+        self.say(format!("{who} mutes {HIGHLIGHT}{name}$z$s{ADMIN}!"));
     }
 
     fn unmute(&mut self, login: &str, arguments: &str) {
@@ -624,7 +624,7 @@ impl Session {
         self.save(Write::Unmute { login: target.into() });
         self.call("UnIgnore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} un-mutes {HIGHLIGHT}{name}"));
+        self.say(format!("{who} un-mutes {HIGHLIGHT}{name}$z$s{ADMIN}!"));
     }
 
     fn ban(&mut self, login: &str, arguments: &str) {
@@ -651,7 +651,7 @@ impl Session {
         self.save(Write::Ban { login: target.into(), until, reason: reason.into(), by: login.into(), at: self.now });
         let length = hours.map_or("forever".into(), |h| format!("for {h} h"));
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} bans {HIGHLIGHT}{name}$z$s{ADMIN} {length} !"));
+        self.say(format!("{who} bans {HIGHLIGHT}{name}$z$s{ADMIN} {length}!"));
         if self.players.contains_key(target) {
             self.call("Kick", vec![target.into(), ban_text(&length, reason).into()]);
         }
@@ -666,7 +666,7 @@ impl Session {
         self.save(Write::Unban { login: target.into() });
         self.close_window(login);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} un-bans {HIGHLIGHT}{name}"));
+        self.say(format!("{who} un-bans {HIGHLIGHT}{name}$z$s{ADMIN}!"));
     }
 
     fn bans_window(&mut self, login: &str) {
@@ -705,7 +705,7 @@ impl Session {
         }
         self.set_rank(target, rank, login);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} adds {} {HIGHLIGHT}{name}", rank.title()));
+        self.say(format!("{who} adds {} {HIGHLIGHT}{name}$z$s{ADMIN}!", rank.title()));
     }
 
     fn take_rank(&mut self, login: &str, arguments: &str, rank: Rank) {
@@ -716,7 +716,7 @@ impl Session {
         self.set_rank(target, Rank::Player, login);
         self.close_window(login);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.tell(login, format!("{who} removes {} {HIGHLIGHT}{name}", rank.title()));
+        self.tell(login, format!("{who} removes {} {HIGHLIGHT}{name}$z$s{ADMIN}!", rank.title()));
     }
 
     fn ranks_window(&mut self, login: &str) {
@@ -765,7 +765,7 @@ impl Session {
         };
         let verb = if value.is_empty() { "clears" } else { "sets" };
         let who = self.signed(login);
-        self.tell(login, format!("{who} {verb} {what}"));
+        self.tell(login, format!("{who} {verb} {what}!"));
     }
 
     fn set_number(&mut self, login: &str, method: &str, value: &str) {
@@ -775,7 +775,7 @@ impl Session {
         self.call(method, vec![n.into()]);
         let what = if method == "SetMaxPlayers" { "player" } else { "spectator" };
         let who = self.signed(login);
-        self.tell(login, format!("{who} sets new {what} maximum to {HIGHLIGHT}{n}{ADMIN} !"));
+        self.tell(login, format!("{who} sets new {what} maximum to {HIGHLIGHT}{n}{ADMIN}!"));
     }
 
     fn restart(&mut self, login: &str) {

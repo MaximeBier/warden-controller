@@ -316,7 +316,7 @@ impl Session {
         }
         self.close_window(login);
         if target == Target::Off {
-            return self.tell(login, "Comparison off");
+            return self.tell(login, "Comparison off.");
         }
         let searching = self.may_come(login, target);
         self.players.get_mut(login).unwrap().awaits_replay = searching;
@@ -337,9 +337,9 @@ impl Session {
             tracing::info!("{login} asked for RPG {rank}, without checkpoints: {}", self.why_not_rpg(rank));
         }
         let message = match &player.reference {
-            None => "No record to compare with".into(),
+            None => "No record to compare with.".into(),
             Some(r) if r.checkpoints.is_empty() => {
-                format!("No checkpoint times for {HIGHLIGHT}{}", r.label)
+                format!("No checkpoint times for {HIGHLIGHT}{}{MESSAGE}.", r.label)
             }
             Some(r) => {
                 let (label, name, time) = (&r.label, text::colored(&r.nickname), text::time(r.time));

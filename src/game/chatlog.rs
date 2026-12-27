@@ -43,11 +43,15 @@ fn wrap(text: &str) -> Vec<String> {
 impl Session {
     /// Commands never come here.
     pub(super) fn remember_chat(&mut self, login: &str, text: &str) {
-        let Some(player) = self.players.get(login).filter(|_| !self.muted.contains(login)) else { return };
         let text = text::plain(text);
         if text.trim().is_empty() {
             return;
         }
+        if self.muted.contains(login) {
+            // The game server shows it to nobody, and does not say so.
+            return self.refuse(login, "You are muted!");
+        }
+        let Some(player) = self.players.get(login) else { return };
         let line = ChatLine { at: self.now, nickname: player.name(), text };
         if self.chat_history.len() == LINES {
             self.chat_history.pop_front();
