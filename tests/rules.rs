@@ -579,3 +579,24 @@ fn the_window_compares_every_checkpoint() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Compare") });
     assert!(said(&out, "Comparing with Dedi 1"));
 }
+
+#[test]
+fn a_rank_alone_means_rpg_as_soon_as_it_has_checkpoint_times() {
+    let mut g = Game::with(&["ann"]);
+    let dedi = vec![record("x", &[9_000, 19_000, 29_000]), record("y", &[10_000, 20_000, 30_000])];
+    g.remote(Remote::Dedimania, dedi.clone());
+    let without = Record { checkpoints: vec![], ..record("z", &[28_000]) };
+    g.remote(Remote::Rpg, vec![without]);
+    for command in ["/c 1", "/ztrack 1", "/compare 1"] {
+        let out = g.chat("ann", command);
+        assert!(said(&out, "Comparing with Dedi 1"));
+        assert_eq!(compared(&out, "ann").unwrap().reference, "Dedi 1");
+    }
+    assert_eq!(compared(&g.chat("ann", "/c 2"), "ann").unwrap().reference, "Dedi 2");
+    assert!(said(&g.chat("ann", "/c 9"), "no RPG or Dedi record number 9"));
+    g.chat("ann", "/c 1");
+    // The same choice, once tmrpg.com gives the times.
+    let out = g.remote(Remote::Rpg, vec![record("z", &[8_000, 18_000, 28_000])]);
+    let line = compared(&out, "ann").unwrap();
+    assert_eq!((&*line.reference, line.comparison), ("RPG 1", Comparison::ToBeat(28_000)));
+}

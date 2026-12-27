@@ -53,7 +53,7 @@ static PLAYER_COMMANDS: &[Command] = &[
     player(&["dedirecs"], "", "Records on Dedimania", |s, l, _| s.remote_window(l, Remote::Dedimania)),
     player(
         &["compare", "c", "ztrack"],
-        "[rpg|dedi|local <rank>|me|next|off]",
+        "[rank|rpg|dedi|local <rank>|me|next|off]",
         "Your run against a record, at each checkpoint",
         Session::compare,
     ),

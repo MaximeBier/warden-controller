@@ -58,25 +58,33 @@ pub(super) enum Target {
     #[default]
     Next,
     Own,
+    /// A rank on tmrpg.com, or on Dedimania as long as only that one has checkpoint times.
+    Main(usize),
     Rank(Source, usize),
 }
 
 impl Target {
-    /// Reads `rpg 3`, `dedi`, `me`, `next`, `off`, like `/ztrack` did.
+    /// Reads `1`, `rpg 3`, `dedi`, `me`, `next`, `off`, like `/ztrack` did.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.to_lowercase();
-        let mut words = text.split_whitespace();
-        let source = match words.next()? {
+        // `dedi1` is the same as `dedi 1`.
+        let digits = text.find(|c: char| c.is_ascii_digit()).unwrap_or(text.len());
+        let (word, rank) = text.split_at(digits);
+        let rank = match rank.split_whitespace().next() {
+            Some(n) => n.parse().ok().filter(|&n| n > 0)?,
+            None => 1,
+        };
+        let source = match word.trim() {
+            "" if digits < text.len() => return Some(Target::Main(rank)),
             "off" => return Some(Target::Off),
             "next" | "auto" => return Some(Target::Next),
             "me" | "pb" | "own" => return Some(Target::Own),
             "local" => Source::Local,
             "rpg" => Source::Remote(Remote::Rpg),
-            "dedi" | "dedimania" => Source::Remote(Remote::Dedimania),
+            "dedi" | "dd" | "dedimania" => Source::Remote(Remote::Dedimania),
             _ => return None,
         };
-        let rank = words.next().map_or(Some(1), |n| n.parse().ok())?;
-        (rank > 0).then_some(Target::Rank(source, rank))
+        Some(Target::Rank(source, rank))
     }
 
     /// The words [`Target::parse`] understands.
@@ -85,6 +93,7 @@ impl Target {
             Target::Off => "off".into(),
             Target::Next => "next".into(),
             Target::Own => "me".into(),
+            Target::Main(rank) => rank.to_string(),
             Target::Rank(source, rank) => format!("{} {rank}", source.key()),
         }
     }
@@ -137,6 +146,10 @@ impl Session {
         let candidates: Vec<Reference> = match target {
             Target::Off => return None,
             Target::Rank(source, rank) => return make(source, rank),
+            Target::Main(rank) => [Remote::Rpg, Remote::Dedimania]
+                .into_iter()
+                .filter_map(|remote| make(Source::Remote(remote), rank))
+                .collect(),
             Target::Own => {
                 let own = |&s: &Source| make(s, self.source(s)?.of(login)?.0);
                 let mut own: Vec<_> = SOURCES.iter().filter_map(own).collect();
@@ -228,7 +241,7 @@ impl Session {
             return self.compare_window(login);
         }
         let Some(target) = Target::parse(arguments) else {
-            return self.refuse(login, format!("Try {HIGHLIGHT}/c rpg 1$z$s, dedi 1, local 1, me, next or off"));
+            return self.refuse(login, format!("Try {HIGHLIGHT}/c 1$z$s, rpg 1, dedi 1, local 1, me, next or off"));
         };
         if let Target::Rank(source, rank) = target {
             let name = source.label();
@@ -245,6 +258,14 @@ impl Session {
             if let Some(count) = count.filter(|&c| c < rank) {
                 return self.refuse(login, format!("There are only {count} {name} records on this map."));
             }
+        }
+        let remotes = self.remote.values();
+        let loaded = remotes.clone().all(|r| matches!(r, RemoteState::Ready { .. } | RemoteState::Failed));
+        if let Target::Main(rank) = target
+            && loaded
+            && self.reference(login, target).is_none()
+        {
+            return self.refuse(login, format!("There is no RPG or Dedi record number {rank} on this map."));
         }
         self.save(Write::Preference { login: login.into(), name: "compare".into(), value: target.words() });
         let reference = self.reference(login, target);
@@ -289,12 +310,13 @@ impl Session {
             }
         }
         choices.push(("Off", Target::Off));
+        let label = reference.as_ref().map(|r| r.label.as_str());
         let tabs = choices
             .into_iter()
             .map(|(name, t)| Tab {
                 text: name.into(),
                 command: format!("compare {}", t.words()),
-                selected: t == target,
+                selected: t == target || (matches!(target, Target::Main(_)) && label == Some(name)),
             })
             .collect();
 
@@ -369,7 +391,10 @@ mod tests {
     #[test]
     fn targets_are_read_back() {
         for (text, target) in [
+            ("1", Target::Main(1)),
+            ("12", Target::Main(12)),
             ("dedi 1", Target::Rank(Source::Remote(Remote::Dedimania), 1)),
+            ("DD3", Target::Rank(Source::Remote(Remote::Dedimania), 3)),
             ("RPG", Target::Rank(Source::Remote(Remote::Rpg), 1)),
             ("local 12", Target::Rank(Source::Local, 12)),
             ("auto", Target::Next),
@@ -379,7 +404,7 @@ mod tests {
             assert_eq!(Target::parse(text), Some(target));
             assert_eq!(Target::parse(&target.words()), Some(target));
         }
-        for wrong in ["", "rpg 0", "rpg x", "rpg -1", "somebody"] {
+        for wrong in ["", "0", "rpg 0", "rpg x", "rpg -1", "somebody"] {
             assert_eq!(Target::parse(wrong), None);
         }
     }
