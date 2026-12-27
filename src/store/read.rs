@@ -1,6 +1,10 @@
 use super::unpack;
 use crate::{
-    game::{rank::Rank, records::Record, replays::TmxTrack},
+    game::{
+        rank::Rank,
+        records::Record,
+        replays::{TmxReplay, TmxTrack},
+    },
     log::SLOW_READ,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
@@ -247,6 +251,16 @@ impl Reader {
                 let (id, awards): (Option<i64>, Option<i64>) = (r.get(0)?, r.get(1)?);
                 Ok((id.zip(awards).map(|(id, awards)| TmxTrack { id, awards }), r.get(2)?, r.get(3)?))
             },
+        )
+    }
+
+    /// The replays of a map TMX listed last time.
+    pub fn tmx_replays(&self, uid: &str) -> Vec<TmxReplay> {
+        self.list(
+            "SELECT r.id, r.time, r.driver FROM tmx_replays r JOIN maps m ON m.id = r.map_id
+             WHERE m.uid = ?1 ORDER BY r.time, r.id",
+            [uid],
+            |r| Ok(TmxReplay { id: r.get(0)?, time: r.get(1)?, driver: r.get(2)? }),
         )
     }
 

@@ -1468,6 +1468,8 @@ impl Session {
             action::LOCAL_RECORDS => self.command(login, "recs"),
             action::DEDIMANIA_RECORDS => self.command(login, "dedirecs"),
             action::RPG_RECORDS => self.command(login, "rpgrecs"),
+            action::TMX_RECORDS => self.command(login, "tmxrecs"),
+            action::OWN_BEST => self.command(login, "compare me"),
             action::MENU => self.command(login, "help"),
             action::MAP => self.command(login, "map"),
             action::KARMA => self.karma_window(login),

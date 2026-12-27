@@ -96,6 +96,12 @@ impl Session {
         let (track, best, checked_at) = self.store.tmx(&self.map.uid).unwrap_or_default();
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
         self.replays = ReplaySearch { known, track, best, best_is_old, ..ReplaySearch::default() };
+        // An old list still shows the records until the new one comes.
+        if self.settings.tmx_replays && checked_at > 0 {
+            let list = self.store.tmx_replays(&self.map.uid);
+            self.replays.board = Some(self.replays.records(&list));
+            self.replays.list = (!best_is_old).then_some(list);
+        }
     }
 
     /// Gives the RPG records the checkpoints of the same runs found elsewhere.
@@ -137,10 +143,15 @@ impl Session {
         self.settings.tmx_replays && target.tmx_rank().is_some() && self.replays.list.is_none()
     }
 
+    /// Whether TMX did not answer the last time.
+    pub(super) fn tmx_failed(&self) -> bool {
+        self.no_replay_before > self.now + PAUSE
+    }
+
     /// Whether the checkpoints of that record may still come within seconds.
     pub(super) fn may_come(&self, login: &str, target: Target) -> bool {
         // After a failure, TMX is left alone for longer.
-        let answers = self.no_replay_before <= self.now + PAUSE;
+        let answers = !self.tmx_failed();
         target.asks_rpg() && matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::Waiting | RemoteState::Loading))
             || answers && (self.wants_list(target) || self.wanted_replay(login, target).is_some())
     }
@@ -213,7 +224,7 @@ impl Session {
             self.replays.busy = false;
             if let Ok(TmxMap { track, replays: list }) = result {
                 let best = list.iter().map(|r| r.time).min();
-                self.save(Write::Tmx { uid: uid.into(), track, time: best, at: self.now });
+                self.save(Write::Tmx { uid: uid.into(), track, replays: list.clone(), at: self.now });
                 self.replays.best_is_old = false;
                 self.replays.track = track;
                 self.replays.board = Some(self.replays.records(&list));

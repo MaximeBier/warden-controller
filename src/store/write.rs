@@ -1,5 +1,9 @@
 use super::{pack, rank_code};
-use crate::game::{MapInfo, rank::Rank, replays::TmxTrack};
+use crate::game::{
+    MapInfo,
+    rank::Rank,
+    replays::{TmxReplay, TmxTrack},
+};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -26,7 +30,7 @@ pub enum Write {
     Setting { server: String, name: String, value: String },
     Preference { login: String, name: String, value: String },
     ReplayTimes { uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
-    Tmx { uid: String, track: Option<TmxTrack>, time: Option<u32>, at: i64 },
+    Tmx { uid: String, track: Option<TmxTrack>, replays: Vec<TmxReplay>, at: i64 },
     Rating { uid: String, login: String, value: i64 },
     Deliver { server: String, service: String, subject: String, payload: String, at: i64 },
     Delivered { id: i64 },
@@ -168,7 +172,8 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 params![map_id(db, uid)?, login, time, pack(checkpoints), at],
             )?;
         }
-        Write::Tmx { uid, track, time, at } => {
+        Write::Tmx { uid, track, replays, at } => {
+            let time = replays.iter().map(|r| r.time).min();
             let map = map_id(db, uid)?;
             let awards = track.map(|t| t.awards);
             db.execute(
@@ -177,6 +182,11 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             )?;
             if let Some(track) = track {
                 db.execute("UPDATE maps SET tmx_id = ?2 WHERE id = ?1", params![map, track.id])?;
+            }
+            db.execute("DELETE FROM tmx_replays WHERE map_id = ?1", [map])?;
+            let mut insert = db.prepare_cached("INSERT OR IGNORE INTO tmx_replays VALUES (?1, ?2, ?3, ?4)")?;
+            for replay in replays {
+                insert.execute(params![map, replay.id, replay.time, replay.driver])?;
             }
         }
         Write::Rating { uid, login, value } => {

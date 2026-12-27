@@ -109,9 +109,9 @@ fn compare(line: &CompareLine) -> String {
 
 fn records(panel: &RecordsPanel) -> String {
     let rows = [
-        ("PB:", panel.personal, None),
+        ("PB:", panel.personal, Some(action::OWN_BEST)),
         ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
-        ("TMX:", panel.tmx, None),
+        ("TMX:", panel.tmx, Some(action::TMX_RECORDS)),
         ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
     ];
     let mut page = Page::new(Slot::Records);

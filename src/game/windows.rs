@@ -17,6 +17,7 @@ use super::{
 use crate::ui::{self, Slot, View, action};
 
 const ROWS: usize = 15;
+const RECORDS_ICON: ui::Icon = ("BgRaceScore2", "Podium");
 /// For windows with many columns, as wide as those of XAseco.
 pub(super) const WIDE: f32 = 1.22;
 /// Buttons per opened page. Old windows keep other numbers, so a late click
@@ -366,6 +367,29 @@ impl Session {
         self.show_records(login, title, rows, &self.local.clone());
     }
 
+    /// TMX gives no logins, and its list was read with the map.
+    pub(super) fn tmx_window(&mut self, login: &str) {
+        if !self.settings.tmx_replays {
+            return self.refuse(login, "TMX records are disabled on this server!");
+        }
+        let Some(board) = self.replays.board().cloned() else {
+            if self.tmx_failed() {
+                return self.refuse(login, "TMX records are unavailable!");
+            }
+            return self.tell(login, "TMX records are loading...");
+        };
+        if board.all().is_empty() {
+            return self.refuse(login, "No TMX records on this track!");
+        }
+        let mut rows = self.record_rows(&board, Source::Tmx, login, usize::MAX);
+        for row in &mut rows {
+            row.remove(2);
+        }
+        let title = format!("TMX Records on {}", text::plain(&self.map.name));
+        let window = OpenWindow::new(title, RECORDS_ICON, &[0.13, 0.61, 0.26], rows);
+        self.open(login, window.heading(&["Rank", "Player", "Time"]));
+    }
+
     pub(super) fn remote_window(&mut self, login: &str, remote: Remote) {
         let name = remote.name();
         let (board, stars) = match self.remote.get(&remote) {
@@ -391,7 +415,7 @@ impl Session {
             return self.tell(login, "No records on this track!");
         }
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
-        let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.11, 0.43, 0.42, 0.26], rows)
+        let window = OpenWindow::new(title, RECORDS_ICON, &[0.11, 0.43, 0.42, 0.26], rows)
             .wide()
             .heading(&["Rank", "Player", "Login", "Time"])
             .at_row(own);

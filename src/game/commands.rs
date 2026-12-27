@@ -117,6 +117,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["dedirecs"], "", "Displays all Dedimania records on current track", |s, l, _| {
                 s.remote_window(l, Remote::Dedimania)
             }),
+            player(&["tmxrecs"], "", "Displays all TMX records on current track", |s, l, _| s.tmx_window(l)),
             player(
                 &["compare", "c", "ztrack"],
                 "[rank|rpg|dedi|local|tmx <rank>|me|next|off]",

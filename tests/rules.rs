@@ -1578,3 +1578,23 @@ fn a_button_for_friends_says_when_they_cannot_use_it() {
     assert!(said(&out, "Friends can't use /kick."));
     assert!(!window(&out).rows.iter().flatten().any(|c| c.text == "Allow"));
 }
+
+#[test]
+fn the_records_of_tmx_open_from_their_time_and_stay_known() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    let press = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
+    assert!(said(&press(&mut g, action::TMX_RECORDS), "TMX records are loading"));
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, 29_000), on(7, 28_000)])) });
+    let out = press(&mut g, action::TMX_RECORDS);
+    assert_eq!(texts(&out), ["1.|driver7|28.00", "2.|driver8|29.00"]);
+    let out = clicks(&mut g, "ann", out, &["driver8"]);
+    assert_eq!(&*compared(&out, "ann").unwrap().reference, "TMX 2");
+
+    // Back on the map within the hour, nothing is asked again.
+    g.arrive(2);
+    g.arrive(1);
+    assert_eq!(texts(&g.chat("ann", "/tmxrecs")).len(), 2);
+    assert!(said(&press(&mut g, action::OWN_BEST), "No record to compare with"));
+}
