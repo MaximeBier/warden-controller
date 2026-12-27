@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    Clock, CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, Live, MapPanel, RecordList, RecordsPanel, Slot,
-    Theme, Tiles, View, VotePanel, Window, action,
+    Clock, CompareLine, Comparison, Counter, GAME_PARTS, GlobalScore, KarmaPanel, Live, MapPanel, RecordList,
+    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -23,7 +23,7 @@ impl Theme for Classic {
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
             View::Karma(k) => karma(*k),
-            View::Game { map_box } => game(*map_box),
+            View::Game { hidden } => game(hidden),
             View::Menu => menu(),
             View::Admin => admin(),
             View::Records(r) => records(r),
@@ -505,12 +505,10 @@ fn admin() -> String {
 }
 
 /// Not a panel: tells the game which of its own boxes to draw.
-fn game(map_box: bool) -> String {
-    let visible = |name: &str, on: bool| format!("<{name} visible=\"{on}\"/>");
+fn game(hidden: &[&str]) -> String {
     let mut out = String::from("<manialinks><manialink id=\"0\"><line></line></manialink><custom_ui>");
-    out += &visible("challenge_info", map_box);
-    for name in ["net_infos", "chat", "checkpoint_list", "round_scores", "scoretable"] {
-        out += &visible(name, true);
+    for part in GAME_PARTS {
+        out += &format!("<{part} visible=\"{}\"/>", !hidden.contains(&part));
     }
     out + "</custom_ui></manialinks>"
 }
@@ -654,7 +652,12 @@ fn window(w: &Window) -> String {
         let mut x = 0.0;
         for (i, cell) in row.iter().enumerate() {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
-            if let Some(action) = &cell.action {
+            let target: Option<(&str, &dyn Display)> = match (&cell.action, &cell.url) {
+                (Some(action), _) => Some(("action", action)),
+                (None, Some(url)) => Some(("url", url)),
+                (None, None) => None,
+            };
+            if let Some(target) = target {
                 page.add(
                     "quad",
                     &[
@@ -663,7 +666,7 @@ fn window(w: &Window) -> String {
                         ("halign", &"left"),
                         ("style", &"Bgs1InRace"),
                         ("substyle", &"NavButton"),
-                        ("action", action),
+                        target,
                     ],
                 );
             }
@@ -743,7 +746,7 @@ mod tests {
 
     #[test]
     fn every_view_is_well_formed() {
-        let cell = |text: &str, action| Cell { text: text.into(), action };
+        let cell = |text: &str, action| Cell { text: text.into(), action, url: None };
         let list = |title: &str| RecordList {
             title: title.into(),
             action: 8,
@@ -793,7 +796,7 @@ mod tests {
                         })
                         .into(),
                 }),
-                View::Game { map_box: false },
+                View::Game { hidden: vec!["challenge_info"] },
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {
                     main: Some(list("RPG & co")),

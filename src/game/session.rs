@@ -9,7 +9,7 @@ use super::{
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
-    replays::{ReplaySearch, TmxReplay, TmxRun},
+    replays::{ReplaySearch, TmxMap, TmxRun},
     run::{Finish, Run, is_complete},
     text::{self, color::*},
     vote::{Outcome, Vote},
@@ -18,8 +18,8 @@ use super::{
 use crate::{
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
-    store::{Reader, Write},
-    ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
+    store::{Reader, Spent, Write},
+    ui::{MAP_BOX, MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -115,6 +115,8 @@ pub enum Input {
     /// Answers to [`Action::ReadMap`], [`Action::ReadMapList`] and [`Action::ReadRanking`].
     Map(MapInfo),
     MapList(Vec<MapInfo>),
+    /// Answer to [`Action::ReadMaps`].
+    Maps(Vec<MapInfo>),
     Ranking(Vec<ServerTime>),
     GlobalKarma {
         uid: String,
@@ -133,7 +135,7 @@ pub enum Input {
     /// Answers to [`Action::ListReplays`] and [`Action::ReadReplay`].
     Replays {
         uid: String,
-        result: Result<Vec<TmxReplay>, String>,
+        result: Result<TmxMap, String>,
     },
     ReplayTimes {
         uid: String,
@@ -174,6 +176,7 @@ impl Input {
             Input::Racing(on) => format!("racing: {on}"),
             Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
             Input::MapList(maps) => format!("list of {} maps", maps.len()),
+            Input::Maps(maps) => format!("details of {} maps", maps.len()),
             Input::Ranking(list) => format!("ranking of {} players", list.len()),
             Input::GlobalKarma { uid, result } => {
                 format!("ratings of all servers for {uid}: {}", outcome(result.is_ok()))
@@ -183,7 +186,9 @@ impl Input {
                 let count = result.as_ref().map(|r| r.as_ref().map(|r| r.records.len()));
                 format!("{} records of {uid}: {count:?}", remote.name())
             }
-            Input::Replays { uid, result } => format!("TMX replays of {uid}: {:?}", result.as_ref().map(Vec::len)),
+            Input::Replays { uid, result } => {
+                format!("TMX replays of {uid}: {:?}", result.as_ref().map(|m| m.replays.len()))
+            }
             Input::ReplayTimes { uid, login, result, .. } => {
                 format!("TMX replay of {login} on {uid}: {}", outcome(result.is_ok()))
             }
@@ -225,6 +230,10 @@ pub enum Action {
     Call(Call),
     ReadMap,
     ReadMapList,
+    /// Reads the details of these files, without hurry.
+    ReadMaps {
+        files: Vec<String>,
+    },
     ReadRanking,
     /// Reads the ratings of all servers, and the votes of these players there.
     LoadKarma {
@@ -237,7 +246,7 @@ pub enum Action {
     },
     /// Asks the game server for its name and its number of places.
     ReadServer,
-    /// Asks which replays of this map TMX has.
+    /// Asks what TMX knows of this map, replays included.
     ListReplays {
         uid: String,
     },
@@ -292,6 +301,10 @@ pub(super) struct Player {
     pub reference: Option<Reference>,
     /// Told what they compare with once TMX has answered.
     pub awaits_replay: bool,
+    /// What this player hides of the game itself, to try.
+    pub game_hidden: BTreeSet<&'static str>,
+    /// Who sent the last private message.
+    pub answers_to: Option<String>,
     pub window: Option<OpenWindow>,
     /// Those it was opened from, the first one first.
     pub windows_before: Vec<OpenWindow>,
@@ -333,6 +346,8 @@ pub struct Session {
     pub(super) players: BTreeMap<String, Player>,
     pub(super) ranks: HashMap<String, Rank>,
     pub(super) muted: HashSet<String>,
+    /// Shorter commands already told, before they reach the database.
+    pub(super) told_short: HashSet<(String, &'static str)>,
     pub(super) click: Option<Click>,
     /// Filled while the panels are drawn.
     record_buttons: RefCell<RecordButtons>,
@@ -357,6 +372,8 @@ pub struct Session {
     waiting: Vec<Call>,
     held_at: i64,
     pub(super) replays: ReplaySearch,
+    /// When somebody last drove on the map, before it was loaded.
+    pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
     pub(super) hud: Hud,
     pub(super) no_replay_before: i64,
@@ -401,6 +418,8 @@ impl Session {
             ratings: HashMap::new(),
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
+            told_short: HashSet::new(),
+            last_driven: None,
             chat_history: VecDeque::new(),
             hud: Hud::new(visitors),
             no_replay_before: 0,
@@ -434,7 +453,10 @@ impl Session {
                 if let Some(line) = text.trim().strip_prefix('/') {
                     match self.answered(&login, line) {
                         Some(command) => self.click(&login, &command),
-                        None => self.command(&login, line),
+                        None => {
+                            self.command(&login, line);
+                            self.suggest_short(&login, line);
+                        }
                     }
                 } else if let Some(value) = karma::step(text.trim()) {
                     self.rate(&login, value);
@@ -463,7 +485,12 @@ impl Session {
                     self.refresh_all_compare();
                 }
             }
-            Input::MapList(maps) => self.maps = maps,
+            Input::MapList(maps) => self.maps_listed(maps),
+            Input::Maps(maps) => {
+                for map in maps {
+                    self.save(Write::Map(map));
+                }
+            }
             Input::Ranking(ranking) => self.confirm(ranking, false),
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::VoteSent { uid } => {
@@ -562,7 +589,7 @@ impl Session {
     fn started(&mut self, map: MapInfo, maps: Vec<MapInfo>, players: Vec<PlayerInfo>, ranking: Vec<ServerTime>) {
         let mut before = std::mem::take(&mut self.players);
         let same_map = self.map.uid == map.uid;
-        self.maps = maps;
+        self.maps_listed(maps);
         self.vote = None;
         self.change_asked = None;
         self.going_back = false;
@@ -625,6 +652,8 @@ impl Session {
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             reference: None,
             awaits_replay: false,
+            answers_to: None,
+            game_hidden: BTreeSet::new(),
             window: None,
             windows_before: Vec::new(),
             windows_opened: 0,
@@ -758,7 +787,7 @@ impl Session {
         let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
         self.show(login, View::Keys);
         // Warden shows the same things at the same place.
-        self.show(login, View::Game { map_box: hidden });
+        self.show_game(login);
         if hidden {
             for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
@@ -785,12 +814,24 @@ impl Session {
         self.show_vote(login);
     }
 
+    pub(super) fn show_game(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let mut hidden: Vec<_> = player.game_hidden.iter().copied().collect();
+        if !player.panels_hidden && !hidden.contains(&MAP_BOX) {
+            hidden.push(MAP_BOX);
+        }
+        self.show(login, View::Game { hidden });
+    }
+
     pub(super) fn toggle_panels(&mut self, login: &str) {
         let Some(player) = self.players.get_mut(login) else { return };
         player.panels_hidden = !player.panels_hidden;
         let value = if player.panels_hidden { "hidden" } else { "shown" };
         self.save(Write::Preference { login: login.into(), name: "panels".into(), value: value.into() });
         self.show_panels(login);
+        if value == "hidden" {
+            self.tell(login, format!("Press {HIGHLIGHT}F7{MESSAGE} to show the panels."));
+        }
     }
 
     pub(super) fn board(&self, remote: Remote) -> Option<&Leaderboard> {
@@ -896,6 +937,7 @@ impl Session {
         self.map_since = self.now;
         self.remote.clear();
         self.new_replay_search();
+        self.last_driven = self.store.time_on_map(&self.map.uid).1;
         self.record_buttons.get_mut().new_map();
         self.load_ratings();
         if self.settings.rpg {
@@ -925,6 +967,9 @@ impl Session {
     fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<Option<RemoteRecords>, String>) {
         if uid != self.map.uid {
             return;
+        }
+        if let Ok(Some(RemoteRecords { stars: Some(stars @ 1..), .. })) = &result {
+            self.save(Write::MapStars { uid: uid.into(), stars: *stars });
         }
         let Some(state) = self.remote.get_mut(&remote) else { return };
         *state = match result {
@@ -1269,6 +1314,16 @@ impl Session {
                     at: self.now,
                 });
             }
+        }
+    }
+
+    /// Time on the map since it was last saved.
+    pub(super) fn time_lately(&self, player: &Player) -> Spent {
+        let seconds = (self.now - player.counted_from.max(self.map_since)).max(0);
+        if player.spectator {
+            Spent { watching: seconds, ..Spent::default() }
+        } else {
+            Spent { driving: seconds, ..Spent::default() }
         }
     }
 

@@ -32,14 +32,23 @@ pub fn time(ms: u32) -> String {
 /// `+1.23`, `-1:02.30`. Negative is faster.
 pub fn gap(ms: i64) -> String {
     let (sign, ms) = (["-", "", "+"][(ms.signum() + 1) as usize], ms.unsigned_abs());
-    let (m, s, c) = (ms / 60_000, ms / 1000 % 60, ms / 10 % 100);
-    if m > 0 { format!("{sign}{m}:{s:02}.{c:02}") } else { format!("{sign}{s}.{c:02}") }
+    format!("{sign}{}", time(u32::try_from(ms).unwrap_or(u32::MAX)))
 }
 
 /// `3h 05min` or `12min`, for play time.
 pub fn duration(seconds: i64) -> String {
     let minutes = seconds.max(0) / 60;
     if minutes >= 60 { format!("{}h {:02}min", minutes / 60, minutes % 60) } else { format!("{minutes}min") }
+}
+
+/// `5 min ago`, `3 days ago`.
+pub fn ago(seconds: i64) -> String {
+    let (count, unit) = match seconds.max(0) {
+        s @ ..3600 => return format!("{} min ago", s / 60),
+        s @ ..86_400 => (s / 3600, "hour"),
+        s => (s / 86_400, "day"),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
 /// What a `$` code does.
@@ -137,6 +146,8 @@ mod tests {
         assert_eq!(time(754_560), "12:34.56");
         assert_eq!(time(5_400_010), "1:30:00.01");
         assert_eq!([gap(-1_230), gap(62_300), gap(50), gap(0)], ["-1.23", "+1:02.30", "+0.05", "0.00"]);
+        assert_eq!(gap(3_750_000), "+1:02:30.00");
+        assert_eq!([ago(90), ago(3600), ago(3 * 86_400)], ["1 min ago", "1 hour ago", "3 days ago"]);
         assert_eq!(duration(3 * 3600 + 5 * 60 + 59), "3h 05min");
     }
 

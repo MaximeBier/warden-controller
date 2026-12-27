@@ -9,7 +9,7 @@
 use super::{
     Remote,
     compare::Target,
-    records::Record,
+    records::{Leaderboard, Record},
     run::is_complete,
     session::{Action, RemoteState, Session},
 };
@@ -31,6 +31,21 @@ const MAX_READS: usize = 3;
 pub struct TmxReplay {
     pub id: i64,
     pub time: u32,
+    pub driver: String,
+}
+
+/// A map published on TMX.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TmxTrack {
+    pub id: i64,
+    pub awards: i64,
+}
+
+/// What TMX knows of a map. Empty when it does not have it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TmxMap {
+    pub track: Option<TmxTrack>,
+    pub replays: Vec<TmxReplay>,
 }
 
 /// A run read from a replay, on the right map and with the right time.
@@ -46,18 +61,41 @@ pub(super) struct ReplaySearch {
     /// Checkpoints by login and time. Empty when TMX does not have them.
     known: HashMap<(String, u32), Vec<u32>>,
     list: Option<Vec<TmxReplay>>,
+    /// The same list as records, once it is there.
+    board: Option<Leaderboard>,
+    pub track: Option<TmxTrack>,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
     best_is_old: bool,
     busy: bool,
 }
 
+/// Stands for the login of a record of TMX, which gives none.
+fn login_of(replay: i64) -> String {
+    format!("#{replay}")
+}
+
+impl ReplaySearch {
+    pub fn board(&self) -> Option<&Leaderboard> {
+        self.board.as_ref()
+    }
+
+    fn records(&self, list: &[TmxReplay]) -> Leaderboard {
+        let record = |r: &TmxReplay| {
+            let login = login_of(r.id);
+            let checkpoints = self.known.get(&(login.clone(), r.time)).cloned().unwrap_or_default();
+            Record { login, nickname: r.driver.clone(), time: r.time, set_at: r.id, checkpoints }
+        };
+        Leaderboard::new(list.iter().map(record).collect())
+    }
+}
+
 impl Session {
     pub(super) fn new_replay_search(&mut self) {
         let known = self.store.replay_times(&self.map.uid, self.now - SEARCH_AGAIN).into_iter().collect();
-        let (best, checked_at) = self.store.tmx_best(&self.map.uid).unwrap_or_default();
+        let (track, best, checked_at) = self.store.tmx(&self.map.uid).unwrap_or_default();
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
-        self.replays = ReplaySearch { known, best, best_is_old, ..ReplaySearch::default() };
+        self.replays = ReplaySearch { known, track, best, best_is_old, ..ReplaySearch::default() };
     }
 
     /// Gives the RPG records the checkpoints of the same runs found elsewhere.
@@ -82,21 +120,29 @@ impl Session {
         }
     }
 
-    /// The RPG record this player compares with, when TMX may have its checkpoints.
+    /// The record this player compares with, when TMX may have its checkpoints.
     fn wanted_replay(&self, login: &str, target: Target) -> Option<(String, u32)> {
-        let board = self.board(Remote::Rpg).filter(|_| self.settings.tmx_replays)?;
-        let rank = target.rpg_rank(board, login)?;
+        let board = match target.tmx_rank() {
+            Some(_) => self.replays.board(),
+            None => self.board(Remote::Rpg),
+        };
+        let board = board.filter(|_| self.settings.tmx_replays)?;
+        let rank = target.tmx_rank().or_else(|| target.rpg_rank(board, login))?;
         let record = board.all().get(rank - 1)?;
         let run = (record.login.clone(), record.time);
         (record.checkpoints.is_empty() && !self.replays.known.contains_key(&run)).then_some(run)
     }
 
-    /// Whether the checkpoints of that RPG record may still come within seconds.
+    fn wants_list(&self, target: Target) -> bool {
+        self.settings.tmx_replays && target.tmx_rank().is_some() && self.replays.list.is_none()
+    }
+
+    /// Whether the checkpoints of that record may still come within seconds.
     pub(super) fn may_come(&self, login: &str, target: Target) -> bool {
         // After a failure, TMX is left alone for longer.
         let answers = self.no_replay_before <= self.now + PAUSE;
         target.asks_rpg() && matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::Waiting | RemoteState::Loading))
-            || answers && self.wanted_replay(login, target).is_some()
+            || answers && (self.wants_list(target) || self.wanted_replay(login, target).is_some())
     }
 
     /// Why an RPG record has no checkpoints, for the log.
@@ -133,12 +179,22 @@ impl Session {
         }
         let wanted = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target));
         let uid = self.map.uid.clone();
-        if self.replays.list.is_none() && (wanted.is_some() || self.replays.best_is_old) {
+        if self.replays.list.is_none()
+            && (wanted.is_some()
+                || self.replays.best_is_old
+                || self.players.values().any(|p| self.wants_list(p.target)))
+        {
             self.replays.busy = true;
             return self.act(Action::ListReplays { uid });
         }
         let (Some((login, time)), Some(list)) = (wanted, &self.replays.list) else { return };
-        let ids: Vec<i64> = list.iter().filter(|r| r.time == time).map(|r| r.id).take(MAX_READS).collect();
+        let this_one = |r: &&TmxReplay| login == login_of(r.id);
+        let ids: Vec<i64> = list
+            .iter()
+            .filter(|r| r.time == time && (!login.starts_with('#') || this_one(r)))
+            .map(|r| r.id)
+            .take(MAX_READS)
+            .collect();
         if ids.is_empty() {
             tracing::info!("TMX has no replay in {time} on {uid}, the time of {login} on tmrpg.com");
             return self.replay_found(uid, login, time, Vec::new());
@@ -147,7 +203,7 @@ impl Session {
         self.act(Action::ReadReplay { uid, login, time, ids });
     }
 
-    pub(super) fn replays_listed(&mut self, uid: &str, result: Result<Vec<TmxReplay>, String>) {
+    pub(super) fn replays_listed(&mut self, uid: &str, result: Result<TmxMap, String>) {
         let pause = if result.is_ok() { PAUSE } else { LONG_PAUSE };
         self.no_replay_before = self.now + pause;
         if let Err(e) = &result {
@@ -155,10 +211,12 @@ impl Session {
         }
         if uid == self.map.uid {
             self.replays.busy = false;
-            if let Ok(list) = result {
+            if let Ok(TmxMap { track, replays: list }) = result {
                 let best = list.iter().map(|r| r.time).min();
-                self.save(Write::TmxBest { uid: uid.into(), time: best, at: self.now });
+                self.save(Write::Tmx { uid: uid.into(), track, time: best, at: self.now });
                 self.replays.best_is_old = false;
+                self.replays.track = track;
+                self.replays.board = Some(self.replays.records(&list));
                 self.replays.list = Some(list);
                 if self.replays.best != best {
                     self.replays.best = best;
@@ -193,6 +251,10 @@ impl Session {
             return run.checkpoints.clone();
         }
         let [run] = &runs[..] else { return Vec::new() };
+        // Asked for by its number: whoever drove it.
+        if login.starts_with('#') {
+            return run.checkpoints.clone();
+        }
         let records = self.board(Remote::Rpg).filter(|_| uid == self.map.uid).map_or(&[][..], |b| b.all());
         let only_record = records.iter().filter(|r| r.time == time).count() == 1;
         let only_replay = self.replays.list.iter().flatten().filter(|r| r.time == time).count() == 1;
@@ -224,6 +286,9 @@ impl Session {
             at: self.now,
         });
         if uid == self.map.uid {
+            if let Some(board) = self.replays.board.as_mut().filter(|_| login.starts_with('#')) {
+                board.complete(&login, checkpoints.clone());
+            }
             self.replays.known.insert((login, time), checkpoints);
             self.complete_rpg_records();
             self.tell_waiting();

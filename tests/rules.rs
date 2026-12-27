@@ -6,7 +6,7 @@ use warden::{
         TmxResult,
         rank::Rank,
         records::Record,
-        replays::{TmxReplay, TmxRun},
+        replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
     services::karma::GlobalKarma,
     store::{Store, Write},
@@ -423,7 +423,7 @@ fn rights_follow_ranks() {
     assert_eq!(calls(&g.chat("ann", "/admin kick bob being rude")), ["Kick bob"]);
     let help = g.chat("ann", "/admin help");
     let shown = |w: &str| window(&help).rows.iter().any(|r| r[0].text.contains(w));
-    assert!(shown("/admin ban") && !shown("/admin delrec"));
+    assert!(shown("/ban") && !shown("/delrec"));
 }
 
 /// Clicks through windows, from the one these actions show.
@@ -449,7 +449,7 @@ fn commands_run_from_the_menu() {
     assert_eq!(window(&out).title, "Commands");
 
     let out = g.chat("boss", "/help");
-    let sure = clicks(&mut g, "boss", out, &["Admin: players", "/admin ban", "bob", "1 day", "No reason"]);
+    let sure = clicks(&mut g, "boss", out, &["Admin: players", "/ban", "bob", "1 day", "No reason"]);
     assert!(calls(&sure).is_empty(), "asks before");
     assert!(window(&sure).rows[0][0].text.contains("bob$z: 1 day"));
     assert_eq!(calls(&clicks(&mut g, "boss", sure, &["Yes"])), ["Kick bob"]);
@@ -862,6 +862,14 @@ fn loaded(remote: Remote, records: Vec<Record>) -> Input {
     Input::RemoteRecords { remote, uid: "uid1".into(), result: Ok(Some(RemoteRecords { records, stars: None })) }
 }
 
+fn on(id: i64, time: u32) -> TmxReplay {
+    TmxReplay { id, time, driver: format!("driver{id}") }
+}
+
+fn on_tmx(replays: Vec<TmxReplay>) -> TmxMap {
+    TmxMap { track: Some(TmxTrack { id: 5, awards: 12 }), replays }
+}
+
 /// What Warden asks TMX.
 fn asked_tmx(actions: &[Action]) -> Vec<Action> {
     let tmx = |a: &&Action| matches!(a, Action::ListReplays { .. } | Action::ReadReplay { .. });
@@ -879,7 +887,7 @@ fn an_rpg_record_takes_the_checkpoints_of_the_same_run_on_dedimania() {
     // Not the same time: another run.
     g.chat("ann", "/c 2");
     g.wait(1);
-    let out = g.input(Input::Replays { uid: "uid1".into(), result: Ok(vec![]) });
+    let out = g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap::default()) });
     assert!(chat(&out).is_empty());
     let out = g.wait(3);
     assert!(said(&out, "Comparing with Dedi 2"), "once TMX has no replay either");
@@ -897,8 +905,8 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
     assert_eq!(asked_tmx(&g.wait(1)), [Action::ListReplays { uid: "uid1".into() }]);
     assert!(asked_tmx(&g.wait(1)).is_empty(), "one question at a time");
-    let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| TmxReplay { id, time });
-    g.input(Input::Replays { uid: "uid1".into(), result: Ok(list.into()) });
+    let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| on(id, time));
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list.into())) });
     assert!(asked_tmx(&g.wait(1)).is_empty(), "never two questions in a row");
     let read = Action::ReadReplay { uid: "uid1".into(), login: "x".into(), time: 28_000, ids: vec![7, 9] };
     assert_eq!(asked_tmx(&g.wait(3)), [read]);
@@ -935,8 +943,8 @@ fn the_best_time_of_tmx_is_read_once_per_map() {
     g.input(loaded(Remote::Rpg, vec![]));
     g.input(loaded(Remote::Dedimania, vec![]));
     assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
-    let list = [28_500, 28_000].map(|time| TmxReplay { id: 1, time });
-    let out = g.input(Input::Replays { uid: "uid1".into(), result: Ok(list.into()) });
+    let list = [28_500, 28_000].map(|time| on(1, time));
+    let out = g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list.into())) });
     assert_eq!(best(&out), Some(Some(28_000)));
     assert!(asked_tmx(&g.wait(60)).is_empty());
     // Known at once when the map comes back, and read again after an hour.
@@ -972,8 +980,8 @@ fn compared_with_replay_of(driver: &str, others: &[(&str, u32)], replays: &[u32]
     assert!(chat(&out).is_empty(), "TMX is not asked yet");
     assert_eq!(compared(&out, "ann").unwrap().reference, "RPG 1", "not Dedi 1 before the end of the search");
     g.wait(1);
-    let list = replays.iter().enumerate().map(|(i, &time)| TmxReplay { id: i as i64, time }).collect();
-    g.input(Input::Replays { uid: "uid1".into(), result: Ok(list) });
+    let list = replays.iter().enumerate().map(|(i, &time)| on(i as i64, time)).collect();
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list)) });
     assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
     assert_eq!(asked_tmx(&g.wait(3)).len(), 1);
     let result = Ok(vec![run(driver, &[9_000, 19_000, 28_000])]);
@@ -1233,7 +1241,7 @@ fn ratings_are_shared_only_when_configured() {
 fn the_boxes_of_the_game_make_room_for_the_panels() {
     let boxes = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { view: View::Game { map_box }, .. } => Some(*map_box),
+            Action::Show { view: View::Game { hidden }, .. } => Some(!hidden.contains(&"challenge_info")),
             _ => None,
         })
     };
@@ -1328,4 +1336,162 @@ fn numbers_of_the_server_follow_who_is_there() {
     let out = g.chat("ann", "/w panels tiles");
     assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Clock }));
     assert!(!sees(&g.input(Input::Joined(person("cat"))), Slot::Tiles));
+}
+
+fn texts(out: &[Action]) -> Vec<String> {
+    window(out).rows.iter().map(|r| r.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join("|")).collect()
+}
+
+#[test]
+fn the_window_of_the_map_tells_the_story_of_the_player_there() {
+    let mut g = Game::new(Settings { hold_map: false, ..settings() });
+    g.start(&["ann", "bob"]);
+    g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: None });
+    g.input(loaded(Remote::Rpg, vec![remote_record("hugo", 28_000, &[]), remote_record("ann", 30_000, &[])]));
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    g.now += 7200;
+    let out = g.chat("ann", "/map");
+    let rows = texts(&out);
+    for row in [
+        "TMX awards|12",
+        "Driven by all|2h 00min",
+        "Spectated by all|2h 00min",
+        "Your RPG rank|2",
+        "Gap to RPG 1|+2.00",
+        "Your finishes|1",
+        "You drove|2h 00min",
+        "You spectated|0min",
+    ] {
+        assert!(rows.contains(&row.to_owned()), "{row} in {rows:?}");
+    }
+    let page = window(&out).rows.last().unwrap()[0].clone();
+    assert_eq!(page.url.as_deref(), Some("http://tmnf.exchange/trackshow/5"));
+    assert!(!rows.iter().any(|r| r.contains("Remove")));
+    // Kept for the next time, except the time since then.
+    g.input(Input::MapEnded);
+    g.arrive(2);
+    g.now += 3 * 86_400;
+    g.arrive(1);
+    let rows = texts(&g.chat("bob", "/map"));
+    assert!(rows.contains(&"Last played|3 days ago".into()), "{rows:?}");
+    assert!(rows.contains(&"You spectated|2h 00min".into()), "{rows:?}");
+    assert!(rows.contains(&"TMX awards|12".into()));
+}
+
+#[test]
+fn a_map_can_be_removed_from_the_list_by_admins() {
+    let mut g = Game::with(&["ann", "boss"]);
+    assert!(!texts(&g.chat("ann", "/l")).iter().any(|r| r.contains("Remove")));
+    let list = g.chat("boss", "/l finished");
+    assert_eq!(texts(&list), ["No tracks found!"]);
+    let list = g.chat("boss", "/l nofin");
+    let button = window(&list).rows[1].last().unwrap().action.unwrap();
+    let ask = g.input(Input::Answer { login: "boss".into(), answer: button });
+    assert!(calls(&ask).is_empty());
+    let out = clicks(&mut g, "boss", ask, &["Remove"]);
+    assert_eq!(calls(&out)[0], "RemoveChallenge Challenges/2.Challenge.Gbx");
+    assert_eq!(window(&out).title, "Tracks: 2", "back to the same list");
+    // The others keep their number.
+    assert!(texts(&g.chat("ann", "/l"))[1].starts_with("3|"));
+    assert!(said(&g.chat("ann", "/j 3"), "Map 3 was added"));
+    assert!(said(&g.chat("ann", "/j 2"), "Track not found"));
+    assert!(said(&g.chat("ann", "/remove 3"), "required admin rights"));
+}
+
+#[test]
+fn a_list_is_filtered_and_sorted_with_clicks() {
+    let mut g = Game::new(settings());
+    let long = MapInfo { author_time: Some(20 * 60_000), author: "Eve".into(), ..map(2) };
+    let unknown = MapInfo { author_time: None, ..map(3) };
+    let out = g.input(Input::Started {
+        map: map(1),
+        maps: vec![map(1), long, unknown],
+        players: vec![person("ann")],
+        ranking: vec![],
+    });
+    assert!(out.contains(&Action::ReadMaps { files: vec![map(3).file] }));
+    g.input(Input::Maps(vec![MapInfo { author_time: Some(3 * 60_000), ..map(3) }]));
+    let names = |out: &[Action]| window(out).rows.iter().map(|r| r[1].text.clone()).collect::<Vec<_>>();
+    let list = g.chat("ann", "/list");
+    let sorted = clicks(&mut g, "ann", list, &["Sort", "Longest first"]);
+    assert_eq!(names(&sorted), ["$f00Map 2", "$f00Map 3", "$f00Map 1"]);
+    assert!(!window(&sorted).back, "still the same list");
+    let one = clicks(&mut g, "ann", sorted.clone(), &["Filter", "15 to 30 min"]);
+    assert_eq!(names(&one), ["$f00Map 2"]);
+    let all = clicks(&mut g, "ann", one, &["All tracks", "Filter", "author (2)"]);
+    assert_eq!(names(&all), ["$f00Map 3", "$f00Map 1"]);
+    clicks(&mut g, "ann", all, &["Search"]);
+    assert_eq!(names(&g.chat("ann", "/ map 3")), ["$f00Map 3"]);
+}
+
+#[test]
+fn admin_commands_work_without_the_word_admin() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let out = g.chat("boss", "/kick ann");
+    assert_eq!(calls(&out), ["Kick ann"]);
+    assert!(said(&g.chat("ann", "/kick boss"), "required admin rights"));
+    assert!(g.chat("boss", "/add 685681").contains(&Action::AddFromTmx {
+        by: "boss".into(),
+        id: 685_681,
+        confirmed: false
+    }));
+    assert!(g.chat("boss", "/w relaunch").contains(&Action::Restart));
+    assert!(!g.chat("ann", "/w relaunch").contains(&Action::Restart));
+}
+
+#[test]
+fn a_shorter_name_is_told_once() {
+    let mut g = Game::with(&["ann", "boss"]);
+    assert!(said(&g.chat("ann", "/juke"), "Shortcut: /j."));
+    assert!(!said(&g.chat("ann", "/juke"), "Shortcut"));
+    assert!(!said(&g.chat("ann", "/l"), "Shortcut"));
+    assert!(said(&g.chat("boss", "/admin bans"), "Shortcut: /bans."));
+    assert!(!said(&g.chat("ann", "/admin mute boss"), "Shortcut"));
+    assert!(said(&g.chat("boss", "/admin relaunch"), "Shortcut: /w relaunch."));
+}
+
+#[test]
+fn a_private_message_is_answered() {
+    let mut g = Game::with(&["ann", "bob"]);
+    assert!(said(&g.chat("bob", "/r hi"), "Nobody sent you"));
+    g.chat("ann", "/pm bob hello");
+    let out = g.chat("bob", "/r hi there");
+    assert!(chat(&out).iter().any(|(to, text)| to == "ann" && text.contains("hi there")), "{:?}", chat(&out));
+}
+
+#[test]
+fn friends_are_made_from_the_list_of_players() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let list = g.chat("boss", "/players");
+    let out = clicks(&mut g, "boss", list, &["Add friend"]);
+    assert!(said(&out, "adds Friend ann"));
+    let out = clicks(&mut g, "boss", out, &["Unfriend"]);
+    assert!(texts(&out).iter().any(|r| r.contains("Add friend")));
+}
+
+#[test]
+fn a_run_is_compared_with_a_replay_of_tmx() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert!(said(&g.chat("ann", "/c tmx 1"), "Getting TMX records"));
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, 29_000), on(7, 28_000)])) });
+    let read = Action::ReadReplay { uid: "uid1".into(), login: "#7".into(), time: 28_000, ids: vec![7] };
+    assert_eq!(asked_tmx(&g.wait(5)), [read]);
+    let result = Ok(vec![run("somebody", &[9_000, 19_000, 28_000])]);
+    let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "#7".into(), time: 28_000, result });
+    assert!(said(&out, "Comparing with TMX 1: driver7 28.00"), "{:?}", chat(&out));
+    assert!(said(&g.chat("ann", "/c tmx 3"), "No record TMX 3"));
+}
+
+#[test]
+fn an_admin_tries_what_the_game_can_hide() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let out = g.chat("boss", "/ui");
+    let out = clicks(&mut g, "boss", out, &["net_infos"]);
+    let shown = |a: &Action| matches!(a, Action::Show { to, view: View::Game { hidden }, .. } if to == "boss" && hidden.contains(&"net_infos"));
+    assert!(out.iter().any(shown));
+    assert!(said(&g.chat("ann", "/ui"), "required admin rights"));
 }

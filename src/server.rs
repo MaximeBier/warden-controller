@@ -394,6 +394,21 @@ impl Runner {
                 let client = client.clone();
                 self.answer(async move { map_list(&client).await.ok().map(Input::MapList) });
             }
+            Action::ReadMaps { files } => {
+                let client = client.clone();
+                self.answer(async move {
+                    let mut maps = Vec::new();
+                    for file in files {
+                        match client.call("GetChallengeInfo", vec![file.as_str().into()]).await {
+                            Ok(map) => maps.push(MapInfo::from_value(&map)),
+                            Err(e) => tracing::warn!("GetChallengeInfo {file}: {e}"),
+                        }
+                        // The game server has players to serve first.
+                        sleep(Duration::from_millis(50)).await;
+                    }
+                    Some(Input::Maps(maps))
+                });
+            }
             Action::ReadRanking => {
                 let reply = client.send(&Call::new("GetCurrentRanking", vec![300.into(), 0.into()]));
                 self.answer(async move { Some(Input::Ranking(ServerTime::list(&reply.await.ok()?.ok()?))) });
@@ -434,7 +449,7 @@ impl Runner {
                 let shared = self.shared.clone();
                 self.answer(async move {
                     let result =
-                        timed("listing TMX replays".into(), tmx::replays(&shared.http, &shared.tmx_url, &uid)).await;
+                        timed("asking TMX for the map".into(), tmx::map(&shared.http, &shared.tmx_url, &uid)).await;
                     Some(Input::Replays { uid, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }

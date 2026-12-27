@@ -80,6 +80,11 @@ fn read(line: &str) -> Option<(&'static Group, &'static Command, &str)> {
     find(table, name).map(|(group, command)| (group, command, rest))
 }
 
+/// The way players write it: `/admin` is not needed.
+fn typed(line: &str) -> &str {
+    line.strip_prefix("admin ").unwrap_or(line)
+}
+
 impl Session {
     pub(super) fn help(&mut self, login: &str, arguments: &str) {
         let (step, line) = split(arguments);
@@ -103,7 +108,7 @@ impl Session {
             .chain(ADMIN_COMMANDS)
             .filter_map(|group| {
                 let names: Vec<_> =
-                    group.commands.iter().filter(|c| self.allows(login, c)).map(|c| c.names[0]).collect();
+                    group.commands.iter().filter(|c| self.allows(login, c)).map(|c| c.title()).collect();
                 let row = vec![button(group.title, format!("help in {}", group.title)), cell(names.join(", "))];
                 (!names.is_empty()).then_some(row)
             })
@@ -116,7 +121,7 @@ impl Session {
         let row = |c: &Command| {
             let prefix = if c.right.is_some() { "admin " } else { "" };
             let name = c.names[0];
-            let text = format!("{HIGHLIGHT}/{prefix}{name} {}", c.arguments);
+            let text = format!("{HIGHLIGHT}/{} {}", c.title(), c.arguments);
             vec![button(text, format!("help do {prefix}{name}")), cell(c.help)]
         };
         allowed.map(row).collect()
@@ -159,7 +164,7 @@ impl Session {
         let line = format!("{prefix}{} {given}", command.names[0]).trim_end().to_owned();
 
         let choices = self.choices(login, param.from, words.unwrap_or_default());
-        let title = format!("/{line}: {}", param.title);
+        let title = format!("/{}: {}", typed(&line), param.title);
         if let Some(example) = param.written.filter(|_| param.none.is_none() && choices.is_empty()) {
             return self.help_write(login, title, param.title, example, format!("help run {line}"));
         }
@@ -183,7 +188,7 @@ impl Session {
         self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().tabs(tabs).passing());
     }
 
-    fn help_write(&mut self, login: &str, title: String, what: &str, example: &str, prefix: String) {
+    pub(super) fn help_write(&mut self, login: &str, title: String, what: &str, example: &str, prefix: String) {
         let rows = [
             "Write in the chat:".to_owned(),
             String::new(),
@@ -203,7 +208,9 @@ impl Session {
         // Other commands still work, unless a space follows the slash.
         let name = split(line).0.to_lowercase();
         let command = !line.starts_with(' ')
-            && (matches!(name.as_str(), "admin" | "ad" | "close") || find(PLAYER_COMMANDS, &name).is_some());
+            && (matches!(name.as_str(), "admin" | "ad" | "close")
+                || find(PLAYER_COMMANDS, &name).is_some()
+                || find(ADMIN_COMMANDS, &name).is_some_and(|(_, c)| self.allows(login, c)));
         (!command && !line.trim().is_empty()).then(|| format!("{} {}", question.prefix, line.trim()))
     }
 
@@ -292,6 +299,6 @@ impl Session {
             }
             _ => ("Words", "short rpg", format!("help do {line} {WORDS}")),
         };
-        self.help_write(login, format!("/{line}: {what}"), what, example, prefix);
+        self.help_write(login, format!("/{}: {what}", typed(line)), what, example, prefix);
     }
 }

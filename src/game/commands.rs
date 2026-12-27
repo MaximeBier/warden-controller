@@ -13,6 +13,8 @@ use crate::{store::Write, ui};
 
 pub(super) struct Command {
     /// The first name is the one shown in the help.
+    /// Written in the help instead of the first name.
+    pub shown: Option<&'static str>,
     pub names: &'static [&'static str],
     pub arguments: &'static str,
     pub help: &'static str,
@@ -37,7 +39,7 @@ const fn player(
     help: &'static str,
     run: fn(&mut Session, &str, &str),
 ) -> Command {
-    Command { names, arguments, help, right: None, params: &[], sure: None, run }
+    Command { shown: None, names, arguments, help, right: None, params: &[], sure: None, run }
 }
 
 const fn admin(
@@ -47,13 +49,22 @@ const fn admin(
     right: Right,
     run: fn(&mut Session, &str, &str),
 ) -> Command {
-    Command { names, arguments, help, right: Some(right), params: &[], sure: None, run }
+    Command { shown: None, names, arguments, help, right: Some(right), params: &[], sure: None, run }
 }
 
 impl Command {
     const fn asks(mut self, params: &'static [Param]) -> Self {
         self.params = params;
         self
+    }
+
+    const fn shown(mut self, name: &'static str) -> Self {
+        self.shown = Some(name);
+        self
+    }
+
+    pub fn title(&self) -> &'static str {
+        self.shown.unwrap_or(self.names[0])
     }
 
     const fn sure(mut self, what: &'static str) -> Self {
@@ -91,6 +102,7 @@ const TARGETS: Pick = Pick::List(&[
     ("RPG 1", "rpg 1"),
     ("Dedi 1", "dedi 1"),
     ("Local 1", "local 1"),
+    ("TMX 1", "tmx 1"),
     ("Off", "off"),
 ]);
 
@@ -107,7 +119,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             }),
             player(
                 &["compare", "c", "ztrack"],
-                "[rank|rpg|dedi|local <rank>|me|next|off]",
+                "[rank|rpg|dedi|local|tmx <rank>|me|next|off]",
                 "Compares your run with a record",
                 Session::compare,
             )
@@ -118,17 +130,17 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         title: "Tracks",
         commands: &[
             player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
-            player(&["list", "maps"], "[nofin|finished] [words]", "Lists tracks currently on the server", |s, l, a| {
-                s.maps_window(l, a)
-            })
+            player(
+                &["list", "l", "maps"],
+                "[nofin|finished] [words]",
+                "Lists tracks currently on the server",
+                Session::tracks,
+            )
             .asks(&[choose("Words", Pick::List(&[("Not finished", "nofin"), ("Finished", "finished")]))
                 .or("All tracks")
                 .or_write("short rpg")]),
-            player(&["juke", "jukebox"], "[number]", "Sets track to be played next", Session::juke).asks(&[choose(
-                "Track",
-                Pick::Tracks,
-            )
-            .or("Show the jukebox")]),
+            player(&["juke", "j", "jukebox"], "[number]", "Sets track to be played next", Session::juke)
+                .asks(&[choose("Track", Pick::Tracks).or("Show the jukebox")]),
             player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)
                 .asks(&[choose("Track", Pick::Jukebox)]),
             player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.skip(l)),
@@ -157,18 +169,15 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
             player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message)
                 .asks(&[PLAYER, write("Message", "good luck")]),
+            player(&["reply", "r"], "<message>", "Answers the last private message", Session::reply)
+                .asks(&[write("Message", "thanks")]),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
         ],
     },
     Group {
         title: "Settings",
         commands: &[
-            player(
-                &["warden", "w"],
-                "[style <name>|panels [tiles|live|server]]",
-                "Changes your Warden settings",
-                Session::warden,
-            ),
+            player(&["warden", "w"], "[panels [tiles|live|server]]", "Changes your Warden settings", Session::warden),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
@@ -278,7 +287,11 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 s.set_number(l, "SetMaxSpectators", a)
             })
             .asks(&[choose("Number", PLACES).or_write("24")]),
-            admin(&["relaunch"], "", "Restarts Warden", Right::Restart, |s, l, _| s.restart(l)).sure("Restart Warden"),
+            admin(&["relaunch"], "", "Relaunches Warden", Right::Restart, |s, l, _| s.restart(l))
+                .shown("w relaunch")
+                .sure("Relaunch Warden"),
+            // To find out what each switch of the game hides.
+            admin(&["ui"], "", "Hides parts of the game, for you only", Right::ServerSettings, Session::game_ui),
         ],
     },
 ];
@@ -309,6 +322,7 @@ impl Session {
             _ => match find(PLAYER_COMMANDS, &name) {
                 Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
+                None if find(ADMIN_COMMANDS, &name).is_some() => self.admin_command(login, line),
                 None => self.refuse(login, "Unknown command!"),
             },
         }
@@ -320,10 +334,34 @@ impl Session {
             // Written once it is allowed.
             "admin" | "ad" => {}
             // The menu may hold one too, and what it runs is logged as well.
-            _ if !matches!(name, "pm" | "help" | "menu") && find(PLAYER_COMMANDS, name).is_some() => {
+            _ if !matches!(name, "pm" | "reply" | "r" | "help" | "menu") && find(PLAYER_COMMANDS, name).is_some() => {
                 tracing::debug!("{login}: /{name} {arguments}");
             }
             _ => tracing::debug!("{login}: /{name} ({} characters)", arguments.chars().count()),
+        }
+    }
+
+    /// Tells the player once that what they wrote has a shorter name.
+    pub(super) fn suggest_short(&mut self, login: &str, line: &str) {
+        let (first, rest) = split(line);
+        let admin = matches!(first.to_lowercase().as_str(), "admin" | "ad");
+        let name = if admin { split(rest).0 } else { first }.to_lowercase();
+        let player_command = find(PLAYER_COMMANDS, &name);
+        let Some((_, command)) = player_command.filter(|_| !admin).or_else(|| find(ADMIN_COMMANDS, &name)) else {
+            return;
+        };
+        let shortest = || command.names.iter().copied().min_by_key(|n| n.len());
+        let Some(short) = command.shown.or_else(shortest) else { return };
+        if !admin && short.len() >= name.len() || command.right.is_some_and(|r| !self.can(login, r)) {
+            return;
+        }
+        let key = format!("shortcut:{short}");
+        if !self.players.contains_key(login) || self.store.preferences(login).contains_key(&key) {
+            return;
+        }
+        if self.told_short.insert((login.to_owned(), short)) {
+            self.save(Write::Preference { login: login.into(), name: key, value: "told".into() });
+            self.tell(login, format!("Shortcut: {HIGHLIGHT}/{short}{MESSAGE}."));
         }
     }
 
@@ -370,7 +408,7 @@ impl Session {
     fn pick_map(&mut self, login: &str, argument: &str) -> Option<MapInfo> {
         let map = match argument.strip_prefix("uid:") {
             Some(uid) => self.find_map(uid).cloned(),
-            None => argument.parse::<usize>().ok().and_then(|n| self.maps.get(n.checked_sub(1)?)).cloned(),
+            None => argument.parse().ok().and_then(|n| self.track_with_number(n)).cloned(),
         };
         if map.is_none() {
             self.refuse(login, "Track not found!");
@@ -499,6 +537,7 @@ impl Session {
             return self.refuse(login, "This is the last track of the server!");
         }
         self.maps.retain(|m| m.uid != map.uid);
+        self.drop_rows(login, &format!("admin remove uid:{}", map.uid));
         self.queue.retain(|q| q.uid != map.uid);
         self.save_queue();
         self.call("RemoveChallenge", vec![map.file.into()]);
@@ -545,6 +584,9 @@ impl Session {
         if self.muted.contains(login) {
             return self.refuse(login, "You are muted!");
         }
+        if let Some(player) = self.players.get_mut(to) {
+            player.answers_to = Some(login.to_owned());
+        }
         let (from, dest) = (self.name_of(login), self.name_of(to));
         let line = format!(
             "[{HIGHLIGHT}{from}$z$s{MESSAGE} to {HIGHLIGHT}{dest}$z$s{MESSAGE}] {HIGHLIGHT}{}",
@@ -552,6 +594,16 @@ impl Session {
         );
         self.whisper(to, &line);
         self.whisper(login, &line);
+    }
+
+    fn reply(&mut self, login: &str, message: &str) {
+        let Some(to) = self.players[login].answers_to.clone() else {
+            return self.refuse(login, "Nobody sent you a private message!");
+        };
+        if message.is_empty() {
+            return self.refuse(login, "Use /r <message>");
+        }
+        self.private_message(login, &format!("{to} {message}"));
     }
 
     /// A player who is here, the only valid target of some commands.
@@ -616,6 +668,7 @@ impl Session {
         self.say(format!("{who} mutes {HIGHLIGHT}{name}$z$s{ADMIN}!"));
         // The game server may keep what they write to itself: tell them now.
         self.refuse(target, "You are muted!");
+        self.refresh_players_window(login);
     }
 
     fn unmute(&mut self, login: &str, arguments: &str) {
@@ -627,12 +680,13 @@ impl Session {
         self.call("UnIgnore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
         self.say(format!("{who} un-mutes {HIGHLIGHT}{name}$z$s{ADMIN}!"));
+        self.refresh_players_window(login);
     }
 
     fn ban(&mut self, login: &str, arguments: &str) {
         let (target, rest) = split(arguments);
         if target.is_empty() {
-            return self.refuse(login, "Use /admin ban <login> <hours|forever> [reason]");
+            return self.refuse(login, "Use /ban <login> <hours|forever> [reason]");
         }
         if !self.outranks(login, target) {
             return;
@@ -708,6 +762,7 @@ impl Session {
         self.set_rank(target, rank, login);
         let (who, name) = (self.signed(login), self.name_of(target));
         self.say(format!("{who} adds {} {HIGHLIGHT}{name}$z$s{ADMIN}!", rank.title()));
+        self.refresh_players_window(login);
     }
 
     fn take_rank(&mut self, login: &str, arguments: &str, rank: Rank) {
@@ -716,7 +771,9 @@ impl Session {
             return self.refuse(login, format!("{} is not a {}!", text::plain(target), rank.title()));
         }
         self.set_rank(target, Rank::Player, login);
-        self.close_list(login);
+        if !self.refresh_players_window(login) {
+            self.close_list(login);
+        }
         let (who, name) = (self.signed(login), self.name_of(target));
         self.tell(login, format!("{who} removes {} {HIGHLIGHT}{name}$z$s{ADMIN}!", rank.title()));
     }
@@ -782,13 +839,33 @@ impl Session {
 
     fn restart(&mut self, login: &str) {
         let who = self.signed(login);
-        self.say(format!("{who} restarts Warden!"));
+        self.say(format!("{who} relaunches Warden!"));
         self.act(Action::Restart);
+    }
+
+    fn game_ui(&mut self, login: &str, switch: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        if let Some(name) = ui::GAME_PARTS.into_iter().find(|n| *n == switch) {
+            if !player.game_hidden.remove(name) {
+                player.game_hidden.insert(name);
+            }
+            tracing::info!("{login} hides these parts of the game: {:?}", player.game_hidden);
+        }
+        let hidden = player.game_hidden.clone();
+        self.show_game(login);
+        let row = |name: &str| {
+            let state = if hidden.contains(name) { "Hidden" } else { "$0f0Shown" };
+            vec![button(name, format!("admin ui {name}")), cell(state)]
+        };
+        // Warden already hides the map.
+        let rows = ui::GAME_PARTS.into_iter().filter(|n| *n != ui::MAP_BOX).map(row).collect();
+        self.open(login, OpenWindow::new("Game display", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows));
     }
 
     fn warden(&mut self, login: &str, arguments: &str) {
         let (what, value) = split(arguments);
         match what {
+            "relaunch" => self.command(login, "admin relaunch"),
             "panels" => {
                 match Extra::ALL.into_iter().find(|e| e.word() == value) {
                     Some(extra) => self.toggle_extra(login, extra),
@@ -831,6 +908,9 @@ impl Session {
                 button(format!("Style: {}{mark}", theme.name()), format!("warden style {}", theme.name())),
                 cell(""),
             ]);
+        }
+        if self.can(login, Right::Restart) {
+            rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }
         self.open(login, OpenWindow::new("Warden", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows));
     }

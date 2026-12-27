@@ -6,7 +6,7 @@
 use super::{
     Remote, Session,
     compare::{Source, compare_command},
-    rank::Right,
+    rank::{Rank, Right},
     records::{Leaderboard, Record},
     session::{LOCAL_TOP, RemoteState},
     text::{
@@ -25,6 +25,7 @@ const BLOCK: i64 = 200;
 const BLOCKS: i64 = 1000;
 /// Seconds to write an answer.
 pub(super) const ANSWER_TIME: i64 = 60;
+const PLAYERS: &str = "Players";
 /// Windows a player can go back through.
 const DEPTH: usize = 10;
 
@@ -34,14 +35,20 @@ pub(super) type Row = Vec<Cell>;
 pub(super) struct Cell {
     text: String,
     command: Option<String>,
+    url: Option<String>,
 }
 
 pub(super) fn cell(text: impl Into<String>) -> Cell {
-    Cell { text: text.into(), command: None }
+    Cell { text: text.into(), command: None, url: None }
 }
 
 pub(super) fn button(text: impl Into<String>, command: impl Into<String>) -> Cell {
-    Cell { text: text.into(), command: Some(command.into()) }
+    Cell { text: text.into(), command: Some(command.into()), url: None }
+}
+
+/// Opens a page in the browser of the player.
+fn link(text: impl Into<String>, url: String) -> Cell {
+    Cell { text: text.into(), command: None, url: Some(url) }
 }
 
 /// A choice above the rows.
@@ -172,7 +179,7 @@ impl OpenWindow {
                             self.commands.push(command.clone());
                             first + self.commands.len() as i64 - 1
                         });
-                        ui::Cell { text: c.text.clone(), action }
+                        ui::Cell { text: c.text.clone(), action, url: c.url.clone() }
                     })
                     .collect()
             })
@@ -210,6 +217,9 @@ impl Session {
                 }
                 // The choices made on the way are over.
                 while !window.passing && player.windows_before.last().is_some_and(|w| w.passing) {
+                    player.windows_before.pop();
+                }
+                if player.windows_before.last().is_some_and(|w| window.replaces(w)) {
                     player.windows_before.pop();
                 }
             }
@@ -250,6 +260,21 @@ impl Session {
             player.windows_before.pop();
         }
         self.go_back(login);
+    }
+
+    /// The lists somebody has open lose the rows with this button.
+    pub(super) fn drop_rows(&mut self, login: &str, command: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        for window in player.windows_before.iter_mut().chain(&mut player.window) {
+            let count = window.rows.len();
+            window.rows.retain(|row| !row.iter().any(|c| c.command.as_deref() == Some(command)));
+            if window.rows.len() < count {
+                window.page = window.page.min(window.pages() - 1);
+                if let Some((name, _)) = window.title.split_once(": ") {
+                    window.title = format!("{name}: {}", window.rows.len());
+                }
+            }
+        }
     }
 
     /// To the window before, or to none.
@@ -349,8 +374,19 @@ impl Session {
         self.open(login, window);
     }
 
+    /// After a change made from it. False when it is not open.
+    pub(super) fn refresh_players_window(&mut self, login: &str) -> bool {
+        let window = self.players.get(login).and_then(|p| p.window.as_ref());
+        let open = window.is_some_and(|w| w.title.starts_with(PLAYERS));
+        if open {
+            self.players_window(login);
+        }
+        open
+    }
+
     pub(super) fn players_window(&mut self, login: &str) {
         let moderator = self.can(login, Right::Moderate);
+        let friends = self.can(login, Right::ManageFriends);
         let rows = self
             .players
             .values()
@@ -368,6 +404,11 @@ impl Session {
                     ] {
                         row.push(button(label, format!("admin {command} {}", p.login)));
                     }
+                    row.push(match p.rank {
+                        Rank::Player if friends => button("Add friend", format!("admin friend {}", p.login)),
+                        Rank::Friend if friends => button("Unfriend", format!("admin unfriend {}", p.login)),
+                        _ => cell(""),
+                    });
                 } else {
                     row.push(cell(p.zone.strip_prefix("World|").unwrap_or(&p.zone)));
                 }
@@ -375,8 +416,8 @@ impl Session {
             })
             .collect::<Vec<_>>();
         let columns: &[f32] =
-            if moderator { &[0.27, 0.2, 0.13, 0.1, 0.11, 0.09, 0.09] } else { &[0.35, 0.2, 0.15, 0.3] };
-        let title = format!("Players ({})", rows.len());
+            if moderator { &[0.24, 0.16, 0.13, 0.09, 0.11, 0.08, 0.08, 0.15] } else { &[0.35, 0.2, 0.15, 0.3] };
+        let title = format!("{PLAYERS}: {}", rows.len());
         self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Buddies"), columns, rows).wide());
     }
 
@@ -402,65 +443,58 @@ impl Session {
         );
     }
 
-    /// `/list` with an optional filter and words to look for.
-    pub(super) fn maps_window(&mut self, login: &str, query: &str) {
-        let own = self.store.player_records(login);
-        let mut unfinished = None;
-        let mut words = String::new();
-        for word in query.split_whitespace() {
-            match word.to_lowercase().as_str() {
-                "nofin" => unfinished = Some(true),
-                "finished" => unfinished = Some(false),
-                other => words += &format!("{other} "),
+    pub(super) fn map_window(&mut self, login: &str) {
+        let none = || "-".to_owned();
+        let m = &self.map;
+        let (mut all, _) = self.store.time_on_map(&m.uid);
+        let (mut own, finishes) = self.store.player_on_map(&m.uid, login);
+        for player in self.players.values() {
+            let lately = self.time_lately(player);
+            all += lately;
+            if player.login == login {
+                own += lately;
             }
         }
-        let found: Vec<_> = self
-            .maps
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| unfinished.is_none_or(|u| own.contains_key(&m.uid) != u))
-            .filter(|(_, m)| m.matches(&words))
-            .map(|(i, m)| {
-                let best = own.get(&m.uid);
-                let row = vec![
-                    cell(format!("{}.", i + 1)),
-                    button(text::colored(&m.name), format!("juke uid:{}", m.uid)),
-                    cell(&*m.author),
-                    cell(best.map_or_else(|| "--".into(), |(time, _)| text::time(*time))),
-                    cell(best.map_or_else(String::new, |(_, rank)| format!("#{rank}"))),
-                ];
-                row
-            })
-            .collect();
-        if found.is_empty() {
-            return self.tell(login, "No tracks found!");
-        }
-        let title = format!("Tracks ({})", found.len());
-        let window = OpenWindow::new(title, ("Icons128x128_1", "Browse"), &[0.08, 0.43, 0.22, 0.17, 0.1], found)
-            .wide()
-            .heading(&["", "Track", "Author", "My best", "Rank"]);
-        self.open(login, window);
-    }
-
-    pub(super) fn map_window(&mut self, login: &str) {
-        let m = &self.map;
-        let stars = match self.remote.get(&Remote::Rpg) {
-            Some(RemoteState::Ready { stars, .. }) => *stars,
-            _ => None,
-        };
         let mut rows = vec![
             ("Name", text::colored(&m.name)),
             ("Author", m.author.clone()),
-            ("Author time", m.author_time.map_or_else(|| "?".into(), text::time)),
-            // The finish line is not one players count.
-            ("Checkpoints", m.checkpoints.map_or_else(|| "?".into(), |c| (c - 1).to_string())),
-            ("Local records", self.local.all().len().to_string()),
+            ("Author time", m.author_time.map_or_else(none, text::time)),
         ];
-        if let Some(stars) = stars.filter(|&s| s > 0) {
-            rows.push(("Difficulty", format!("{stars} stars")));
+        if let Some(track) = self.replays.track {
+            rows.push(("TMX awards", track.awards.to_string()));
         }
-        let rows = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
-        self.open(login, OpenWindow::new("Current Track", ("Icons128x128_1", "Challenge"), &[0.3, 0.7], rows));
+        let best = self.personal_best(login);
+        let rpg = self.board(Remote::Rpg);
+        let rank = rpg.and_then(|b| b.of(login)).map(|(rank, _)| rank.to_string());
+        let first = rpg.and_then(|b| b.best()).filter(|r| r.login != login);
+        let gap = best.zip(first).map(|(own, first)| text::gap(i64::from(own) - i64::from(first.time)));
+        rows.extend([
+            ("Last played", self.last_driven.map_or_else(none, |at| text::ago(self.now - at))),
+            ("Driven by all", text::duration(all.driving)),
+            ("Spectated by all", text::duration(all.watching)),
+            ("", String::new()),
+            ("Your best time", best.map_or_else(none, text::time)),
+            ("Your RPG rank", rank.unwrap_or_else(none)),
+            ("Gap to RPG 1", gap.unwrap_or_else(none)),
+            ("Your finishes", finishes.to_string()),
+            ("You drove", text::duration(own.driving)),
+            ("You spectated", text::duration(own.watching)),
+        ]);
+        let mut rows: Vec<Row> = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
+        let mut buttons = Vec::new();
+        if let Some(track) = self.replays.track {
+            // The game only opens addresses in http.
+            buttons.push(link("TMX page", format!("http://tmnf.exchange/trackshow/{}", track.id)));
+        }
+        if self.can(login, Right::ManageMaps) {
+            buttons.push(button("Remove this track", "admin remove"));
+        }
+        if !buttons.is_empty() {
+            buttons.resize(2, cell(""));
+            rows.push(buttons);
+        }
+        let window = OpenWindow::new("Current Track", ("Icons128x128_1", "Challenge"), &[0.4, 0.6], rows);
+        self.open(login, window);
     }
 }
 

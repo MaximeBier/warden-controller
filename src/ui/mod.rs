@@ -47,6 +47,12 @@ pub mod action {
     pub const RECORDS: i64 = 1_000_000;
 }
 
+/// What the game lets a server hide of its own display.
+pub const GAME_PARTS: [&str; 7] =
+    [MAP_BOX, "notice", "net_infos", "chat", "checkpoint_list", "round_scores", "scoretable"];
+/// The map at the top right.
+pub const MAP_BOX: &str = "challenge_info";
+
 /// One place on screen, holding at most one view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
@@ -101,9 +107,10 @@ pub enum View {
     Records(RecordsPanel),
     /// The map being played.
     Map(MapPanel),
-    /// The box of the game itself that shows the map at the top right.
+    /// What the game itself draws.
     Game {
-        map_box: bool,
+        /// Parts to hide, out of [`GAME_PARTS`].
+        hidden: Vec<&'static str>,
     },
     /// What players think of the map.
     Karma(KarmaPanel),
@@ -312,6 +319,8 @@ pub struct Tab {
 pub struct Cell {
     pub text: String,
     pub action: Option<i64>,
+    /// Opens a web page instead.
+    pub url: Option<String>,
 }
 
 pub trait Theme: Sync {

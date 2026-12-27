@@ -1,6 +1,9 @@
 //! TMX, the site where maps are published.
 
-use crate::game::{MapInfo, replays::TmxReplay};
+use crate::game::{
+    MapInfo,
+    replays::{TmxMap, TmxReplay, TmxTrack},
+};
 use anyhow::{Context, Result, ensure};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -65,6 +68,7 @@ struct Page<T> {
 #[serde(rename_all = "PascalCase")]
 struct Track {
     track_id: i64,
+    awards: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +76,13 @@ struct Track {
 struct Row {
     replay_id: i64,
     replay_time: i64,
+    user: Option<User>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct User {
+    name: Option<String>,
 }
 
 async fn search<T: DeserializeOwned>(http: &Client, address: String) -> Result<Vec<T>> {
@@ -79,17 +90,21 @@ async fn search<T: DeserializeOwned>(http: &Client, address: String) -> Result<V
     Ok(page.results)
 }
 
-/// The best replay of each player on a map. None when TMX does not have the map.
-pub async fn replays(http: &Client, site: &str, uid: &str) -> Result<Vec<TmxReplay>> {
+/// The map on TMX and the best replay of each player there.
+pub async fn map(http: &Client, site: &str, uid: &str) -> Result<TmxMap> {
     ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
-    let tracks: Vec<Track> = search(http, format!("{site}/api/tracks?fields=TrackId&uid={uid}")).await?;
-    let Some(track) = tracks.first() else { return Ok(Vec::new()) };
+    let tracks: Vec<Track> = search(http, format!("{site}/api/tracks?fields=TrackId,Awards&uid={uid}")).await?;
+    let Some(track) = tracks.first() else { return Ok(TmxMap::default()) };
     tokio::time::sleep(PAUSE).await;
     let id = track.track_id;
-    let address = format!("{site}/api/replays?fields=ReplayId,ReplayTime&trackId={id}&best=1&count=100");
+    let address = format!("{site}/api/replays?fields=ReplayId,ReplayTime,User.Name&trackId={id}&best=1&count=100");
     let rows: Vec<Row> = search(http, address).await?;
-    let read = |r: Row| Some(TmxReplay { id: r.replay_id, time: u32::try_from(r.replay_time).ok()? });
-    Ok(rows.into_iter().filter_map(read).collect())
+    let read = |r: Row| {
+        let driver = r.user.and_then(|u| u.name).unwrap_or_else(|| "?".into());
+        Some(TmxReplay { id: r.replay_id, time: u32::try_from(r.replay_time).ok()?, driver })
+    };
+    let track = Some(TmxTrack { id, awards: track.awards.unwrap_or_default() });
+    Ok(TmxMap { track, replays: rows.into_iter().filter_map(read).collect() })
 }
 
 pub async fn replay(http: &Client, site: &str, id: i64) -> Result<Vec<u8>> {

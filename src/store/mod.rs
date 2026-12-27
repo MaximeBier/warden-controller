@@ -7,7 +7,7 @@ pub mod import;
 mod read;
 mod write;
 
-pub use read::{Ban, KnownPlayer, OutboxItem, Reader};
+pub use read::{Ban, KnownPlayer, MapFacts, OutboxItem, Reader, Spent};
 pub use write::{Write, apply};
 
 use crate::{game::rank::Rank, log::SLOW_SAVE};
@@ -21,11 +21,12 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 4] = [
+const UPGRADES: [&str; 5] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
     include_str!("upgrade-4.sql"),
+    include_str!("upgrade-5.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {

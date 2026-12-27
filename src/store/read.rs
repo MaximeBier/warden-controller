@@ -1,6 +1,6 @@
 use super::unpack;
 use crate::{
-    game::{rank::Rank, records::Record},
+    game::{rank::Rank, records::Record, replays::TmxTrack},
     log::SLOW_READ,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
@@ -26,6 +26,33 @@ pub struct OutboxItem {
     pub id: i64,
     pub payload: String,
     pub attempts: u32,
+}
+
+/// Seconds on a map.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Spent {
+    pub driving: i64,
+    pub watching: i64,
+}
+
+impl std::ops::AddAssign for Spent {
+    fn add_assign(&mut self, other: Self) {
+        self.driving += other.driving;
+        self.watching += other.watching;
+    }
+}
+
+/// What the database knows of a map of the server.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MapFacts {
+    /// Never given to another map.
+    pub number: i64,
+    pub author_time: Option<u32>,
+    pub stars: Option<i64>,
+    /// From 0 to 100, with the votes of this server.
+    pub karma: Option<i64>,
+    /// When somebody last drove on it.
+    pub last_at: Option<i64>,
 }
 
 /// Reads happen in the main loop, so a slow one delays everything.
@@ -200,14 +227,65 @@ impl Reader {
         )
     }
 
-    /// The best time on TMX, if any, and when it was asked for.
-    pub fn tmx_best(&self, uid: &str) -> Option<(Option<u32>, i64)> {
-        self.list(
-            "SELECT b.time, b.checked_at FROM tmx_best b JOIN maps m ON m.id = b.map_id WHERE m.uid = ?1",
-            params![uid],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+    /// What TMX says of a map: the map there, its best time, and when it was asked.
+    pub fn tmx(&self, uid: &str) -> Option<(Option<TmxTrack>, Option<u32>, i64)> {
+        self.one(
+            "SELECT m.tmx_id, b.awards, b.time, b.checked_at FROM tmx_best b JOIN maps m ON m.id = b.map_id
+             WHERE m.uid = ?1",
+            [uid],
+            |r| {
+                let (id, awards): (Option<i64>, Option<i64>) = (r.get(0)?, r.get(1)?);
+                Ok((id.zip(awards).map(|(id, awards)| TmxTrack { id, awards }), r.get(2)?, r.get(3)?))
+            },
         )
-        .pop()
+    }
+
+    pub fn map_uid(&self, number: i64) -> Option<String> {
+        self.one("SELECT uid FROM maps WHERE id = ?1", [number], |r| r.get(0))
+    }
+
+    /// By map UID.
+    pub fn map_facts(&self) -> HashMap<String, MapFacts> {
+        self.list(
+            "SELECT m.uid, m.id, m.author_time, m.stars,
+                    (SELECT CAST(round(avg(50 + 20 * r.score - 10 * sign(r.score))) AS INTEGER) FROM ratings r
+                     WHERE r.map_id = m.id),
+                    (SELECT max(t.last_at) FROM play_time t WHERE t.map_id = m.id AND t.mode = 1)
+             FROM maps m",
+            [],
+            |r| {
+                let (number, author_time, stars, karma, last_at) =
+                    (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
+                Ok((r.get(0)?, MapFacts { number, author_time, stars, karma, last_at }))
+            },
+        )
+        .into_iter()
+        .collect()
+    }
+
+    /// Seconds everybody spent on a map, and when somebody last drove on it.
+    pub fn time_on_map(&self, uid: &str) -> (Spent, Option<i64>) {
+        self.one(
+            "SELECT coalesce(sum(t.seconds) FILTER (WHERE t.mode = 1), 0),
+                    coalesce(sum(t.seconds) FILTER (WHERE t.mode = 2), 0), max(t.last_at) FILTER (WHERE t.mode = 1)
+             FROM play_time t JOIN maps m ON m.id = t.map_id WHERE m.uid = ?1",
+            [uid],
+            |r| Ok((Spent { driving: r.get(0)?, watching: r.get(1)? }, r.get(2)?)),
+        )
+        .unwrap_or_default()
+    }
+
+    /// Seconds this player spent on a map, and how often they finished it.
+    pub fn player_on_map(&self, uid: &str, login: &str) -> (Spent, i64) {
+        self.one(
+            "SELECT coalesce((SELECT t.seconds FROM play_time t WHERE t.map_id = m.id AND t.player_id = p.id AND t.mode = 1), 0),
+                    coalesce((SELECT t.seconds FROM play_time t WHERE t.map_id = m.id AND t.player_id = p.id AND t.mode = 2), 0),
+                    (SELECT count(*) FROM runs r WHERE r.map_id = m.id AND r.player_id = p.id)
+             FROM maps m JOIN players p ON p.login = ?2 WHERE m.uid = ?1",
+            [uid, login],
+            |r| Ok((Spent { driving: r.get(0)?, watching: r.get(1)? }, r.get(2)?)),
+        )
+        .unwrap_or_default()
     }
 
     /// Deliveries that may be tried now, oldest first.

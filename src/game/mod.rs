@@ -12,6 +12,7 @@ pub mod replays;
 pub mod run;
 mod session;
 pub mod text;
+mod tracks;
 pub mod vote;
 mod windows;
 

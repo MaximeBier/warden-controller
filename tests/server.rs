@@ -16,6 +16,7 @@ use tokio::{
 };
 use warden::{
     config::Config,
+    game::replays::TmxTrack,
     server::{self, Shared},
     store::Store,
 };
@@ -291,9 +292,9 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
             200,
             br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"zed","nickname_raw":"Zed","best_score":28000}]}"#.to_vec(),
         ),
-        r if r.starts_with("GET /api/tracks?") => (200, br#"{"More":false,"Results":[{"TrackId":5}]}"#.to_vec()),
+        r if r.starts_with("GET /api/tracks?") => (200, br#"{"More":false,"Results":[{"TrackId":5,"Awards":3}]}"#.to_vec()),
         r if r.starts_with("GET /api/replays?") => {
-            let rows = r#"{"ReplayId":1,"ReplayTime":28000},{"ReplayId":2,"ReplayTime":28000}"#;
+            let rows = r#"{"ReplayId":1,"ReplayTime":28000,"User":{"Name":"Zed"}},{"ReplayId":2,"ReplayTime":28000}"#;
             (200, format!(r#"{{"More":false,"Results":[{rows}]}}"#).into_bytes())
         }
         // Somebody else drove the same time.
@@ -309,6 +310,8 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
     let reader = warden.store.reader().unwrap();
     let saved = [(("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000])];
     until("times saved", || reader.replay_times("uid1", 0) == saved).await;
+    let (track, best, _) = reader.tmx("uid1").unwrap();
+    assert_eq!((track, best), (Some(TmxTrack { id: 5, awards: 3 }), Some(28_000)));
     game.chat("ann", "/c 1");
     game.expect("ChatSendServerMessageToLogin", "Comparing with").await;
     assert_eq!(game.count("ChatSendServerMessageToLogin", "checkpoint times"), 0);

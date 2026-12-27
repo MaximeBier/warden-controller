@@ -27,15 +27,18 @@ const HALF_PAGE: usize = 13;
 pub(super) enum Source {
     Local,
     Remote(Remote),
+    /// Replays published on TMX, known by their number.
+    Tmx,
 }
 
-/// The ranking that matters most comes first.
+/// Where a record is chosen by itself. The ranking that matters most comes first.
 const SOURCES: [Source; 3] = [Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Local];
 
 impl Source {
     fn key(self) -> &'static str {
         match self {
             Source::Local => "local",
+            Source::Tmx => "tmx",
             Source::Remote(Remote::Rpg) => "rpg",
             Source::Remote(Remote::Dedimania) => "dedi",
         }
@@ -44,6 +47,7 @@ impl Source {
     fn label(self) -> &'static str {
         match self {
             Source::Local => "Local",
+            Source::Tmx => "TMX",
             Source::Remote(Remote::Rpg) => "RPG",
             Source::Remote(Remote::Dedimania) => "Dedi",
         }
@@ -80,6 +84,7 @@ impl Target {
             "next" | "auto" => return Some(Target::Next),
             "me" | "pb" | "own" => return Some(Target::Own),
             "local" => Source::Local,
+            "tmx" => Source::Tmx,
             "rpg" => Source::Remote(Remote::Rpg),
             "dedi" | "dd" | "dedimania" => Source::Remote(Remote::Dedimania),
             _ => return None,
@@ -95,6 +100,14 @@ impl Target {
             Target::Own => board.of(login).map(|(rank, _)| rank),
             // The last one for a newcomer, their own record for the first.
             Target::Next => Some(board.of(login).map_or(board.all().len(), |(rank, _)| rank - 1).max(1)),
+        }
+    }
+
+    /// The rank of a replay on TMX.
+    pub fn tmx_rank(self) -> Option<usize> {
+        match self {
+            Target::Rank(Source::Tmx, rank) => Some(rank),
+            _ => None,
         }
     }
 
@@ -163,6 +176,7 @@ impl Session {
         match source {
             Source::Local => Some(&self.local),
             Source::Remote(remote) => self.board(remote),
+            Source::Tmx => self.replays.board(),
         }
     }
 
@@ -292,10 +306,13 @@ impl Session {
             return self.compare_with(login, source, who);
         }
         let Some(target) = Target::parse(arguments) else {
-            return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, me, next or off");
+            return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, tmx 1, me, next or off");
         };
         if let Target::Rank(source, rank) = target {
             let name = source.label();
+            if source == Source::Tmx && !self.settings.tmx_replays {
+                return self.refuse(login, "TMX records are disabled on this server!");
+            }
             if let Source::Remote(remote) = source {
                 match self.remote.get(&remote) {
                     None => return self.refuse(login, format!("{name} records are disabled on this server!")),
@@ -339,6 +356,7 @@ impl Session {
         let searching = self.may_come(login, target);
         self.players.get_mut(login).unwrap().awaits_replay = searching;
         match reference {
+            None if searching && target.tmx_rank().is_some() => self.tell(login, "Getting TMX records..."),
             None if searching && target.asks_rpg() => self.tell(login, "Getting RPG records..."),
             Some(r) if r.checkpoints.is_empty() && searching => {
                 self.tell(login, format!("Getting {HIGHLIGHT}{}$z$s{MESSAGE} checkpoint times from TMX...", r.label));
@@ -350,7 +368,7 @@ impl Session {
     /// A click on a record: it is found again by its player, because ranks may
     /// have changed since it was drawn. A second click ends the comparison.
     fn compare_with(&mut self, login: &str, source: &str, who: &str) {
-        let source = SOURCES.into_iter().find(|s| s.key() == source);
+        let source = SOURCES.into_iter().chain([Source::Tmx]).find(|s| s.key() == source);
         let found = source.and_then(|s| Some((s, self.source(s)?.of(who)?.0)));
         let Some((source, rank)) = found else { return self.refuse(login, "This record is gone!") };
         let own = who == login;
@@ -394,15 +412,18 @@ impl Session {
         let target = viewer.target;
         let reference = driver.reference.clone().filter(|_| target != Target::Off);
 
-        let mut choices = vec![("Next record", Target::Next), ("My record", Target::Own)];
+        let mut choices = vec![("Next", Target::Next), ("My best", Target::Own)];
         for (source, name) in SOURCES.into_iter().zip(["RPG 1", "Dedi 1", "Local 1"]) {
             let on = match source {
-                Source::Local => true,
+                Source::Local | Source::Tmx => true,
                 Source::Remote(remote) => self.remote.contains_key(&remote),
             };
             if on {
                 choices.push((name, Target::Rank(source, 1)));
             }
+        }
+        if self.settings.tmx_replays {
+            choices.push(("TMX 1", Target::Rank(Source::Tmx, 1)));
         }
         choices.push(("Off", Target::Off));
         let label = reference.as_ref().map(|r| r.label.as_str());
@@ -518,6 +539,7 @@ mod tests {
             ("DD3", Target::Rank(Source::Remote(Remote::Dedimania), 3)),
             ("RPG", Target::Rank(Source::Remote(Remote::Rpg), 1)),
             ("local 12", Target::Rank(Source::Local, 12)),
+            ("tmx 2", Target::Rank(Source::Tmx, 2)),
             ("auto", Target::Next),
             ("pb", Target::Own),
             ("off", Target::Off),

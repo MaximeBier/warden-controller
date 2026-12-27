@@ -1,5 +1,5 @@
 use super::{pack, rank_code};
-use crate::game::{MapInfo, rank::Rank};
+use crate::game::{MapInfo, rank::Rank, replays::TmxTrack};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     Map(MapInfo),
+    MapStars { uid: String, stars: i64 },
     MapTmxId { uid: String, tmx_id: i64 },
     Player { login: String, nickname: String, zone: String, at: i64 },
     Run { server: String, uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
@@ -23,7 +24,7 @@ pub enum Write {
     PlayTime { uid: String, login: String, spectating: bool, seconds: i64, at: i64 },
     Preference { login: String, name: String, value: String },
     ReplayTimes { uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
-    TmxBest { uid: String, time: Option<u32>, at: i64 },
+    Tmx { uid: String, track: Option<TmxTrack>, time: Option<u32>, at: i64 },
     Rating { uid: String, login: String, value: i64 },
     Deliver { server: String, service: String, subject: String, payload: String, at: i64 },
     Delivered { id: i64 },
@@ -59,6 +60,9 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                    checkpoints = coalesce(excluded.checkpoints, checkpoints)",
             )?
             .execute(params![m.uid, m.name, m.author, m.environment, m.author_time, m.checkpoints])?;
+        }
+        Write::MapStars { uid, stars } => {
+            db.execute("UPDATE maps SET stars = ?2 WHERE uid = ?1", params![uid, stars])?;
         }
         Write::MapTmxId { uid, tmx_id } => {
             db.execute("UPDATE maps SET tmx_id = ?2 WHERE uid = ?1", params![uid, tmx_id])?;
@@ -149,8 +153,16 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 params![map_id(db, uid)?, login, time, pack(checkpoints), at],
             )?;
         }
-        Write::TmxBest { uid, time, at } => {
-            db.execute("INSERT OR REPLACE INTO tmx_best VALUES (?1, ?2, ?3)", params![map_id(db, uid)?, time, at])?;
+        Write::Tmx { uid, track, time, at } => {
+            let map = map_id(db, uid)?;
+            let awards = track.map(|t| t.awards);
+            db.execute(
+                "INSERT OR REPLACE INTO tmx_best(map_id, time, checked_at, awards) VALUES (?1, ?2, ?3, ?4)",
+                params![map, time, at, awards],
+            )?;
+            if let Some(track) = track {
+                db.execute("UPDATE maps SET tmx_id = ?2 WHERE id = ?1", params![map, track.id])?;
+            }
         }
         Write::Rating { uid, login, value } => {
             let ids = params![map_id(db, uid)?, player_id(db, login)?, value];
