@@ -1,5 +1,6 @@
 //! The configuration file, see `warden.example.toml`.
 
+use crate::game::sections::Limits;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,8 @@ pub struct Config {
     /// How long `/logs` goes back. 0 keeps nothing.
     #[serde(default = "default_activity_days")]
     pub activity_days: u32,
+    #[serde(default)]
+    pub sections: Limits,
     #[serde(default)]
     pub log: Log,
     pub servers: Vec<Server>,
@@ -191,6 +194,8 @@ impl Config {
         keys.sort_unstable();
         keys.dedup();
         ensure!(keys.len() == config.servers.len(), "two servers have the same key");
+        let limits = &config.sections;
+        ensure!(limits.hide <= limits.doubt && limits.doubt <= 100, "[sections] needs hide <= doubt <= 100");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
         Ok(config)
     }
@@ -216,6 +221,7 @@ mod tests {
         assert!(Config::parse(&format!("{start}{server}")).is_ok());
         assert!(Config::parse(&format!("{start}{server}{server}")).is_err());
         assert!(Config::parse(&format!("{start}{server}acces = \"open\"\n")).is_err());
+        assert!(Config::parse(&format!("{start}[sections]\nhide = 96\n{server}")).is_err());
         assert!(Config::parse(start).is_err());
     }
 }

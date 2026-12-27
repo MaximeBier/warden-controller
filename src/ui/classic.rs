@@ -137,6 +137,18 @@ fn records(panel: &RecordsPanel) -> String {
         let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
         label(&mut page, 5.0, row_y(i), "left", &time, *action);
     }
+    // The small bar of PyXaseco, at the same height.
+    quad(&mut page, (0.0, 3.95, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
+    page.add(
+        "label",
+        &[
+            ("posn", &"4.95 2.9 0.2"),
+            ("sizen", &"9 2"),
+            ("halign", &"center"),
+            ("valign", &"center"),
+            ("text", &"$i$sSecrecs"),
+        ],
+    );
     page.close("frame");
     record_list(&mut page, LOCALS_Y, &panel.locals);
     if let Some(list) = &panel.main {

@@ -4,6 +4,7 @@ use crate::{
         rank::Rank,
         records::Record,
         replays::{TmxReplay, TmxTrack},
+        sections::{Driven, Drives},
     },
     log::SLOW_READ,
 };
@@ -58,15 +59,6 @@ pub struct MapFacts {
     pub karma: Option<i64>,
     /// When somebody last drove on it.
     pub last_at: Option<i64>,
-}
-
-/// The best time of a player between two checkpoints. `section` counts from 0.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SectionTime {
-    pub section: usize,
-    pub time: u32,
-    pub login: String,
-    pub nickname: String,
 }
 
 /// Something `/logs` shows.
@@ -429,22 +421,53 @@ impl Reader {
         .unwrap_or_default()
     }
 
-    /// Best time of each player in a section, the first ones first. All sections without one.
-    pub fn sections(&self, uid: &str, section: Option<usize>) -> Vec<SectionTime> {
-        self.list(
-            "SELECT s.section, s.time, p.login, p.nickname FROM sections s
-             JOIN maps m ON m.id = s.map_id JOIN players p ON p.id = s.player_id
-             WHERE m.uid = ?1 AND s.section BETWEEN ?2 AND ?3 ORDER BY s.section, s.time, s.run_id",
-            params![uid, section.unwrap_or(0) as i64, section.map_or(i64::MAX, |s| s as i64)],
-            |r| {
-                Ok(SectionTime {
-                    section: r.get::<_, i64>(0)? as usize,
-                    time: r.get(1)?,
-                    login: r.get(2)?,
-                    nickname: r.get(3)?,
-                })
-            },
+    /// Everything known about the sections of a map.
+    pub fn drives(&self, uid: &str) -> Drives {
+        let mut places = HashMap::new();
+        let mut drives = Drives::default();
+        let people = self.list(
+            "SELECT id, login, nickname FROM players WHERE id IN (
+                SELECT player_id FROM runs WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)
+                UNION SELECT player_id FROM attempts WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)
+                UNION SELECT player_id FROM sections WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)
+             ) ORDER BY id",
+            [uid],
+            |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))),
+        );
+        for (id, person) in people {
+            places.insert(id, drives.people.len());
+            drives.people.push(person);
+        }
+        let who = |id: i64| places.get(&id).copied();
+        drives.runs = self
+            .list(
+                "SELECT player_id, finished_at, checkpoints FROM runs
+                 WHERE map_id = (SELECT id FROM maps WHERE uid = ?1) AND checkpoints <> x''
+                 UNION ALL SELECT player_id, ended_at, checkpoints FROM attempts
+                 WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
+                [uid],
+                |r| Ok((r.get(0)?, r.get(1)?, unpack(&r.get::<_, Vec<u8>>(2)?))),
+            )
+            .into_iter()
+            .filter_map(|(id, at, checkpoints)| Some(Driven { who: who(id)?, at, checkpoints }))
+            .collect();
+        let times = |sql| {
+            self.list(sql, [uid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?, r.get(3)?)))
+                .into_iter()
+                .filter_map(|(id, section, time, kept): (_, _, u32, bool)| Some((who(id)?, section, time, kept)))
+        };
+        drives.alone = times(
+            "SELECT player_id, section, time, 1 FROM sections WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
         )
+        .map(|(who, section, time, _)| (section, time, who))
+        .collect();
+        drives.choices = times(
+            "SELECT player_id, section, time, kept FROM section_choices
+             WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
+        )
+        .map(|(who, section, time, kept)| ((who, section, time), kept))
+        .collect();
+        drives
     }
 
     /// Deliveries that may be tried now, oldest first.

@@ -13,6 +13,7 @@ pub mod rank;
 pub mod records;
 pub mod replays;
 pub mod run;
+pub mod sections;
 mod session;
 pub mod text;
 mod tracks;

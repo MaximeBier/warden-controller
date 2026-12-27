@@ -2271,3 +2271,50 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     assert_eq!(window(&out).heading[3], "21");
     assert!(window(&g.chat("ann", "/sectms")).tabs.iter().any(|t| t.text == "Sections" && t.selected));
 }
+
+#[test]
+fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    let good = |n: u32| remote_record(&format!("p{n}"), 30_000 + 300 * n, &[9_000 + n, 19_000 + n, 30_000 + 300 * n]);
+    g.drive("ann", &[9_100, 19_300, 31_500]);
+    for (index, time) in [(0, 9_500), (1, 12_000)] {
+        g.input(Input::Checkpoint { login: "bob".into(), time, index });
+    }
+    g.input(Input::Finish { login: "bob".into(), time: 0 });
+    let second = |g: &mut Game, login| texts(&g.chat(login, "/secrecs"))[1].clone();
+    assert!(second(&mut g, "ann").starts_with("2|$0f0bob|2.50"), "nothing to compare with yet");
+    g.input(loaded(Remote::Rpg, (0..5).map(good).collect()));
+    assert!(second(&mut g, "ann").starts_with("2|$0f0ann|$ffc10.20"));
+    // What was read before gets the new runs too.
+    g.drive("bob", &[9_200, 19_300, 31_500]);
+    assert!(second(&mut g, "ann").starts_with("2|$0f0bob|10.10"));
+    let out = g.chat("ann", "/secrecs 2");
+    assert!(window(&out).tabs.iter().all(|t| !t.text.starts_with("Hidden")));
+    assert_eq!(window(&out).heading.len(), 5);
+    assert!(said(&g.chat("ann", "/secrecs hidden"), "Use /secrecs"));
+    assert!(said(&g.chat("ann", "/admin delsec 2"), "You don't have"));
+    // Restored, removed again: always the same window with new contents.
+    let click = |g: &mut Game, out: &[Action], label: &str| {
+        let answer = button(out, label);
+        g.input(Input::Answer { login: "boss".into(), answer })
+    };
+    let out = g.chat("boss", "/secrecs");
+    let out = click(&mut g, &out, "Hidden (1)");
+    assert_eq!(texts(&out), ["2|$0f0bob|bob|2.50|Too fast|Restore"]);
+    let out = click(&mut g, &out, "Restore");
+    assert!(texts(&out)[0].starts_with("1.|$0f0bob|bob|2.50"), "{:?}", texts(&out));
+    let out = click(&mut g, &out, "Remove");
+    assert!(texts(&out)[0].starts_with("1.|$0f0bob|bob|10.10"), "{:?}", texts(&out));
+    let out = click(&mut g, &out, "Hidden (1)");
+    assert_eq!(texts(&out), ["2|$0f0bob|bob|2.50|Removed|Restore"]);
+    // Also after a relaunch.
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.start(&["ann", "boss"]);
+    g.input(loaded(Remote::Rpg, (0..5).map(good).collect()));
+    assert!(second(&mut g, "ann").starts_with("2|$0f0bob|10.10"));
+    g.chat("boss", "/admin delsec 2");
+    assert!(second(&mut g, "ann").starts_with("2|$0f0ann|$ffc10.20"));
+    assert!(said(&g.chat("boss", "/admin delsec 9"), "section number"));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::SECTIONS });
+    assert!(window(&out).title.starts_with("Section Records"));
+}

@@ -31,6 +31,7 @@ pub mod action {
     pub const TMX_RECORDS: i64 = 14;
     /// Compare with one's own best time.
     pub const OWN_BEST: i64 = 15;
+    pub const SECTIONS: i64 = 16;
     pub const VOTE_YES: i64 = 18;
     pub const VOTE_NO: i64 = 19;
     pub const KARMA: i64 = 30;

@@ -13,6 +13,7 @@ use super::{
     records::{Leaderboard, Record},
     replays::{ReplaySearch, TmxMap, TmxRun},
     run::{Finish, Run, is_complete},
+    sections::{Driven, Drives, Limits},
     text::{self, color::*},
     vote::{Outcome, Vote},
     windows::{Click, OpenWindow},
@@ -39,6 +40,8 @@ const CHANGE_WAIT: i64 = 30;
 const CHANGE_ASKED: &str = "change asked";
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
+/// Section times are read again after this long.
+const SECTIONS_AGE: i64 = 5 * 60;
 const VOTE_PAUSE: i64 = 60;
 const PLAY_TIME_PERIOD: i64 = 5 * 60;
 /// Better local ranks than this are announced to everybody.
@@ -69,6 +72,8 @@ pub struct Settings {
     pub vote_needs_finish: bool,
     /// Exchange the ratings with other servers.
     pub share_karma: bool,
+    /// What makes a section time doubtful.
+    pub section_limits: Limits,
     /// How long `/logs` goes back. 0 keeps nothing.
     pub activity_days: u32,
     /// Where to save the map list, relative to the tracks folder.
@@ -396,6 +401,8 @@ pub struct Session {
     waiting: Vec<Call>,
     held_at: i64,
     pub(super) replays: ReplaySearch,
+    /// Read when somebody asks for the sections of this map, and when that was.
+    drives: Option<(String, i64, Drives)>,
     /// When somebody last drove on the map, before it was loaded.
     pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
@@ -446,6 +453,7 @@ impl Session {
             ratings: HashMap::new(),
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
+            drives: None,
             last_driven: None,
             chat_history: VecDeque::new(),
             hud: Hud::new(visitors),
@@ -550,6 +558,7 @@ impl Session {
     }
 
     pub(super) fn save(&mut self, write: Write) {
+        self.add_to_sections(&write);
         self.act(Action::Save(write));
     }
 
@@ -1221,6 +1230,34 @@ impl Session {
         });
     }
 
+    /// The sections of this map. Other servers may add some, so they are read again sometimes.
+    pub(super) fn drives(&mut self) -> &Drives {
+        let (uid, now) = (&self.map.uid, self.now);
+        if self.drives.as_ref().is_none_or(|(of, at, _)| of != uid || now - at > SECTIONS_AGE) {
+            self.drives = Some((uid.clone(), now, self.store.drives(uid)));
+        }
+        &self.drives.as_ref().unwrap().2
+    }
+
+    /// Keeps them up to date: what was just saved cannot be read yet.
+    fn add_to_sections(&mut self, write: &Write) {
+        let Some((of, _, drives)) = &mut self.drives else { return };
+        match write {
+            Write::Run { uid, login, checkpoints, at, .. } | Write::Attempt { uid, login, checkpoints, at, .. }
+                if uid == of && !checkpoints.is_empty() =>
+            {
+                let who = drives.person(login, self.players.get(login).map_or("", |p| &p.nickname));
+                drives.runs.push(Driven { who, at: *at, checkpoints: checkpoints.clone() });
+            }
+            Write::SectionChoice { uid, login, section, time, kept, .. } if uid == of => {
+                let who = drives.person(login, "");
+                drives.choices.insert((who, *section, *time), *kept);
+            }
+            Write::DeleteRecord { uid, login } if uid == of => drives.forget(login),
+            _ => {}
+        }
+    }
+
     fn keep_attempts(&mut self) {
         for login in self.logins() {
             self.keep_attempt(&login);
@@ -1574,6 +1611,7 @@ impl Session {
             action::OWN_BEST => self.command(login, "compare me"),
             action::MENU => self.command(login, "help"),
             action::MAP => self.command(login, "map"),
+            action::SECTIONS => self.command(login, "secrecs"),
             action::KARMA => self.karma_window(login),
             n if action::KARMA_VOTES.contains(&n) => {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)

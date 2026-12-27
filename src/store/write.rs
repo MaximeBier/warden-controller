@@ -57,6 +57,16 @@ pub enum Write {
         checkpoints: Vec<u32>,
         at: i64,
     },
+    /// A moderator keeps a section time, or not.
+    SectionChoice {
+        uid: String,
+        login: String,
+        section: usize,
+        time: u32,
+        kept: bool,
+        by: String,
+        at: i64,
+    },
     ClearLiveRun {
         server: String,
         login: String,
@@ -248,6 +258,10 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 pack(checkpoints)
             ])?;
         }
+        Write::SectionChoice { uid, login, section, time, kept, by, at } => {
+            db.prepare_cached("INSERT OR REPLACE INTO section_choices VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
+                .execute(params![map_id(db, uid)?, player_id(db, login)?, *section as i64, time, kept, by, at])?;
+        }
         Write::ClearLiveRun { server, login } => {
             db.prepare_cached("DELETE FROM live_runs WHERE server_id = ?1 AND login = ?2")?
                 .execute(params![server_id(db, server)?, login])?;
@@ -363,7 +377,7 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
     Ok(())
 }
 
-/// Saves a finished run, then updates the player's record and section times.
+/// Saves a finished run, then updates the player's record.
 pub(super) fn save_run(
     db: &Connection,
     map: i64,
@@ -384,14 +398,5 @@ pub(super) fn save_run(
          WHERE excluded.time < time",
     )?
     .execute(params![map, player, run, time, at])?;
-    let mut section = db.prepare_cached(
-        "INSERT INTO sections VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
-         SET time = excluded.time, run_id = excluded.run_id WHERE excluded.time < time",
-    )?;
-    let mut previous = 0;
-    for (i, &checkpoint) in checkpoints.iter().enumerate() {
-        section.execute(params![map, i as i64, player, checkpoint - previous, run])?;
-        previous = checkpoint;
-    }
     Ok(())
 }

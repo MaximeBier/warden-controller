@@ -3,13 +3,16 @@
 use super::{
     Session,
     compare::{HALF_PAGE, Reference, SOURCES, Source, Target, compare_command},
+    rank::Right,
     records::Record,
+    sections::{Hidden, Judged, Time, expected},
     text::{
         self,
         color::{AHEAD, BEHIND, COMPARED, HIGHLIGHT, IN_WINDOW, MESSAGE, RECORD},
     },
     windows::{Cell, OpenWindow, RECORDS_ICON, Row, Tab, button, cell},
 };
+use crate::store::Write;
 
 const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
 
@@ -256,63 +259,193 @@ impl Session {
         self.open(login, window);
     }
 
+    /// Section times that count, those that do not, and the players.
+    fn judged(&mut self) -> (Judged, Vec<(String, String)>) {
+        let whole = |s: Source| self.source(s).into_iter().flat_map(|b| b.all()).filter(|r| self.has_times(r));
+        let good: Vec<Vec<u32>> = ALL_SOURCES.into_iter().flat_map(whole).map(|r| r.checkpoints.clone()).collect();
+        let good: Vec<&[u32]> = good.iter().map(Vec::as_slice).collect();
+        let limits = self.settings.section_limits.clone();
+        let expected = expected(&good, &limits);
+        let count = self.map.checkpoints.map(|n| n as usize);
+        let runs = good.len();
+        let drives = self.drives();
+        let judged = drives.judge(count, expected.as_deref(), &limits);
+        tracing::debug!(
+            "sections: {} runs, {runs} records with times, sorted: {}, {} shown, {} hidden",
+            drives.runs.len(),
+            expected.is_some(),
+            judged.shown.len(),
+            judged.hidden.len()
+        );
+        (judged, drives.people.clone())
+    }
+
+    fn section_name(&self, section: usize) -> String {
+        if self.map.checkpoints == Some(section as u32 + 1) { "F".to_owned() } else { (section + 1).to_string() }
+    }
+
+    fn read_section(&self, text: &str) -> Option<usize> {
+        let count = self.map.checkpoints.map(|n| n as usize);
+        let section = match text {
+            "f" | "F" => count? - 1,
+            n => n.parse::<usize>().ok()?.checked_sub(1)?,
+        };
+        count.is_none_or(|n| section < n).then_some(section)
+    }
+
     /// `/secrecs`: the best time of each section, or everybody in one section.
     pub(super) fn sections(&mut self, login: &str, arguments: &str) {
-        let count = self.map.checkpoints.map(|n| n as usize);
-        let name = |i: usize| if Some(i + 1) == count { "F".to_owned() } else { (i + 1).to_string() };
-        let one = match arguments {
-            "" => None,
-            "f" | "F" => count.map(|n| n - 1),
-            n => match n.parse::<usize>().ok().and_then(|n| n.checked_sub(1)) {
-                Some(n) => Some(n),
-                None => return self.refuse(login, "Use /secrecs or /secrecs 5"),
+        let moderates = self.can(login, Right::Moderate);
+        match arguments {
+            "" => self.sections_window(login, moderates),
+            "hidden" if moderates => self.hidden_sections(login),
+            section => match self.read_section(section) {
+                Some(section) => self.section_window(login, section, moderates),
+                None => self.refuse(login, "Use /secrecs or /secrecs 5"),
             },
-        };
-        // Times of another number of checkpoints would mean nothing here.
-        let mut times = self.store.sections(&self.map.uid, one);
-        times.retain(|t| count.is_none_or(|n| t.section < n));
-        if times.is_empty() {
+        }
+    }
+
+    fn section_tabs(&self, hidden: usize, around: Option<usize>) -> Vec<Tab> {
+        let tab = |text: String, command: String| Tab { text, command, selected: false };
+        let mut tabs = Vec::new();
+        for section in around.into_iter().flat_map(|s| [s.checked_sub(1), Some(s + 1)]).flatten() {
+            if self.map.checkpoints.is_none_or(|n| section < n as usize) {
+                let name = self.section_name(section);
+                tabs.push(tab(format!("Section {name}"), format!("secrecs {name}")));
+            }
+        }
+        if hidden > 0 {
+            tabs.push(tab(format!("Hidden ({hidden})"), "secrecs hidden".into()));
+        }
+        tabs
+    }
+
+    fn section_window(&mut self, login: &str, section: usize, moderates: bool) {
+        let (judged, people) = self.judged();
+        let times: Vec<&Time> = judged.shown.iter().filter(|t| t.section == section).collect();
+        let name = self.section_name(section);
+        let rows: Vec<Row> = times
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let (who, nickname) = &people[t.who];
+                let m = if who == login { IN_WINDOW } else { "" };
+                let mut row = vec![
+                    cell(format!("{m}{}.", i + 1)),
+                    cell(text::colored(nickname)),
+                    cell(format!("{m}{who}")),
+                    cell(format!("{m}{}", text::time(t.time))),
+                    if i == 0 { cell("") } else { gap(i64::from(t.time) - i64::from(times[0].time)) },
+                ];
+                if moderates {
+                    row.push(button("Remove", format!("admin delsec {name} {who} {}", t.time)));
+                }
+                row
+            })
+            .collect();
+        let hidden = if moderates { judged.hidden.len() } else { 0 };
+        if rows.is_empty() && hidden == 0 {
             return self.tell(login, "No section records on this track!");
         }
-        let mark = |who: &str| if who == login { IN_WINDOW } else { "" };
-        if let Some(section) = one {
-            let best = times[0].time;
-            let rows = times
-                .iter()
-                .enumerate()
-                .map(|(i, t)| {
-                    let m = mark(&t.login);
-                    vec![
-                        cell(format!("{m}{}.", i + 1)),
-                        cell(text::colored(&t.nickname)),
-                        cell(format!("{m}{}", t.login)),
-                        cell(format!("{m}{}", text::time(t.time))),
-                        if i == 0 { cell("") } else { gap(i64::from(t.time) - i64::from(best)) },
-                    ]
-                })
-                .collect();
-            let title = format!("Section {}", name(section));
-            let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.4, 0.32, 0.2, 0.2], rows)
-                .wide()
-                .heading(&["Rank", "Player", "Login", "Time", "Gap"]);
-            return self.open(login, window);
-        }
+        let (columns, heading): (&[f32], &[&str]) = if moderates {
+            (&[0.1, 0.38, 0.27, 0.16, 0.15, 0.16], &["Rank", "Player", "Login", "Time", "Gap", ""])
+        } else {
+            (&[0.1, 0.4, 0.32, 0.2, 0.2], &["Rank", "Player", "Login", "Time", "Gap"])
+        };
+        let window = OpenWindow::new(format!("Section {name}"), RECORDS_ICON, columns, rows)
+            .wide()
+            .heading(heading)
+            .tabs(self.section_tabs(hidden, Some(section)));
+        self.open(login, window);
+    }
 
+    fn hidden_sections(&mut self, login: &str) {
+        let (judged, people) = self.judged();
+        let row = |(t, why): &(Time, Hidden)| -> Row {
+            let ((who, nickname), name) = (&people[t.who], self.section_name(t.section));
+            vec![
+                button(name.clone(), format!("secrecs {name}")),
+                cell(text::colored(nickname)),
+                cell(who),
+                cell(text::time(t.time)),
+                cell(if *why == Hidden::ByHand { "Removed" } else { "Too fast" }),
+                button("Restore", format!("admin delsec {name} {who} {} restore", t.time)),
+            ]
+        };
+        let rows: Vec<Row> = judged.hidden.iter().map(row).collect();
+        let title = format!("Hidden Section Times on {}", text::plain(&self.map.name));
+        let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.38, 0.27, 0.16, 0.15, 0.16], rows)
+            .wide()
+            .heading(&["CP", "Player", "Login", "Time", "", ""]);
+        self.open(login, window);
+    }
+
+    /// `/admin delsec 5`, or with a login and a time from a window.
+    pub(super) fn delete_section(&mut self, login: &str, arguments: &str) {
+        let words: Vec<&str> = arguments.split_whitespace().collect();
+        let Some(section) = words.first().and_then(|s| self.read_section(s)) else {
+            return self.refuse(login, "You must include a section number!");
+        };
+        let restore = words.get(3) == Some(&"restore");
+        let (judged, people) = self.judged();
+        let mut times: Box<dyn Iterator<Item = &Time>> =
+            if restore { Box::new(judged.hidden.iter().map(|(t, _)| t)) } else { Box::new(judged.shown.iter()) };
+        let found = times.find(|t| {
+            t.section == section
+                && words.get(1).is_none_or(|w| people[t.who].0 == *w)
+                && words.get(2).is_none_or(|w| t.time.to_string() == *w)
+        });
+        let Some(&Time { time, who, .. }) = found else {
+            return self.refuse(login, "No such section record on this track!");
+        };
+        drop(times);
+        let of = people[who].0.clone();
+        tracing::info!(
+            "{login} {} {time} of {of} in section {}",
+            if restore { "restores" } else { "removes" },
+            section + 1
+        );
+        self.save(Write::SectionChoice {
+            uid: self.map.uid.clone(),
+            login: of,
+            section,
+            time,
+            kept: restore,
+            by: login.to_owned(),
+            at: self.now,
+        });
+        if restore && judged.hidden.len() > 1 {
+            self.hidden_sections(login)
+        } else {
+            self.section_window(login, section, true)
+        }
+    }
+
+    fn sections_window(&mut self, login: &str, moderates: bool) {
+        let count = self.map.checkpoints.map(|n| n as usize);
+        let (judged, people) = self.judged();
+        let hidden = if moderates { judged.hidden.len() } else { 0 };
+        if judged.shown.is_empty() && hidden == 0 {
+            return self.tell(login, "No section records on this track!");
+        }
         let mut rows: Vec<Row> = Vec::new();
         let (mut ideal, mut mine) = (0, Some(0));
-        for of_section in times.chunk_by(|a, b| a.section == b.section) {
+        for of_section in judged.shown.chunk_by(|a, b| a.section == b.section) {
             let best = &of_section[0];
-            let own = of_section.iter().find(|t| t.login == login).map(|t| t.time);
+            let (who, nickname) = &people[best.who];
+            let own = of_section.iter().find(|t| people[t.who].0 == login).map(|t| t.time);
             ideal += best.time;
             mine = mine.zip(own).map(|(sum, own)| sum + own);
-            let number = name(best.section);
+            let number = self.section_name(best.section);
+            let mark = if who == login { IN_WINDOW } else { "" };
             rows.push(vec![
                 cell(number.clone()),
-                button(text::colored(&best.nickname), format!("secrecs {number}")),
-                cell(format!("{}{}", mark(&best.login), text::time(best.time))),
+                button(text::colored(nickname), format!("secrecs {number}")),
+                cell(format!("{mark}{}", text::time(best.time))),
                 cell(own.map_or_else(|| "--".into(), text::time)),
                 match own {
-                    Some(own) if best.login != login => gap(i64::from(own) - i64::from(best.time)),
+                    Some(own) if who != login => gap(i64::from(own) - i64::from(best.time)),
                     _ => cell(""),
                 },
             ]);
@@ -329,7 +462,8 @@ impl Session {
         let title = format!("Section Records on {}", text::plain(&self.map.name));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)
             .wide()
-            .heading(&["CP", "Player", "Best", "You", "Gap"]);
+            .heading(&["CP", "Player", "Best", "You", "Gap"])
+            .tabs(self.section_tabs(hidden, None));
         self.open(login, window);
     }
 }

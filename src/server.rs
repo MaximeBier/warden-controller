@@ -71,6 +71,7 @@ pub async fn run(
         vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
         activity_days: shared.config.activity_days,
+        section_limits: shared.config.sections.clone(),
         match_settings: server.match_settings.clone(),
     };
     let (current_map, map_seen) = watch::channel(String::new());

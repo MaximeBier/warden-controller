@@ -415,7 +415,7 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(sections, [3800, 5000]);
+        assert_eq!(sections, [3800, 5100], "as they were");
     }
 
     #[test]

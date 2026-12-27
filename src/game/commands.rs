@@ -148,7 +148,8 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["rpgsectms"], "", "Displays all section times of the RPG records", |s, l, _| {
                 s.times(l, "rpg sections")
             }),
-            player(&["secrecs"], "[section]", "Displays the best time of each section", Session::sections),
+            player(&["secrecs", "mysecrecs"], "[section]", "Displays the best time of each section", Session::sections)
+                .asks(&[write("Section", "5").or("All sections")]),
         ],
     },
     Group {
@@ -240,6 +241,14 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             // This one and the deletion of a record ask by themselves.
             admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map)
                 .asks(&[choose("Track", Pick::Tracks).or("This track")]),
+            admin(
+                &["delsec"],
+                "<section>",
+                "Deletes the best time of a section",
+                Right::Moderate,
+                Session::delete_section,
+            )
+            .asks(&[write("Section", "5")]),
             admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record)
                 .asks(&[choose("Record", Pick::LocalRecords)]),
         ],
