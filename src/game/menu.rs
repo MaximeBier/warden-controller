@@ -1,0 +1,300 @@
+//! `/help`: every command in sub-menus. A click runs it, after asking for what
+//! it needs.
+//!
+//! The menu is made from the tables of commands, so a new command is in it at
+//! once. All steps are commands too: `/help do kick bob` goes on from there.
+//!
+//! The game sends the number of a button, never a text. What cannot be chosen
+//! from a list is written in the chat after `/`, which others do not see.
+
+use super::{
+    commands::{ADMIN_COMMANDS, Command, Group, NO_RIGHT, PLAYER_COMMANDS, find, split},
+    rank::Rank,
+    session::Session,
+    text::{self, color::HIGHLIGHT},
+    windows::{OpenWindow, Question, Row, Tab, button, cell},
+};
+
+/// Seconds to write an answer.
+const ANSWER_TIME: i64 = 60;
+const ICON: (&str, &str) = ("BgRaceScore2", "Warmup");
+/// Starts the words to look for in a list of tracks.
+const WORDS: &str = "?";
+
+/// Something a command needs.
+pub(super) struct Param {
+    pub title: &'static str,
+    from: Pick,
+    /// What a choice without any value is called, when there can be none.
+    none: Option<&'static str>,
+    /// It may be written instead. Only for the last one of a command.
+    pub written: bool,
+}
+
+/// Where the choices come from.
+#[derive(Clone, Copy)]
+pub(super) enum Pick {
+    Nowhere,
+    /// Texts and values.
+    List(&'static [(&'static str, &'static str)]),
+    Players,
+    Muted,
+    Banned,
+    Ranked(Rank),
+    Tracks,
+    Jukebox,
+    LocalRecords,
+}
+
+pub(super) const fn choose(title: &'static str, from: Pick) -> Param {
+    Param { title, from, none: None, written: false }
+}
+
+pub(super) const fn write(title: &'static str) -> Param {
+    Param { title, from: Pick::Nowhere, none: None, written: true }
+}
+
+impl Param {
+    pub const fn or(mut self, none: &'static str) -> Self {
+        self.none = Some(none);
+        self
+    }
+
+    pub const fn or_write(mut self) -> Self {
+        self.written = true;
+        self
+    }
+}
+
+struct Choice {
+    text: String,
+    detail: String,
+    value: String,
+}
+
+/// The command of a line such as `admin kick bob`, and what follows its name.
+fn read(line: &str) -> Option<(&'static Group, &'static Command, &str)> {
+    let (name, rest) = split(line);
+    let (table, name, rest) = match name {
+        "admin" => (ADMIN_COMMANDS, split(rest).0, split(rest).1),
+        _ => (PLAYER_COMMANDS, name, rest),
+    };
+    find(table, name).map(|(group, command)| (group, command, rest))
+}
+
+impl Session {
+    pub(super) fn help(&mut self, login: &str, arguments: &str) {
+        let (step, line) = split(arguments);
+        match step {
+            "in" => self.help_group(login, line),
+            "do" => self.help_do(login, line),
+            "run" => self.help_run(login, line),
+            "write" | "search" => self.help_ask(login, step, line),
+            "go" => {
+                self.close_window(login);
+                self.command(login, line);
+            }
+            _ if read(arguments).is_some() => self.help_do(login, arguments),
+            _ => self.help_home(login),
+        }
+    }
+
+    fn allows(&self, login: &str, command: &Command) -> bool {
+        command.right.is_none_or(|r| self.can(login, r))
+    }
+
+    fn help_home(&mut self, login: &str) {
+        let rows = PLAYER_COMMANDS
+            .iter()
+            .chain(ADMIN_COMMANDS)
+            .filter_map(|group| {
+                let names: Vec<_> =
+                    group.commands.iter().filter(|c| self.allows(login, c)).map(|c| c.names[0]).collect();
+                let row = vec![button(group.title, format!("help in {}", group.title)), cell(names.join(", "))];
+                (!names.is_empty()).then_some(row)
+            })
+            .collect();
+        self.open(login, OpenWindow::new("Commands", ICON, &[0.3, 0.7], rows).wide());
+    }
+
+    fn help_rows(&self, login: &str, group: &'static Group) -> Vec<Row> {
+        let allowed = group.commands.iter().filter(|c| self.allows(login, c));
+        let row = |c: &Command| {
+            let prefix = if c.right.is_some() { "admin " } else { "" };
+            let name = c.names[0];
+            let text = format!("{HIGHLIGHT}/{prefix}{name} {}", c.arguments);
+            vec![button(text, format!("help do {prefix}{name}")), cell(c.help)]
+        };
+        allowed.map(row).collect()
+    }
+
+    fn help_group(&mut self, login: &str, title: &str) {
+        let Some(group) = PLAYER_COMMANDS.iter().chain(ADMIN_COMMANDS).find(|g| g.title == title) else {
+            return self.help_home(login);
+        };
+        let rows = self.help_rows(login, group);
+        if rows.is_empty() {
+            return self.help_home(login);
+        }
+        self.open(login, OpenWindow::new(title, ICON, &[0.45, 0.55], rows).wide().tabs(vec![back("help")]));
+    }
+
+    /// `/admin help`: all of them in one list.
+    pub(super) fn admin_help(&mut self, login: &str) {
+        let rows: Vec<Row> = ADMIN_COMMANDS.iter().flat_map(|g| self.help_rows(login, g)).collect();
+        if rows.is_empty() {
+            return self.refuse(login, NO_RIGHT);
+        }
+        let title = format!("{} commands", self.rank_of(login).title());
+        let window = OpenWindow::new(title, ("Icons128x128_1", "ProfileAdvanced"), &[0.45, 0.55], rows);
+        self.open(login, window.wide().tabs(vec![back("help")]));
+    }
+
+    /// Asks for the next thing the command needs, or runs it.
+    fn help_do(&mut self, login: &str, line: &str) {
+        let Some((group, command, given)) = read(line) else { return self.help_home(login) };
+        if !self.allows(login, command) {
+            return self.refuse(login, NO_RIGHT);
+        }
+        let words = given.split_once(WORDS).map(|(_, words)| words.trim());
+        let given = given.split(WORDS).next().unwrap_or_default().trim();
+        let Some(param) = command.params.get(given.split_whitespace().count()) else {
+            return self.help_run(login, line);
+        };
+        let prefix = if command.right.is_some() { "admin " } else { "" };
+        let line = format!("{prefix}{} {given}", command.names[0]).trim_end().to_owned();
+
+        let choices = self.choices(login, param.from, words.unwrap_or_default());
+        let title = format!("/{line}: {}", param.title);
+        let to_group = back(&format!("help in {}", group.title));
+        if param.written && param.none.is_none() && choices.is_empty() {
+            return self.help_write(login, title, param.title, format!("help run {line}"), to_group);
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        if let Some(none) = param.none.filter(|_| words.is_none()) {
+            rows.push(vec![button(none, format!("help run {line}")), cell("")]);
+        }
+        rows.extend(
+            choices.into_iter().map(|c| vec![button(c.text, format!("help do {line} {}", c.value)), cell(c.detail)]),
+        );
+        if param.written {
+            rows.push(vec![button("Write it...", format!("help write {line}")), cell("")]);
+        }
+        if rows.is_empty() {
+            return self.refuse(login, if words.is_some() { "No tracks found!" } else { "Nothing to choose from!" });
+        }
+        let mut tabs = vec![to_group];
+        if matches!(param.from, Pick::Tracks) {
+            tabs.push(Tab { text: "Search".into(), command: format!("help search {line}"), selected: words.is_some() });
+        }
+        self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().tabs(tabs));
+    }
+
+    fn help_write(&mut self, login: &str, title: String, what: &str, prefix: String, back: Tab) {
+        let rows = vec![vec![cell(format!("Write in the chat:  {HIGHLIGHT}/ {}", what.to_lowercase()))]];
+        let question = Question { prefix, until: self.now + ANSWER_TIME };
+        self.open(login, OpenWindow::new(title, ICON, &[1.0], rows).tabs(vec![back]).question(question));
+    }
+
+    /// The command somebody finished by writing `/ ...`.
+    pub(super) fn answered(&self, login: &str, line: &str) -> Option<String> {
+        let question = self.players.get(login)?.window.as_ref()?.question.as_ref()?;
+        // Other commands still work, unless a space follows the slash.
+        let name = split(line).0.to_lowercase();
+        let command = !line.starts_with(' ')
+            && (matches!(name.as_str(), "admin" | "ad" | "close") || find(PLAYER_COMMANDS, &name).is_some());
+        (!command && !line.trim().is_empty()).then(|| format!("{} {}", question.prefix, line.trim()))
+    }
+
+    pub(super) fn end_questions(&mut self) {
+        let late = |s: &Self, l: &String| {
+            s.players[l].window.as_ref().and_then(|w| w.question.as_ref()).is_some_and(|q| q.until <= s.now)
+        };
+        for login in self.logins() {
+            if late(self, &login) {
+                self.close_window(&login);
+            }
+        }
+    }
+
+    /// Everything is known. Asks once more before what others would notice.
+    fn help_run(&mut self, login: &str, line: &str) {
+        let Some((_, command, given)) = read(line) else { return self.help_home(login) };
+        if !self.allows(login, command) {
+            return self.refuse(login, NO_RIGHT);
+        }
+        let go = format!("help go {line}");
+        let Some(sure) = command.sure else { return self.command(login, &go) };
+        let (first, rest) = split(given);
+        let first = if first.is_empty() { String::new() } else { format!(" {}$z", self.name_of(first)) };
+        // `1 day` rather than the 24 that the command takes.
+        let (value, more) = split(rest);
+        let label = match command.params.get(1).map(|p| p.from) {
+            Some(Pick::List(list)) => list.iter().find(|(_, v)| *v == value).map(|(text, _)| *text),
+            _ => None,
+        };
+        let rest = label.map_or_else(|| rest.to_owned(), |text| format!("{text} {more}").trim_end().to_owned());
+        let rest = if rest.is_empty() { String::new() } else { format!(": {}", text::plain(&rest)) };
+        self.ask(login, &format!("{sure}{first}{rest}"), "Yes", go);
+    }
+
+    fn choices(&self, login: &str, from: Pick, words: &str) -> Vec<Choice> {
+        let choice =
+            |text: String, detail: &str, value: &str| Choice { text, detail: detail.into(), value: value.into() };
+        let known = |target: &String| choice(self.name_of(target), target, target);
+        let sorted = |mut choices: Vec<Choice>| {
+            choices.sort_by(|a, b| a.value.cmp(&b.value));
+            choices
+        };
+        match from {
+            Pick::Nowhere => Vec::new(),
+            Pick::List(list) => list.iter().map(|(text, value)| choice((*text).into(), "", value)).collect(),
+            Pick::Players => self.players.keys().filter(|l| *l != login).map(known).collect(),
+            Pick::Muted => sorted(self.muted.iter().map(known).collect()),
+            Pick::Banned => self.store.bans(self.now).iter().map(|b| known(&b.login)).collect(),
+            Pick::Ranked(rank) => {
+                sorted(self.ranks.iter().filter(|(_, r)| **r == rank).map(|(l, _)| known(l)).collect())
+            }
+            Pick::Tracks => {
+                let found = self.maps.iter().filter(|m| m.matches(words));
+                found.map(|m| choice(text::colored(&m.name), &m.author, &format!("uid:{}", m.uid))).collect()
+            }
+            Pick::Jukebox => {
+                let manager = self.can(login, super::rank::Right::ManageQueue);
+                let queued = self.queue.iter().filter(|q| manager || q.login == login);
+                queued
+                    .filter_map(|q| Some((q, self.find_map(&q.uid)?)))
+                    .map(|(q, m)| choice(text::colored(&m.name), &self.name_of(&q.login), &q.uid))
+                    .collect()
+            }
+            Pick::LocalRecords => {
+                let records = self.local.all().iter().take(super::session::LOCAL_TOP).enumerate();
+                records
+                    .map(|(i, r)| {
+                        let text = format!("{}. {}", i + 1, text::colored(&r.nickname));
+                        choice(text, &text::time(r.time), &(i + 1).to_string())
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    /// A button that leads to writing: `write` for the value, `search` for words.
+    pub(super) fn help_ask(&mut self, login: &str, step: &str, line: &str) {
+        let Some((group, command, given)) = read(line) else { return self.help_home(login) };
+        if !self.allows(login, command) {
+            return self.refuse(login, NO_RIGHT);
+        }
+        let back = back(&format!("help in {}", group.title));
+        let param = command.params.get(given.split_whitespace().count());
+        let (what, prefix) = match param {
+            Some(param) if step == "write" => (param.title, format!("help run {line}")),
+            _ => ("Words", format!("help do {line} {WORDS}")),
+        };
+        self.help_write(login, format!("/{line}: {what}"), what, prefix, back);
+    }
+}
+
+fn back(command: &str) -> Tab {
+    Tab { text: "Back".into(), command: command.into(), selected: false }
+}

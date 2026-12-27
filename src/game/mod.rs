@@ -5,6 +5,7 @@ mod commands;
 mod compare;
 mod hud;
 pub mod karma;
+mod menu;
 pub mod rank;
 pub mod records;
 pub mod replays;
@@ -34,6 +35,14 @@ pub struct MapInfo {
     /// Zero for a map without laps.
     pub laps: u32,
     pub mood: String,
+}
+
+impl MapInfo {
+    /// Whether its name and author hold all these words.
+    fn matches(&self, words: &str) -> bool {
+        let haystack = format!("{} {}", text::searchable(&self.name), self.author.to_lowercase());
+        words.to_lowercase().split_whitespace().all(|w| haystack.contains(w))
+    }
 }
 
 impl MapInfo {

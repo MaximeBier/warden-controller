@@ -3,6 +3,7 @@
 use super::{
     MapInfo, Remote, ServerDetails,
     hud::Extra,
+    menu::{Param, Pick, choose, write},
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
@@ -10,14 +11,24 @@ use super::{
 };
 use crate::{store::Write, ui};
 
-struct Command {
+pub(super) struct Command {
     /// The first name is the one shown in the help.
-    names: &'static [&'static str],
-    arguments: &'static str,
-    help: &'static str,
+    pub names: &'static [&'static str],
+    pub arguments: &'static str,
+    pub help: &'static str,
     /// Right needed, if any.
-    right: Option<Right>,
+    pub right: Option<Right>,
+    /// What the menu asks for, in this order.
+    pub params: &'static [Param],
+    /// What it does, when the menu must ask before.
+    pub sure: Option<&'static str>,
     run: fn(&mut Session, &str, &str),
+}
+
+/// A sub-menu of `/help`.
+pub(super) struct Group {
+    pub title: &'static str,
+    pub commands: &'static [Command],
 }
 
 const fn player(
@@ -26,7 +37,7 @@ const fn player(
     help: &'static str,
     run: fn(&mut Session, &str, &str),
 ) -> Command {
-    Command { names, arguments, help, right: None, run }
+    Command { names, arguments, help, right: None, params: &[], sure: None, run }
 }
 
 const fn admin(
@@ -36,112 +47,250 @@ const fn admin(
     right: Right,
     run: fn(&mut Session, &str, &str),
 ) -> Command {
-    Command { names, arguments, help, right: Some(right), run }
+    Command { names, arguments, help, right: Some(right), params: &[], sure: None, run }
 }
 
-static PLAYER_COMMANDS: &[Command] = &[
-    player(&["help", "menu"], "", "Shows all available commands", |s, l, _| s.help(l)),
-    player(&["list", "maps"], "[nofin|finished] [words]", "Lists tracks currently on the server", |s, l, a| {
-        s.maps_window(l, a)
-    }),
-    player(&["juke", "jukebox"], "[number]", "Sets track to be played next", Session::juke),
-    player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map),
-    player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.skip(l)),
-    player(&["y", "yes"], "", "Votes Yes (F5)", |s, l, _| s.cast(l, true)),
-    player(&["n", "no"], "", "Votes No (F6)", |s, l, _| s.cast(l, false)),
-    player(&["recs", "records"], "", "Displays all records on current track", |s, l, _| s.records_window(l)),
-    player(&["rpgrecs"], "", "Displays all RPG records on current track", |s, l, _| s.remote_window(l, Remote::Rpg)),
-    player(&["dedirecs"], "", "Displays all Dedimania records on current track", |s, l, _| {
-        s.remote_window(l, Remote::Dedimania)
-    }),
-    player(
-        &["compare", "c", "ztrack"],
-        "[rank|rpg|dedi|local <rank>|me|next|off]",
-        "Compares your run with a record",
-        Session::compare,
-    ),
-    player(&["karma"], "[details]", "Shows karma for the current track", |s, l, a| {
-        if a.is_empty() { s.tell_karma(l) } else { s.karma_window(l) }
-    }),
-    player(&["+++"], "", "Votes fantastic", |s, l, _| s.rate(l, 3)),
-    player(&["++"], "", "Votes beautiful", |s, l, _| s.rate(l, 2)),
-    player(&["+"], "", "Votes good", |s, l, _| s.rate(l, 1)),
-    player(&["-"], "", "Votes bad", |s, l, _| s.rate(l, -1)),
-    player(&["--"], "", "Votes poor", |s, l, _| s.rate(l, -2)),
-    player(&["---"], "", "Votes waste", |s, l, _| s.rate(l, -3)),
-    player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
-    player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
-    player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
-    player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message),
-    player(
-        &["warden", "w"],
-        "[style <name>|panels [tiles|live|server]]",
-        "Changes your Warden settings",
-        Session::warden,
-    ),
+impl Command {
+    const fn asks(mut self, params: &'static [Param]) -> Self {
+        self.params = params;
+        self
+    }
+
+    const fn sure(mut self, what: &'static str) -> Self {
+        self.sure = Some(what);
+        self
+    }
+}
+
+const PLAYER: Param = choose("Player", Pick::Players);
+const REASON: Param = write("Reason").or("No reason");
+const LENGTHS: &[(&str, &str)] = &[
+    ("1 hour", "1"),
+    ("3 hours", "3"),
+    ("1 day", "24"),
+    ("1 week", "168"),
+    ("30 days", "720"),
+    ("Forever", "forever"),
+];
+const PLACES: Pick = Pick::List(&[
+    ("1", "1"),
+    ("2", "2"),
+    ("4", "4"),
+    ("8", "8"),
+    ("12", "12"),
+    ("16", "16"),
+    ("20", "20"),
+    ("30", "30"),
+    ("40", "40"),
+    ("50", "50"),
+    ("100", "100"),
+]);
+const TARGETS: Pick = Pick::List(&[
+    ("Record just ahead", "next"),
+    ("My best time", "me"),
+    ("RPG 1", "rpg 1"),
+    ("Dedi 1", "dedi 1"),
+    ("Local 1", "local 1"),
+    ("Off", "off"),
+]);
+
+pub(super) static PLAYER_COMMANDS: &[Group] = &[
+    Group {
+        title: "Records",
+        commands: &[
+            player(&["recs", "records"], "", "Displays all records on current track", |s, l, _| s.records_window(l)),
+            player(&["rpgrecs"], "", "Displays all RPG records on current track", |s, l, _| {
+                s.remote_window(l, Remote::Rpg)
+            }),
+            player(&["dedirecs"], "", "Displays all Dedimania records on current track", |s, l, _| {
+                s.remote_window(l, Remote::Dedimania)
+            }),
+            player(
+                &["compare", "c", "ztrack"],
+                "[rank|rpg|dedi|local <rank>|me|next|off]",
+                "Compares your run with a record",
+                Session::compare,
+            )
+            .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write()]),
+        ],
+    },
+    Group {
+        title: "Tracks",
+        commands: &[
+            player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
+            player(&["list", "maps"], "[nofin|finished] [words]", "Lists tracks currently on the server", |s, l, a| {
+                s.maps_window(l, a)
+            })
+            .asks(&[choose("Words", Pick::List(&[("Not finished", "nofin"), ("Finished", "finished")]))
+                .or("All tracks")
+                .or_write()]),
+            player(&["juke", "jukebox"], "[number]", "Sets track to be played next", Session::juke).asks(&[choose(
+                "Track",
+                Pick::Tracks,
+            )
+            .or("Show the jukebox")]),
+            player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)
+                .asks(&[choose("Track", Pick::Jukebox)]),
+            player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.skip(l)),
+            player(&["y", "yes"], "", "Votes Yes (F5)", |s, l, _| s.cast(l, true)),
+            player(&["n", "no"], "", "Votes No (F6)", |s, l, _| s.cast(l, false)),
+        ],
+    },
+    Group {
+        title: "Karma",
+        commands: &[
+            player(&["karma"], "[details]", "Shows karma for the current track", |s, l, a| {
+                if a.is_empty() { s.tell_karma(l) } else { s.karma_window(l) }
+            })
+            .asks(&[choose("Karma", Pick::List(&[("Who voted what", "details")])).or("Karma of this track")]),
+            player(&["+++"], "", "Votes fantastic", |s, l, _| s.rate(l, 3)),
+            player(&["++"], "", "Votes beautiful", |s, l, _| s.rate(l, 2)),
+            player(&["+"], "", "Votes good", |s, l, _| s.rate(l, 1)),
+            player(&["-"], "", "Votes bad", |s, l, _| s.rate(l, -1)),
+            player(&["--"], "", "Votes poor", |s, l, _| s.rate(l, -2)),
+            player(&["---"], "", "Votes waste", |s, l, _| s.rate(l, -3)),
+        ],
+    },
+    Group {
+        title: "Players",
+        commands: &[
+            player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
+            player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message)
+                .asks(&[PLAYER, write("Message")]),
+            player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
+        ],
+    },
+    Group {
+        title: "Settings",
+        commands: &[
+            player(
+                &["warden", "w"],
+                "[style <name>|panels [tiles|live|server]]",
+                "Changes your Warden settings",
+                Session::warden,
+            ),
+            player(&["help", "menu"], "", "Shows all available commands", Session::help),
+        ],
+    },
 ];
 
-static ADMIN_COMMANDS: &[Command] = &[
-    admin(&["next", "skip"], "", "Skips the current track", Right::SkipMap, |s, l, _| s.force_skip(l)),
-    admin(&["previous", "prev"], "", "Loads the previous track", Right::ReplayMap, |s, l, _| s.force_previous(l)),
-    admin(&["replay", "restart", "res"], "", "Restarts the current track", Right::ReplayMap, |s, l, _| {
-        s.force_replay(l)
-    }),
-    admin(&["pass"], "", "Passes the current vote", Right::DecideVote, |s, l, _| s.decide(l, true)),
-    admin(&["cancel", "can"], "", "Cancels the current vote", Right::DecideVote, |s, l, _| s.decide(l, false)),
-    admin(&["clearqueue", "cjb"], "", "Clears the entire jukebox", Right::ManageQueue, |s, l, _| s.clear_queue(l)),
-    admin(&["add"], "<TMX id>", "Adds a track from TMX", Right::ManageMaps, Session::add_map),
-    admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map),
-    admin(&["warn"], "<login>", "Sends a kick/ban warning to a player", Right::Moderate, Session::warn),
-    admin(&["kick"], "<login> [reason]", "Kicks a player from server", Right::Moderate, Session::kick),
-    admin(&["mute"], "<login>", "Mutes a player", Right::Moderate, Session::mute),
-    admin(&["unmute"], "<login>", "UnMutes a player", Right::Moderate, Session::unmute),
-    admin(&["ban"], "<login> [hours|forever] [reason]", "Bans a player from server", Right::Moderate, Session::ban),
-    admin(&["unban"], "<login>", "UnBans a player from server", Right::Moderate, Session::unban),
-    admin(&["bans"], "", "Displays current ban list", Right::Moderate, |s, l, _| s.bans_window(l)),
-    admin(&["friend"], "<login>", "Adds a new friend", Right::ManageFriends, |s, l, a| s.give_rank(l, a, Rank::Friend)),
-    admin(&["unfriend"], "<login>", "Removes a friend", Right::ManageFriends, |s, l, a| {
-        s.take_rank(l, a, Rank::Friend)
-    }),
-    admin(&["ranks", "friends"], "", "Displays friends and moderators", Right::ManageFriends, |s, l, _| {
-        s.ranks_window(l)
-    }),
-    admin(&["mod"], "<login>", "Adds a new moderator", Right::ManageModerators, |s, l, a| {
-        s.give_rank(l, a, Rank::Moderator)
-    }),
-    admin(&["unmod"], "<login>", "Removes a moderator", Right::ManageModerators, |s, l, a| {
-        s.take_rank(l, a, Rank::Moderator)
-    }),
-    admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record),
-    admin(&["name"], "<text>", "Changes the name of the server", Right::ServerSettings, |s, l, a| {
-        s.set_text(l, "SetServerName", a, false)
-    }),
-    admin(&["comment"], "[text]", "Changes the server comment", Right::ServerSettings, |s, l, a| {
-        s.set_text(l, "SetServerComment", a, true)
-    }),
-    admin(&["password"], "[text]", "Changes the player password", Right::ServerSettings, |s, l, a| {
-        s.set_text(l, "SetServerPassword", a, true)
-    }),
-    admin(&["specpassword"], "[text]", "Changes the spectator password", Right::ServerSettings, |s, l, a| {
-        s.set_text(l, "SetServerPasswordForSpectator", a, true)
-    }),
-    admin(&["maxplayers"], "<number>", "Sets a new maximum of players", Right::ServerSettings, |s, l, a| {
-        s.set_number(l, "SetMaxPlayers", a)
-    }),
-    admin(&["maxspecs"], "<number>", "Sets a new maximum of spectators", Right::ServerSettings, |s, l, a| {
-        s.set_number(l, "SetMaxSpectators", a)
-    }),
-    admin(&["relaunch"], "", "Restarts Warden", Right::Restart, |s, l, _| s.restart(l)),
+pub(super) static ADMIN_COMMANDS: &[Group] = &[
+    Group {
+        title: "Admin: tracks",
+        commands: &[
+            admin(&["next", "skip"], "", "Skips the current track", Right::SkipMap, |s, l, _| s.force_skip(l))
+                .sure("Skip this track"),
+            admin(&["previous", "prev"], "", "Loads the previous track", Right::ReplayMap, |s, l, _| {
+                s.force_previous(l)
+            })
+            .sure("Go back to the previous track"),
+            admin(&["replay", "restart", "res"], "", "Restarts the current track", Right::ReplayMap, |s, l, _| {
+                s.force_replay(l)
+            })
+            .sure("Restart this track"),
+            admin(&["pass"], "", "Passes the current vote", Right::DecideVote, |s, l, _| s.decide(l, true)),
+            admin(&["cancel", "can"], "", "Cancels the current vote", Right::DecideVote, |s, l, _| s.decide(l, false)),
+            admin(&["clearqueue", "cjb"], "", "Clears the entire jukebox", Right::ManageQueue, |s, l, _| {
+                s.clear_queue(l)
+            })
+            .sure("Clear the jukebox"),
+            admin(&["add"], "<TMX id>", "Adds a track from TMX", Right::ManageMaps, Session::add_map)
+                .asks(&[write("TMX id")]),
+            // This one and the deletion of a record ask by themselves.
+            admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map)
+                .asks(&[choose("Track", Pick::Tracks).or("This track")]),
+            admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record)
+                .asks(&[choose("Record", Pick::LocalRecords)]),
+        ],
+    },
+    Group {
+        title: "Admin: players",
+        commands: &[
+            admin(&["warn"], "<login>", "Sends a kick/ban warning to a player", Right::Moderate, Session::warn)
+                .asks(&[PLAYER])
+                .sure("Warn"),
+            admin(&["kick"], "<login> [reason]", "Kicks a player from server", Right::Moderate, Session::kick)
+                .asks(&[PLAYER, REASON])
+                .sure("Kick"),
+            admin(&["mute"], "<login>", "Mutes a player", Right::Moderate, Session::mute).asks(&[PLAYER]).sure("Mute"),
+            admin(&["unmute"], "<login>", "UnMutes a player", Right::Moderate, Session::unmute)
+                .asks(&[choose("Player", Pick::Muted)]),
+            admin(
+                &["ban"],
+                "<login> [hours|forever] [reason]",
+                "Bans a player from server",
+                Right::Moderate,
+                Session::ban,
+            )
+            .asks(&[PLAYER, choose("Hours", Pick::List(LENGTHS)), REASON])
+            .sure("Ban"),
+            admin(&["unban"], "<login>", "UnBans a player from server", Right::Moderate, Session::unban)
+                .asks(&[choose("Player", Pick::Banned)]),
+            admin(&["bans"], "", "Displays current ban list", Right::Moderate, |s, l, _| s.bans_window(l)),
+            admin(&["friend"], "<login>", "Adds a new friend", Right::ManageFriends, |s, l, a| {
+                s.give_rank(l, a, Rank::Friend)
+            })
+            .asks(&[PLAYER]),
+            admin(&["unfriend"], "<login>", "Removes a friend", Right::ManageFriends, |s, l, a| {
+                s.take_rank(l, a, Rank::Friend)
+            })
+            .asks(&[choose("Player", Pick::Ranked(Rank::Friend))])
+            .sure("Remove friend"),
+            admin(&["ranks", "friends"], "", "Displays friends and moderators", Right::ManageFriends, |s, l, _| {
+                s.ranks_window(l)
+            }),
+            admin(&["mod"], "<login>", "Adds a new moderator", Right::ManageModerators, |s, l, a| {
+                s.give_rank(l, a, Rank::Moderator)
+            })
+            .asks(&[PLAYER])
+            .sure("Add moderator"),
+            admin(&["unmod"], "<login>", "Removes a moderator", Right::ManageModerators, |s, l, a| {
+                s.take_rank(l, a, Rank::Moderator)
+            })
+            .asks(&[choose("Player", Pick::Ranked(Rank::Moderator))])
+            .sure("Remove moderator"),
+        ],
+    },
+    Group {
+        title: "Admin: server",
+        commands: &[
+            admin(&["name"], "<text>", "Changes the name of the server", Right::ServerSettings, |s, l, a| {
+                s.set_text(l, "SetServerName", a, false)
+            })
+            .asks(&[write("Name")]),
+            admin(&["comment"], "[text]", "Changes the server comment", Right::ServerSettings, |s, l, a| {
+                s.set_text(l, "SetServerComment", a, true)
+            })
+            .asks(&[write("Comment").or("No comment")]),
+            admin(&["password"], "[text]", "Changes the player password", Right::ServerSettings, |s, l, a| {
+                s.set_text(l, "SetServerPassword", a, true)
+            })
+            .asks(&[write("Password").or("No password")]),
+            admin(&["specpassword"], "[text]", "Changes the spectator password", Right::ServerSettings, |s, l, a| {
+                s.set_text(l, "SetServerPasswordForSpectator", a, true)
+            })
+            .asks(&[write("Password").or("No password")]),
+            admin(&["maxplayers"], "<number>", "Sets a new maximum of players", Right::ServerSettings, |s, l, a| {
+                s.set_number(l, "SetMaxPlayers", a)
+            })
+            .asks(&[choose("Number", PLACES).or_write()]),
+            admin(&["maxspecs"], "<number>", "Sets a new maximum of spectators", Right::ServerSettings, |s, l, a| {
+                s.set_number(l, "SetMaxSpectators", a)
+            })
+            .asks(&[choose("Number", PLACES).or_write()]),
+            admin(&["relaunch"], "", "Restarts Warden", Right::Restart, |s, l, _| s.restart(l)).sure("Restart Warden"),
+        ],
+    },
 ];
 
-const NO_RIGHT: &str = "You don't have the required admin rights to do that!";
+pub(super) const NO_RIGHT: &str = "You don't have the required admin rights to do that!";
 
-fn find(table: &'static [Command], name: &str) -> Option<&'static Command> {
-    table.iter().find(|c| c.names.contains(&name))
+pub(super) fn find(table: &'static [Group], name: &str) -> Option<(&'static Group, &'static Command)> {
+    table.iter().find_map(|g| g.commands.iter().find(|c| c.names.contains(&name)).map(|c| (g, c)))
 }
 
 /// First word and the rest.
-fn split(line: &str) -> (&str, &str) {
+pub(super) fn split(line: &str) -> (&str, &str) {
     let line = line.trim();
     line.split_once(char::is_whitespace).map_or((line, ""), |(a, b)| (a, b.trim()))
 }
@@ -158,7 +307,7 @@ impl Session {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),
             _ => match find(PLAYER_COMMANDS, &name) {
-                Some(command) => (command.run)(self, login, arguments),
+                Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare")),
                 None => self.refuse(login, "Unknown command!"),
             },
@@ -170,7 +319,8 @@ impl Session {
         match name {
             // Written once it is allowed.
             "admin" | "ad" => {}
-            _ if name != "pm" && find(PLAYER_COMMANDS, name).is_some() => {
+            // The menu may hold one too, and what it runs is logged as well.
+            _ if !matches!(name, "pm" | "help" | "menu") && find(PLAYER_COMMANDS, name).is_some() => {
                 tracing::debug!("{login}: /{name} {arguments}");
             }
             _ => tracing::debug!("{login}: /{name} ({} characters)", arguments.chars().count()),
@@ -183,7 +333,7 @@ impl Session {
         if name.is_empty() || name == "help" {
             return self.admin_help(login);
         }
-        let Some(command) = find(ADMIN_COMMANDS, &name) else {
+        let Some((_, command)) = find(ADMIN_COMMANDS, &name) else {
             return self.refuse(login, "Unknown admin command!");
         };
         if command.right.is_some_and(|r| !self.can(login, r)) {
@@ -191,25 +341,6 @@ impl Session {
         }
         tracing::info!(by = login, "/admin {name} {}", if name.contains("password") { "***" } else { arguments });
         (command.run)(self, login, arguments);
-    }
-
-    fn help(&mut self, login: &str) {
-        let mut rows: Vec<Row> = Vec::new();
-        if ADMIN_COMMANDS.iter().any(|c| c.right.is_some_and(|r| self.can(login, r))) {
-            rows.push(vec![button("Admin commands", "admin help"), cell("")]);
-        }
-        rows.extend(PLAYER_COMMANDS.iter().map(|c| help_row("/", c)));
-        self.open(login, OpenWindow::new("Commands", ("BgRaceScore2", "Warmup"), &[0.5, 0.5], rows).wide());
-    }
-
-    fn admin_help(&mut self, login: &str) {
-        let allowed = |c: &&Command| c.right.is_some_and(|r| self.can(login, r));
-        let rows: Vec<Row> = ADMIN_COMMANDS.iter().filter(allowed).map(|c| help_row("/admin ", c)).collect();
-        if rows.is_empty() {
-            return self.refuse(login, NO_RIGHT);
-        }
-        let title = format!("{} commands", self.rank_of(login).title());
-        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "ProfileAdvanced"), &[0.5, 0.5], rows).wide());
     }
 
     // ---- maps -------------------------------------------------------------
@@ -713,10 +844,6 @@ pub(super) fn ban_text(length: &str, reason: &str) -> String {
     format!("You are banned {length}{reason}")
 }
 
-fn help_row(prefix: &str, command: &Command) -> Row {
-    vec![cell(format!("{HIGHLIGHT}{prefix}{} {}", command.names[0], command.arguments)), cell(command.help)]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,12 +851,25 @@ mod tests {
     #[test]
     fn names_are_unique() {
         for table in [PLAYER_COMMANDS, ADMIN_COMMANDS] {
-            let mut names: Vec<_> = table.iter().flat_map(|c| c.names).collect();
+            let mut names: Vec<_> = table.iter().flat_map(|g| g.commands).flat_map(|c| c.names).collect();
             let count = names.len();
             names.sort();
             names.dedup();
             assert_eq!(names.len(), count);
         }
-        assert!(ADMIN_COMMANDS.iter().all(|c| c.right.is_some()), "every admin command needs a right");
+        assert!(
+            ADMIN_COMMANDS.iter().flat_map(|g| g.commands).all(|c| c.right.is_some()),
+            "every admin command needs a right"
+        );
+    }
+
+    #[test]
+    fn the_menu_asks_for_what_each_command_needs() {
+        for command in PLAYER_COMMANDS.iter().chain(ADMIN_COMMANDS).flat_map(|g| g.commands) {
+            let (name, params) = (command.names[0], command.params);
+            assert!(!params.is_empty() || !command.arguments.starts_with('<'), "{name}");
+            let written = params.iter().position(|p| p.written);
+            assert!(written.is_none_or(|i| i == params.len() - 1), "{name}: a text comes last");
+        }
     }
 }

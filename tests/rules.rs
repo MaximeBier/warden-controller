@@ -160,11 +160,10 @@ fn window(actions: &[Action]) -> &warden::ui::Window {
 }
 
 fn button(actions: &[Action], label: &str) -> i64 {
-    let cells = window(actions).rows.iter().flatten();
+    let shown = window(actions);
+    let cells = shown.rows.iter().flatten().filter(|c| c.text.contains(label)).find_map(|c| c.action);
     cells
-        .clone()
-        .filter(|c| c.text.contains(label))
-        .find_map(|c| c.action)
+        .or_else(|| shown.tabs.iter().find(|t| t.text == label).map(|t| t.action))
         .unwrap_or_else(|| panic!("no button {label}"))
 }
 
@@ -418,6 +417,68 @@ fn rights_follow_ranks() {
     let help = g.chat("ann", "/admin help");
     let shown = |w: &str| window(&help).rows.iter().any(|r| r[0].text.contains(w));
     assert!(shown("/admin ban") && !shown("/admin delrec"));
+}
+
+/// Clicks through windows, from the one these actions show.
+fn clicks(g: &mut Game, login: &str, mut out: Vec<Action>, labels: &[&str]) -> Vec<Action> {
+    for label in labels {
+        out = g.input(Input::Answer { login: login.into(), answer: button(&out, label) });
+    }
+    out
+}
+
+#[test]
+fn commands_run_from_the_menu() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    let home = g.chat("ann", "/help");
+    assert!(!window(&home).rows.iter().any(|r| r[0].text.starts_with("Admin")), "only what this rank may do");
+    let out = clicks(&mut g, "ann", home, &["Tracks", "/juke", "Map 2"]);
+    assert!(said(&out, "Map 2 was added to the jukebox"));
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Window }));
+    // The window of the menu leads back.
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::MENU });
+    let out = clicks(&mut g, "ann", out, &["Records", "Back"]);
+    assert_eq!(window(&out).title, "Commands");
+
+    let out = g.chat("boss", "/help");
+    let sure = clicks(&mut g, "boss", out, &["Admin: players", "/admin ban", "bob", "1 day", "No reason"]);
+    assert!(calls(&sure).is_empty(), "asks before");
+    assert!(window(&sure).rows[0][0].text.contains("bob$z: 1 day"));
+    assert_eq!(calls(&clicks(&mut g, "boss", sure, &["Yes"])), ["Kick bob"]);
+    assert!(said(&g.chat("ann", "/help do admin kick bob"), "required admin rights"));
+    assert!(said(&g.chat("ann", "/help run admin kick bob"), "required admin rights"));
+    assert!(said(&g.chat("ann", "/help go admin kick bob"), "required admin rights"));
+}
+
+#[test]
+fn the_menu_takes_a_text_from_the_chat() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    let ask = |g: &mut Game| {
+        let out = g.chat("ann", "/help pm");
+        clicks(g, "ann", out, &["bob"])
+    };
+    ask(&mut g);
+    // Words without a slash are for everybody, as ever.
+    assert!(!said(&g.chat("ann", "hello all"), "hello all"));
+    assert!(said(&g.chat("ann", "/ map is hard"), "map is hard"));
+    assert!(said(&g.chat("ann", "/ too late"), "Unknown command"), "once only");
+    // Another command replaces the question, and time ends it.
+    ask(&mut g);
+    g.chat("ann", "/map");
+    assert!(said(&g.chat("ann", "/ hello"), "Unknown command"));
+    ask(&mut g);
+    assert!(g.wait(61).contains(&Action::Hide { to: "ann".into(), slot: Slot::Window }));
+    assert!(said(&g.chat("ann", "/ hello"), "Unknown command"));
+
+    let out = g.chat("boss", "/help do admin password");
+    clicks(&mut g, "boss", out, &["Write it"]);
+    assert_eq!(calls(&g.chat("boss", "/ secret")), ["SetServerPassword secret"]);
+    // Words to look for in a long list of tracks.
+    let out = g.chat("ann", "/help juke");
+    clicks(&mut g, "ann", out, &["Search"]);
+    let found = g.chat("ann", "/ map 3");
+    assert_eq!(window(&found).rows.len(), 1);
+    assert!(said(&clicks(&mut g, "ann", found, &["Map 3"]), "Map 3 was added to the jukebox"));
 }
 
 #[test]

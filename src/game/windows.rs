@@ -44,6 +44,12 @@ pub(super) struct Tab {
     pub selected: bool,
 }
 
+/// The next words of this player after `/` finish this command.
+pub(super) struct Question {
+    pub prefix: String,
+    pub until: i64,
+}
+
 pub(super) struct OpenWindow {
     pub title: String,
     icon: (&'static str, &'static str),
@@ -56,6 +62,7 @@ pub(super) struct OpenWindow {
     page: usize,
     block: i64,
     commands: Vec<String>,
+    pub question: Option<Question>,
 }
 
 impl OpenWindow {
@@ -72,6 +79,7 @@ impl OpenWindow {
             page: 0,
             block: 0,
             commands: Vec::new(),
+            question: None,
         }
     }
 
@@ -87,6 +95,11 @@ impl OpenWindow {
 
     pub fn tabs(mut self, tabs: Vec<Tab>) -> Self {
         self.tabs = tabs;
+        self
+    }
+
+    pub fn question(mut self, question: Question) -> Self {
+        self.question = Some(question);
         self
     }
 
@@ -281,12 +294,12 @@ impl Session {
     pub(super) fn maps_window(&mut self, login: &str, query: &str) {
         let own = self.store.player_records(login);
         let mut unfinished = None;
-        let mut words = Vec::new();
+        let mut words = String::new();
         for word in query.split_whitespace() {
             match word.to_lowercase().as_str() {
                 "nofin" => unfinished = Some(true),
                 "finished" => unfinished = Some(false),
-                other => words.push(other.to_owned()),
+                other => words += &format!("{other} "),
             }
         }
         let found: Vec<_> = self
@@ -294,10 +307,7 @@ impl Session {
             .iter()
             .enumerate()
             .filter(|(_, m)| unfinished.is_none_or(|u| own.contains_key(&m.uid) != u))
-            .filter(|(_, m)| {
-                let haystack = format!("{} {}", text::searchable(&m.name), m.author.to_lowercase());
-                words.iter().all(|w| haystack.contains(w.as_str()))
-            })
+            .filter(|(_, m)| m.matches(&words))
             .map(|(i, m)| {
                 let best = own.get(&m.uid);
                 let row = vec![

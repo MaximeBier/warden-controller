@@ -222,8 +222,7 @@ fn karma(panel: KarmaPanel) -> String {
     // The game draws the previous and best times here, from 48.9 39.1 to 64 32.8,
     // and cannot be told not to. Two solid quads leave the round corners free.
     for (x, y) in [(0.0, 0.5), (0.4, 0.1)] {
-        let (position, size) =
-            (format!("{x} -{y} 0"), format!("{:.1} {:.1}", PANEL_WIDTH - x, KARMA_HEIGHT - 2.0 * y));
+        let (position, size) = (format!("{x} -{y} 0"), format!("{:.1} {:.1}", PANEL_WIDTH - x, KARMA_HEIGHT - 2.0 * y));
         page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &"555f")]);
     }
     // The bar follows all servers together, when this one shares its ratings.
@@ -573,7 +572,7 @@ fn window(w: &Window) -> String {
     );
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
-    let tab = width / w.tabs.len().max(1) as f32;
+    let tab = (width / w.tabs.len().max(1) as f32).min(0.4);
     for (i, choice) in w.tabs.iter().enumerate() {
         let (x, y) = (i as f32 * tab, HEADER + LINE);
         page.add(

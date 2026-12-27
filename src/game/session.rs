@@ -444,7 +444,8 @@ impl Session {
             Input::Chat { login, text } => {
                 self.active(&login);
                 if let Some(line) = text.trim().strip_prefix('/') {
-                    self.command(&login, line);
+                    let answered = self.answered(&login, line);
+                    self.command(&login, answered.as_deref().unwrap_or(line));
                 } else if let Some(value) = karma::step(text.trim()) {
                     self.rate(&login, value);
                 } else {
@@ -1344,6 +1345,7 @@ impl Session {
             self.call("ForceSpectator", vec![login.into(), 0.into()]);
         }
         self.refresh_vote();
+        self.end_questions();
         self.search_replays();
         self.load_karma();
         for login in self.logins() {
