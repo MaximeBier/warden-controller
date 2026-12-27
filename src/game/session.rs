@@ -902,7 +902,7 @@ impl Session {
         let filled = |remote| self.board(remote).filter(|b| !b.all().is_empty());
         if let Some(board) = filled(Remote::Rpg) {
             let stars = match self.remote.get(&Remote::Rpg) {
-                Some(RemoteState::Ready { stars: Some(stars @ 1..), .. }) => format!(" ({})", text::stars(stars)),
+                Some(RemoteState::Ready { stars: Some(stars @ 1..), .. }) => format!(" ({stars})"),
                 _ => String::new(),
             };
             let title = format!("RPG Records{stars}");

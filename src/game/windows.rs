@@ -426,7 +426,7 @@ impl Session {
             Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
         };
         let rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
-        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({})", text::stars(s)));
+        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({})", s));
         self.show_records(login, name, &stars.unwrap_or_default(), rows, &board);
     }
 

@@ -125,11 +125,6 @@ pub fn sentence(s: &str) -> String {
     format!("{s}{}", if ends_with_a_word { "." } else { "" })
 }
 
-/// `3★`, how difficult tmrpg.com finds a map.
-pub fn stars(count: impl std::fmt::Display) -> String {
-    format!("{count}$ff0★$z")
-}
-
 /// Text for a case-insensitive search.
 /// Accents and look-alikes become simple letters: names are full of them.
 pub fn searchable(s: &str) -> String {

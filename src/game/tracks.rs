@@ -11,12 +11,14 @@ use super::{
     text,
     windows::{OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::MapFacts;
+use crate::store::{MapFacts, Write};
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
 };
 
+/// The numbers of the maps in `/list`: their UIDs, one per line.
+const MAP_ORDER: &str = "map order";
 const ICON: (&str, &str) = ("Icons128x128_1", "Browse");
 /// What is chosen now.
 const CHOSEN: &str = "$ff0";
@@ -147,7 +149,7 @@ impl Query {
             choices.push((text, Self { length: String::new(), ..self.clone() }));
         }
         if !self.stars.is_empty() {
-            choices.push((text::stars(&self.stars), Self { stars: String::new(), ..self.clone() }));
+            choices.push((format!("Stars: {}", self.stars), Self { stars: String::new(), ..self.clone() }));
         }
         if !self.karma.is_empty() {
             choices.push((format!("Karma {}+", self.karma), Self { karma: String::new(), ..self.clone() }));
@@ -219,19 +221,33 @@ impl Order {
 impl Session {
     /// Saves the maps of the server that are new, and asks for the lengths the
     /// list of the game server leaves out.
+    /// The game server moves a map in its list each time one is chosen. The numbers
+    /// of `/list` only change when a map comes or goes.
+    fn in_order(&mut self, mut maps: Vec<MapInfo>) -> Vec<MapInfo> {
+        let before = self.store.setting(&self.settings.key, MAP_ORDER).unwrap_or_default();
+        let places: HashMap<&str, usize> = before.lines().zip(0..).collect();
+        // New ones come last, as the game server gives them.
+        maps.sort_by_key(|m| places.get(m.uid.as_str()).copied().unwrap_or(usize::MAX));
+        let order = maps.iter().map(|m| m.uid.as_str()).collect::<Vec<_>>().join("\n");
+        if order != before && !maps.is_empty() {
+            self.save(Write::Setting { server: self.settings.key.clone(), name: MAP_ORDER.into(), value: order });
+        }
+        maps
+    }
+
     pub(super) fn maps_listed(&mut self, maps: Vec<MapInfo>) {
         let known = self.store.map_facts();
         let mut files = Vec::new();
         for map in &maps {
             let facts = known.get(&map.uid);
             if facts.is_none() {
-                self.save(crate::store::Write::Map(map.clone()));
+                self.save(Write::Map(map.clone()));
             }
             if map.author_time.or(facts.and_then(|f| f.author_time)).is_none() {
                 files.push(map.file.clone());
             }
         }
-        self.maps = maps;
+        self.maps = self.in_order(maps);
         if !files.is_empty() {
             self.act(super::session::Action::ReadMaps { files });
         }
@@ -305,7 +321,7 @@ impl Session {
                 } else {
                     cell(&*m.author)
                 },
-                cell(facts.stars.map_or_else(|| "--".to_owned(), text::stars)),
+                cell(facts.stars.map_or_else(|| "--".to_owned(), |n| n.to_string())),
                 cell(ranks.get(&m.uid).map_or_else(|| "--".to_owned(), usize::to_string)),
             ];
             if remover {
@@ -386,7 +402,7 @@ impl Session {
         columns[1].extend(LENGTHS.map(|(text, v)| choice(text, query.length == v, length(v))));
         columns[2].extend(known_stars.iter().map(|n| {
             let v = n.to_string();
-            choice(&text::stars(&v), query.stars == v, star(&v))
+            choice(&v, query.stars == v, star(&v))
         }));
         columns[3].extend(KARMAS.map(|v| choice(&format!("{v} or more"), query.karma == v, karma(v))));
         columns[4].extend(authors.iter().map(|(name, count)| {

@@ -1534,7 +1534,7 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
     let taken = window(&out).chosen[0].action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
-    assert_eq!(texts(&out), ["1|$f00Map 1|author|4$ff0★$z|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
+    assert_eq!(texts(&out), ["1|$f00Map 1|author|4|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
     // The author of a map gives all the others.
     let out = clicks(&mut g, "ann", out, &["Eve"]);
     assert_eq!(names(&out), ["$f00Map 2"]);
@@ -2049,11 +2049,11 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     let rpg = RemoteRecords { records: vec![remote_record("hugo", 28_000, &[])], stars: Some(1) };
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(Some(rpg)) });
     let out = g.chat("ann", "/rpgrecs");
-    assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1$ff0★$z)");
+    assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1)");
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(1, 29_000)])) });
     let page = "http://tmrpg.com/maps?map=5";
     let out = g.chat("ann", "/rpgrecs");
-    assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1$ff0★$z)"));
+    assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1)"));
     let out = g.chat("ann", "/tmxrecs");
     assert_eq!(window(&out).title, "TMX Records on $l[http://tmnf.exchange/trackshow/5][Rpg] a]b $$5$l");
     g.drive("ann", &[9_000, 19_000, 30_000]);
@@ -2204,4 +2204,21 @@ fn a_replay_of_somebody_else_is_not_read_twice() {
         }
     }
     assert_eq!(read, [("jer".to_owned(), vec![7, 8]), ("nil".to_owned(), vec![7])]);
+}
+
+#[test]
+fn the_numbers_of_the_maps_stay() {
+    let mut g = Game::with(&["ann"]);
+    let numbers = |g: &mut Game| texts(&g.chat("ann", "/list")).iter().map(|r| r[..11].to_owned()).collect::<Vec<_>>();
+    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 2", "3|$f00Map 3"]);
+    // Choosing map 3 moves it in the list of the game server.
+    g.input(Input::MapList(vec![map(1), map(3), map(2)]));
+    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 2", "3|$f00Map 3"]);
+    g.input(Input::MapList(vec![map(4), map(3), map(1)]));
+    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 3", "3|$f00Map 4"]);
+    // After a relaunch too.
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    let players = vec![person("ann")];
+    g.input(Input::Started { map: map(1), maps: vec![map(3), map(4), map(1)], players, ranking: vec![] });
+    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 3", "3|$f00Map 4"]);
 }
