@@ -117,18 +117,20 @@ fn records(panel: &RecordsPanel) -> String {
 
 /// The dark background of XAseco, for the panels as well as the bars on them.
 const PANEL: (&str, &str) = ("BgsPlayerCard", "BgCardSystem");
-/// From top to bottom: map, previous and best time drawn by the game, ratings and records.
+/// From top to bottom, with the same space between them: map, ratings and records.
 const MAP_Y: f32 = 48.0;
-const KARMA_Y: f32 = 32.86;
-const LOCALS_Y: f32 = 22.1;
-const MAIN_Y: f32 = 0.7;
+const KARMA_Y: f32 = 39.3;
+const LOCALS_Y: f32 = 28.3;
+const MAIN_Y: f32 = 6.9;
+const KARMA_HEIGHT: f32 = 10.6;
 const LIST_HEIGHT: f32 = 21.0;
-const PANEL_WIDTH: f32 = 15.5;
+const PANEL_X: f32 = 48.7;
+const PANEL_WIDTH: f32 = 16.0;
 
 /// A panel on the right side of the screen, with its title bar.
 fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &str, action: i64) {
-    page.open("frame", &[("posn", &format!("49.2 {y} 0"))]);
-    quad(page, (0.0, 0.0, 0.0), (PANEL_WIDTH, height), PANEL, None);
+    page.open("frame", &[("posn", &format!("{PANEL_X} {y} 0"))]);
+    quad(page, (0.0, 0.0, 0.01), (PANEL_WIDTH, height), PANEL, None);
     quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.8, 2.0), PANEL, Some(action));
     quad(page, (0.7, -0.2, 0.2), (1.9, 2.3), icon, None);
     label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
@@ -178,7 +180,7 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
 
 fn current_map(map: &MapPanel) -> String {
     let mut page = Page::new(Slot::Map);
-    side_panel(&mut page, MAP_Y, 8.6, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
+    side_panel(&mut page, MAP_Y, 8.3, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
     label(&mut page, (1.0, -3.55, 0.2), 13.6, &map.name, Label::default());
     label(&mut page, (1.0, -5.3, 0.2), 13.6, &format!("by {}", map.author), Label { scale: 0.9, ..Label::default() });
     if let Some(time) = map.author_time {
@@ -216,7 +218,14 @@ const CUP_OFFSETS: [f32; 10] = [0.8, 0.85, 0.85, 0.875, 0.9, 0.925, 0.95, 0.975,
 /// The widget of ManiaKarma: ten cups, the karma and six buttons.
 fn karma(panel: KarmaPanel) -> String {
     let mut page = Page::new(Slot::Karma);
-    side_panel(&mut page, KARMA_Y, 10.7, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    side_panel(&mut page, KARMA_Y, KARMA_HEIGHT, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    // The game draws the previous and best times here, from 48.9 39.1 to 64 32.8,
+    // and cannot be told not to. Two solid quads leave the round corners free.
+    for (x, y) in [(0.0, 0.5), (0.4, 0.1)] {
+        let (position, size) =
+            (format!("{x} -{y} 0"), format!("{:.1} {:.1}", PANEL_WIDTH - x, KARMA_HEIGHT - 2.0 * y));
+        page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &"555f")]);
+    }
     // The bar follows all servers together, when this one shares its ratings.
     let global = match panel.global {
         Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),
