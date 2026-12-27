@@ -271,6 +271,74 @@ async fn dedimania_gets_the_times_once_the_map_is_over() {
     warden.stop().await;
 }
 
+/// Name and game mode of each call to Dedimania that has one, by request.
+fn modes(requests: &support::Requests) -> Vec<Vec<(String, i64)>> {
+    use std::io::Read;
+    use warden::rpc::xml;
+    let read = |body: &[u8]| {
+        let mut text = Vec::new();
+        flate2::read::GzDecoder::new(body).read_to_end(&mut text).unwrap();
+        let Ok(xml::Message::Call(call)) = xml::decode(&text) else { panic!("not a call") };
+        let mode = |c: &warden::rpc::Value| {
+            let name = c.get("methodName").str().to_owned();
+            let place = match name.as_str() {
+                "dedimania.CurrentChallenge" | "dedimania.ChallengeRaceTimes" => 5,
+                "dedimania.UpdateServerPlayers" => 1,
+                _ => return None,
+            };
+            Some((name, c.get("params").at(place).int()))
+        };
+        call.params[0].items().iter().filter_map(mode).collect()
+    };
+    let requests = requests.lock().unwrap();
+    requests.iter().filter(|(r, _)| r == "POST /Dedimania").map(|(_, body)| read(body)).collect()
+}
+
+#[tokio::test]
+async fn rounds_is_only_announced_to_read_and_never_for_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "POST /Dedimania" => {
+            use warden::rpc::{Value, xml};
+            let one = |v: Value| Value::Array(vec![v]);
+            let checks = Value::Array([9_000, 19_000, 28_000].map(Value::Int).into());
+            let record =
+                support::members(vec![("Login", "zed".into()), ("Best", Value::Int(28_000)), ("Checks", checks)]);
+            let map = support::members(vec![("Records", Value::Array(vec![record]))]);
+            let answers = vec![one(true.into()), one(map.clone()), one(map), one(true.into())];
+            (200, xml::encode_response(&Value::Array(answers)).into_bytes())
+        }
+        "GET /api/pyxaseco/maps/uid1/records" => {
+            (200, br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"yan","best_score":29000}]}"#.to_vec())
+        }
+        _ => (404, vec![]),
+    })
+    .await;
+    let account = format!(
+        "[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n"
+    );
+    let warden = Running::start(&config(dir.path(), &site, &[&game], &account), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    until("both modes read", || modes(&requests).len() == 2).await;
+    for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &[10_000, 20_000, 30_000]);
+    game.expect("ChatSendServerMessage", "1. Local").await;
+    game.chat("ann", "/skip");
+    let is_time = |calls: &Vec<(String, i64)>| calls[0].0 == "dedimania.ChallengeRaceTimes";
+    until("times sent", || modes(&requests).iter().any(is_time)).await;
+    warden.stop().await;
+
+    let all = modes(&requests);
+    let current = |mode| ("dedimania.CurrentChallenge".to_owned(), mode);
+    assert_eq!(all[1], [current(0), current(1)], "Time Attack again in the same request");
+    assert!(all.iter().all(|calls| calls.last().unwrap().1 == 1), "never left in Rounds");
+    assert!(all.iter().filter(|c| is_time(c)).all(|c| *c == [("dedimania.ChallengeRaceTimes".to_owned(), 1)]));
+}
+
 #[tokio::test]
 async fn a_wrong_password_is_not_fatal() {
     let dir = tempfile::tempdir().unwrap();

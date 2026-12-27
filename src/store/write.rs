@@ -30,6 +30,7 @@ pub enum Write {
     Setting { server: String, name: String, value: String },
     Preference { login: String, name: String, value: String },
     ReplayTimes { uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
+    RoundsRead { uid: String, at: i64 },
     Tmx { uid: String, track: Option<TmxTrack>, replays: Vec<TmxReplay>, at: i64 },
     Rating { uid: String, login: String, value: i64 },
     Deliver { server: String, service: String, subject: String, payload: String, at: i64 },
@@ -171,6 +172,9 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 "INSERT OR REPLACE INTO replay_times VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![map_id(db, uid)?, login, time, pack(checkpoints), at],
             )?;
+        }
+        Write::RoundsRead { uid, at } => {
+            db.execute("INSERT OR REPLACE INTO rounds_read VALUES (?1, ?2)", params![map_id(db, uid)?, at])?;
         }
         Write::Tmx { uid, track, replays, at } => {
             let time = replays.iter().map(|r| r.time).min();

@@ -230,7 +230,7 @@ impl Reader {
         at.iter().map(|at| one(at).unwrap_or_default()).collect()
     }
 
-    /// Checkpoints read from the replays of TMX, by login and time. They are
+    /// Checkpoints found on TMX or in Rounds at Dedimania, by login and time. They are
     /// empty when TMX did not have them, which counts only after `since`.
     pub fn replay_times(&self, uid: &str, since: i64) -> Vec<((String, u32), Vec<u32>)> {
         self.list(
@@ -239,6 +239,12 @@ impl Reader {
             params![uid, since],
             |r| Ok(((r.get(0)?, r.get(1)?), unpack(&r.get::<_, Vec<u8>>(2)?))),
         )
+    }
+
+    /// When its records in Rounds were read at Dedimania, 0 for never.
+    pub fn rounds_read_at(&self, uid: &str) -> i64 {
+        let sql = "SELECT r.read_at FROM rounds_read r JOIN maps m ON m.id = r.map_id WHERE m.uid = ?1";
+        self.one(sql, [uid], |r| r.get(0)).unwrap_or(0)
     }
 
     /// What TMX says of a map: the map there, its best time, and when it was asked.

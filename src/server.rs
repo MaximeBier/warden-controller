@@ -41,18 +41,11 @@ pub struct Shared {
     pub store: Store,
     pub http: reqwest::Client,
     pub tmx_url: String,
-    pub dedimania_pages: String,
 }
 
 impl Shared {
     pub fn new(config: Config, store: Store) -> Result<Self> {
-        Ok(Self {
-            config,
-            store,
-            http: services::http()?,
-            tmx_url: tmx::URL.into(),
-            dedimania_pages: dedimania::PAGES.into(),
-        })
+        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into() })
     }
 }
 
@@ -73,7 +66,6 @@ pub async fn run(
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
         send_rpg: shared.config.tmrpg.send,
-        dedimania_pages: server.dedimania.as_ref().is_some_and(|d| d.read_pages),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
         vote_needs_finish: server.vote_needs_finish,
@@ -486,12 +478,17 @@ impl Runner {
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
-            Action::ReadDedimaniaRun { uid, login, time } => {
-                let shared = self.shared.clone();
+            Action::LoadRounds(map) => {
+                let Some(account) = self.server.dedimania.clone() else { return };
+                let (shared, client) = (self.shared.clone(), client.clone());
                 self.answer(async move {
-                    let read = dedimania::run(&shared.http, &shared.dedimania_pages, &uid, &login, time);
-                    let result = timed("reading a page of Dedimania".into(), read).await;
-                    Some(Input::DedimaniaRun { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
+                    let read = async {
+                        let info = server_info(&client).await?;
+                        let read = dedimania::rounds_records(&shared.http, &account, &map, &info).await;
+                        read.map_err(failed)
+                    };
+                    let result = timed("reading the Rounds records of Dedimania".into(), read).await;
+                    Some(Input::RoundsRecords { uid: map.uid, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
             Action::AddFromTmx { by, id, confirmed } => {
@@ -660,6 +657,11 @@ async fn server_info(client: &Client) -> Result<dedimania::ServerInfo> {
     })
 }
 
+fn failed(failure: Failure) -> anyhow::Error {
+    let (Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e)) = failure;
+    anyhow::anyhow!(e)
+}
+
 async fn load_remote(
     shared: &Shared,
     server: &config::Server,
@@ -672,9 +674,7 @@ async fn load_remote(
         Remote::Dedimania => {
             let account = server.dedimania.as_ref().context("not configured")?;
             let info = server_info(client).await?;
-            dedimania::records(&shared.http, account, map, &info).await.map(Some).map_err(|e| match e {
-                Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e) => anyhow::anyhow!(e),
-            })
+            dedimania::records(&shared.http, account, map, &info).await.map(Some).map_err(failed)
         }
     }
 }

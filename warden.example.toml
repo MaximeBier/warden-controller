@@ -55,9 +55,6 @@ match_settings = "MatchSettings/warden.txt"
 # nation = "FRA"
 # Send times too. Leave this off until Dedimania has accepted Warden.
 # send = false
-# Read the web pages of its records too, for the checkpoints of runs driven in
-# Rounds. Leave this off until Dedimania has accepted it.
-# read_pages = false
 
 # Share the map ratings with other servers. This registers the server there and
 # sends its name, the maps, and the login of each voter with the vote.

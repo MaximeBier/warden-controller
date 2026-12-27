@@ -2,10 +2,12 @@
 //!
 //! The same run is often known elsewhere: on Dedimania, in the local records or
 //! as a replay on TMX. It is the same one when the login and the time are both
-//! equal. The records of Dedimania are those of Time Attack: a run driven in
-//! Rounds is only on the page of its record there. On TMX the login may be another account of the same player, which is
-//! accepted when nobody else can be meant. TMX is asked for its list once per map, which gives its best
-//! time too, then for the records somebody compares with. What it answers is kept in the database.
+//! equal. Dedimania keeps the runs driven in Rounds apart: they are asked for
+//! once per map when records still lack checkpoints, and used for nothing else.
+//! On TMX the login may be another account of the same player, which is
+//! accepted when nobody else can be meant. TMX is asked for its list once per
+//! map, which gives its best time too, then for the records somebody compares
+//! with. What both answer is kept in the database.
 
 use super::{
     Remote,
@@ -15,7 +17,7 @@ use super::{
     session::{Action, RemoteState, Session},
 };
 use crate::store::Write;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Seconds between two questions, and after a failure.
 const PAUSE: i64 = 3;
@@ -64,10 +66,8 @@ pub(super) struct ReplaySearch {
     list: Option<Vec<TmxReplay>>,
     /// The same list as records, once it is there.
     board: Option<Leaderboard>,
-    /// Runs already looked for on the pages of Dedimania, and those it did not
-    /// answer about.
-    on_dedimania: HashSet<(String, u32)>,
-    unanswered: HashSet<(String, u32)>,
+    /// Whether the records in Rounds may still be asked for.
+    rounds_wanted: bool,
     pub track: Option<TmxTrack>,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
@@ -100,7 +100,9 @@ impl Session {
         let known = self.store.replay_times(&self.map.uid, self.now - SEARCH_AGAIN).into_iter().collect();
         let (track, best, checked_at) = self.store.tmx(&self.map.uid).unwrap_or_default();
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
-        self.replays = ReplaySearch { known, track, best, best_is_old, ..ReplaySearch::default() };
+        let rounds_wanted =
+            self.settings.dedimania && self.store.rounds_read_at(&self.map.uid) <= self.now - SEARCH_AGAIN;
+        self.replays = ReplaySearch { known, track, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
         // An old list still shows the records until the new one comes.
         if self.settings.tmx_replays && checked_at > 0 {
             let list = self.store.tmx_replays(&self.map.uid);
@@ -195,14 +197,14 @@ impl Session {
         }
         let wanted = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target));
         let uid = self.map.uid.clone();
-        if let Some(run) = &wanted
-            && self.settings.dedimania_pages
-            && !run.0.starts_with('#')
-            && self.replays.on_dedimania.insert(run.clone())
+        // Not between two maps: the answer to an old map must not come last.
+        if self.replays.rounds_wanted
+            && self.racing
+            && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.checkpoints.is_empty()))
         {
-            let (login, time) = run.clone();
+            self.replays.rounds_wanted = false;
             self.replays.busy = true;
-            return self.act(Action::ReadDedimaniaRun { uid, login, time });
+            return self.act(Action::LoadRounds(self.map.clone()));
         }
         if self.replays.list.is_none()
             && (wanted.is_some()
@@ -252,28 +254,30 @@ impl Session {
         }
     }
 
-    pub(super) fn dedimania_run_read(
-        &mut self,
-        uid: String,
-        login: String,
-        time: u32,
-        result: Result<Vec<u32>, String>,
-    ) {
+    /// Keeps the runs that are records on tmrpg.com too.
+    pub(super) fn rounds_loaded(&mut self, uid: &str, result: Result<Vec<Record>, String>) {
         if uid != self.map.uid {
             return;
         }
         self.replays.busy = false;
-        self.no_replay_before = self.now + PAUSE;
-        match result {
-            Ok(times) if is_complete(&times, time, self.map.checkpoints) => {
-                self.replay_found(uid, login, time, times);
-            }
-            Ok(_) => {}
-            Err(e) => {
-                tracing::warn!("Dedimania page unavailable: {e}");
-                self.replays.unanswered.insert((login, time));
-            }
+        let rounds = match result {
+            Ok(records) => records,
+            Err(e) => return tracing::warn!("Rounds records of Dedimania unavailable: {e}"),
+        };
+        self.save(Write::RoundsRead { uid: uid.into(), at: self.now });
+        let rpg = self.board(Remote::Rpg).map_or(&[][..], |b| b.all());
+        let count = |all: &[Record]| all.iter().filter(|r| !r.checkpoints.is_empty()).count();
+        let (total, before) = (rpg.len(), count(rpg));
+        let found: Vec<_> = rounds
+            .into_iter()
+            .filter(|run| is_complete(&run.checkpoints, run.time, self.map.checkpoints))
+            .filter(|run| rpg.iter().any(|r| r.checkpoints.is_empty() && r.login == run.login && r.time == run.time))
+            .collect();
+        for run in found {
+            self.replay_found(uid.to_owned(), run.login, run.time, run.checkpoints);
         }
+        let after = self.board(Remote::Rpg).map_or(0, |b| count(b.all()));
+        tracing::info!("RPG records of {uid} with checkpoints: {before} of {total}, now {after}");
     }
 
     pub(super) fn replay_read(&mut self, uid: String, login: String, time: u32, result: Result<Vec<TmxRun>, String>) {
@@ -327,16 +331,13 @@ impl Session {
     }
 
     fn replay_found(&mut self, uid: String, login: String, time: u32, checkpoints: Vec<u32>) {
-        // Asked again the next time the map is played.
-        if !checkpoints.is_empty() || !self.replays.unanswered.contains(&(login.clone(), time)) {
-            self.save(Write::ReplayTimes {
-                uid: uid.clone(),
-                login: login.clone(),
-                time,
-                checkpoints: checkpoints.clone(),
-                at: self.now,
-            });
-        }
+        self.save(Write::ReplayTimes {
+            uid: uid.clone(),
+            login: login.clone(),
+            time,
+            checkpoints: checkpoints.clone(),
+            at: self.now,
+        });
         if uid == self.map.uid {
             if let Some(board) = self.replays.board.as_mut().filter(|_| login.starts_with('#')) {
                 board.complete(&login, checkpoints.clone());

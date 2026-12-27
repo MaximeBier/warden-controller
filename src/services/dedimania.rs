@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 const GAME: &str = "TMF";
+const ROUNDS: i32 = 0;
 const TIME_ATTACK: i32 = 1;
 /// Dedimania keeps this many records for a server like this one.
 pub const MAX_RANK: i32 = 30;
@@ -100,8 +101,18 @@ impl ServerInfo {
     }
 }
 
-/// Sends one call. Every request carries the authentication.
-async fn request(http: &Client, config: &Dedimania, method: &str, params: Vec<Value>) -> Result<Value, Failure> {
+async fn request(http: &Client, config: &Dedimania, call: Call) -> Result<Value, Failure> {
+    let answers = request_all(http, config, vec![call]).await?;
+    answers.into_iter().next().unwrap_or_else(|| Err(Failure::Retry("incomplete answer".into())))
+}
+
+/// Sends calls together, for Dedimania to run in this order. Every request
+/// carries the authentication. Gives one answer for each call.
+async fn request_all(
+    http: &Client,
+    config: &Dedimania,
+    calls: Vec<Call>,
+) -> Result<Vec<Result<Value, Failure>>, Failure> {
     let account = members(vec![
         ("Game", GAME.into()),
         ("Login", config.login.as_str().into()),
@@ -112,12 +123,10 @@ async fn request(http: &Client, config: &Dedimania, method: &str, params: Vec<Va
         ("Packmask", "Stadium".into()),
         ("PlayersGame", true.into()),
     ]);
-    let calls = [
-        Call::new("dedimania.Authenticate", vec![account]),
-        Call::new(method, params),
-        Call::new("dedimania.WarningsAndTTR", vec![]),
-    ];
-    let list = calls.into_iter().map(Call::into_value).collect::<Vec<_>>();
+    let count = calls.len();
+    let first = Call::new("dedimania.Authenticate", vec![account]);
+    let last = Call::new("dedimania.WarningsAndTTR", vec![]);
+    let list = [first].into_iter().chain(calls).chain([last]).map(Call::into_value).collect::<Vec<_>>();
     let body = xml::encode_call(&Call::new("system.multicall", vec![Value::Array(list)]));
     let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
     let body = gzip.write_all(body.as_bytes()).and_then(|()| gzip.finish());
@@ -133,7 +142,7 @@ async fn request(http: &Client, config: &Dedimania, method: &str, params: Vec<Va
     let encoding = response.headers().get("content-encoding").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let bytes = response.bytes().await?;
     let bytes = unpack(&encoding, &bytes).map_err(|e| Failure::Retry(format!("unreadable answer: {e}")))?;
-    read_answer(&bytes)
+    read_answer(&bytes, count)
 }
 
 fn unpack(encoding: &str, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
@@ -148,7 +157,7 @@ fn unpack(encoding: &str, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
-fn read_answer(bytes: &[u8]) -> Result<Value, Failure> {
+fn read_answer(bytes: &[u8], count: usize) -> Result<Vec<Result<Value, Failure>>, Failure> {
     let answer = match xml::decode(bytes) {
         Ok(xml::Message::Response(v)) => v,
         Ok(xml::Message::Fault { message, .. }) => return Err(Failure::Refused(message)),
@@ -159,7 +168,14 @@ fn read_answer(bytes: &[u8]) -> Result<Value, Failure> {
     if !matches!(&account, Some(Ok(_))) {
         return Err(Failure::Refused(format!("Dedimania refused the server account: {account:?}")));
     }
-    let value = results.next();
+    let mut values = Vec::new();
+    for _ in 0..count {
+        values.push(match results.next() {
+            Some(Ok(value)) => Ok(value),
+            Some(Err(e)) => Err(Failure::Refused(e.to_string())),
+            None => return Err(Failure::Retry("incomplete answer".into())),
+        });
+    }
     if let Some(Ok(warnings)) = results.next() {
         for method in warnings.get("methods").items() {
             let errors = method.get("errors").str();
@@ -168,11 +184,24 @@ fn read_answer(bytes: &[u8]) -> Result<Value, Failure> {
             }
         }
     }
-    match value {
-        Some(Ok(value)) => Ok(value),
-        Some(Err(e)) => Err(Failure::Refused(e.to_string())),
-        None => Err(Failure::Retry("incomplete answer".into())),
-    }
+    Ok(values)
+}
+
+/// Announces the map in this mode. The answer holds its records there.
+fn current_map(map: &MapInfo, info: &ServerInfo, mode: i32) -> Call {
+    let (server, players) = info.to_values();
+    let params = vec![
+        map.uid.as_str().into(),
+        map.name.as_str().into(),
+        map.environment.as_str().into(),
+        map.author.as_str().into(),
+        GAME.into(),
+        mode.into(),
+        server,
+        MAX_RANK.into(),
+        players,
+    ];
+    Call::new("dedimania.CurrentChallenge", params)
 }
 
 /// Announces the map and returns its records, checkpoints included.
@@ -182,23 +211,34 @@ pub async fn records(
     map: &MapInfo,
     info: &ServerInfo,
 ) -> Result<RemoteRecords, Failure> {
-    let (server, players) = info.to_values();
-    let params = vec![
-        map.uid.as_str().into(),
-        map.name.as_str().into(),
-        map.environment.as_str().into(),
-        map.author.as_str().into(),
-        GAME.into(),
-        TIME_ATTACK.into(),
-        server,
-        MAX_RANK.into(),
-        players,
-    ];
-    let answer = request(http, config, "dedimania.CurrentChallenge", params).await?;
+    let answer = request(http, config, current_map(map, info, TIME_ATTACK)).await?;
     if !answer.has("Records") {
         return Err(Failure::Retry("the answer holds no records".into()));
     }
     Ok(RemoteRecords { records: read_records(answer.get("Records")), stars: None })
+}
+
+/// The records of the map in Rounds, only to read them. Dedimania gives them to
+/// a server that announces this mode, and agreed that Warden does so for this.
+/// The same request announces Time Attack again, and nobody is said to play Rounds.
+pub async fn rounds_records(
+    http: &Client,
+    config: &Dedimania,
+    map: &MapInfo,
+    info: &ServerInfo,
+) -> Result<Vec<Record>, Failure> {
+    let nobody = ServerInfo { players: Vec::new(), ..info.clone() };
+    let calls = vec![current_map(map, &nobody, ROUNDS), current_map(map, info, TIME_ATTACK)];
+    let answers = request_all(http, config, calls).await;
+    if !matches!(answers.as_deref(), Ok([_, Ok(_)])) {
+        tracing::warn!("Dedimania may still have this server in Rounds, Time Attack is announced again");
+        records(http, config, map, info).await?;
+    }
+    let answer = answers?.swap_remove(0)?;
+    if !answer.has("Records") {
+        return Err(Failure::Retry("the answer holds no records".into()));
+    }
+    Ok(read_records(answer.get("Records")))
 }
 
 fn read_records(list: &Value) -> Vec<Record> {
@@ -237,7 +277,7 @@ pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<(),
         MAX_RANK.into(),
         Value::Array(vec![time]),
     ];
-    let answer = request(http, config, "dedimania.ChallengeRaceTimes", params).await?;
+    let answer = request(http, config, Call::new("dedimania.ChallengeRaceTimes", params)).await?;
     // The answer holds the records once the time is in.
     let records = read_records(answer.get("Records"));
     let (login, time) = (&d.login, d.time);
@@ -248,41 +288,11 @@ pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<(),
     Ok(())
 }
 
-/// Where the records of all game modes can be read.
-pub const PAGES: &str = "https://dedimania.net/tmstats/";
-const MAX_PAGE: usize = 4 * 1024 * 1024;
-
-/// The checkpoints of one run, from the page of the records of a player on a
-/// map. Empty when that run is not there. Only reads: the other way to get the
-/// records of another mode is to announce that the server plays it.
-pub async fn run(http: &Client, pages: &str, uid: &str, login: &str, time: u32) -> anyhow::Result<Vec<u32>> {
-    let query = [("do", "stat"), ("Login", login), ("Uid", uid), ("Show", "RECORD")];
-    let mut response = http.get(pages).query(&query).send().await?.error_for_status()?;
-    let mut page = Vec::new();
-    while let Some(part) = response.chunk().await? {
-        page.extend_from_slice(&part);
-        anyhow::ensure!(page.len() <= MAX_PAGE, "the page is too large");
-    }
-    let page = String::from_utf8_lossy(&page);
-    anyhow::ensure!(page.to_lowercase().contains("checkpoints"), "the page holds no records ({} bytes)", page.len());
-    Ok(find_run(&page, time))
-}
-
-/// `4300,8810,12050`: the one list of rising times that ends with this time.
-fn find_run(page: &str, time: u32) -> Vec<u32> {
-    let last = time.to_string();
-    page.split(|c: char| !c.is_ascii_digit() && c != ',')
-        .filter(|list| list.ends_with(&last) && list.contains(','))
-        .filter_map(|list| list.split(',').map(|t| t.parse().ok()).collect::<Option<Vec<u32>>>())
-        .find(|times| times.last() == Some(&time) && times.is_sorted())
-        .unwrap_or_default()
-}
-
 /// Tells Dedimania, every few minutes, that the server is alive.
 pub async fn update(http: &Client, config: &Dedimania, info: &ServerInfo) -> Result<(), Failure> {
     let (server, players) = info.to_values();
     let params = vec![GAME.into(), TIME_ATTACK.into(), server, players];
-    request(http, config, "dedimania.UpdateServerPlayers", params).await.map(|_| ())
+    request(http, config, Call::new("dedimania.UpdateServerPlayers", params)).await.map(|_| ())
 }
 
 #[cfg(test)]
@@ -304,22 +314,15 @@ mod tests {
         let ok = Value::Array(vec![Value::Array(vec![members(vec![("Records", list.into())])])]);
         let account = Value::Array(vec![true.into()]);
         let full = Value::Array(vec![account.clone(), ok.at(0).clone(), account.clone()]);
-        let answer = read_answer(xml::encode_response(&full).as_bytes()).unwrap();
+        let answers = read_answer(xml::encode_response(&full).as_bytes(), 1).unwrap();
+        let answer = answers[0].as_ref().unwrap();
         let records = read_records(answer.get("Records"));
         assert_eq!(records.len(), 2);
         assert_eq!((records[0].nickname.as_str(), records[0].checkpoints.clone()), ("ab", vec![50, 90]));
         assert!(records[1].checkpoints.is_empty(), "checkpoints that do not reach the finish are useless");
 
         let refused = Value::Array(vec![xml::fault(1, "bad account"), account]);
-        assert!(matches!(read_answer(xml::encode_response(&refused).as_bytes()), Err(Failure::Refused(_))));
-    }
-
-    #[test]
-    fn a_run_is_found_on_its_page() {
-        let page = "<td>7</td><td>1:49.57</td><td>9000,50000,109570</td><tr><td>8000,60000,109580</td>";
-        assert_eq!(find_run(page, 109_580), [8_000, 60_000, 109_580]);
-        assert!(find_run(page, 9_580).is_empty());
-        assert!(find_run("<b>1,234</b>", 1_000).is_empty());
+        assert!(matches!(read_answer(xml::encode_response(&refused).as_bytes(), 1), Err(Failure::Refused(_))));
     }
 
     #[test]
