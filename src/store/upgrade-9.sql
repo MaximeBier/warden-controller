@@ -4,3 +4,6 @@ CREATE TABLE rounds_read (
     map_id  INTEGER PRIMARY KEY REFERENCES maps(id),
     read_at INTEGER NOT NULL
 );
+
+-- The reminders of shorter commands come every time now, until they are turned off.
+DELETE FROM preferences WHERE name LIKE 'shortcut:%';

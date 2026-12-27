@@ -1483,6 +1483,12 @@ fn admin_commands_work_without_the_word_admin() {
 fn a_shorter_name_is_told_once() {
     let mut g = Game::with(&["ann", "boss"]);
     assert!(said(&g.chat("ann", "/juke"), "Shortcut: /j."));
+    assert!(said(&g.chat("ann", "/juke"), "Turn off: /w shortcuts."), "every time");
+    g.chat("ann", "/w shortcuts");
+    assert!(!said(&g.chat("ann", "/juke"), "Shortcut"));
+    // Kept for the next visit.
+    g.input(Input::Left { login: "ann".into() });
+    g.input(Input::Joined(person("ann")));
     assert!(!said(&g.chat("ann", "/juke"), "Shortcut"));
     assert!(!said(&g.chat("ann", "/l"), "Shortcut"));
     assert!(said(&g.chat("boss", "/admin bans"), "Shortcut: /bans."));

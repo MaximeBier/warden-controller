@@ -291,6 +291,8 @@ pub(super) struct Player {
     pub spectator: bool,
     pub rank: Rank,
     pub theme: String,
+    /// Without the reminder that a command has a shorter name.
+    pub shortcuts_hidden: bool,
     pub panels_hidden: bool,
     /// The list of checkpoints is reduced to its title.
     pub live_closed: bool,
@@ -355,8 +357,6 @@ pub struct Session {
     pub(super) players: BTreeMap<String, Player>,
     pub(super) ranks: HashMap<String, Rank>,
     pub(super) muted: HashSet<String>,
-    /// Shorter commands already told, before they reach the database.
-    pub(super) told_short: HashSet<(String, &'static str)>,
     pub(super) click: Option<Click>,
     /// Filled while the panels are drawn.
     record_buttons: RefCell<RecordButtons>,
@@ -430,7 +430,6 @@ impl Session {
             ratings: HashMap::new(),
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
-            told_short: HashSet::new(),
             last_driven: None,
             chat_history: VecDeque::new(),
             hud: Hud::new(visitors),
@@ -649,6 +648,7 @@ impl Session {
                 .filter(|e| preferences.get(e.preference()).is_some_and(|v| v == "on"))
                 .collect(),
             live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
+            shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
             nickname: info.nickname,
@@ -1374,7 +1374,8 @@ impl Session {
         self.vote = Some(Vote::new(login, self.now));
         if self.voters().len() > 1 {
             let name = self.name_of(login);
-            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to skip this track."));
+            let keys = format!("{HIGHLIGHT}F5{VOTE}: yes, {HIGHLIGHT}F6{VOTE}: no.");
+            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to skip this track. {keys}"));
         }
         self.refresh_vote();
     }

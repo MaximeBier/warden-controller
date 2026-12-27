@@ -181,7 +181,12 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Settings",
         commands: &[
-            player(&["warden", "w"], "[panels [tiles|live|server]]", "Changes your Warden settings", Session::warden),
+            player(
+                &["warden", "w"],
+                "[panels [tiles|live|server]|shortcuts]",
+                "Changes your Warden settings",
+                Session::warden,
+            ),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
@@ -344,7 +349,7 @@ impl Session {
         }
     }
 
-    /// Tells the player once that what they wrote has a shorter name.
+    /// Tells the player that what they wrote has a shorter name.
     pub(super) fn suggest_short(&mut self, login: &str, line: &str) {
         let (first, rest) = split(line);
         let admin = matches!(first.to_lowercase().as_str(), "admin" | "ad");
@@ -358,13 +363,11 @@ impl Session {
         if !admin && short.len() >= name.len() || command.right.is_some_and(|r| !self.can(login, r)) {
             return;
         }
-        let key = format!("shortcut:{short}");
-        if !self.players.contains_key(login) || self.store.preferences(login).contains_key(&key) {
-            return;
-        }
-        if self.told_short.insert((login.to_owned(), short)) {
-            self.save(Write::Preference { login: login.into(), name: key, value: "told".into() });
-            self.tell(login, format!("Shortcut: {HIGHLIGHT}/{short}{MESSAGE}."));
+        if self.players.get(login).is_some_and(|p| !p.shortcuts_hidden) {
+            self.tell(
+                login,
+                format!("Shortcut: {HIGHLIGHT}/{short}{MESSAGE}. Turn off: {HIGHLIGHT}/w shortcuts{MESSAGE}."),
+            );
         }
     }
 
@@ -378,6 +381,7 @@ impl Session {
             return self.refuse(login, "Unknown admin command!");
         };
         if !self.allows(login, command) {
+            tracing::info!(by = login, "/admin {} refused to a {}", command.names[0], self.rank_of(login).title());
             return self.refuse(login, NO_RIGHT);
         }
         tracing::info!(by = login, "/admin {name} {}", if name.contains("password") { "***" } else { arguments });
@@ -858,6 +862,13 @@ impl Session {
                 }
                 self.warden_window(login);
             }
+            "shortcuts" => {
+                let Some(player) = self.players.get_mut(login) else { return };
+                player.shortcuts_hidden = !player.shortcuts_hidden;
+                let value = if player.shortcuts_hidden { "off" } else { "on" };
+                self.save(Write::Preference { login: login.into(), name: "shortcuts".into(), value: value.into() });
+                self.warden_window(login);
+            }
             "style" => {
                 let Some(theme) = ui::themes().iter().find(|t| t.name().eq_ignore_ascii_case(value)) else {
                     return self.warden_window(login);
@@ -885,6 +896,8 @@ impl Session {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };
             rows.push(vec![button(extra.title(), format!("warden panels {}", extra.word())), cell(state)]);
         }
+        let state = if player.shortcuts_hidden { "Off" } else { "$0f0On" };
+        rows.push(vec![button("Shortcut reminders", "warden shortcuts"), cell(state)]);
         // Nothing to choose from while there is only one.
         for theme in ui::themes().iter().filter(|_| ui::themes().len() > 1) {
             let mark = if player.theme == theme.name() { " (in use)" } else { "" };
