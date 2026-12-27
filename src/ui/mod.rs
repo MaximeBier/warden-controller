@@ -8,8 +8,6 @@ mod classic;
 mod compact;
 mod manialink;
 
-use crate::game::text;
-use manialink::{Label, Page, label, quad};
 use std::collections::HashMap;
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
@@ -197,47 +195,6 @@ pub fn themes() -> &'static [&'static dyn Theme] {
 
 pub fn theme(name: &str) -> &'static dyn Theme {
     THEMES.iter().copied().find(|t| t.name().eq_ignore_ascii_case(name)).unwrap_or(THEMES[0])
-}
-
-type Look = (&'static str, &'static str);
-
-/// Right above the race time, the same place in every theme.
-fn counter(counter: Counter, background: Look) -> String {
-    let mut page = Page::new(Slot::Counter);
-    page.open("frame", &[("posn", &"-3.2 -39.5 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (6.4, 2.8), background, Some(action::COMPARE));
-    let total = counter.total.map(|n| format!("/{n}")).unwrap_or_default();
-    let look = Label { align: "center", ..Label::default() };
-    label(&mut page, (3.2, -1.45, 0.1), 5.6, &format!("$s$o{}$o{total}", counter.passed), look);
-    page.close("frame");
-    page.finish()
-}
-
-/// Above the counter: total gap, gap of the last section, reference.
-fn compare(line: &CompareLine, background: Look) -> String {
-    let mut page = Page::new(Slot::Compare);
-    page.open("frame", &[("posn", &"-8 -36.4 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (16.0, 2.8), background, Some(action::COMPARE));
-    let mut put = |x: f32, width: f32, text: &str, look: Label| {
-        label(&mut page, (x, -1.45, 0.1), width, &format!("$s{text}"), look);
-    };
-    let left = || Label { scale: 0.85, colour: "cccf", ..Label::default() };
-    let right = |scale, colour| Label { align: "right", scale, colour, ..Label::default() };
-    let side = |ms: i64| if ms > 0 { "f76f" } else { "6bff" };
-    match line.comparison {
-        Comparison::Unavailable => put(0.8, 9.0, "no checkpoint times", left()),
-        Comparison::ToBeat(time) => {
-            put(0.8, 3.5, "To beat", left());
-            put(10.0, 5.0, &text::time(time), right(1.0, "ff0f"));
-        }
-        Comparison::Gap(gap) => {
-            put(6.4, 5.4, &format!("$o{}", text::gap(gap.total)), Label { size: 2, ..right(0.9, side(gap.total)) });
-            put(10.4, 3.6, &text::gap(gap.section), right(0.95, side(gap.section)));
-        }
-    }
-    put(15.2, 3.7, &line.reference, right(0.95, "ffff"));
-    page.close("frame");
-    page.finish()
 }
 
 /// What each player currently has on screen.

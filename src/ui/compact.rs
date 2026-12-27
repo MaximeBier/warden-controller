@@ -2,7 +2,7 @@
 //! units of the game: the screen goes from -64 to 64 and from -48 to 48.
 
 use super::{
-    RecordList, RecordsPanel, Slot, Theme, View, Window, action,
+    CompareLine, Comparison, Counter, RecordList, RecordsPanel, Slot, Theme, View, Window, action,
     classic::Classic,
     manialink::{Label, Page, label, quad},
 };
@@ -18,8 +18,10 @@ impl Theme for Compact {
     fn draw(&self, view: &View) -> String {
         match view {
             View::Window(w) => window(w),
+            View::Counter(c) => counter(*c),
+            View::Compare(line) => compare(line),
             View::Records(r) => records(r),
-            View::Counter(_) | View::Compare(_) | View::Admin | View::Vote(_) | View::Keys => Classic.draw(view),
+            View::Admin | View::Vote(_) | View::Keys => Classic.draw(view),
         }
     }
 }
@@ -34,6 +36,45 @@ const GREY: &str = "cccf";
 const YELLOW: &str = "ff0f";
 const GREEN: &str = "3f5f";
 const GOLD: &str = "fc0f";
+
+/// Right above the race time.
+fn counter(counter: Counter) -> String {
+    let mut page = Page::new(Slot::Counter);
+    page.open("frame", &[("posn", &"-3.2 -39.5 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (6.4, 2.8), PANEL, Some(action::COMPARE));
+    let total = counter.total.map(|n| format!("/{n}")).unwrap_or_default();
+    let look = Label { align: "center", ..Label::default() };
+    label(&mut page, (3.2, -1.45, 0.1), 5.6, &format!("$s$o{}$o{total}", counter.passed), look);
+    page.close("frame");
+    page.finish()
+}
+
+/// Above the counter: total gap, gap of the last section, reference.
+fn compare(line: &CompareLine) -> String {
+    let mut page = Page::new(Slot::Compare);
+    page.open("frame", &[("posn", &"-8 -36.4 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (16.0, 2.8), PANEL, Some(action::COMPARE));
+    let mut put = |x: f32, width: f32, text: &str, look: Label| {
+        label(&mut page, (x, -1.45, 0.1), width, &format!("$s{text}"), look);
+    };
+    let left = || Label { scale: 0.85, colour: "cccf", ..Label::default() };
+    let right = |scale, colour| Label { align: "right", scale, colour, ..Label::default() };
+    let side = |ms: i64| if ms > 0 { "f76f" } else { "6bff" };
+    match line.comparison {
+        Comparison::Unavailable => put(0.8, 9.0, "no checkpoint times", left()),
+        Comparison::ToBeat(time) => {
+            put(0.8, 3.5, "To beat", left());
+            put(10.0, 5.0, &text::time(time), right(1.0, "ff0f"));
+        }
+        Comparison::Gap(gap) => {
+            put(6.4, 5.4, &format!("$o{}", text::gap(gap.total)), Label { size: 2, ..right(0.9, side(gap.total)) });
+            put(10.4, 3.6, &text::gap(gap.section), right(0.95, side(gap.section)));
+        }
+    }
+    put(15.2, 3.7, &line.reference, right(0.95, "ffff"));
+    page.close("frame");
+    page.finish()
+}
 
 const WIDTH: f32 = 15.5;
 const ROW: f32 = 1.8;

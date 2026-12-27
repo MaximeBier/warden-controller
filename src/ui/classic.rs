@@ -1,12 +1,14 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
-use super::{RecordsPanel, Slot, Theme, View, VotePanel, Window, action, compare, counter, manialink::Page};
+use super::{
+    CompareLine, Comparison, Counter, RecordsPanel, Slot, Theme, View, VotePanel, Window, action,
+    manialink::Page,
+    manialink::{Label, label},
+};
 use crate::game::text;
 use std::fmt::Display;
 
 pub struct Classic;
-
-const PANEL: super::Look = ("BgsPlayerCard", "BgRacePlayerName");
 
 impl Theme for Classic {
     fn name(&self) -> &'static str {
@@ -16,14 +18,45 @@ impl Theme for Classic {
     fn draw(&self, view: &View) -> String {
         match view {
             View::Window(w) => window(w),
-            View::Counter(c) => counter(*c, PANEL),
-            View::Compare(line) => compare(line, PANEL),
+            View::Counter(c) => counter(*c),
+            View::Compare(line) => compare(line),
             View::Admin => admin(),
             View::Records(r) => records(r),
             View::Vote(v) => vote(v),
             View::Keys => keys(),
         }
     }
+}
+
+/// Two centred lines without a background, clickable like any label.
+fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2]) -> String {
+    let mut page = Page::new(slot);
+    page.open("frame", &[("posn", &format!("0 {y} 0"))]);
+    label(&mut page, (0.0, 0.0, 0.1), 16.0, small.0, Label { action: Some(action::COMPARE), ..small.1 });
+    label(&mut page, (0.0, -1.6, 0.1), 16.0, big.0, Label { action: Some(action::COMPARE), ..big.1 });
+    page.close("frame");
+    page.finish()
+}
+
+fn centred(scale: f32, colour: &'static str) -> Label {
+    Label { align: "center", scale, colour, ..Label::default() }
+}
+
+fn counter(counter: Counter) -> String {
+    let total = counter.total.map(|n| format!(" of $o{n}")).unwrap_or_default();
+    let count = format!("$o{}$o{total}", counter.passed);
+    two_lines(Slot::Counter, -35.2, [("CHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))])
+}
+
+fn compare(line: &CompareLine) -> String {
+    let (gap, look) = match line.comparison {
+        Comparison::Unavailable => ("$sno checkpoint times".to_owned(), centred(0.8, "cccf")),
+        Comparison::ToBeat(time) => (format!("$s{}", text::time(time)), centred(1.1, "ff0f")),
+        Comparison::Gap(gap) => {
+            (format!("$s$o{}", text::gap(gap.total)), centred(1.1, if gap.total > 0 { "f00f" } else { "00ff" }))
+        }
+    };
+    two_lines(Slot::Compare, -39.0, [(&format!("$svs {}", line.reference), centred(0.8, "ffff")), (&gap, look)])
 }
 
 fn records(panel: &RecordsPanel) -> String {
@@ -312,7 +345,7 @@ fn window(w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Cell, CompareLine, Comparison, Counter, Gap, RecordList, RecordRow, Screens, themes};
+    use super::super::{Cell, Gap, RecordList, RecordRow, Screens, themes};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
