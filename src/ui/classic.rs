@@ -560,6 +560,7 @@ const LINE: f32 = 0.04;
 /// to the left.
 fn window(w: &Window) -> String {
     let tabs = usize::from(!w.tabs.is_empty());
+    let tabs = tabs + usize::from(!w.chosen.is_empty());
     let above = tabs + usize::from(!w.heading.is_empty());
     let body = (w.rows.len().max(w.lines) + above) as f32 * LINE;
     let width = w.width;
@@ -633,9 +634,12 @@ fn window(w: &Window) -> String {
     );
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
-    let tab = (width / w.tabs.len().max(1) as f32).min(0.4);
-    for (i, choice) in w.tabs.iter().enumerate() {
-        let (x, y) = (i as f32 * tab, HEADER + LINE);
+    let lines = [&w.tabs, &w.chosen].into_iter().filter(|line| !line.is_empty());
+    let places = lines.zip(1..).flat_map(|(line, n)| {
+        let tab = (width / line.len() as f32).min(if n == 1 { 0.4 } else { 0.3 });
+        line.iter().enumerate().map(move |(i, choice)| (choice, tab, i as f32 * tab, HEADER + n as f32 * LINE))
+    });
+    for (choice, tab, x, y) in places {
         page.add(
             "quad",
             &[
@@ -852,6 +856,7 @@ mod tests {
                     lines: 4,
                     columns: vec![0.2, 0.8],
                     heading: vec!["CP".into(), "Me & you".into()],
+                    chosen: vec![],
                     tabs: vec![super::super::Tab { text: "<Off>".into(), action: 10_002, selected: page == 1 }],
                     rows: vec![
                         vec![cell("$f00<&\">", None), cell("x", Some(10_001))],

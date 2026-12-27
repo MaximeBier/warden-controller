@@ -969,6 +969,12 @@ impl Session {
                 RemoteState::Failed
             }
         };
+        if remote == Remote::Rpg
+            && let Some(board) = self.board(remote)
+        {
+            let logins = board.all().iter().map(|r| r.login.clone()).collect();
+            self.save(Write::RpgRanks { uid: uid.into(), logins });
+        }
         self.complete_rpg_records();
         self.refresh_records_panels();
         self.tell_waiting();

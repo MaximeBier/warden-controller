@@ -90,6 +90,7 @@ pub(super) struct OpenWindow {
     columns: Vec<f32>,
     heading: Vec<String>,
     tabs: Vec<Tab>,
+    chosen: Vec<Tab>,
     rows: Vec<Row>,
     rows_per_page: usize,
     page: usize,
@@ -111,6 +112,7 @@ impl OpenWindow {
             columns: columns.to_vec(),
             heading: Vec::new(),
             tabs: Vec::new(),
+            chosen: Vec::new(),
             rows,
             rows_per_page: ROWS,
             page: 0,
@@ -134,6 +136,11 @@ impl OpenWindow {
 
     pub fn tabs(mut self, tabs: Vec<Tab>) -> Self {
         self.tabs = tabs;
+        self
+    }
+
+    pub fn chosen(mut self, chosen: Vec<Tab>) -> Self {
+        self.chosen = chosen;
         self
     }
 
@@ -172,9 +179,11 @@ impl OpenWindow {
         self.commands.clear();
         self.page = self.page.min(self.pages() - 1);
         let first = action::DYNAMIC + self.block * BLOCK;
-        self.commands.extend(self.tabs.iter().map(|t| t.command.clone()));
-        let tabs = self.tabs.iter().zip(first..);
-        let tabs = tabs.map(|(t, action)| ui::Tab { text: t.text.clone(), action, selected: t.selected }).collect();
+        self.commands.extend(self.tabs.iter().chain(&self.chosen).map(|t| t.command.clone()));
+        let tabs = self.tabs.iter().chain(&self.chosen).zip(first..);
+        let mut tabs: Vec<_> =
+            tabs.map(|(t, action)| ui::Tab { text: t.text.clone(), action, selected: t.selected }).collect();
+        let chosen = tabs.split_off(self.tabs.len());
         let rows = self
             .rows
             .iter()
@@ -201,6 +210,7 @@ impl OpenWindow {
             columns: self.columns.clone(),
             heading: self.heading.clone(),
             tabs,
+            chosen,
             rows,
             page: self.page,
             pages: self.pages(),

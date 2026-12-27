@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     Map(MapInfo),
+    RpgRanks { uid: String, logins: Vec<String> },
     MapStars { uid: String, stars: i64 },
     MapTmxId { uid: String, tmx_id: i64 },
     Player { login: String, nickname: String, zone: String, at: i64 },
@@ -65,6 +66,15 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::Setting { server, name, value } => {
             let ids = params![server_id(db, server)?, name, value];
             db.execute("INSERT OR REPLACE INTO settings VALUES (?1, ?2, ?3)", ids)?;
+        }
+        // Everybody on tmrpg.com, best first.
+        Write::RpgRanks { uid, logins } => {
+            let map = map_id(db, uid)?;
+            db.execute("DELETE FROM rpg_ranks WHERE map_id = ?1", [map])?;
+            let mut insert = db.prepare_cached("INSERT OR IGNORE INTO rpg_ranks VALUES (?1, ?2, ?3)")?;
+            for (login, rank) in logins.iter().zip(1i64..) {
+                insert.execute(params![map, login, rank])?;
+            }
         }
         Write::MapStars { uid, stars } => {
             db.execute("UPDATE maps SET stars = ?2 WHERE uid = ?1", params![uid, stars])?;

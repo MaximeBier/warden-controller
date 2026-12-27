@@ -259,6 +259,8 @@ pub struct Window {
     /// Names of the columns, if any.
     pub heading: Vec<String>,
     pub tabs: Vec<Tab>,
+    /// A second line of them: what is chosen, to take away.
+    pub chosen: Vec<Tab>,
     /// Rows of the current page. A row with a single cell spans the window.
     pub rows: Vec<Vec<Cell>>,
     pub page: usize,

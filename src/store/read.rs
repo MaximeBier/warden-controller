@@ -4,7 +4,10 @@ use crate::{
     log::SLOW_READ,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ban {
@@ -245,6 +248,29 @@ impl Reader {
                 Ok((id.zip(awards).map(|(id, awards)| TmxTrack { id, awards }), r.get(2)?, r.get(3)?))
             },
         )
+    }
+
+    /// The rank of a player on tmrpg.com, by map UID, as last seen.
+    pub fn rpg_ranks(&self, login: &str) -> HashMap<String, usize> {
+        self.list(
+            "SELECT m.uid, r.rank FROM rpg_ranks r JOIN maps m ON m.id = r.map_id WHERE r.login = ?1",
+            [login],
+            |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)),
+        )
+        .into_iter()
+        .collect()
+    }
+
+    /// UIDs of the maps this player drove on.
+    pub fn maps_driven(&self, login: &str) -> HashSet<String> {
+        self.list(
+            "SELECT m.uid FROM players p JOIN play_time t ON t.player_id = p.id AND t.mode = 1
+             JOIN maps m ON m.id = t.map_id WHERE p.login = ?1",
+            [login],
+            |r| r.get(0),
+        )
+        .into_iter()
+        .collect()
     }
 
     /// By map UID.

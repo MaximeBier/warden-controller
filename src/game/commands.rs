@@ -132,13 +132,16 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
             player(
                 &["list", "l", "maps"],
-                "[nofin|finished] [words]",
+                "[nofin|finished|new] [words]",
                 "Lists tracks currently on the server",
                 Session::tracks,
             )
-            .asks(&[choose("Words", Pick::List(&[("Not finished", "nofin"), ("Finished", "finished")]))
-                .or("All tracks")
-                .or_write("short rpg")]),
+            .asks(&[choose(
+                "Words",
+                Pick::List(&[("Not finished", "nofin"), ("Finished", "finished"), ("Never played", "new")]),
+            )
+            .or("All tracks")
+            .or_write("short rpg")]),
             player(&["juke", "j", "jukebox"], "[number]", "Sets track to be played next", Session::juke)
                 .asks(&[choose("Track", Pick::Tracks).or("Show the jukebox")]),
             player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)

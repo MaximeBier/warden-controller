@@ -5,16 +5,21 @@
 //! map is its place among all those of the server, whatever the filter and the order.
 
 use super::{
-    MapInfo,
+    MapInfo, Remote,
     rank::Right,
     session::Session,
-    text::{self, color::HIGHLIGHT},
+    text,
     windows::{OpenWindow, Row, Tab, button, cell},
 };
 use crate::store::MapFacts;
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 const ICON: (&str, &str) = ("Icons128x128_1", "Browse");
+/// What is chosen now.
+const CHOSEN: &str = "$ff0";
 /// Lengths in minutes, by author time.
 const LENGTHS: [(&str, &str); 6] = [
     ("Under 5 min", "0-5"),
@@ -25,6 +30,22 @@ const LENGTHS: [(&str, &str); 6] = [
     ("Over 2 h", "120-"),
 ];
 const KARMAS: [&str; 3] = ["80", "60", "40"];
+
+/// How far the player got on a map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Progress {
+    Finished,
+    /// Without a time, those never played included.
+    NotFinished,
+    /// Never drove on it.
+    NeverPlayed,
+}
+
+const PROGRESS: [(Progress, &str, &str); 3] = [
+    (Progress::Finished, "finished", "Finished"),
+    (Progress::NotFinished, "nofin", "Not finished"),
+    (Progress::NeverPlayed, "new", "Never played"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Order {
@@ -60,7 +81,7 @@ type Track<'a> = (usize, &'a MapInfo, MapFacts);
 /// What the player asked for. Empty texts let everything through.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Query {
-    finished: Option<bool>,
+    progress: Option<Progress>,
     length: String,
     stars: String,
     karma: String,
@@ -82,8 +103,9 @@ impl Query {
                 Some(("by", v)) => {
                     query.order = ORDERS.iter().find(|(_, key, _)| *key == v).map_or(Order::Number, |(o, ..)| *o);
                 }
-                _ if word == "nofin" => query.finished = Some(false),
-                _ if word == "finished" => query.finished = Some(true),
+                None if PROGRESS.iter().any(|(_, key, _)| *key == word) => {
+                    query.progress = PROGRESS.iter().find(|(_, key, _)| *key == word).map(|(p, ..)| *p);
+                }
                 _ if query.words.is_empty() => query.words = word,
                 _ => query.words += &format!(" {word}"),
             }
@@ -94,10 +116,8 @@ impl Query {
     /// The command that gives this list again.
     fn command(&self) -> String {
         let mut line = "list".to_owned();
-        match self.finished {
-            Some(true) => line += " finished",
-            Some(false) => line += " nofin",
-            None => {}
+        if let Some((_, key, _)) = self.progress.and_then(|p| PROGRESS.iter().find(|(o, ..)| *o == p)) {
+            line += &format!(" {key}");
         }
         for (key, value) in
             [("len", &self.length), ("stars", &self.stars), ("karma", &self.karma), ("author", &self.author)]
@@ -115,21 +135,62 @@ impl Query {
         line
     }
 
-    fn filtered(&self) -> bool {
-        [&self.length, &self.stars, &self.karma, &self.author].iter().any(|v| !v.is_empty())
+    /// Every choice made, with the list without it.
+    fn choices(&self) -> Vec<(String, Self)> {
+        let mut choices = Vec::new();
+        if let Some((.., text)) = self.progress.and_then(|p| PROGRESS.iter().find(|(o, ..)| *o == p)) {
+            choices.push(((*text).to_owned(), Self { progress: None, ..self.clone() }));
+        }
+        if !self.length.is_empty() {
+            let known = LENGTHS.iter().find(|(_, v)| *v == self.length).map(|(text, _)| (*text).to_owned());
+            let text = known.unwrap_or_else(|| format!("{} min", self.length));
+            choices.push((text, Self { length: String::new(), ..self.clone() }));
+        }
+        if !self.stars.is_empty() {
+            choices.push((stars(&self.stars), Self { stars: String::new(), ..self.clone() }));
+        }
+        if !self.karma.is_empty() {
+            choices.push((format!("Karma {}+", self.karma), Self { karma: String::new(), ..self.clone() }));
+        }
+        if !self.author.is_empty() {
+            choices.push((format!("By {}", self.author), Self { author: String::new(), ..self.clone() }));
+        }
+        if !self.words.is_empty() {
+            choices.push((format!("\"{}\"", self.words), Self { words: String::new(), ..self.clone() }));
+        }
+        if self.order != Order::Number {
+            let text = ORDERS.iter().find(|(o, ..)| *o == self.order).map_or("", |(.., text)| text);
+            choices.push((format!("Sort: {text}"), Self { order: Order::Number, ..self.clone() }));
+        }
+        choices
     }
 
-    fn accepts(&self, map: &MapInfo, facts: &MapFacts, finished: bool) -> bool {
+    fn accepts(&self, map: &MapInfo, facts: &MapFacts, finished: bool, driven: bool) -> bool {
         let minutes = facts.author_time.or(map.author_time).map(|t| t / 60_000);
         let (from, to) = self.length.split_once('-').unwrap_or((&self.length, ""));
         let (from, to) = (from.parse().unwrap_or(0), to.parse().unwrap_or(u32::MAX));
-        self.finished.is_none_or(|f| f == finished)
+        let progress = match self.progress {
+            None => true,
+            Some(Progress::Finished) => finished,
+            Some(Progress::NotFinished) => !finished,
+            Some(Progress::NeverPlayed) => !finished && !driven,
+        };
+        progress
             && (self.length.is_empty() || minutes.is_some_and(|m| (from..to).contains(&m)))
             && self.stars.parse().ok().is_none_or(|n: i64| facts.stars == Some(n))
             && self.karma.parse().ok().is_none_or(|n: i64| facts.karma.is_some_and(|k| k >= n))
             && (self.author.is_empty() || map.author.eq_ignore_ascii_case(&self.author))
             && map.matches(&self.words)
     }
+}
+
+/// A name that fits in a command.
+fn one_word(name: &str) -> bool {
+    !name.is_empty() && !name.contains(char::is_whitespace)
+}
+
+fn stars(count: &str) -> String {
+    format!("{count} star{}", if count == "1" { "" } else { "s" })
 }
 
 impl Order {
@@ -194,40 +255,40 @@ impl Session {
     }
 
     fn tracks_window(&mut self, login: &str, query: &Query) {
-        let own = self.store.player_records(login);
+        let finished = self.store.player_records(login);
+        let mut driven = self.store.maps_driven(login);
+        if self.players.get(login).is_some_and(|p| !p.spectator) {
+            driven.insert(self.map.uid.clone());
+        }
+        let mut ranks = self.store.rpg_ranks(login);
+        // The map being played may have changed since it was saved.
+        if let Some(board) = self.board(Remote::Rpg) {
+            match board.of(login) {
+                Some((rank, _)) => ranks.insert(self.map.uid.clone(), rank),
+                None => ranks.remove(&self.map.uid),
+            };
+        }
         let facts = self.store.map_facts();
-        let mut found: Vec<_> = self
+        let mut found: Vec<Track> = self
             .maps
             .iter()
             .zip(1..)
             .map(|(m, number)| (number, m, facts.get(&m.uid).cloned().unwrap_or_default()))
-            .filter(|(_, m, f)| query.accepts(m, f, own.contains_key(&m.uid)))
+            .filter(|(_, m, f)| query.accepts(m, f, finished.contains_key(&m.uid), driven.contains(&m.uid)))
             .collect();
         query.order.sort(&mut found);
 
-        // The last column follows the order.
-        let column = match query.order {
-            Order::Karma => "Karma",
-            Order::Easiest | Order::Hardest => "Stars",
-            _ if !query.karma.is_empty() => "Karma",
-            _ if !query.stars.is_empty() => "Stars",
-            _ => "Last played",
-        };
-        let none = || "--".to_owned();
         let remover = self.can(login, Right::ManageMaps);
-        let row = |(number, m, f): &Track| {
-            let last = match column {
-                "Karma" => f.karma.map(|k| k.to_string()),
-                "Stars" => f.stars.map(|s| s.to_string()),
-                _ => f.last_at.map(|at| text::ago(self.now - at)),
-            };
+        let row = |(number, m, _): &Track| {
             let mut row = vec![
                 cell(number.to_string()),
                 button(text::colored(&m.name), format!("juke uid:{}", m.uid)),
-                cell(&*m.author),
-                cell(f.author_time.or(m.author_time).map_or_else(none, text::time)),
-                cell(own.get(&m.uid).map_or_else(none, |(time, _)| text::time(*time))),
-                cell(last.unwrap_or_else(none)),
+                if one_word(&m.author) {
+                    button(&*m.author, Query { author: m.author.to_lowercase(), ..query.clone() }.command())
+                } else {
+                    cell(&*m.author)
+                },
+                cell(ranks.get(&m.uid).map_or_else(|| "--".to_owned(), usize::to_string)),
             ];
             if remover {
                 row.push(button("Remove", format!("admin remove uid:{}", m.uid)));
@@ -238,77 +299,89 @@ impl Session {
         if rows.is_empty() {
             rows.push(vec![cell("No tracks found!")]);
         }
-        let all = Query { order: query.order, ..Query::default() };
-        let part = |finished| Query { finished: Some(finished), ..query.clone() }.command();
         let pick = |what: &str| query.command().replacen("list", &format!("list pick:{what}"), 1);
         let tab = |text: &str, command, selected| Tab { text: text.into(), command, selected };
+        // A second click takes the choice away.
+        let progress = |text, wanted| {
+            let on = query.progress == Some(wanted);
+            tab(text, Query { progress: (!on).then_some(wanted), ..query.clone() }.command(), on)
+        };
+        let filters = [&query.length, &query.stars, &query.karma, &query.author];
+        let filtered = query.progress.is_some() || filters.iter().any(|v| !v.is_empty());
         let tabs = vec![
-            tab("All tracks", all.command(), *query == all),
-            tab("Not finished", part(false), query.finished == Some(false)),
-            tab("Finished", part(true), query.finished == Some(true)),
-            tab("Filter", pick("filter"), query.filtered()),
+            progress("Not finished", Progress::NotFinished),
+            progress("Finished", Progress::Finished),
+            tab("Filter", pick("filter"), filtered),
             tab("Sort", pick("order"), query.order != Order::Number),
             tab("Search", pick("words"), !query.words.is_empty()),
         ];
-        let columns: &[f32] =
-            if remover { &[0.06, 0.3, 0.17, 0.13, 0.13, 0.15, 0.17] } else { &[0.06, 0.4, 0.2, 0.14, 0.14, 0.15] };
+        let mut chosen: Vec<Tab> = query
+            .choices()
+            .into_iter()
+            .map(|(text, without)| tab(&format!("{CHOSEN}{text}  $f44x"), without.command(), false))
+            .collect();
+        if !chosen.is_empty() {
+            chosen.push(tab("Clear all", "list".into(), false));
+        }
+        let columns: &[f32] = if remover { &[0.07, 0.48, 0.3, 0.17, 0.2] } else { &[0.07, 0.6, 0.36, 0.19] };
         let title = format!("Tracks: {}", found.len());
         let window = OpenWindow::new(title, ICON, columns, rows)
             .wide()
-            .heading(&["", "Track", "Author", "Author time", "My best", column])
-            .tabs(tabs);
+            .heading(&["", "Track", "Author", "RPG rank"])
+            .tabs(tabs)
+            .chosen(chosen);
         self.open(login, window);
     }
 
     fn pick_filter(&mut self, login: &str, query: &Query) {
-        let mark = |text: String, on: bool| if on { format!("{HIGHLIGHT}{text}") } else { text };
-        let choice = |text: String, on: bool, query: Query| button(mark(text, on), query.command());
+        let choice = |text: &str, on: bool, query: Query| {
+            button(if on { format!("{CHOSEN}{text}") } else { text.to_owned() }, query.command())
+        };
         let mut authors: BTreeMap<&str, usize> = BTreeMap::new();
-        let mut stars: BTreeMap<i64, usize> = BTreeMap::new();
+        let mut known_stars: BTreeSet<i64> = BTreeSet::new();
         let facts = self.store.map_facts();
         for map in &self.maps {
             *authors.entry(&map.author).or_default() += 1;
-            if let Some(n) = facts.get(&map.uid).and_then(|f| f.stars) {
-                *stars.entry(n).or_default() += 1;
-            }
+            known_stars.extend(facts.get(&map.uid).and_then(|f| f.stars));
         }
-        let mut authors: Vec<_> = authors.into_iter().collect();
+        let mut authors: Vec<_> = authors.into_iter().filter(|(name, _)| one_word(name)).collect();
         authors.sort_by_key(|&(_, count)| Reverse(count));
 
+        let progress = |progress| Query { progress, ..query.clone() };
         let length = |v: &str| Query { length: v.into(), ..query.clone() };
         let star = |v: &str| Query { stars: v.into(), ..query.clone() };
         let karma = |v: &str| Query { karma: v.into(), ..query.clone() };
         let author = |v: &str| Query { author: v.to_lowercase(), ..query.clone() };
         let mut columns = [
-            vec![choice("Any".into(), query.length.is_empty(), length(""))],
-            vec![choice("Any".into(), query.stars.is_empty(), star(""))],
-            vec![choice("Any".into(), query.karma.is_empty(), karma(""))],
-            vec![choice("Any".into(), query.author.is_empty(), author(""))],
+            vec![choice("Any", query.progress.is_none(), progress(None))],
+            vec![choice("Any", query.length.is_empty(), length(""))],
+            vec![choice("Any", query.stars.is_empty(), star(""))],
+            vec![choice("Any", query.karma.is_empty(), karma(""))],
+            vec![choice("Any", query.author.is_empty(), author(""))],
         ];
-        columns[0].extend(LENGTHS.iter().map(|(text, v)| choice((*text).into(), query.length == *v, length(v))));
-        columns[1].extend(stars.keys().map(|n| {
+        columns[0].extend(PROGRESS.map(|(p, _, text)| choice(text, query.progress == Some(p), progress(Some(p)))));
+        columns[1].extend(LENGTHS.map(|(text, v)| choice(text, query.length == v, length(v))));
+        columns[2].extend(known_stars.iter().map(|n| {
             let v = n.to_string();
-            choice(format!("{n} star{}", if *n == 1 { "" } else { "s" }), query.stars == v, star(&v))
+            choice(&stars(&v), query.stars == v, star(&v))
         }));
-        columns[2].extend(KARMAS.map(|v| choice(format!("{v} or more"), query.karma == v, karma(v))));
-        columns[3].extend(
-            authors.iter().filter(|(name, _)| !name.is_empty() && !name.contains(char::is_whitespace)).map(
-                |(name, count)| choice(format!("{name} ({count})"), query.author == name.to_lowercase(), author(name)),
-            ),
-        );
+        columns[3].extend(KARMAS.map(|v| choice(&format!("{v} or more"), query.karma == v, karma(v))));
+        columns[4].extend(authors.iter().map(|(name, count)| {
+            choice(&format!("{name} ({count})"), query.author == name.to_lowercase(), author(name))
+        }));
         let height = columns.iter().map(Vec::len).max().unwrap_or(0);
         let line = |i: usize| columns.iter().map(|c| c.get(i).cloned().unwrap_or_else(|| cell(""))).collect();
         let rows = (0..height).map(line).collect();
-        let window = OpenWindow::new("Filter tracks", ICON, &[0.24, 0.2, 0.22, 0.34], rows)
+        let window = OpenWindow::new("Filter tracks", ICON, &[0.2, 0.2, 0.15, 0.18, 0.27], rows)
             .wide()
-            .heading(&["Length", "Difficulty", "Karma", "Author"])
+            .heading(&["Played", "Length", "Difficulty", "Karma", "Author"])
             .passing();
         self.open(login, window);
     }
 
     fn pick_order(&mut self, login: &str, query: &Query) {
         let row = |&(order, _, text): &(Order, &str, &str)| {
-            let mark = if order == query.order { HIGHLIGHT } else { "" };
+            let mark = if order == query.order { CHOSEN } else { "" };
             vec![button(format!("{mark}{text}"), Query { order, ..query.clone() }.command())]
         };
         let rows = ORDERS.iter().map(row).collect();
@@ -322,7 +395,12 @@ mod tests {
 
     #[test]
     fn a_list_can_be_asked_for_again() {
-        for line in ["list", "list nofin len:5-15 stars:2 karma:60 author:bob by:karma short rpg", "list finished"] {
+        for line in [
+            "list",
+            "list nofin len:5-15 stars:2 karma:60 author:bob by:karma short rpg",
+            "list finished",
+            "list new by:shortest",
+        ] {
             assert_eq!(Query::read(line.trim_start_matches("list")).command(), line);
         }
         assert_eq!(Query::read("BY:what").order, Order::Number);

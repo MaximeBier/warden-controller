@@ -170,7 +170,7 @@ fn button(actions: &[Action], label: &str) -> i64 {
     let shown = window(actions);
     let cells = shown.rows.iter().flatten().filter(|c| c.text.contains(label)).find_map(|c| c.action);
     cells
-        .or_else(|| shown.tabs.iter().find(|t| t.text == label).map(|t| t.action))
+        .or_else(|| shown.tabs.iter().chain(&shown.chosen).find(|t| t.text == label).map(|t| t.action))
         .unwrap_or_else(|| panic!("no button {label}"))
 }
 
@@ -1421,10 +1421,29 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     assert!(!window(&sorted).back, "still the same list");
     let one = clicks(&mut g, "ann", sorted.clone(), &["Filter", "15 to 30 min"]);
     assert_eq!(names(&one), ["$f00Map 2"]);
-    let all = clicks(&mut g, "ann", one, &["All tracks", "Filter", "author (2)"]);
-    assert_eq!(names(&all), ["$f00Map 3", "$f00Map 1"]);
+    let all = clicks(&mut g, "ann", one, &["Clear all", "Filter", "author (2)"]);
+    assert_eq!(names(&all), ["$f00Map 1", "$f00Map 3"]);
     clicks(&mut g, "ann", all, &["Search"]);
-    assert_eq!(names(&g.chat("ann", "/ map 3")), ["$f00Map 3"]);
+    let found = g.chat("ann", "/ map 3");
+    assert_eq!(names(&found), ["$f00Map 3"]);
+    let chosen = |out: &[Action]| window(out).chosen.iter().map(|t| t.text.clone()).collect::<Vec<_>>();
+    assert_eq!(chosen(&found), ["$ff0By author  $f44x", "$ff0\"map 3\"  $f44x", "Clear all"]);
+
+    // The shortest maps never played, then without one of the two.
+    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: None });
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 1, &[]), remote_record("ann", 2, &[])]));
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    let out = clicks(&mut g, "ann", found, &["Clear all", "Filter", "Never played", "Sort", "Shortest first"]);
+    assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
+    let taken = window(&out).chosen[0].action;
+    let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
+    assert_eq!(texts(&out), ["1|$f00Map 1|author|2", "3|$f00Map 3|author|--", "2|$f00Map 2|Eve|--"]);
+    // The author of a map gives all the others.
+    let out = clicks(&mut g, "ann", out, &["Eve"]);
+    assert_eq!(names(&out), ["$f00Map 2"]);
+    // The rank stays known on another map.
+    g.arrive(2);
+    assert!(texts(&g.chat("ann", "/l"))[0].ends_with("|2"));
 }
 
 #[test]
