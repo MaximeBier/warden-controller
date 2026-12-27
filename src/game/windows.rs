@@ -36,19 +36,27 @@ pub(super) struct Cell {
     text: String,
     command: Option<String>,
     url: Option<String>,
+    icon: Option<&'static str>,
+}
+
+impl Cell {
+    pub fn icon(mut self, icon: &'static str) -> Self {
+        self.icon = Some(icon);
+        self
+    }
 }
 
 pub(super) fn cell(text: impl Into<String>) -> Cell {
-    Cell { text: text.into(), command: None, url: None }
+    Cell { text: text.into(), command: None, url: None, icon: None }
 }
 
 pub(super) fn button(text: impl Into<String>, command: impl Into<String>) -> Cell {
-    Cell { text: text.into(), command: Some(command.into()), url: None }
+    Cell { text: text.into(), command: Some(command.into()), url: None, icon: None }
 }
 
 /// Opens a page in the browser of the player.
 fn link(text: impl Into<String>, url: String) -> Cell {
-    Cell { text: text.into(), command: None, url: Some(url) }
+    Cell { text: text.into(), command: None, url: Some(url), icon: None }
 }
 
 /// A choice above the rows.
@@ -179,7 +187,7 @@ impl OpenWindow {
                             self.commands.push(command.clone());
                             first + self.commands.len() as i64 - 1
                         });
-                        ui::Cell { text: c.text.clone(), action, url: c.url.clone() }
+                        ui::Cell { text: c.text.clone(), action, url: c.url.clone(), icon: c.icon }
                     })
                     .collect()
             })

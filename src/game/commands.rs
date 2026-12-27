@@ -290,6 +290,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(&["relaunch"], "", "Relaunches Warden", Right::Restart, |s, l, _| s.restart(l))
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
+            admin(&["buttons"], "", "Changes the buttons next to the menu", Right::ServerSettings, Session::buttons),
             // To find out what each switch of the game hides.
             admin(&["ui"], "", "Hides parts of the game, for you only", Right::ServerSettings, Session::game_ui),
         ],

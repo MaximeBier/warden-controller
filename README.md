@@ -14,7 +14,7 @@ Status: first version under development. It is tested against a stand-in for the
 - `/help` lists every command in sub-menus. A click runs it, after asking for the player, the track or the text it needs.
 - Panels to add with `/w panels`: Checkpoints Live (spectators click a driver to watch them), numbers of the server, its name.
 - A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
-- Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
+- Three ranks: master admin, moderator and friend. The word `/admin` is not needed: `/kick` is the same as `/admin kick`. `/admin help` shows each player what they may do.
 - Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.
 - Several game servers in one process, with the same players and records.
 - Import of an existing XAseco or PyXaseco database.
@@ -31,7 +31,7 @@ target/release/warden import backup.sql   # optional, MySQL dump of XAseco, into
 target/release/warden
 ```
 
-Run it under a service manager that starts it again when it ends (`Restart=always` with systemd): `/admin relaunch` relies on it. Only one controller at a time should look after a game server.
+Run it under a service manager that starts it again when it ends (`Restart=always` with systemd): `/w relaunch` relies on it. Only one controller at a time should look after a game server.
 
 To send replays to tmrpg.com, Warden must run on the machine of the game server and be able to read its `Tracks` folder. Sending is off by default. Dedimania is off too. Reading its records needs an account; sending times is a separate setting, because a new controller needs the consent of Dedimania first.
 

@@ -28,18 +28,15 @@ pub mod action {
     pub const MAP: i64 = 13;
     pub const VOTE_YES: i64 = 18;
     pub const VOTE_NO: i64 = 19;
-    pub const ADMIN_PREVIOUS: i64 = 21;
-    pub const ADMIN_NEXT: i64 = 23;
-    pub const ADMIN_REPLAY: i64 = 24;
-    pub const ADMIN_PASS: i64 = 25;
-    pub const ADMIN_CANCEL: i64 = 26;
-    pub const ADMIN_PLAYERS: i64 = 27;
     pub const KARMA: i64 = 30;
     /// The six votes, from best to worst.
     pub const KARMA_VOTES: std::ops::RangeInclusive<i64> = 31..=36;
     pub const TRACKS: i64 = 40;
     pub const LIVE: i64 = 41;
     pub const TOGGLE_PANELS: i64 = 90;
+    /// Plus the number of a button for admins.
+    pub const ADMIN_BUTTONS: i64 = 50;
+    pub const ADMIN_MAX: usize = 10;
     /// Plus the number of the player to watch.
     pub const WATCH: std::ops::RangeInclusive<i64> = 5_000..=9_999;
     pub const DYNAMIC: i64 = 10_000;
@@ -102,8 +99,8 @@ pub enum View {
     Counter(Counter),
     /// The run against another one, above the counter.
     Compare(CompareLine),
-    /// Buttons for moderators.
-    Admin,
+    /// Buttons for those who have a rank.
+    Admin(Vec<AdminButton>),
     Records(RecordsPanel),
     /// The map being played.
     Map(MapPanel),
@@ -132,7 +129,7 @@ impl View {
             View::Window(_) => Slot::Window,
             View::Counter(_) => Slot::Counter,
             View::Compare(_) => Slot::Compare,
-            View::Admin => Slot::Admin,
+            View::Admin(_) => Slot::Admin,
             View::Records(_) => Slot::Records,
             View::Map(_) => Slot::Map,
             View::Karma(_) => Slot::Karma,
@@ -146,6 +143,12 @@ impl View {
             View::Live(_) => Slot::Live,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AdminButton {
+    pub icon: &'static str,
+    pub action: i64,
 }
 
 /// Both without the finish line, which players do not count.
@@ -321,6 +324,8 @@ pub struct Cell {
     pub action: Option<i64>,
     /// Opens a web page instead.
     pub url: Option<String>,
+    /// Drawn in the middle.
+    pub icon: Option<&'static str>,
 }
 
 pub trait Theme: Sync {

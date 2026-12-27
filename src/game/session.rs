@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
+    buttons::BarButton,
     chatlog::ChatLine,
     commands::ban_text,
     compare::{RecordButtons, Reference, Source, Target},
@@ -352,6 +353,8 @@ pub struct Session {
     /// Filled while the panels are drawn.
     record_buttons: RefCell<RecordButtons>,
     pub(super) map: MapInfo,
+    /// Buttons next to the menu.
+    pub(super) bar: Vec<BarButton>,
     map_since: i64,
     pub(super) local: Leaderboard,
     pub(super) remote: HashMap<Remote, RemoteState>,
@@ -412,6 +415,7 @@ impl Session {
             now: 0,
             players: BTreeMap::new(),
             map: MapInfo::default(),
+            bar: Vec::new(),
             map_since: 0,
             local: Leaderboard::default(),
             remote: HashMap::new(),
@@ -590,6 +594,7 @@ impl Session {
         let mut before = std::mem::take(&mut self.players);
         let same_map = self.map.uid == map.uid;
         self.maps_listed(maps);
+        self.load_buttons();
         self.vote = None;
         self.change_asked = None;
         self.going_back = false;
@@ -784,7 +789,7 @@ impl Session {
 
     pub(super) fn show_panels(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
+        let hidden = player.panels_hidden;
         self.show(login, View::Keys);
         // Warden shows the same things at the same place.
         self.show_game(login);
@@ -804,11 +809,7 @@ impl Session {
             self.show(login, View::Map(map));
             self.show_karma(login);
             self.show(login, View::Menu);
-            if moderator {
-                self.show(login, View::Admin);
-            } else {
-                self.hide(login, Slot::Admin);
-            }
+            self.show_bar(login);
         }
         self.refresh_compare(login);
         self.show_vote(login);
@@ -1486,12 +1487,9 @@ impl Session {
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
             action::VOTE_NO if self.vote.is_some() => self.cast(login, false),
             action::TOGGLE_PANELS => self.toggle_panels(login),
-            action::ADMIN_PREVIOUS => self.command(login, "admin previous"),
-            action::ADMIN_NEXT => self.command(login, "admin next"),
-            action::ADMIN_REPLAY => self.command(login, "admin replay"),
-            action::ADMIN_PASS => self.command(login, "admin pass"),
-            action::ADMIN_CANCEL => self.command(login, "admin cancel"),
-            action::ADMIN_PLAYERS => self.command(login, "players"),
+            n if (action::ADMIN_BUTTONS..action::ADMIN_BUTTONS + action::ADMIN_MAX as i64).contains(&n) => {
+                self.press_bar(login, n - action::ADMIN_BUTTONS);
+            }
             n if n >= action::RECORDS => {
                 let command = self.record_buttons.get_mut().command(n);
                 if let Some(command) = command {

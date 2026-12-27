@@ -1,0 +1,242 @@
+//! `/buttons`: the bar next to the menu. The master admin chooses its buttons,
+//! their order, the command each one runs and who sees it.
+
+use super::{
+    commands::{ADMIN_COMMANDS, PLAYER_COMMANDS, split},
+    menu,
+    rank::Rank,
+    session::Session,
+    text::color::HIGHLIGHT,
+    windows::{OpenWindow, Row, Tab, button, cell},
+};
+use crate::{
+    store::Write,
+    ui::{AdminButton, Slot, View, action},
+};
+
+const TITLE: &str = "Admin buttons";
+const SETTING: &str = "admin buttons";
+const WINDOW_ICON: (&str, &str) = ("Icons128x128_1", "Options");
+pub(super) const ICONS: [&str; 21] = [
+    "ClipRewind",
+    "Refresh",
+    "ClipPlay",
+    "ArrowGreen",
+    "ArrowRed",
+    "Buddy",
+    "ClipPause",
+    "ArrowPrev",
+    "ArrowNext",
+    "ArrowFastPrev",
+    "ArrowFastNext",
+    "ArrowUp",
+    "ArrowDown",
+    "Add",
+    "Close",
+    "TrackInfo",
+    "Camera",
+    "ToolUp",
+    "ToolLeague1",
+    "StateFavourite",
+    "StarGold",
+];
+const DEFAULT: [(usize, &str); 6] = [
+    (0, "admin previous"),
+    (1, "admin replay"),
+    (2, "admin next"),
+    (3, "admin pass"),
+    (4, "admin cancel"),
+    (5, "players"),
+];
+const RANKS: [Rank; 3] = [Rank::Friend, Rank::Moderator, Rank::MasterAdmin];
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct BarButton {
+    /// Stays the same when the order changes, so a late click runs the right command.
+    id: i64,
+    icon: usize,
+    /// Who sees it, from this rank on.
+    rank: Rank,
+    command: String,
+}
+
+/// One line per button. What cannot be read is left out.
+fn read(text: &str) -> Vec<BarButton> {
+    let line = |line: &str| {
+        let mut words = line.splitn(4, ' ');
+        let mut number = || words.next()?.parse::<usize>().ok();
+        let (id, icon, rank) = (number()? as i64, number()?, number()?);
+        let button = BarButton { id, icon, rank: *RANKS.get(rank)?, command: words.next()?.to_owned() };
+        (icon < ICONS.len() && id < action::ADMIN_MAX as i64).then_some(button)
+    };
+    text.lines().filter_map(line).collect()
+}
+
+fn write(buttons: &[BarButton]) -> String {
+    let rank = |b: &BarButton| RANKS.iter().position(|r| *r == b.rank).unwrap_or(1);
+    let lines: Vec<_> = buttons.iter().map(|b| format!("{} {} {} {}", b.id, b.icon, rank(b), b.command)).collect();
+    lines.join("\n")
+}
+
+fn default() -> Vec<BarButton> {
+    let button = |(id, (icon, command)): (usize, &(usize, &str))| BarButton {
+        id: id as i64,
+        icon: *icon,
+        rank: Rank::Moderator,
+        command: (*command).to_owned(),
+    };
+    DEFAULT.iter().enumerate().map(button).collect()
+}
+
+impl Session {
+    pub(super) fn load_buttons(&mut self) {
+        let saved = self.store.setting(&self.settings.key, SETTING);
+        self.bar = saved.map_or_else(default, |text| read(&text));
+    }
+
+    /// Those this player may use, or nothing at all.
+    pub(super) fn show_bar(&mut self, login: &str) {
+        let rank = self.rank_of(login);
+        let allowed = |b: &&BarButton| rank >= b.rank && self.may_run(login, &b.command);
+        let buttons: Vec<_> = self
+            .bar
+            .iter()
+            .filter(allowed)
+            .map(|b| AdminButton { icon: ICONS[b.icon], action: action::ADMIN_BUTTONS + b.id })
+            .collect();
+        if buttons.is_empty() {
+            self.hide(login, Slot::Admin);
+        } else {
+            self.show(login, View::Admin(buttons));
+        }
+    }
+
+    pub(super) fn press_bar(&mut self, login: &str, id: i64) {
+        let Some(command) = self.bar.iter().find(|b| b.id == id).map(|b| b.command.clone()) else { return };
+        if menu::needs_more(&command) {
+            self.command(login, &format!("help do {command}"));
+        } else {
+            self.command(login, &command);
+        }
+    }
+
+    pub(super) fn buttons(&mut self, login: &str, arguments: &str) {
+        let (step, rest) = split(arguments);
+        let (id, value) = split(rest);
+        let index = id.parse().ok().and_then(|id: i64| self.bar.iter().position(|b| b.id == id));
+        match (step, index) {
+            ("add", _) => {
+                let free = (0..action::ADMIN_MAX as i64).find(|id| self.bar.iter().all(|b| b.id != *id));
+                let Some(id) = free else { return self.refuse(login, "There is no room for another button!") };
+                if value.is_empty() && rest.is_empty() {
+                    return self.pick_command(login, "add");
+                }
+                let Some(command) = self.command_for_button(login, rest) else { return };
+                let icon = (0..ICONS.len()).find(|i| self.bar.iter().all(|b| b.icon != *i)).unwrap_or(0);
+                self.bar.push(BarButton { id, icon, rank: Rank::Moderator, command });
+            }
+            ("reset", _) => self.bar = default(),
+            ("command", Some(_)) if value.is_empty() => return self.pick_command(login, &format!("command {id}")),
+            ("command", Some(i)) => {
+                let Some(command) = self.command_for_button(login, value) else { return };
+                self.bar[i].command = command;
+            }
+            ("write", _) => {
+                let title = format!("{TITLE}: Command");
+                return self.help_write(login, title, "Command", "add 685681", format!("admin buttons {rest}"));
+            }
+            ("icon", Some(i)) => match ICONS.iter().position(|icon| *icon == value) {
+                Some(icon) => self.bar[i].icon = icon,
+                None => return self.pick_icon(login, id),
+            },
+            ("rank", Some(i)) => {
+                let next = RANKS.iter().position(|r| *r == self.bar[i].rank).map_or(1, |r| (r + 1) % RANKS.len());
+                self.bar[i].rank = RANKS[next];
+            }
+            ("up", Some(i)) if i > 0 => self.bar.swap(i, i - 1),
+            ("down", Some(i)) if i + 1 < self.bar.len() => self.bar.swap(i, i + 1),
+            ("remove", Some(i)) => {
+                self.bar.remove(i);
+            }
+            _ => return self.buttons_window(login),
+        }
+        self.save(Write::Setting { server: self.settings.key.clone(), name: SETTING.into(), value: write(&self.bar) });
+        for login in self.logins() {
+            if !self.players[&login].panels_hidden {
+                self.show_bar(&login);
+            }
+        }
+        self.buttons_window(login);
+    }
+
+    /// The full name of a command that exists, as players write it.
+    fn command_for_button(&mut self, login: &str, line: &str) -> Option<String> {
+        let found = menu::full_name(line.trim().trim_start_matches('/'));
+        if found.is_none() {
+            self.refuse(login, "Unknown command!");
+        }
+        found
+    }
+
+    fn buttons_window(&mut self, login: &str) {
+        let row = |b: &BarButton| -> Row {
+            let change = |what: &str| format!("admin buttons {what} {}", b.id);
+            vec![
+                button("", change("icon")).icon(ICONS[b.icon]),
+                button(format!("{HIGHLIGHT}/{}", menu::typed(&b.command)), change("command")),
+                button(format!("{}+", b.rank.title()), change("rank")),
+                button("Up", change("up")),
+                button("Down", change("down")),
+                button("Remove", change("remove")),
+            ]
+        };
+        let mut rows: Vec<Row> = self.bar.iter().map(row).collect();
+        if rows.is_empty() {
+            rows.push(vec![cell("No button.")]);
+        }
+        let tab = |text: &str, step: &str| Tab {
+            text: text.into(),
+            command: format!("admin buttons {step}"),
+            selected: false,
+        };
+        let window = OpenWindow::new(TITLE, WINDOW_ICON, &[0.1, 0.36, 0.21, 0.09, 0.11, 0.13], rows)
+            .wide()
+            .tabs(vec![tab("Add", "add"), tab("Reset", "reset")]);
+        self.open(login, window);
+    }
+
+    fn pick_command(&mut self, login: &str, step: &str) {
+        let all = ADMIN_COMMANDS.iter().map(|g| ("admin ", g)).chain(PLAYER_COMMANDS.iter().map(|g| ("", g)));
+        let mut rows: Vec<Row> = vec![vec![button("Write it...", format!("admin buttons write {step}")), cell("")]];
+        for (prefix, group) in all {
+            rows.extend(group.commands.iter().map(|c| {
+                let command = format!("admin buttons {step} {prefix}{}", c.names[0]);
+                vec![button(format!("{HIGHLIGHT}/{}", c.title()), command), cell(c.help)]
+            }));
+        }
+        self.open(login, OpenWindow::new("Command of the button", WINDOW_ICON, &[0.35, 0.65], rows).passing());
+    }
+
+    fn pick_icon(&mut self, login: &str, id: &str) {
+        const COLUMNS: usize = 7;
+        let one = |&icon: &&'static str| button("", format!("admin buttons icon {id} {icon}")).icon(icon);
+        let rows = ICONS.chunks(COLUMNS).map(|line| line.iter().map(one).collect()).collect();
+        let window = OpenWindow::new("Icon of the button", WINDOW_ICON, &[1.0; COLUMNS], rows);
+        self.open(login, window.passing());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buttons_are_read_back() {
+        let mut buttons = default();
+        buttons[1].rank = Rank::MasterAdmin;
+        buttons[2].command = "admin ban bob 3 too rude".into();
+        assert_eq!(read(&write(&buttons)), buttons);
+        assert!(read("").is_empty());
+        assert!(read("1 99 0 players\nnonsense\n1 2 9 players").is_empty());
+    }
+}

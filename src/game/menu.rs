@@ -81,11 +81,30 @@ fn read(line: &str) -> Option<(&'static Group, &'static Command, &str)> {
 }
 
 /// The way players write it: `/admin` is not needed.
-fn typed(line: &str) -> &str {
+pub(super) fn typed(line: &str) -> &str {
     line.strip_prefix("admin ").unwrap_or(line)
 }
 
+/// Whether this command cannot run without something more.
+pub(super) fn needs_more(line: &str) -> bool {
+    let Some((_, command, given)) = read(line) else { return false };
+    command.params.get(given.split_whitespace().count()).is_some_and(|p| p.none.is_none())
+}
+
+/// `admin kick bob` for `kick bob`, when there is such a command.
+pub(super) fn full_name(line: &str) -> Option<String> {
+    let line = line.trim();
+    if read(line).is_some() {
+        return Some(line.to_owned());
+    }
+    Some(format!("admin {line}")).filter(|l| read(l).is_some())
+}
+
 impl Session {
+    pub(super) fn may_run(&self, login: &str, line: &str) -> bool {
+        read(line).is_some_and(|(_, command, _)| self.allows(login, command))
+    }
+
     pub(super) fn help(&mut self, login: &str, arguments: &str) {
         let (step, line) = split(arguments);
         match step {

@@ -22,6 +22,7 @@ pub enum Write {
     Mute { login: String, by: String, at: i64 },
     Unmute { login: String },
     PlayTime { uid: String, login: String, spectating: bool, seconds: i64, at: i64 },
+    Setting { server: String, name: String, value: String },
     Preference { login: String, name: String, value: String },
     ReplayTimes { uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
     Tmx { uid: String, track: Option<TmxTrack>, time: Option<u32>, at: i64 },
@@ -60,6 +61,10 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                    checkpoints = coalesce(excluded.checkpoints, checkpoints)",
             )?
             .execute(params![m.uid, m.name, m.author, m.environment, m.author_time, m.checkpoints])?;
+        }
+        Write::Setting { server, name, value } => {
+            let ids = params![server_id(db, server)?, name, value];
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?1, ?2, ?3)", ids)?;
         }
         Write::MapStars { uid, stars } => {
             db.execute("UPDATE maps SET stars = ?2 WHERE uid = ?1", params![uid, stars])?;

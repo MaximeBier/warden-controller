@@ -745,10 +745,10 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     g.pass("ann", 2, 29_900);
     let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
     let line = compared(&out, "ann").unwrap();
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: true }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false }));
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
-    assert!(line.raised, "the game shows its cameras after the finish");
+    assert!(!line.raised, "the lines never move while somebody drives");
     // Back at the start, the next record is another one.
     let line = compared(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").unwrap();
     assert_eq!((&*line.reference, line.comparison, line.raised), ("Dedi 1", Comparison::ToBeat(29_000), false));
@@ -1494,4 +1494,45 @@ fn an_admin_tries_what_the_game_can_hide() {
     let shown = |a: &Action| matches!(a, Action::Show { to, view: View::Game { hidden }, .. } if to == "boss" && hidden.contains(&"net_infos"));
     assert!(out.iter().any(shown));
     assert!(said(&g.chat("ann", "/ui"), "required admin rights"));
+}
+
+#[test]
+fn the_master_admin_chooses_the_buttons_of_admins() {
+    let bar = |out: &[Action], login: &str| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Admin(buttons), .. } if to == login => {
+                Some(buttons.iter().map(|b| (b.icon, b.action)).collect::<Vec<_>>())
+            }
+            _ => None,
+        })
+    };
+    let mut g = Game::new(settings());
+    let out = g.start(&["ann", "boss"]);
+    assert_eq!(bar(&out, "boss").unwrap().len(), 6);
+    assert_eq!(bar(&out, "ann"), None);
+    assert!(said(&g.chat("ann", "/buttons"), "required admin rights"));
+
+    let list = g.chat("boss", "/buttons");
+    let out = clicks(&mut g, "boss", list, &["Remove", "Add", "/kick"]);
+    assert_eq!(window(&out).title, "Admin buttons");
+    let shown = bar(&out, "boss").unwrap();
+    assert_eq!((shown.len(), shown[5]), (6, ("ClipRewind", action::ADMIN_BUTTONS)));
+    // It asks whom to kick.
+    let ask = g.input(Input::Answer { login: "boss".into(), answer: action::ADMIN_BUTTONS });
+    let sure = clicks(&mut g, "boss", ask, &["ann", "No reason"]);
+    assert_eq!(calls(&clicks(&mut g, "boss", sure, &["Yes"])), ["Kick ann"]);
+
+    // A command written by hand, seen by friends too.
+    g.chat("boss", "/friend ann");
+    let list = g.chat("boss", "/buttons");
+    let out = clicks(&mut g, "boss", list, &["/kick", "Write it..."]);
+    assert!(out.iter().any(|a| matches!(a, Action::Show { .. })));
+    assert!(said(&g.chat("boss", "/ dance"), "Unknown command"));
+    let out = g.chat("boss", "/buttons command 0 next");
+    let out = g.chat("boss", "/buttons rank 0").into_iter().chain(out).collect::<Vec<_>>();
+    assert_eq!(bar(&out, "ann"), None, "master admins only");
+    let out = g.chat("boss", "/buttons rank 0");
+    assert_eq!(bar(&out, "ann").unwrap(), [("ClipRewind", action::ADMIN_BUTTONS)]);
+    let restarted = g.start(&["ann"]);
+    assert_eq!(bar(&restarted, "ann").unwrap().len(), 1, "kept");
 }

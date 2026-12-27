@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    Clock, CompareLine, Comparison, Counter, GAME_PARTS, GlobalScore, KarmaPanel, Live, MapPanel, RecordList,
-    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
+    AdminButton, Clock, CompareLine, Comparison, Counter, GAME_PARTS, GlobalScore, KarmaPanel, Live, MapPanel,
+    RecordList, RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -25,7 +25,7 @@ impl Theme for Classic {
             View::Karma(k) => karma(*k),
             View::Game { hidden } => game(hidden),
             View::Menu => menu(),
-            View::Admin => admin(),
+            View::Admin(buttons) => admin(buttons),
             View::Records(r) => records(r),
             View::Vote(v) => vote(v),
             View::Keys => keys(),
@@ -37,16 +37,19 @@ impl Theme for Classic {
     }
 }
 
-/// The cameras of the game start at -33.7, everything raised stays above.
+/// For spectators only: the cameras of the game start at -33.7, everything
+/// raised stays above.
 const RAISE: f32 = 8.5;
 
-/// Two centred lines without a background. The game highlights what can be
-/// clicked, so only lines with an action have one.
-fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2]) -> String {
+/// Two centred lines without a background, not even under the mouse.
+fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2], action: Option<i64>) -> String {
     let mut page = Page::new(slot);
     page.open("frame", &[("posn", &format!("0 {y} 0"))]);
     label(&mut page, (0.0, 0.0, 0.1), 16.0, small.0, small.1);
     label(&mut page, (0.0, -1.9, 0.1), 16.0, big.0, big.1);
+    if let Some(action) = action {
+        click_area(&mut page, (-6.0, 0.9), (12.0, 4.0), action, "0000");
+    }
     page.close("frame");
     page.finish()
 }
@@ -57,11 +60,12 @@ fn centred(scale: f32, colour: &'static str) -> Label {
 
 fn counter(counter: Counter) -> String {
     let total = counter.total.map(|n| format!(" of $o{n}")).unwrap_or_default();
-    let count = format!("$o{}$o{total}", counter.passed);
+    let count = format!("$s$o{}$o{total}", counter.passed);
     two_lines(
         Slot::Counter,
         -34.2 + if counter.raised { RAISE } else { 0.0 },
-        [("CHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))],
+        [("$sCHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))],
+        None,
     )
 }
 
@@ -74,10 +78,9 @@ fn compare(line: &CompareLine) -> String {
         }
     };
     // A click opens the window.
-    let click = |look: Label| Label { action: Some(action::COMPARE), ..look };
     let y = -38.7 + if line.raised { RAISE } else { 0.0 };
     let title = format!("$svs {}", line.reference);
-    two_lines(Slot::Compare, y, [(&title, click(centred(0.8, "ffff"))), (&gap, click(look))])
+    two_lines(Slot::Compare, y, [(&title, centred(0.8, "ffff")), (&gap, look)], Some(action::COMPARE))
 }
 
 fn records(panel: &RecordsPanel) -> String {
@@ -141,8 +144,10 @@ fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &
     label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
 }
 
-/// Lighter under the mouse, invisible otherwise.
-fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64) {
+const HOVER: &str = "fff4";
+
+/// Invisible, except for the colour it has under the mouse.
+fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
     let (position, size) = (format!("{x} {y:.2} 0.3"), format!("{width:.1} {height:.1}"));
     page.add(
         "label",
@@ -150,7 +155,7 @@ fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), 
             ("posn", &position),
             ("sizen", &size),
             ("focusareacolor1", &"0000"),
-            ("focusareacolor2", &"fff4"),
+            ("focusareacolor2", &hover),
             ("action", &action),
             ("text", &" "),
         ],
@@ -215,7 +220,7 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
             page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &"0cf6")]);
         }
         if let Some(action) = &row.action {
-            click_area(page, (0.4, y + 0.9), (PANEL_WIDTH - 0.8, 1.8), *action);
+            click_area(page, (0.4, y + 0.9), (PANEL_WIDTH - 0.8, 1.8), *action, HOVER);
         }
     }
     page.close("frame");
@@ -224,7 +229,7 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
 fn current_map(map: &MapPanel) -> String {
     let mut page = Page::new(Slot::Map);
     side_panel(&mut page, MAP_Y, 8.43, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
-    click_area(&mut page, (0.4, -2.5), (PANEL_WIDTH - 0.8, 5.6), action::MAP);
+    click_area(&mut page, (0.4, -2.5), (PANEL_WIDTH - 0.8, 5.6), action::MAP, HOVER);
     label(&mut page, (1.0, -3.55, 0.2), 13.6, &map.name, Label::default());
     label(&mut page, (1.0, -5.3, 0.2), 13.6, &format!("by {}", map.author), Label { scale: 0.9, ..Label::default() });
     if let Some(time) = map.author_time {
@@ -482,22 +487,27 @@ fn vote(panel: &VotePanel) -> String {
 }
 
 /// Next to the menu, on the same line.
-fn admin() -> String {
-    let buttons = [
-        ("1 -0.2 0.1", "1.7 1.7", "ClipRewind", action::ADMIN_PREVIOUS),
-        ("4 -0.15 0.1", "1.7 1.8", "Refresh", action::ADMIN_REPLAY),
-        ("7 -0.2 0.1", "1.7 1.7", "ClipPlay", action::ADMIN_NEXT),
-        ("10 0.3 0.1", "2.1 2.7", "ArrowGreen", action::ADMIN_PASS),
-        ("13 0.3 0.1", "2.1 2.7", "ArrowRed", action::ADMIN_CANCEL),
-        ("16.1 0 0.1", "1.8 2.1", "Buddy", action::ADMIN_PLAYERS),
-    ];
+fn admin(buttons: &[AdminButton]) -> String {
     let mut page = Page::new(Slot::Admin);
     page.open("frame", &[("posn", &"-56.1 47.8 0")]);
-    page.add("quad", &[("sizen", &"18.8 2.1"), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
-    for (pos, size, icon, action) in buttons {
+    let width = format!("{:.1} 2.1", 3.0 * buttons.len() as f32 + 0.8);
+    page.add("quad", &[("sizen", &width), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
+    for (i, button) in buttons.iter().enumerate() {
+        // Some icons have wide borders.
+        let (x, y, size) = match button.icon {
+            "ArrowGreen" | "ArrowRed" => (0.0, 0.3, "2.1 2.7"),
+            "Buddy" => (0.1, 0.0, "1.8 2.1"),
+            _ => (0.0, -0.2, "1.7 1.7"),
+        };
         page.add(
             "quad",
-            &[("posn", &pos), ("sizen", &size), ("style", &"Icons64x64_1"), ("substyle", &icon), ("action", &action)],
+            &[
+                ("posn", &format!("{:.1} {y} 0.1", 1.0 + x + 3.0 * i as f32)),
+                ("sizen", &size),
+                ("style", &"Icons64x64_1"),
+                ("substyle", &button.icon),
+                ("action", &button.action),
+            ],
         );
     }
     page.close("frame");
@@ -670,6 +680,18 @@ fn window(w: &Window) -> String {
                     ],
                 );
             }
+            if let Some(icon) = cell.icon {
+                page.add(
+                    "quad",
+                    &[
+                        ("pos", &format!("-{:.3} -{:.3} -0.2", x + cell_width / 2.0, y - 0.011)),
+                        ("size", &"0.04 0.04"),
+                        ("halign", &"center"),
+                        ("style", &"Icons64x64_1"),
+                        ("substyle", &icon),
+                    ],
+                );
+            }
             page.add(
                 "label",
                 &[
@@ -725,7 +747,7 @@ fn window(w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Cell, Gap, LiveRow, RecordList, RecordRow, Screens};
+    use super::super::{AdminButton, Cell, Gap, LiveRow, RecordList, RecordRow, Screens};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -746,7 +768,7 @@ mod tests {
 
     #[test]
     fn every_view_is_well_formed() {
-        let cell = |text: &str, action| Cell { text: text.into(), action, url: None };
+        let cell = |text: &str, action| Cell { text: text.into(), action, url: None, icon: None };
         let list = |title: &str| RecordList {
             title: title.into(),
             action: 8,
@@ -764,7 +786,7 @@ mod tests {
         let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
         for page in [0, 1, 2] {
             let views = [
-                View::Admin,
+                View::Admin(vec![AdminButton { icon: "Refresh", action: 50 }]),
                 View::Menu,
                 View::Karma(KarmaPanel { karma: Some(76), votes: 5, global: None, own: Some(2), locked: false }),
                 View::Karma(KarmaPanel {

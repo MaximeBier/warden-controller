@@ -1,5 +1,6 @@
 //! The rules of the server, without any input or output.
 
+mod buttons;
 mod chatlog;
 mod commands;
 mod compare;

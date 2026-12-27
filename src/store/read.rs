@@ -165,6 +165,15 @@ impl Reader {
             .collect()
     }
 
+    /// Something the admins chose in the game.
+    pub fn setting(&self, server: &str, name: &str) -> Option<String> {
+        self.one(
+            "SELECT t.value FROM settings t JOIN servers s ON s.id = t.server_id WHERE s.key = ?1 AND t.name = ?2",
+            [server, name],
+            |r| r.get(0),
+        )
+    }
+
     pub fn queue(&self, server: &str) -> Vec<(String, String)> {
         self.list(
             "SELECT q.uid, q.login FROM queue q JOIN servers s ON s.id = q.server_id WHERE s.key = ?1 ORDER BY q.position",

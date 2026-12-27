@@ -276,7 +276,8 @@ impl Session {
             return self.hide(login, Slot::Compare);
         };
         let run = driver.progress();
-        let raised = viewer.spectator || viewer.finished;
+        // The game shows its cameras there to spectators.
+        let raised = viewer.spectator;
         // Players do not count the finish line.
         let total = self.map.checkpoints.map(|n| n as usize - 1);
         let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total, raised };
