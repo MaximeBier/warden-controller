@@ -19,7 +19,28 @@ pub struct Config {
     /// Look on TMX for the checkpoints of the RPG records players compare with.
     #[serde(default = "yes")]
     pub tmx_replays: bool,
+    #[serde(default)]
+    pub log: Log,
     pub servers: Vec<Server>,
+}
+
+/// The detailed log, in a file. The main events also go to the standard output.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Log {
+    /// `error`, `warn`, `info`, `debug` or `trace`.
+    pub level: String,
+    /// `logs` next to the database when it is not set.
+    pub folder: Option<PathBuf>,
+    /// Size of one file.
+    pub max_mb: u64,
+    pub files: usize,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self { level: "debug".into(), folder: None, max_mb: 10, files: 10 }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -1,12 +1,14 @@
 //! Checkpoint times for the records of tmrpg.com, which come without any.
 //!
 //! The same run is often known elsewhere: on Dedimania, in the local records or
-//! as a replay on TMX. It is the same one only when the login and the time are
-//! both equal. TMX is asked for the records somebody compares with, one at a
+//! as a replay on TMX. It is the same one when the login and the time are both
+//! equal. On TMX the login may be another account of the same player, which is
+//! accepted when nobody else can be meant. TMX is asked for the records somebody compares with, one at a
 //! time, and what it answers is kept in the database.
 
 use super::{
     Remote,
+    compare::Target,
     records::Record,
     run::is_complete,
     session::{Action, RemoteState, Session},
@@ -27,6 +29,13 @@ const MAX_READS: usize = 3;
 pub struct TmxReplay {
     pub id: i64,
     pub time: u32,
+}
+
+/// A run read from a replay, on the right map and with the right time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TmxRun {
+    pub login: String,
+    pub checkpoints: Vec<u32>,
 }
 
 /// What is known about the current map.
@@ -67,17 +76,41 @@ impl Session {
     }
 
     /// The RPG record this player compares with, when TMX may have its checkpoints.
-    pub(super) fn wanted_replay(&self, login: &str) -> Option<(String, u32)> {
+    fn wanted_replay(&self, login: &str, target: Target) -> Option<(String, u32)> {
         let board = self.board(Remote::Rpg).filter(|_| self.settings.tmx_replays)?;
-        let rank = self.players.get(login)?.target.rpg_rank(board, login)?;
+        let rank = target.rpg_rank(board, login)?;
         let record = board.all().get(rank - 1)?;
         let run = (record.login.clone(), record.time);
         (record.checkpoints.is_empty() && !self.replays.known.contains_key(&run)).then_some(run)
     }
 
-    /// Whether TMX can be asked within seconds, so not after a failure.
-    pub(super) fn tmx_answers(&self) -> bool {
-        self.no_replay_before <= self.now + PAUSE
+    /// Whether the checkpoints of that RPG record may still come within seconds.
+    pub(super) fn may_come(&self, login: &str, target: Target) -> bool {
+        // After a failure, TMX is left alone for longer.
+        let answers = self.no_replay_before <= self.now + PAUSE;
+        target.asks_rpg() && matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::Waiting | RemoteState::Loading))
+            || answers && self.wanted_replay(login, target).is_some()
+    }
+
+    /// Why an RPG record has no checkpoints, for the log.
+    pub(super) fn why_not_rpg(&self, rank: usize) -> String {
+        let board = match self.remote.get(&Remote::Rpg) {
+            None => return "no RPG records on this server".into(),
+            Some(RemoteState::Waiting | RemoteState::Loading) => return "RPG records are not there yet".into(),
+            Some(RemoteState::Failed) => return "tmrpg.com did not answer".into(),
+            Some(RemoteState::UnknownMap) => return "tmrpg.com does not know the map".into(),
+            Some(RemoteState::Ready { board, .. }) => board,
+        };
+        let Some(record) = board.all().get(rank - 1) else { return "no RPG record at this rank".into() };
+        let run = format!("{} in {}", record.login, record.time);
+        match (self.replays.known.get(&(record.login.clone(), record.time)), &self.replays.list) {
+            (Some(times), _) if times.is_empty() => format!("TMX has no usable replay of {run}"),
+            (Some(times), _) => {
+                format!("the replay of {run} has {} checkpoints, not {:?}", times.len(), self.map.checkpoints)
+            }
+            (None, Some(_)) => format!("the replay of {run} was not read"),
+            (None, None) => format!("TMX was not asked for {run}, or did not answer"),
+        }
     }
 
     /// Called every second. Asks TMX one thing, if there is one to ask.
@@ -90,7 +123,9 @@ impl Session {
         {
             return;
         }
-        let Some((login, time)) = self.players.keys().find_map(|login| self.wanted_replay(login)) else { return };
+        let Some((login, time)) = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target)) else {
+            return;
+        };
         let uid = self.map.uid.clone();
         let Some(list) = &self.replays.list else {
             self.replays.busy = true;
@@ -98,6 +133,7 @@ impl Session {
         };
         let ids: Vec<i64> = list.iter().filter(|r| r.time == time).map(|r| r.id).take(MAX_READS).collect();
         if ids.is_empty() {
+            tracing::info!("TMX has no replay in {time} on {uid}, the time of {login} on tmrpg.com");
             return self.replay_found(uid, login, time, Vec::new());
         }
         self.replays.busy = true;
@@ -113,44 +149,50 @@ impl Session {
         if uid == self.map.uid {
             self.replays.busy = false;
             self.replays.list = result.ok();
-            if self.replays.list.is_none() {
-                self.replays_failed(uid);
-            }
+            self.tell_waiting();
         }
     }
 
-    pub(super) fn replay_read(&mut self, uid: String, login: String, time: u32, result: Result<Vec<u32>, String>) {
+    pub(super) fn replay_read(&mut self, uid: String, login: String, time: u32, result: Result<Vec<TmxRun>, String>) {
         if uid == self.map.uid {
             self.replays.busy = false;
         }
         match result {
-            Ok(checkpoints) => {
+            Ok(runs) => {
+                let checkpoints = self.choose_run(&uid, &login, time, runs);
                 self.no_replay_before = self.now + PAUSE;
                 self.replay_found(uid, login, time, checkpoints);
             }
             Err(e) => {
                 tracing::warn!("TMX replay unavailable: {e}");
                 self.no_replay_before = self.now + LONG_PAUSE;
-                self.replays_failed(&uid);
+                self.tell_waiting();
             }
         }
     }
 
-    /// TMX did not answer: those who wait are told what there is.
-    fn replays_failed(&mut self, uid: &str) {
-        if uid == self.map.uid {
-            for login in self.logins() {
-                if std::mem::take(&mut self.players.get_mut(&login).unwrap().awaits_replay) {
-                    self.tell_reference(&login);
-                }
-            }
+    fn choose_run(&self, uid: &str, login: &str, time: u32, runs: Vec<TmxRun>) -> Vec<u32> {
+        let same = |other: &str| other.eq_ignore_ascii_case(login);
+        if let Some(run) = runs.iter().find(|r| same(&r.login)) {
+            return run.checkpoints.clone();
         }
+        let [run] = &runs[..] else { return Vec::new() };
+        let records = self.board(Remote::Rpg).filter(|_| uid == self.map.uid).map_or(&[][..], |b| b.all());
+        let only_record = records.iter().filter(|r| r.time == time).count() == 1;
+        let only_replay = self.replays.list.iter().flatten().filter(|r| r.time == time).count() == 1;
+        let somebody_else = records.iter().any(|r| r.login.eq_ignore_ascii_case(&run.login));
+        let accepted = only_record && only_replay && !somebody_else;
+        let verdict = if accepted { "accepted" } else { "refused" };
+        tracing::info!("the replay of {} in {time} on {uid} is {verdict} for {login}", run.login);
+        if accepted { run.checkpoints.clone() } else { Vec::new() }
     }
 
     /// Tells those whose search is over, whatever it gave.
-    fn tell_waiting(&mut self) {
+    pub(super) fn tell_waiting(&mut self) {
+        self.refresh_all_compare();
         for login in self.logins() {
-            if self.players[&login].awaits_replay && self.wanted_replay(&login).is_none() {
+            let player = &self.players[&login];
+            if player.awaits_replay && !self.may_come(&login, player.target) {
                 self.players.get_mut(&login).unwrap().awaits_replay = false;
                 self.tell_reference(&login);
             }
@@ -168,7 +210,6 @@ impl Session {
         if uid == self.map.uid {
             self.replays.known.insert((login, time), checkpoints);
             self.complete_rpg_records();
-            self.refresh_all_compare();
             self.tell_waiting();
         }
     }

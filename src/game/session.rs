@@ -2,12 +2,13 @@
 
 use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
+    chatlog::ChatLine,
     commands::ban_text,
     compare::{Reference, Target},
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
-    replays::{ReplaySearch, TmxReplay},
+    replays::{ReplaySearch, TmxReplay, TmxRun},
     run::{Finish, Run, is_complete},
     text::{self, color::*},
     vote::{Outcome, Vote},
@@ -19,7 +20,7 @@ use crate::{
     store::{Reader, Write},
     ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Without activity for this long, a player who is still at the start becomes
 /// a spectator.
@@ -134,7 +135,7 @@ pub enum Input {
         uid: String,
         login: String,
         time: u32,
-        result: Result<Vec<u32>, String>,
+        result: Result<Vec<TmxRun>, String>,
     },
     /// Answer to [`Action::AddFromTmx`].
     TmxMap {
@@ -145,6 +146,47 @@ pub enum Input {
     Tick,
     /// Warden is about to stop.
     Stopping,
+}
+
+impl Input {
+    /// For the log, without what players write.
+    pub fn describe(&self) -> String {
+        let outcome = |ok: bool| if ok { "ok" } else { "failed" };
+        match self {
+            Input::Started { map, players, .. } => format!("start on {} with {} players", map.uid, players.len()),
+            Input::Joined(p) => format!("{} joined", p.login),
+            Input::Left { login } => format!("{login} left"),
+            Input::Changed { login, spectator, watching, .. } => {
+                format!("{login} changed: spectator {spectator}, watching {watching:?}")
+            }
+            Input::Chat { login, text } => format!("chat of {login} ({} characters)", text.chars().count()),
+            Input::Answer { login, answer } => format!("click of {login} on {answer}"),
+            Input::Checkpoint { login, time, index } => format!("checkpoint {} of {login} at {time}", index + 1),
+            Input::Finish { login, time: 0 } => format!("{login} is at the start"),
+            Input::Finish { login, time } => format!("finish of {login} in {time}"),
+            Input::MapBegan(map) => format!("map {} ({}) began", map.uid, text::plain(&map.name)),
+            Input::MapEnded => "map ended".into(),
+            Input::Racing(on) => format!("racing: {on}"),
+            Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
+            Input::MapList(maps) => format!("list of {} maps", maps.len()),
+            Input::Ranking(list) => format!("ranking of {} players", list.len()),
+            Input::GlobalKarma { uid, result } => {
+                format!("ratings of all servers for {uid}: {}", outcome(result.is_ok()))
+            }
+            Input::VoteSent { uid } => format!("vote sent for {uid}"),
+            Input::RemoteRecords { remote, uid, result } => {
+                let count = result.as_ref().map(|r| r.as_ref().map(|r| r.records.len()));
+                format!("{} records of {uid}: {count:?}", remote.name())
+            }
+            Input::Replays { uid, result } => format!("TMX replays of {uid}: {:?}", result.as_ref().map(Vec::len)),
+            Input::ReplayTimes { uid, login, result, .. } => {
+                format!("TMX replay of {login} on {uid}: {}", outcome(result.is_ok()))
+            }
+            Input::TmxMap { by, id, result } => format!("TMX map {id} asked by {by}: {}", outcome(result.is_ok())),
+            Input::Tick => "tick".into(),
+            Input::Stopping => "stopping".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -299,6 +341,7 @@ pub struct Session {
     waiting: Vec<Call>,
     held_at: i64,
     pub(super) replays: ReplaySearch,
+    pub(super) chat_history: VecDeque<ChatLine>,
     pub(super) no_replay_before: i64,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
@@ -353,6 +396,7 @@ impl Session {
             ratings: HashMap::new(),
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
+            chat_history: VecDeque::new(),
             no_replay_before: 0,
             maps: Vec::new(),
             history: Vec::new(),
@@ -384,6 +428,8 @@ impl Session {
                     self.command(&login, line);
                 } else if let Some(value) = karma::step(text.trim()) {
                     self.rate(&login, value);
+                } else {
+                    self.remember_chat(&login, &text);
                 }
             }
             Input::Answer { login, answer } => {
@@ -444,6 +490,7 @@ impl Session {
     }
 
     pub(super) fn say(&mut self, message: impl AsRef<str>) {
+        tracing::debug!("chat: {}", text::plain(message.as_ref()));
         self.act(Action::Chat { to: None, text: format!("{SERVER}>> {MESSAGE}{}", message.as_ref()) });
     }
 
@@ -453,6 +500,7 @@ impl Session {
     }
 
     pub(super) fn refuse(&mut self, login: &str, message: impl AsRef<str>) {
+        tracing::debug!("refused to {login}: {}", text::plain(message.as_ref()));
         self.tell(login, format!("{ERROR}{}", message.as_ref()));
     }
 
@@ -822,6 +870,7 @@ impl Session {
         };
         self.complete_rpg_records();
         self.refresh_records_panels();
+        self.tell_waiting();
     }
 
     fn map_began(&mut self, map: MapInfo) {

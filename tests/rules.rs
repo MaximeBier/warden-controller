@@ -3,7 +3,9 @@
 use warden::{
     game::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
-        rank::Rank, records::Record, replays::TmxReplay,
+        rank::Rank,
+        records::Record,
+        replays::{TmxReplay, TmxRun},
     },
     services::karma::GlobalKarma,
     store::{Store, Write},
@@ -610,7 +612,8 @@ fn the_window_compares_every_checkpoint() {
 
 #[test]
 fn a_rank_alone_means_rpg_as_soon_as_it_has_checkpoint_times() {
-    let mut g = Game::with(&["ann"]);
+    let mut g = Game::new(Settings { tmx_replays: false, ..settings() });
+    g.start(&["ann"]);
     let dedi = vec![record("x", &[9_000, 19_000, 29_000]), record("y", &[10_000, 20_000, 30_000])];
     g.remote(Remote::Dedimania, dedi.clone());
     let without = Record { checkpoints: vec![], ..record("z", &[28_000]) };
@@ -667,7 +670,13 @@ fn an_rpg_record_takes_the_checkpoints_of_the_same_run_on_dedimania() {
     g.input(loaded(Remote::Dedimania, dedimania.into()));
     assert_eq!(compared(&g.chat("ann", "/c 1"), "ann").unwrap().reference, "RPG 1");
     // Not the same time: another run.
-    assert_eq!(compared(&g.chat("ann", "/c 2"), "ann").unwrap().reference, "Dedi 2");
+    g.chat("ann", "/c 2");
+    g.wait(1);
+    let out = g.input(Input::Replays { uid: "uid1".into(), result: Ok(vec![]) });
+    assert!(chat(&out).is_empty());
+    let out = g.wait(3);
+    assert!(said(&out, "Comparing with Dedi 2"), "once TMX has no replay either");
+    assert_eq!(compared(&out, "ann").unwrap().reference, "Dedi 2");
     assert!(said(&g.chat("ann", "/c rpg 1"), "Comparing with RPG 1"));
 }
 
@@ -686,7 +695,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     assert!(asked_tmx(&g.wait(1)).is_empty(), "never two questions in a row");
     let read = Action::ReadReplay { uid: "uid1".into(), login: "x".into(), time: 28_000, ids: vec![7, 9] };
     assert_eq!(asked_tmx(&g.wait(3)), [read]);
-    let times = Ok(vec![9_000, 19_000, 28_000]);
+    let times = Ok(vec![run("x", &[9_000, 19_000, 28_000])]);
     let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "x".into(), time: 28_000, result: times });
     let line = compared(&out, "ann").unwrap();
     assert_eq!((line.reference.as_str(), line.comparison), ("RPG 1", Comparison::ToBeat(28_000)));
@@ -705,6 +714,115 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     g.input(loaded(Remote::Dedimania, vec![]));
     assert!(said(&g.chat("ann", "/c 1"), "Comparing with RPG 1: x 0:28.00"));
     assert!(asked_tmx(&g.wait(60)).is_empty());
+}
+
+fn run(login: &str, checkpoints: &[u32]) -> TmxRun {
+    TmxRun { login: login.into(), checkpoints: checkpoints.into() }
+}
+
+/// What `/c 1` ends with when the only replay in this time is of `driver`.
+fn compared_with_replay_of(driver: &str, others: &[(&str, u32)], replays: &[u32]) -> String {
+    let mut g = Game::with(&["ann"]);
+    let mut records = vec![remote_record("hugo", 28_000, &[])];
+    records.extend(others.iter().map(|&(login, time)| remote_record(login, time, &[])));
+    g.chat("ann", "/c off");
+    g.input(loaded(Remote::Dedimania, vec![remote_record("straw", 29_000, &[9_500, 19_500, 29_000])]));
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG records"));
+    let out = g.input(loaded(Remote::Rpg, records));
+    assert!(chat(&out).is_empty(), "TMX is not asked yet");
+    assert_eq!(compared(&out, "ann").unwrap().reference, "RPG 1", "not Dedi 1 before the end of the search");
+    g.wait(1);
+    let list = replays.iter().enumerate().map(|(i, &time)| TmxReplay { id: i as i64, time }).collect();
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(list) });
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
+    assert_eq!(asked_tmx(&g.wait(3)).len(), 1);
+    let result = Ok(vec![run(driver, &[9_000, 19_000, 28_000])]);
+    let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "hugo".into(), time: 28_000, result });
+    assert_eq!(chat(&out).len(), 1);
+    compared(&out, "ann").unwrap().reference.clone()
+}
+
+#[test]
+fn a_replay_driven_with_another_account_counts_when_nobody_else_can_be_meant() {
+    let one = [28_000, 29_150];
+    assert_eq!(compared_with_replay_of("Hugo", &[], &one), "RPG 1");
+    assert_eq!(compared_with_replay_of("hugo2", &[], &one), "RPG 1");
+    assert_eq!(compared_with_replay_of("hugo2", &[("straw", 28_000)], &one), "Dedi 1", "two records in this time");
+    assert_eq!(compared_with_replay_of("hugo2", &[], &[28_000, 28_000]), "Dedi 1", "two replays in this time");
+    assert_eq!(compared_with_replay_of("straw", &[("straw", 29_000)], &one), "Dedi 1", "a player of his own");
+}
+
+#[test]
+fn others_see_who_voted_what() {
+    let mut g = Game::with(&["ann", "bob"]);
+    let told = |out: &[Action]| chat(out).into_iter().filter(|(_, m)| m.contains("thinks")).collect::<Vec<_>>();
+    let out = g.chat("ann", "/+++");
+    assert_eq!(told(&out), [("bob".into(), "> ann thinks this Track is fantastic!".into())]);
+    assert!(told(&g.chat("ann", "/+++")).is_empty(), "the same vote");
+    assert_eq!(told(&g.chat("ann", "/-")), [("bob".into(), "> ann thinks this Track is bad!".into())]);
+    assert_eq!(told(&g.chat("ann", "+++")).len(), 1, "every change counts");
+}
+
+#[test]
+fn private_things_stay_out_of_the_log() {
+    #[derive(Clone, Default)]
+    struct Memory(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Memory {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (memory, all) = (Memory::default(), tracing::Level::TRACE);
+    let out = memory.clone();
+    let log = tracing_subscriber::fmt().with_max_level(all).with_writer(move || out.clone()).finish();
+    // For all the tests at once: what the others write does no harm here.
+    tracing::subscriber::set_global_default(log).unwrap();
+    let mut g = Game::with(&["boss", "ann", "bob"]);
+    for (login, text) in [
+        ("ann", "s3cret in the chat"),
+        ("ann", "/pm bob s3cret"),
+        ("ann", "/pn bob s3cret"),
+        ("boss", "/admin password s3cret"),
+        ("boss", "/admin specpassword s3cret"),
+        ("boss", "/admin pasword s3cret"),
+        ("ann", "/admin password s3cret"),
+        ("ann", "/c dedi 7"),
+    ] {
+        let input = Input::Chat { login: login.into(), text: text.into() };
+        tracing::debug!("{}", input.describe());
+        g.input(input);
+    }
+    let log = String::from_utf8(memory.0.lock().unwrap().clone()).unwrap();
+    assert!(log.contains("ann: /c dedi 7"));
+    let leaks: Vec<&str> = log.lines().filter(|l| l.contains("s3cret")).collect();
+    assert!(leaks.is_empty(), "{leaks:?}");
+}
+
+#[test]
+fn the_chat_log_holds_only_the_public_chat() {
+    let mut g = Game::with(&["boss", "ann", "bob"]);
+    assert!(said(&g.chat("ann", "/chatlog"), "No chat history found!"));
+    let long = "word ".repeat(30);
+    for text in ["$f00hello", "/pm bob secret", " /admin help", "+++", long.trim()] {
+        g.chat("ann", text);
+    }
+    g.chat("boss", "/admin mute bob");
+    g.chat("bob", "let me talk");
+    let rows = window(&g.chat("ann", "/chatlog")).rows.clone();
+    let texts: Vec<&str> = rows.iter().map(|r| r[2].text.as_str()).collect();
+    assert_eq!(texts[0], "hello");
+    assert_eq!(texts[1..].join(" "), long.trim());
+    assert_eq!((rows[0][1].text.as_str(), rows[2][1].text.as_str()), ("$0f0ann", ""));
+    assert_eq!(rows[0][0].text.len(), 8);
+    for i in 0..200 {
+        g.chat("ann", &i.to_string());
+    }
+    let last = window(&g.chat("bob", "/chatlog")).rows.last().unwrap()[2].text.clone();
+    assert_eq!(last, "199", "opens on the latest lines");
 }
 
 #[test]
@@ -769,7 +887,7 @@ fn players_rate_a_map_they_have_finished() {
     assert_eq!(karma(&out, "ann"), Some(KarmaPanel { locked: false, ..panel }));
     // The first button is the best vote.
     let out = g.input(Input::Answer { login: "ann".into(), answer: *action::KARMA_VOTES.start() });
-    assert_eq!(chat(&out), [("ann".into(), "> Vote successful for Track Map 1!".into())]);
+    assert_eq!(chat(&out)[0], ("ann".into(), "> Vote successful for Track Map 1!".into()));
     assert_eq!(
         karma(&out, "bob"),
         Some(KarmaPanel { karma: Some(70), votes: 2, global: None, own: None, locked: true })

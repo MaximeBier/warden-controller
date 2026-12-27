@@ -1,0 +1,74 @@
+//! `/chatlog`: the last lines of the public chat, for those who missed them.
+//! Kept in memory only.
+
+use super::{
+    session::Session,
+    text,
+    windows::{OpenWindow, cell},
+};
+
+const LINES: usize = 50;
+/// Characters on one row of the window.
+const WIDTH: usize = 70;
+
+pub(super) struct ChatLine {
+    at: i64,
+    nickname: String,
+    text: String,
+}
+
+/// Cuts between words, or inside those longer than a row.
+fn wrap(text: &str) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    let mut size = 0;
+    for word in text.split_whitespace() {
+        let word: Vec<char> = word.chars().collect();
+        for part in word.chunks(WIDTH) {
+            if size > 0 && size + 1 + part.len() > WIDTH {
+                rows.push(String::new());
+                size = 0;
+            }
+            let row = rows.last_mut().unwrap();
+            if size > 0 {
+                row.push(' ');
+                size += 1;
+            }
+            row.extend(part);
+            size += part.len();
+        }
+    }
+    rows
+}
+
+impl Session {
+    /// Commands never come here.
+    pub(super) fn remember_chat(&mut self, login: &str, text: &str) {
+        let Some(player) = self.players.get(login).filter(|_| !self.muted.contains(login)) else { return };
+        let text = text::plain(text);
+        if text.trim().is_empty() {
+            return;
+        }
+        let line = ChatLine { at: self.now, nickname: player.name(), text };
+        if self.chat_history.len() == LINES {
+            self.chat_history.pop_front();
+        }
+        self.chat_history.push_back(line);
+    }
+
+    pub(super) fn chat_window(&mut self, login: &str) {
+        if self.chat_history.is_empty() {
+            return self.refuse(login, "No chat history found!");
+        }
+        let times: Vec<i64> = self.chat_history.iter().map(|l| l.at).collect();
+        let mut rows = Vec::new();
+        for (line, time) in self.chat_history.iter().zip(self.store.clock(&times)) {
+            for (i, part) in wrap(&line.text).into_iter().enumerate() {
+                let (time, name) = if i == 0 { (time.as_str(), line.nickname.as_str()) } else { ("", "") };
+                rows.push(vec![cell(time), cell(name), cell(part)]);
+            }
+        }
+        let last = rows.len() - 1;
+        let window = OpenWindow::new("Recent chat history", ("Icons64x64_1", "Outbox"), &[0.1, 0.2, 0.7], rows);
+        self.open(login, window.wide().at_row(last));
+    }
+}

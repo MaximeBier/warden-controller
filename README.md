@@ -9,7 +9,8 @@ Status: first version under development. It is tested against a stand-in for the
 - Records with all their checkpoints, a local top 100, and the records of tmrpg.com and Dedimania. One chat message covers all rankings.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for tmrpg.com or Dedimania stay on disk until they are delivered.
 - No time limit. The map changes only by a vote, or when somebody with the right to do so asks for it.
-- `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay. By default, the record just ahead of the player's own.
+- `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay, also when the player drove it with another account. By default, the record just ahead of the player's own.
+- `/chatlog`: the last lines of the public chat.
 - A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
 - Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
 - Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.
@@ -44,3 +45,9 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 | `src/server.rs` | Connects these parts for one game server |
 
 `cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server and the sites (`tests/server.rs`).
+
+## Logs
+
+The main events go to the standard output. Everything else goes to `logs/warden.log`, next to the database: commands, records, votes, map changes, the panels sent, and how long each step took. Lines that start with `slow:` are steps that took too long. Old files are deleted. Passwords, private messages and the text of the chat are never written.
+
+Change `level` under `[log]` (`info`, `debug` or `trace`), then `kill -HUP` the process: no restart is needed.

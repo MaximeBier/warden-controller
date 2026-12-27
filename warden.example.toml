@@ -12,6 +12,13 @@ master_admins = ["your_login"]
 # Look on TMX for the checkpoints of the RPG records players compare with.
 tmx_replays = true
 
+# The detailed log, next to the database: at most max_mb x files.
+# After a change of level, send SIGHUP to Warden, without a restart.
+[log]
+level = "debug"
+max_mb = 10
+files = 10
+
 [tmrpg]
 read = true
 # Send the replays of new personal bests to tmrpg.com.

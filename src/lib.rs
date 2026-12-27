@@ -6,10 +6,12 @@
 //! - [`ui`] turns what the rules want to show into manialinks, one theme per look.
 //! - [`store`] keeps everything on disk.
 //! - [`services`] talks to Dedimania, tmrpg.com and TMX.
+//! - [`log`] tells what happens and how long it takes.
 //! - [`server`] connects these parts together.
 
 pub mod config;
 pub mod game;
+pub mod log;
 pub mod rpc;
 pub mod server;
 pub mod services;

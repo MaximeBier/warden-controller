@@ -10,18 +10,18 @@ mod write;
 pub use read::{Ban, KnownPlayer, OutboxItem, Reader};
 pub use write::{Write, apply};
 
-use crate::game::rank::Rank;
+use crate::{game::rank::Rank, log::SLOW_SAVE};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 2] = [include_str!("schema.sql"), include_str!("upgrade-2.sql")];
+const UPGRADES: [&str; 3] = [include_str!("schema.sql"), include_str!("upgrade-2.sql"), include_str!("upgrade-3.sql")];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {
     checkpoints.iter().flat_map(|c| c.to_le_bytes()).collect()
@@ -116,6 +116,8 @@ impl Store {
 /// Groups waiting writes in one transaction. A failing write is logged and
 /// undone alone, the others are kept.
 fn run_batch(db: &mut Connection, jobs: impl Iterator<Item = Job>) {
+    let start = Instant::now();
+    let mut saved = 0;
     let mut flushed = Vec::new();
     let mut backups = Vec::new();
     let result = (|| -> Result<()> {
@@ -123,6 +125,7 @@ fn run_batch(db: &mut Connection, jobs: impl Iterator<Item = Job>) {
         for job in jobs {
             match job {
                 Job::Write(write) => {
+                    saved += 1;
                     let point = tx.savepoint()?;
                     match apply(&point, &write) {
                         Ok(()) => point.commit()?,
@@ -138,6 +141,9 @@ fn run_batch(db: &mut Connection, jobs: impl Iterator<Item = Job>) {
     })();
     if let Err(e) = result {
         tracing::error!("could not save changes: {e:#}");
+    }
+    if saved > 0 {
+        crate::log::took(&format!("saving {saved} changes"), start, SLOW_SAVE);
     }
     for done in flushed {
         let _ = done.send(());

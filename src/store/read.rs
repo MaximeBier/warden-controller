@@ -1,7 +1,10 @@
 use super::unpack;
-use crate::game::{rank::Rank, records::Record};
+use crate::{
+    game::{rank::Rank, records::Record},
+    log::SLOW_READ,
+};
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ban {
@@ -25,6 +28,16 @@ pub struct OutboxItem {
     pub attempts: u32,
 }
 
+/// Reads happen in the main loop, so a slow one delays everything.
+fn note(sql: &str, start: Instant) {
+    let time = start.elapsed();
+    if time >= SLOW_READ {
+        tracing::warn!("slow: reading the database took {} ms: {sql}", time.as_millis());
+    } else {
+        tracing::trace!("read in {} us: {sql}", time.as_micros());
+    }
+}
+
 pub struct Reader {
     db: Connection,
 }
@@ -35,19 +48,25 @@ impl Reader {
     }
 
     fn list<T>(&self, sql: &str, args: impl rusqlite::Params, f: impl FnMut(&Row) -> Result<T>) -> Vec<T> {
+        let start = Instant::now();
         let rows = || -> Result<Vec<T>> { self.db.prepare_cached(sql)?.query_map(args, f)?.collect() };
-        rows().unwrap_or_else(|e| {
+        let rows = rows().unwrap_or_else(|e| {
             tracing::error!("could not read the database: {e}");
             Vec::new()
-        })
+        });
+        note(sql, start);
+        rows
     }
 
     fn one<T>(&self, sql: &str, args: impl rusqlite::Params, f: impl FnOnce(&Row) -> Result<T>) -> Option<T> {
+        let start = Instant::now();
         let row = || self.db.prepare_cached(sql)?.query_row(args, f).optional();
-        row().unwrap_or_else(|e| {
+        let row = row().unwrap_or_else(|e| {
             tracing::error!("could not read the database: {e}");
             None
-        })
+        });
+        note(sql, start);
+        row
     }
 
     /// All records of a map, best first. Equal times keep the oldest first.
@@ -144,6 +163,14 @@ impl Reader {
             [uid],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
+    }
+
+    /// The time of day of these moments, where the server is.
+    pub fn clock(&self, at: &[i64]) -> Vec<String> {
+        let one = |&at: &i64| {
+            self.one("SELECT strftime('%H:%M:%S', ?1, 'unixepoch', 'localtime')", params![at], |r| r.get(0))
+        };
+        at.iter().map(|at| one(at).unwrap_or_default()).collect()
     }
 
     /// Checkpoints read from the replays of TMX, by login and time. They are

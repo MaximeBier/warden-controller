@@ -98,6 +98,11 @@ impl Target {
         }
     }
 
+    /// Whether a record of tmrpg.com was asked for, before any other.
+    pub fn asks_rpg(self) -> bool {
+        matches!(self, Target::Main(_) | Target::Rank(Source::Remote(Remote::Rpg), _))
+    }
+
     /// The same among the records of tmrpg.com, when they are part of the choice.
     pub fn rpg_rank(self, board: &Leaderboard, login: &str) -> Option<usize> {
         match self {
@@ -166,6 +171,8 @@ impl Session {
         let candidates: Vec<Reference> = match target {
             Target::Off => return None,
             Target::Rank(source, _) => return make(&source),
+            // Not Dedimania before it is sure that the RPG times will not come.
+            Target::Main(_) if self.may_come(login, target) => return make(&SOURCES[0]),
             Target::Main(_) => SOURCES[..2].iter().filter_map(make).collect(),
             Target::Own => {
                 let mut own: Vec<_> = SOURCES.iter().filter_map(make).collect();
@@ -311,10 +318,11 @@ impl Session {
         if target == Target::Off {
             return self.tell(login, "Comparison off");
         }
-        let searching = self.wanted_replay(login).filter(|_| self.tmx_answers());
-        self.players.get_mut(login).unwrap().awaits_replay = searching.is_some();
+        let searching = self.may_come(login, target);
+        self.players.get_mut(login).unwrap().awaits_replay = searching;
         match reference {
-            Some(r) if r.checkpoints.is_empty() && searching.is_some() => {
+            None if searching && target.asks_rpg() => self.tell(login, "Getting RPG records..."),
+            Some(r) if r.checkpoints.is_empty() && searching => {
                 self.tell(login, format!("Getting {HIGHLIGHT}{}$z$s{MESSAGE} checkpoint times from TMX...", r.label));
             }
             _ => self.tell_reference(login),
@@ -322,7 +330,13 @@ impl Session {
     }
 
     pub(super) fn tell_reference(&mut self, login: &str) {
-        let message = match self.players.get(login).and_then(|p| p.reference.as_ref()) {
+        let Some(player) = self.players.get(login) else { return };
+        if let Target::Main(rank) | Target::Rank(Source::Remote(Remote::Rpg), rank) = player.target
+            && !player.reference.as_ref().is_some_and(|r| r.label.starts_with("RPG") && !r.checkpoints.is_empty())
+        {
+            tracing::info!("{login} asked for RPG {rank}, without checkpoints: {}", self.why_not_rpg(rank));
+        }
+        let message = match &player.reference {
             None => "No record to compare with".into(),
             Some(r) if r.checkpoints.is_empty() => {
                 format!("No checkpoint times for {HIGHLIGHT}{}", r.label)

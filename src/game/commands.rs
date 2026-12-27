@@ -70,6 +70,7 @@ static PLAYER_COMMANDS: &[Command] = &[
     player(&["---"], "", "Votes waste", |s, l, _| s.rate(l, -3)),
     player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
     player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
+    player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
     player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message),
     player(&["warden", "w"], "[style <name>|panels]", "Changes your Warden settings", Session::warden),
 ];
@@ -146,6 +147,7 @@ impl Session {
         }
         let (name, arguments) = split(line);
         let name = name.to_lowercase();
+        self.log_command(login, &name, arguments);
         match name.as_str() {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),
@@ -154,6 +156,18 @@ impl Session {
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare")),
                 None => self.refuse(login, "Unknown command!"),
             },
+        }
+    }
+
+    /// Never the text of a private message, nor what may be one with a wrong name.
+    fn log_command(&self, login: &str, name: &str, arguments: &str) {
+        match name {
+            // Written once it is allowed.
+            "admin" | "ad" => {}
+            _ if name != "pm" && find(PLAYER_COMMANDS, name).is_some() => {
+                tracing::debug!("{login}: /{name} {arguments}");
+            }
+            _ => tracing::debug!("{login}: /{name} ({} characters)", arguments.chars().count()),
         }
     }
 

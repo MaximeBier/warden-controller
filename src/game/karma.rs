@@ -143,8 +143,23 @@ impl Session {
         }
         self.save(Write::Rating { uid: self.map.uid.clone(), login: login.into(), value });
         self.tell(login, format!("{KARMA}{message}"));
+        if changed {
+            self.tell_opinion(login, value);
+        }
         for login in self.logins() {
             self.show_karma(&login);
+        }
+    }
+
+    fn tell_opinion(&mut self, login: &str, value: i64) {
+        let Some((.., name, _)) = STEPS.iter().find(|(v, ..)| *v == value) else { return };
+        tracing::info!("{login} thinks {} is {name}", self.map.uid);
+        let nickname = text::plain(&self.players[login].nickname);
+        let message = format!("{HIGHLIGHT}{nickname}{KARMA} thinks this Track is {HIGHLIGHT}{name}{KARMA}!");
+        for other in self.logins() {
+            if other != login {
+                self.tell(&other, &message);
+            }
         }
     }
 

@@ -11,6 +11,7 @@ use tokio::{
 };
 use warden::{
     config::Config,
+    log::Logger,
     server::{self, Shared},
     store::{self, Store, import},
 };
@@ -25,9 +26,6 @@ Commands:
   blacklist FILE    Import a shared TrackMania blacklist";
 
 fn main() -> Result<()> {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
-
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut path = PathBuf::from("warden.toml");
     if let Some(i) = args.iter().position(|a| a == "--config") {
@@ -41,7 +39,14 @@ fn main() -> Result<()> {
     }
     let config = Config::load(&path)?;
     match args[..] {
-        [] | ["run"] => tokio::runtime::Runtime::new()?.block_on(run(config)),
+        [] | ["run"] => {
+            let log = Logger::start(&config.log, &config.database)?;
+            let result = tokio::runtime::Runtime::new()?.block_on(run(config, &path, &log));
+            if let Err(e) = &result {
+                tracing::error!("{e:#}");
+            }
+            result
+        }
         ["check"] => {
             println!("{} is valid, {} server(s)", path.display(), config.servers.len());
             Ok(())
@@ -71,7 +76,9 @@ fn main() -> Result<()> {
     }
 }
 
-async fn run(config: Config) -> Result<()> {
+async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
+    let commit = option_env!("GITHUB_SHA").map_or("local", |c| &c[..c.len().min(7)]);
+    tracing::info!("Warden {} ({commit}) starts", env!("CARGO_PKG_VERSION"));
     let (store, writer) = Store::start(&config.database)?;
     let (stop, stopped) = watch::channel(false);
     let (restart, mut restart_asked) = mpsc::channel(1);
@@ -86,12 +93,22 @@ async fn run(config: Config) -> Result<()> {
     }
 
     let mut terminate = signal(SignalKind::terminate())?;
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = terminate.recv() => {}
-        // The service manager starts Warden again.
-        _ = restart_asked.recv() => tracing::info!("restart asked by an admin"),
-        end = servers.join_next() => tracing::error!("a server task ended: {end:?}"),
+    let mut hang_up = signal(SignalKind::hangup())?;
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+            _ = hang_up.recv() => {
+                if let Err(e) = Config::load(path).and_then(|c| log.set_level(&c.log.level)) {
+                    tracing::warn!("the log level stays the same: {e:#}");
+                }
+                continue;
+            }
+            // The service manager starts Warden again.
+            _ = restart_asked.recv() => tracing::info!("restart asked by an admin"),
+            end = servers.join_next() => tracing::error!("a server task ended: {end:?}"),
+        }
+        break;
     }
     tracing::info!("stopping");
     let _ = stop.send(true);

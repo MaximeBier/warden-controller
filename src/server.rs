@@ -5,12 +5,13 @@ use crate::{
     config::{self, Access, Config},
     game::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
-        spectator_status,
+        replays::TmxRun, spectator_status,
     },
+    log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
     services::{self, Failure, MAX_REFUSALS, dedimania, karma, replay, retry_delay, tmrpg, tmx},
     store::{Store, Write},
-    ui::Screens,
+    ui::{Screens, Slot},
 };
 use anyhow::{Context, Result, bail};
 use std::{
@@ -85,6 +86,7 @@ pub async fn run(
         restart,
         current_map,
         tracks: None,
+        minute: Minute::default(),
     };
     let sender = tokio::spawn(deliver(shared, server.clone(), map_seen, karma, inputs));
 
@@ -129,6 +131,21 @@ struct Runner {
     current_map: watch::Sender<String>,
     /// Tracks folder of the game server, when it is on this machine.
     tracks: Option<PathBuf>,
+    minute: Minute,
+}
+
+/// What happened since the last summary in the log.
+#[derive(Default)]
+struct Minute {
+    inputs: usize,
+    calls: usize,
+    pages: usize,
+    /// Of the pages, in bytes.
+    size: usize,
+    /// Longest time between the arrival of an event and its handling.
+    wait: Duration,
+    /// Longest handling.
+    step: Duration,
 }
 
 impl Runner {
@@ -146,13 +163,15 @@ impl Runner {
 
         let mut tick = interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut minute = interval(Duration::from_secs(60));
+        minute.tick().await;
         let mut dedimania = interval(DEDIMANIA_UPDATE);
         dedimania.tick().await;
         loop {
             let input = tokio::select! {
                 biased;
                 callback = callbacks.recv() => match callback {
-                    Some(callback) => match self.read(&client, callback) {
+                    Some(callback) => match self.receive(&client, callback) {
                         Some(input) => input,
                         None => continue,
                     },
@@ -168,6 +187,10 @@ impl Runner {
                     input
                 }
                 _ = tick.tick() => Input::Tick,
+                _ = minute.tick() => {
+                    self.sum_up();
+                    continue;
+                }
                 _ = dedimania.tick() => {
                     self.update_dedimania(&client);
                     continue;
@@ -219,6 +242,29 @@ impl Runner {
             }
         }
         Ok(Input::Started { map, maps, players, ranking })
+    }
+
+    fn receive(&mut self, client: &Client, callback: Callback) -> Option<Input> {
+        let wait = callback.received.elapsed();
+        self.minute.wait = self.minute.wait.max(wait);
+        if wait >= SLOW_STEP {
+            tracing::warn!("slow: {} waited {} ms", callback.method, wait.as_millis());
+        }
+        self.read(client, callback)
+    }
+
+    fn sum_up(&mut self) {
+        let m = std::mem::take(&mut self.minute);
+        tracing::debug!(
+            server = self.server.key,
+            "last minute: {} events, {} calls, {} panels ({} KB), longest wait {:.1} ms, longest step {:.1} ms",
+            m.inputs,
+            m.calls,
+            m.pages,
+            m.size / 1024,
+            m.wait.as_secs_f64() * 1000.0,
+            m.step.as_secs_f64() * 1000.0,
+        );
     }
 
     /// Turns a callback into an input. A new player's details are read first.
@@ -283,14 +329,30 @@ impl Runner {
         if let Input::Started { map, .. } | Input::MapBegan(map) = &input {
             self.current_map.send_replace(map.uid.clone());
         }
+        let (start, tick, what) = (Instant::now(), matches!(input, Input::Tick), input.describe());
         let mut calls = Vec::new();
         for action in self.session.handle(now(), input) {
             self.carry_out(client, action, &mut calls);
+        }
+        let (step, count) = (start.elapsed(), calls.len());
+        self.minute.inputs += usize::from(!tick);
+        self.minute.calls += count;
+        self.minute.step = self.minute.step.max(step);
+        if step >= SLOW_STEP {
+            tracing::warn!("slow: {what} took {} ms", step.as_millis());
+        } else if !tick || count > 0 {
+            tracing::debug!("{what}: {count} calls in {:.1} ms", step.as_secs_f64() * 1000.0);
         }
         while !calls.is_empty() {
             let rest = calls.split_off(calls.len().min(BATCH));
             send(client, std::mem::replace(&mut calls, rest));
         }
+    }
+
+    fn note_page(&mut self, login: &str, slot: Slot, size: usize) {
+        self.minute.pages += 1;
+        self.minute.size += size;
+        tracing::trace!("panel {slot:?} of {login}: {size} bytes");
     }
 
     fn carry_out(&mut self, client: &Client, action: Action, calls: &mut Vec<Call>) {
@@ -301,11 +363,13 @@ impl Runner {
             }
             Action::Show { to, theme, view } => {
                 if let Some(page) = self.screens.show(&to, &theme, &view) {
+                    self.note_page(&to, view.slot(), page.len());
                     calls.push(display(to, page));
                 }
             }
             Action::Hide { to, slot } => {
                 if let Some(page) = self.screens.hide(&to, slot) {
+                    self.note_page(&to, slot, page.len());
                     calls.push(display(to, page));
                 }
             }
@@ -344,8 +408,10 @@ impl Runner {
                             let identity = identity(&client).await.map_err(|e| e.to_string())?;
                             link.introduce(identity).await;
                         }
-                        link.read(&shared.http, &map, &players).await.map_err(|e| match e {
-                            Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e) => e,
+                        timed("reading ManiaKarma".into(), link.read(&shared.http, &map, &players)).await.map_err(|e| {
+                            match e {
+                                Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e) => e,
+                            }
                         })
                     };
                     Some(Input::GlobalKarma { uid, result: result.await })
@@ -355,29 +421,39 @@ impl Runner {
                 let (shared, server, client) = (self.shared.clone(), self.server.clone(), client.clone());
                 self.answer(async move {
                     let uid = map.uid.clone();
-                    let result =
-                        load_remote(&shared, &server, &client, remote, &map).await.map_err(|e| format!("{e:#}"));
+                    let result = timed(
+                        format!("reading {} records", remote.name()),
+                        load_remote(&shared, &server, &client, remote, &map),
+                    )
+                    .await
+                    .map_err(|e| format!("{e:#}"));
                     Some(Input::RemoteRecords { remote, uid, result })
                 });
             }
             Action::ListReplays { uid } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
-                    let result = tmx::replays(&shared.http, &shared.tmx_url, &uid).await;
+                    let result =
+                        timed("listing TMX replays".into(), tmx::replays(&shared.http, &shared.tmx_url, &uid)).await;
                     Some(Input::Replays { uid, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
             Action::ReadReplay { uid, login, time, ids } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
-                    let result = replay_times(&shared, &uid, &login, time, ids).await;
+                    let result =
+                        timed("reading TMX replays".into(), replay_times(&shared, &uid, &login, time, ids)).await;
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
             Action::AddFromTmx { by, id, confirmed } => {
                 let (shared, client, tracks) = (self.shared.clone(), client.clone(), self.tracks.clone());
                 self.answer(async move {
-                    let result = add_from_tmx(&shared, &client, tracks.as_deref(), id, confirmed).await;
+                    let result = timed(
+                        "adding a TMX map".into(),
+                        add_from_tmx(&shared, &client, tracks.as_deref(), id, confirmed),
+                    )
+                    .await;
                     if let Err(e) = &result {
                         tracing::warn!("map {id} of TMX was not added: {e:#}");
                     }
@@ -446,12 +522,22 @@ fn display(login: String, page: String) -> Call {
 
 /// Sends calls in one request. Only errors are looked at, later.
 fn send(client: &Client, calls: Vec<Call>) {
-    let names: Vec<String> = calls.iter().map(|c| c.method.clone()).collect();
+    // Which player and which panel, so that an error of the game tells what to look at.
+    let name = |c: &Call| {
+        let id = |page: &str| page.split('"').nth(1).unwrap_or("?").to_owned();
+        match (c.method.as_str(), &c.params[..]) {
+            ("SendDisplayManialinkPageToLogin", [to, page, ..]) => format!("panel {} of {}", id(page.str()), to.str()),
+            (method, _) => method.to_owned(),
+        }
+    };
+    let names: Vec<String> = calls.iter().map(name).collect();
+    let start = Instant::now();
     let list = calls.into_iter().map(Call::into_value).collect::<Vec<_>>();
     let reply = client.send(&Call::new("system.multicall", vec![Value::Array(list)]));
     tokio::spawn(async move {
         match reply.await {
             Ok(Ok(reply)) => {
+                took(&names.join(", "), start.into(), SLOW_CALL);
                 for (name, result) in names.iter().zip(crate::rpc::client::split_multicall(&reply)) {
                     if let Err(e) = result {
                         // Usual when a player just left.
@@ -546,22 +632,34 @@ async fn load_remote(
 }
 
 /// Checkpoints of this very run. Only the file tells for sure who drove it.
-async fn replay_times(shared: &Shared, uid: &str, login: &str, time: u32, ids: Vec<i64>) -> Result<Vec<u32>> {
+/// The runs of these replays that are on this map with this time, up to the one of this player.
+async fn replay_times(shared: &Shared, uid: &str, login: &str, time: u32, ids: Vec<i64>) -> Result<Vec<TmxRun>> {
+    let mut runs = Vec::new();
     for id in ids {
         let file = match tmx::replay(&shared.http, &shared.tmx_url, id).await {
-            Err(e) if e.is::<tmx::Refused>() => continue,
+            Err(e) if e.is::<tmx::Refused>() => {
+                tracing::info!("replay {id} of TMX: {e}");
+                continue;
+            }
             file => file?,
         };
         match tokio::task::spawn_blocking(move || replay::read(&file)).await? {
-            Ok(r) if r.uid == uid && r.login.eq_ignore_ascii_case(login) && r.time == time => {
-                return Ok(r.checkpoints);
+            Ok(r) => {
+                let count = r.checkpoints.len();
+                tracing::info!("replay {id} of TMX: {} in {} on {}, {count} checkpoints", r.login, r.time, r.uid);
+                if r.uid == uid && r.time == time {
+                    let found = r.login.eq_ignore_ascii_case(login);
+                    runs.push(TmxRun { login: r.login, checkpoints: r.checkpoints });
+                    if found {
+                        break;
+                    }
+                }
             }
-            Ok(_) => {}
             Err(e) => tracing::warn!("replay {id} of TMX cannot be read: {e:#}"),
         }
         sleep(tmx::PAUSE).await;
     }
-    Ok(Vec::new())
+    Ok(runs)
 }
 
 async fn add_from_tmx(
@@ -649,7 +747,9 @@ async fn deliver(
             if let Some(item) = next {
                 let delivery = serde_json::from_str::<tmrpg::Delivery>(&item.payload);
                 let result = match &delivery {
-                    Ok(d) => tmrpg::send(&shared.http, &shared.config.tmrpg, d).await,
+                    Ok(d) => {
+                        timed("sending to tmrpg.com".into(), tmrpg::send(&shared.http, &shared.config.tmrpg, d)).await
+                    }
                     Err(e) => Err(Failure::Final(e.to_string())),
                 };
                 if result.is_ok()
@@ -666,7 +766,7 @@ async fn deliver(
             && let Some(item) = outbox.deliveries(&server.key, karma::KEY, now()).into_iter().next()
         {
             let result = match serde_json::from_str::<karma::Delivery>(&item.payload) {
-                Ok(d) => link.send(&shared.http, &d).await.map(|()| d.uid),
+                Ok(d) => timed("sending to ManiaKarma".into(), link.send(&shared.http, &d)).await.map(|()| d.uid),
                 Err(e) => Err(Failure::Final(e.to_string())),
             };
             if let Ok(uid) = &result {
@@ -683,7 +783,8 @@ async fn deliver(
                 .filter_map(|item| Some((serde_json::from_str(&item.payload).ok()?, item)))
                 .find(|(d, _)| ready(d));
             if let Some((delivery, item)) = next {
-                let result = dedimania::send(&shared.http, account, &delivery).await;
+                let result =
+                    timed("sending to Dedimania".into(), dedimania::send(&shared.http, account, &delivery)).await;
                 finish_delivery(&shared, item.id, item.attempts, result);
             }
         }

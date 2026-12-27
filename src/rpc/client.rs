@@ -4,12 +4,13 @@
 //! queued, and nothing waits for an answer unless the caller asks for it.
 
 use super::{Call, Value, xml};
+use crate::log::{SLOW_CALL, took};
 use anyhow::{Context, Result, bail};
 use std::{
     collections::HashMap,
     fmt,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt, BufReader},
@@ -28,6 +29,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct Callback {
     pub method: String,
     pub params: Vec<Value>,
+    pub received: Instant,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,9 +127,16 @@ impl Client {
     }
 
     pub async fn call(&self, method: &str, params: impl Into<Vec<Value>>) -> Reply {
-        match timeout(CALL_TIMEOUT, self.send(&Call::new(method, params))).await {
+        let start = Instant::now();
+        let reply = timeout(CALL_TIMEOUT, self.send(&Call::new(method, params))).await;
+        took(method, start, SLOW_CALL);
+        match reply {
             Ok(Ok(reply)) => reply,
-            _ => Err(RpcError::Disconnected),
+            Ok(Err(_)) => Err(RpcError::Disconnected),
+            Err(_) => {
+                tracing::warn!("no answer to {method}");
+                Err(RpcError::Disconnected)
+            }
         }
     }
 
@@ -174,11 +183,13 @@ async fn read_loop(
         if handle & 0x8000_0000 == 0 {
             match message {
                 Ok(xml::Message::Call(Call { method, params })) => {
-                    if callbacks.send(Callback { method, params }).is_err() {
+                    if callbacks.send(Callback { method, params, received: Instant::now() }).is_err() {
                         return Ok(());
                     }
                 }
-                other => tracing::warn!("ignored a callback that could not be read: {other:?}"),
+                // Not its content, which may be private.
+                Err(e) => tracing::warn!("ignored a callback that could not be read: {e:#}"),
+                Ok(_) => tracing::warn!("ignored a callback that is not a call"),
             }
         } else if let Some(reply) = pending.lock().unwrap().remove(&handle) {
             let _ = reply.send(match message {
