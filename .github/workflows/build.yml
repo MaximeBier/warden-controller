@@ -20,6 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - run: cd target/release && sha256sum warden | tee warden.sha256
