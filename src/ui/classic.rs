@@ -45,28 +45,29 @@ fn centred(scale: f32, colour: &'static str) -> Label {
     Label { align: "center", scale, colour, ..Label::default() }
 }
 
-/// The frame of the counter of XAseco: 16 wide, with the comparison below it.
+/// Lighter than the panels, with a border.
+const FRAME: (&str, &str) = ("Bgs1InRace", "NavButton");
+
+/// The counter as PyXaseco draws it: 16 wide, with the comparison below it.
 fn counter(counter: Counter) -> String {
     let total = counter.total.map(|n| format!(" $oof$o {n}")).unwrap_or_default();
     let count = format!("$o{}{total}", counter.passed);
     let mut page = Page::new(Slot::Counter);
     page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised)))]);
-    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), PANEL, None);
-    for (y, scale, colour, text, style) in
-        [("-0.65", 0.6, "fc0f", "CHECKPOINT", None), ("-1.8", 0.9, "ddef", &*count, Some("TextTitle2"))]
-    {
-        let position = format!("0 {y} 0.01");
-        let mut attributes: Vec<(&str, &dyn Display)> = vec![("posn", &position), ("halign", &"center")];
-        if let Some(style) = &style {
-            attributes.push(("style", style));
-        }
-        attributes.extend::<[(&str, &dyn Display); 4]>([
-            ("textsize", &1),
-            ("scale", &scale),
-            ("textcolor", &colour),
-            ("text", &text),
-        ]);
-        page.add("label", &attributes);
+    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), FRAME, None);
+    let lines = [("-0.65", 0.6, "fc0f", "CHECKPOINT"), ("-1.8", 0.9, "ddef", &*count)];
+    for (y, scale, colour, text) in lines {
+        page.add(
+            "label",
+            &[
+                ("posn", &format!("0 {y} 0.01")),
+                ("halign", &"center"),
+                ("textsize", &1),
+                ("scale", &scale),
+                ("textcolor", &colour),
+                ("text", &text),
+            ],
+        );
     }
     page.close("frame");
     page.finish()
@@ -79,14 +80,15 @@ fn counter_top(raised: bool) -> f32 {
 /// Between the counter and the race time, in the font of the race time.
 fn compare(line: &CompareLine) -> String {
     let (message, chrono) = (("TextRaceMessage", 0.3), ("TextRaceChrono", 0.5));
+    let mut page = Page::new(Slot::Compare);
     let (gap, (style, scale)) = match line.comparison {
         Comparison::Unavailable => ("$s$cccno checkpoint times".to_owned(), message),
-        Comparison::ToBeat(time) => (format!("$s$ff0{}", text::time(time)), chrono),
+        // Like PyXaseco, nothing before the first checkpoint.
+        Comparison::ToBeat(_) => return page.finish(),
         Comparison::Gap(gap) => {
             (format!("$s{}{}", if gap.total > 0 { "$f00" } else { "$00f" }, text::gap(gap.total)), chrono)
         }
     };
-    let mut page = Page::new(Slot::Compare);
     page.open("frame", &[("posn", &format!("0 {:.1} 1", counter_top(line.raised) - 4.8))]);
     for (y, (style, scale), text) in [("0", message, &line.reference), ("-1.8", (style, scale), &gap)] {
         page.add(
