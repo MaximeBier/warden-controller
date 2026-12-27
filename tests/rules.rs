@@ -1491,7 +1491,7 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
     assert!(texts(&out)[1].starts_with("2|$f00Map 3"));
     assert!(texts(&g.chat("ann", "/l map 3"))[0].starts_with("2|"), "the same with a filter");
     assert!(said(&g.chat("ann", "/j 2"), "Map 3 was added"));
-    assert!(said(&g.chat("ann", "/j 3"), "Track not found"));
+    assert!(said(&g.chat("ann", "/j 9"), "Track not found"));
     assert!(said(&g.chat("ann", "/remove 2"), "required admin rights"));
     assert!(texts(&g.chat("boss", "/remove 2"))[0].contains("Map 3"), "asks with the name");
 }
@@ -1534,7 +1534,7 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
     let taken = window(&out).chosen[0].action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
-    assert_eq!(texts(&out), ["1|$f00Map 1|author|4$ff0*|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
+    assert_eq!(texts(&out), ["1|$f00Map 1|author|4$ff0★$z|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
     // The author of a map gives all the others.
     let out = clicks(&mut g, "ann", out, &["Eve"]);
     assert_eq!(names(&out), ["$f00Map 2"]);
@@ -2049,11 +2049,11 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     let rpg = RemoteRecords { records: vec![remote_record("hugo", 28_000, &[])], stars: Some(1) };
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(Some(rpg)) });
     let out = g.chat("ann", "/rpgrecs");
-    assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1 star)");
+    assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1$ff0★$z)");
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(1, 29_000)])) });
     let page = "http://tmrpg.com/maps?map=5";
     let out = g.chat("ann", "/rpgrecs");
-    assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1 star)"));
+    assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1$ff0★$z)"));
     let out = g.chat("ann", "/tmxrecs");
     assert_eq!(window(&out).title, "TMX Records on $l[http://tmnf.exchange/trackshow/5][Rpg] a]b $$5$l");
     g.drive("ann", &[9_000, 19_000, 30_000]);
@@ -2117,4 +2117,29 @@ fn section_records_show_who_was_the_fastest_where() {
     assert_eq!((&*window(&out).title, window(&out).back), ("Section 2", true));
     assert_eq!(texts(&out)[1], "$ffc2.|$0f0ann|$ffcann|$ffc11.00|$f76+2.00");
     assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Section F");
+}
+
+#[test]
+fn a_track_is_queued_by_a_part_of_its_name() {
+    let mut g = Game::new(settings());
+    let named = |n, name: &str| MapInfo { name: name.into(), ..map(n) };
+    let maps = vec![
+        map(1),
+        named(2, "$f00Éx$0f0altαtion."),
+        named(3, "$iHanging gardens"),
+        named(4, "Gardens"),
+        named(5, "Gardens of 2099"),
+    ];
+    g.input(Input::Started { map: map(1), maps, players: vec![person("ann")], ranking: vec![] });
+    assert!(said(&g.chat("ann", "/juke exa"), "Éxaltαtion. was added to the jukebox by ann"));
+    assert!(said(&g.chat("ann", "/j EXALT"), "already been added"));
+    assert!(said(&g.chat("ann", "/j gardens"), "Gardens was added"), "the exact name wins");
+    assert!(said(&g.chat("ann", "/j 2099"), "Gardens of 2099 was added"), "no track has this number");
+    assert!(said(&g.chat("ann", "/j nothing"), "Track not found!"));
+    // Several: the list, where a click is enough.
+    let out = g.chat("ann", "/j garden");
+    assert_eq!((window(&out).rows.len(), chat(&out).len()), (3, 0));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Hanging") });
+    assert!(said(&out, "Hanging gardens was added"));
+    assert_eq!(window(&g.chat("ann", "/j author")).rows.len(), 5);
 }

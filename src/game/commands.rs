@@ -155,7 +155,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .or("All tracks")
             .or_write("short rpg")]),
-            player(&["juke", "j", "jukebox"], "[number]", "Sets track to be played next", Session::juke)
+            player(&["juke", "j", "jukebox"], "[number|name]", "Sets track to be played next", Session::juke)
                 .asks(&[choose("Track", Pick::Tracks).or("Show the jukebox")]),
             player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)
                 .asks(&[choose("Track", Pick::Jukebox)]),
@@ -412,7 +412,20 @@ impl Session {
         if arguments.is_empty() {
             return self.queue_window(login);
         }
-        let Some(map) = self.pick_map(login, arguments) else { return };
+        // A number of the list first, then words of the name.
+        let by_number = arguments.parse::<usize>().ok().and_then(|n| self.maps.get(n.checked_sub(1)?)).cloned();
+        let map = match by_number {
+            Some(map) => map,
+            None if arguments.starts_with("uid:") => match self.pick_map(login, arguments) {
+                Some(map) => map,
+                None => return,
+            },
+            None => match self.named(arguments).as_slice() {
+                [map] => map.clone(),
+                _ if self.search(login, arguments) => return,
+                _ => return self.refuse(login, "Track not found!"),
+            },
+        };
         if map.uid == self.map.uid {
             return self.refuse(login, "This is the current track!");
         }

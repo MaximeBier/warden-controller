@@ -684,9 +684,16 @@ fn window(w: &Window) -> String {
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
     let lines = [&w.tabs, &w.chosen].into_iter().filter(|line| !line.is_empty());
+    let all_tabs: f32 = w.tab_widths.iter().sum();
     let places = lines.zip(1..).flat_map(|(line, n)| {
-        let tab = (width / line.len() as f32).min(if n == 1 { 0.4 } else { 0.3 });
-        line.iter().enumerate().map(move |(i, choice)| (choice, tab, i as f32 * tab, HEADER + n as f32 * LINE))
+        let same = (width / line.len() as f32).min(if n == 1 { 0.4 } else { 0.3 });
+        let mut x = 0.0;
+        line.iter().enumerate().map(move |(i, choice)| {
+            let own = w.tab_widths.get(i).filter(|_| n == 1);
+            let tab = own.map_or(same, |tab| tab / all_tabs * width);
+            x += tab;
+            (choice, tab, x - tab, HEADER + n as f32 * LINE)
+        })
     });
     for (choice, tab, x, y) in places {
         page.add(
@@ -764,9 +771,10 @@ fn window(w: &Window) -> String {
                     ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
                     (
                         "size",
+                        // The text of a button stays inside it.
                         &format!(
                             "{:.3} {:.3}",
-                            cell_width - if w.heading.is_empty() { 0.05 } else { 0.01 },
+                            cell_width - if w.heading.is_empty() || target.is_some() { 0.05 } else { 0.01 },
                             LINE + 0.02
                         ),
                     ),
@@ -910,6 +918,7 @@ mod tests {
                     columns: vec![0.2, 0.8],
                     heading: vec!["CP".into(), "Me & you".into()],
                     chosen: vec![],
+                    tab_widths: if page == 1 { vec![1.0] } else { vec![] },
                     tabs: vec![super::super::Tab { text: "<Off>".into(), action: 10_002, selected: page == 1 }],
                     rows: vec![
                         vec![cell("$f00<&\">", None), cell("x", Some(10_001))],

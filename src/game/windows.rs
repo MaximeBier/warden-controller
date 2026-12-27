@@ -93,6 +93,7 @@ pub(super) struct OpenWindow {
     columns: Vec<f32>,
     heading: Vec<String>,
     tabs: Vec<Tab>,
+    tab_widths: Vec<f32>,
     chosen: Vec<Tab>,
     rows: Vec<Row>,
     rows_per_page: usize,
@@ -115,6 +116,7 @@ impl OpenWindow {
             columns: columns.to_vec(),
             heading: Vec::new(),
             tabs: Vec::new(),
+            tab_widths: Vec::new(),
             chosen: Vec::new(),
             rows,
             rows_per_page: ROWS,
@@ -139,6 +141,11 @@ impl OpenWindow {
 
     pub fn tabs(mut self, tabs: Vec<Tab>) -> Self {
         self.tabs = tabs;
+        self
+    }
+
+    pub fn tab_widths(mut self, widths: &[f32]) -> Self {
+        self.tab_widths = widths.to_vec();
         self
     }
 
@@ -213,6 +220,7 @@ impl OpenWindow {
             columns: self.columns.clone(),
             heading: self.heading.clone(),
             tabs,
+            tab_widths: self.tab_widths.clone(),
             chosen,
             rows,
             page: self.page,
@@ -418,7 +426,7 @@ impl Session {
             Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
         };
         let rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
-        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({s} star{})", if s == 1 { "" } else { "s" }));
+        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({})", text::stars(s)));
         self.show_records(login, name, &stars.unwrap_or_default(), rows, &board);
     }
 

@@ -45,7 +45,7 @@ impl MapInfo {
     /// Whether its name and author hold all these words.
     fn matches(&self, words: &str) -> bool {
         let haystack = format!("{} {}", text::searchable(&self.name), self.author.to_lowercase());
-        words.to_lowercase().split_whitespace().all(|w| haystack.contains(w))
+        text::searchable(words).split_whitespace().all(|w| haystack.contains(w))
     }
 }
 

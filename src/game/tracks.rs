@@ -147,7 +147,7 @@ impl Query {
             choices.push((text, Self { length: String::new(), ..self.clone() }));
         }
         if !self.stars.is_empty() {
-            choices.push((stars(&self.stars), Self { stars: String::new(), ..self.clone() }));
+            choices.push((text::stars(&self.stars), Self { stars: String::new(), ..self.clone() }));
         }
         if !self.karma.is_empty() {
             choices.push((format!("Karma {}+", self.karma), Self { karma: String::new(), ..self.clone() }));
@@ -187,10 +187,6 @@ impl Query {
 /// A name that fits in a command.
 fn one_word(name: &str) -> bool {
     !name.is_empty() && !name.contains(char::is_whitespace)
-}
-
-fn stars(count: &str) -> String {
-    format!("{count} star{}", if count == "1" { "" } else { "s" })
 }
 
 impl Order {
@@ -254,6 +250,27 @@ impl Session {
         }
     }
 
+    /// Tracks with this name, or with these words in it.
+    pub(super) fn named(&self, words: &str) -> Vec<MapInfo> {
+        let words = text::searchable(words);
+        let name = |m: &MapInfo| text::searchable(&m.name).trim().to_owned();
+        let exact: Vec<MapInfo> = self.maps.iter().filter(|m| name(m) == words).cloned().collect();
+        if !exact.is_empty() {
+            return exact;
+        }
+        let holds = |m: &&MapInfo| words.split_whitespace().all(|w| name(m).contains(w));
+        self.maps.iter().filter(holds).cloned().collect()
+    }
+
+    /// The list of tracks with these words, if any.
+    pub(super) fn search(&mut self, login: &str, words: &str) -> bool {
+        let found = self.maps.iter().any(|m| m.matches(words));
+        if found {
+            self.tracks_window(login, &Query { words: words.to_lowercase(), ..Query::default() });
+        }
+        found
+    }
+
     fn tracks_window(&mut self, login: &str, query: &Query) {
         let finished = self.store.player_records(login);
         let mut driven = self.store.maps_driven(login);
@@ -288,7 +305,7 @@ impl Session {
                 } else {
                     cell(&*m.author)
                 },
-                cell(facts.stars.map_or_else(|| "--".to_owned(), |n| format!("{n}$ff0*"))),
+                cell(facts.stars.map_or_else(|| "--".to_owned(), text::stars)),
                 cell(ranks.get(&m.uid).map_or_else(|| "--".to_owned(), usize::to_string)),
             ];
             if remover {
@@ -326,11 +343,15 @@ impl Session {
         }
         let columns: &[f32] =
             if remover { &[0.07, 0.45, 0.28, 0.1, 0.17, 0.2] } else { &[0.07, 0.56, 0.34, 0.1, 0.19] };
+        // The buttons above stand over the columns.
+        let tabs_over: &[f32] =
+            if remover { &[0.26, 0.26, 0.28, 0.27, 0.2] } else { &[0.315, 0.315, 0.17, 0.17, 0.29] };
         let title = format!("Tracks: {}", found.len());
         let window = OpenWindow::new(title, ICON, columns, rows)
             .wide()
             .heading(&["", "Track", "Author", "Stars", "RPG rank"])
             .tabs(tabs)
+            .tab_widths(tabs_over)
             .chosen(chosen);
         self.open(login, window);
     }
@@ -365,7 +386,7 @@ impl Session {
         columns[1].extend(LENGTHS.map(|(text, v)| choice(text, query.length == v, length(v))));
         columns[2].extend(known_stars.iter().map(|n| {
             let v = n.to_string();
-            choice(&stars(&v), query.stars == v, star(&v))
+            choice(&text::stars(&v), query.stars == v, star(&v))
         }));
         columns[3].extend(KARMAS.map(|v| choice(&format!("{v} or more"), query.karma == v, karma(v))));
         columns[4].extend(authors.iter().map(|(name, count)| {

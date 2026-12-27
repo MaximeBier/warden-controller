@@ -118,7 +118,6 @@ pub fn colored(s: &str) -> String {
     out
 }
 
-/// Text for a case-insensitive search.
 /// With a full stop at the end, unless it has its own or ends with a value,
 /// such as a time, that a point would change.
 pub fn sentence(s: &str) -> String {
@@ -126,9 +125,55 @@ pub fn sentence(s: &str) -> String {
     format!("{s}{}", if ends_with_a_word { "." } else { "" })
 }
 
-pub fn searchable(s: &str) -> String {
-    plain(s).to_lowercase()
+/// `3★`, how difficult tmrpg.com finds a map.
+pub fn stars(count: impl std::fmt::Display) -> String {
+    format!("{count}$ff0★$z")
 }
+
+/// Text for a case-insensitive search.
+/// Accents and look-alikes become simple letters: names are full of them.
+pub fn searchable(s: &str) -> String {
+    plain(s).to_lowercase().chars().map(simple).collect()
+}
+
+fn simple(c: char) -> char {
+    match c {
+        _ if c.is_ascii() => c,
+        // Letters as wide as Chinese ones.
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c).to_ascii_lowercase(),
+        _ => LOOK_ALIKES.iter().find(|(_, like)| like.contains(c)).map_or(c, |(letter, _)| *letter),
+    }
+}
+
+#[rustfmt::skip]
+const LOOK_ALIKES: &[(char, &str)] = &[
+    ('a', "àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặαλдⱥª"),
+    ('b', "ḃḅḇβßвьƀ"),
+    ('c', "çćĉċčḉ¢©ςсↄƈ"),
+    ('d', "ďḋḍḏḑḓđðδ∂ɗ"),
+    ('e', "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệεєзе€ɛə"),
+    ('f', "ḟƒ"),
+    ('g', "ĝğġģǧǵḡɠ"),
+    ('h', "ĥȟḣḥḧḩḫẖнħђ"),
+    ('i', "ìíîïĩīĭįǐȉȋḭḯỉịιıіɨ¡"),
+    ('j', "ĵǰјʝ"),
+    ('k', "ķǩḱḳḵκкƙ"),
+    ('l', "ĺļľḷḹḻḽłℓ£ɭ"),
+    ('m', "ḿṁṃмϻ"),
+    ('n', "ñńņňǹṅṇṉṋηпийŋɳ"),
+    ('o', "òóôõöōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợøοσөθоф"),
+    ('p', "ṕṗρрþ"),
+    ('q', "ҩ"),
+    ('r', "ŕŗřȑȓṙṛṝṟягʀ®"),
+    ('s', "śŝşšșṡṣṥṧṩ§ѕ"),
+    ('t', "ţťțṫṭṯṱẗτтŧƭ†"),
+    ('u', "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữựυμцµ"),
+    ('v', "ṽṿν√ѵ"),
+    ('w', "ŵẁẃẅẇẉẘωшщψ"),
+    ('x', "ẋẍχж×х"),
+    ('y', "ýÿŷȳẏẙỳỵỷỹүу¥γч"),
+    ('z', "źżžẑẓẕƶ"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -140,6 +185,11 @@ mod tests {
             ["left after $fff7 min", "Skipped!", "ann 28.00", "(done)"].map(sentence),
             ["left after $fff7 min.", "Skipped!", "ann 28.00", "(done)."]
         );
+    }
+
+    #[test]
+    fn searches_do_not_need_the_exact_letters() {
+        assert_eq!(searchable("$f00É$0f0xαltátiøn Ł ｒPG 夜"), "exaltation l rpg 夜");
     }
 
     #[test]
