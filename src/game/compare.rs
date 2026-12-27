@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action, looks::LOOKS},
 };
 
 pub(super) const WINDOW: &str = "Compare";
@@ -278,22 +278,40 @@ impl Session {
         let run = driver.progress();
         // The game shows its cameras there to spectators.
         let raised = viewer.spectator;
+        let look = viewer.look;
         // Players do not count the finish line.
         let total = self.map.checkpoints.map(|n| n as usize - 1);
-        let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total, raised };
+        let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total, raised, look };
         let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
             let comparison = match run.len().checked_sub(1) {
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
             };
-            CompareLine { reference: r.label.clone(), comparison, raised }
+            CompareLine { reference: r.label.clone(), comparison, raised, look }
         });
+        // Before the first checkpoint, a gap to look at.
+        let sample = Comparison::Gap(Gap { total: 320, section: 320 });
+        let line = match line {
+            None if look > 0 => Some(CompareLine { reference: "Dedi 8".into(), comparison: sample, raised, look }),
+            Some(line) if look > 0 && run.is_empty() => Some(CompareLine { comparison: sample, ..line }),
+            line => line,
+        };
         self.show(login, View::Counter(counter));
         match line {
             Some(line) => self.show(login, View::Compare(line)),
             None => self.hide(login, Slot::Compare),
         }
+    }
+
+    /// `/look`: the next look on trial, for this player alone.
+    pub(super) fn try_look(&mut self, login: &str, arguments: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.look = arguments.parse().ok().filter(|n| *n <= LOOKS).unwrap_or((player.look + 1) % (LOOKS + 1));
+        let look = player.look;
+        tracing::info!("{login} tries look {look}");
+        self.show_line(login);
+        self.tell(login, if look == 0 { "Usual look".to_owned() } else { format!("Look {look} of {LOOKS}") });
     }
 
     // ---- command ----------------------------------------------------------

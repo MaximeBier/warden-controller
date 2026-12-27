@@ -293,6 +293,13 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(&["relaunch"], "", "Relaunches Warden", Right::Restart, |s, l, _| s.restart(l))
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
+            admin(
+                &["look"],
+                "[number]",
+                "Tries another look of the comparison",
+                Right::ServerSettings,
+                Session::try_look,
+            ),
             admin(&["buttons"], "", "Changes the buttons below the chat", Right::ServerSettings, Session::buttons),
         ],
     },

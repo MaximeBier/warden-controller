@@ -2,7 +2,7 @@
 
 use super::{
     AdminButton, Clock, CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, Live, MapPanel, RecordList,
-    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
+    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action, looks,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -19,7 +19,9 @@ impl Theme for Classic {
     fn draw(&self, view: &View) -> String {
         match view {
             View::Window(w) => window(w),
+            View::Counter(c) if c.look > 0 => looks::counter(*c),
             View::Counter(c) => counter(*c),
+            View::Compare(line) if line.look > 0 => looks::compare(line),
             View::Compare(line) => compare(line),
             View::Map(map) => current_map(map),
             View::Karma(k) => karma(*k),
@@ -39,7 +41,7 @@ impl Theme for Classic {
 
 /// For spectators only: the cameras of the game start at -33.7, everything
 /// raised stays above.
-const RAISE: f32 = 9.1;
+pub(super) const RAISE: f32 = 9.1;
 
 /// Two centred lines without a background, not even under the mouse.
 fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2]) -> String {
@@ -155,7 +157,7 @@ fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &
 const HOVER: &str = "fff4";
 
 /// Invisible, except for the colour it has under the mouse.
-fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
+pub(super) fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
     let (position, size) = (format!("{x} {y:.2} 0.3"), format!("{width:.1} {height:.1}"));
     page.add(
         "label",
@@ -800,7 +802,8 @@ mod tests {
                 })
                 .into(),
         };
-        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
+        let run =
+            |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true, look: 0 });
         for page in [0, 1, 2] {
             let views = [
                 View::Admin(vec![AdminButton { icon: ("Icons64x64_1", "Refresh"), action: 50 }]),
@@ -842,8 +845,8 @@ mod tests {
                     locals: list("Local"),
                     ..Default::default()
                 }),
-                View::Counter(Counter { passed: 0, total: None, raised: false }),
-                View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
+                View::Counter(Counter { passed: 0, total: None, raised: false, look: 0 }),
+                View::Counter(Counter { passed: 2, total: Some(9), raised: true, look: 0 }),
                 run(Comparison::Unavailable),
                 run(Comparison::ToBeat(1)),
                 run(Comparison::Gap(Gap { total: 61_000, section: -10 })),

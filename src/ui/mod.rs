@@ -6,6 +6,7 @@
 
 mod classic;
 mod compact;
+pub mod looks;
 mod manialink;
 
 use std::collections::HashMap;
@@ -154,6 +155,8 @@ pub struct Counter {
     pub total: Option<usize>,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
+    /// Which of the looks on trial, 0 for the usual one.
+    pub look: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -163,6 +166,8 @@ pub struct CompareLine {
     pub comparison: Comparison,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
+    /// Which of the looks on trial, 0 for the usual one.
+    pub look: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
