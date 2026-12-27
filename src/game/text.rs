@@ -9,6 +9,8 @@ pub mod color {
     pub const RANK: &str = "$ff3";
     pub const ERROR: &str = "$f00$i";
     pub const ADMIN: &str = "$ff0";
+    pub const JUKEBOX: &str = "$fa0";
+    pub const VOTE: &str = "$f8f";
     /// Gaps of a run: faster, slower.
     pub const AHEAD: &str = "$6bf";
     pub const BEHIND: &str = "$f76";

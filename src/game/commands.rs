@@ -39,80 +39,86 @@ const fn admin(
 }
 
 static PLAYER_COMMANDS: &[Command] = &[
-    player(&["help", "menu"], "", "This window", |s, l, _| s.help(l)),
-    player(&["list", "maps"], "[nofin|finished] [words]", "Maps of the server; click one to queue it", |s, l, a| {
+    player(&["help", "menu"], "", "Shows all available commands", |s, l, _| s.help(l)),
+    player(&["list", "maps"], "[nofin|finished] [words]", "Lists tracks currently on the server", |s, l, a| {
         s.maps_window(l, a)
     }),
-    player(&["juke", "jukebox"], "[number]", "Queue a map by its number in /list, or show the queue", Session::juke),
-    player(&["drop"], "[map]", "Take your last map out of the queue", Session::drop_map),
-    player(&["skip"], "", "Vote for the next map", |s, l, _| s.skip(l)),
-    player(&["y", "yes"], "", "Vote yes (F5)", |s, l, _| s.cast(l, true)),
-    player(&["n", "no"], "", "Vote no (F6)", |s, l, _| s.cast(l, false)),
-    player(&["recs", "records"], "", "Records of this server", |s, l, _| s.records_window(l)),
-    player(&["rpgrecs"], "", "Records on tmrpg.com", |s, l, _| s.remote_window(l, Remote::Rpg)),
-    player(&["dedirecs"], "", "Records on Dedimania", |s, l, _| s.remote_window(l, Remote::Dedimania)),
+    player(&["juke", "jukebox"], "[number]", "Sets track to be played next", Session::juke),
+    player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map),
+    player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.skip(l)),
+    player(&["y", "yes"], "", "Votes Yes (F5)", |s, l, _| s.cast(l, true)),
+    player(&["n", "no"], "", "Votes No (F6)", |s, l, _| s.cast(l, false)),
+    player(&["recs", "records"], "", "Displays all records on current track", |s, l, _| s.records_window(l)),
+    player(&["rpgrecs"], "", "Displays all RPG records on current track", |s, l, _| s.remote_window(l, Remote::Rpg)),
+    player(&["dedirecs"], "", "Displays all Dedimania records on current track", |s, l, _| {
+        s.remote_window(l, Remote::Dedimania)
+    }),
     player(
         &["compare", "c", "ztrack"],
         "[rank|rpg|dedi|local <rank>|me|next|off]",
-        "Your run against a record, at each checkpoint",
+        "Compares your run with a record",
         Session::compare,
     ),
-    player(&["map", "track"], "", "About the current map", |s, l, _| s.map_window(l)),
-    player(&["players"], "", "Who is here", |s, l, _| s.players_window(l)),
-    player(&["pm"], "<login> <message>", "Private message", Session::private_message),
-    player(&["warden", "w"], "[style <name>|panels]", "Warden settings, only for you", Session::warden),
+    player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
+    player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
+    player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message),
+    player(&["warden", "w"], "[style <name>|panels]", "Changes your Warden settings", Session::warden),
 ];
 
 static ADMIN_COMMANDS: &[Command] = &[
-    admin(&["next", "skip"], "", "Go to the next map", Right::SkipMap, |s, l, _| s.force_skip(l)),
-    admin(&["previous", "prev"], "", "Go back to the previous map", Right::ReplayMap, |s, l, _| s.force_previous(l)),
-    admin(&["replay", "restart", "res"], "", "Start the map again", Right::ReplayMap, |s, l, _| s.force_replay(l)),
-    admin(&["pass"], "", "Accept the current vote", Right::DecideVote, |s, l, _| s.decide(l, true)),
-    admin(&["cancel", "can"], "", "Cancel the current vote", Right::DecideVote, |s, l, _| s.decide(l, false)),
-    admin(&["clearqueue", "cjb"], "", "Empty the queue", Right::ManageQueue, |s, l, _| s.clear_queue(l)),
-    admin(&["add"], "<TMX id>", "Add a map from TMX and queue it", Right::ManageMaps, Session::add_map),
-    admin(&["remove"], "[number]", "Remove a map from the server", Right::ManageMaps, Session::remove_map),
-    admin(&["warn"], "<login>", "Show a warning", Right::Moderate, Session::warn),
-    admin(&["kick"], "<login> [reason]", "Send a player away", Right::Moderate, Session::kick),
-    admin(&["mute"], "<login>", "Hide what a player writes", Right::Moderate, Session::mute),
-    admin(&["unmute"], "<login>", "Let a player write again", Right::Moderate, Session::unmute),
-    admin(&["ban"], "<login> [hours|forever] [reason]", "Keep a player out", Right::Moderate, Session::ban),
-    admin(&["unban"], "<login>", "Let a player come back", Right::Moderate, Session::unban),
-    admin(&["bans"], "", "Banned players", Right::Moderate, |s, l, _| s.bans_window(l)),
-    admin(&["friend"], "<login>", "Make somebody a friend", Right::ManageFriends, |s, l, a| {
-        s.give_rank(l, a, Rank::Friend)
+    admin(&["next", "skip"], "", "Skips the current track", Right::SkipMap, |s, l, _| s.force_skip(l)),
+    admin(&["previous", "prev"], "", "Loads the previous track", Right::ReplayMap, |s, l, _| s.force_previous(l)),
+    admin(&["replay", "restart", "res"], "", "Restarts the current track", Right::ReplayMap, |s, l, _| {
+        s.force_replay(l)
     }),
-    admin(&["unfriend"], "<login>", "Take the friend rank away", Right::ManageFriends, |s, l, a| {
+    admin(&["pass"], "", "Passes the current vote", Right::DecideVote, |s, l, _| s.decide(l, true)),
+    admin(&["cancel", "can"], "", "Cancels the current vote", Right::DecideVote, |s, l, _| s.decide(l, false)),
+    admin(&["clearqueue", "cjb"], "", "Clears the entire jukebox", Right::ManageQueue, |s, l, _| s.clear_queue(l)),
+    admin(&["add"], "<TMX id>", "Adds a track from TMX", Right::ManageMaps, Session::add_map),
+    admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map),
+    admin(&["warn"], "<login>", "Sends a kick/ban warning to a player", Right::Moderate, Session::warn),
+    admin(&["kick"], "<login> [reason]", "Kicks a player from server", Right::Moderate, Session::kick),
+    admin(&["mute"], "<login>", "Mutes a player", Right::Moderate, Session::mute),
+    admin(&["unmute"], "<login>", "UnMutes a player", Right::Moderate, Session::unmute),
+    admin(&["ban"], "<login> [hours|forever] [reason]", "Bans a player from server", Right::Moderate, Session::ban),
+    admin(&["unban"], "<login>", "UnBans a player from server", Right::Moderate, Session::unban),
+    admin(&["bans"], "", "Displays current ban list", Right::Moderate, |s, l, _| s.bans_window(l)),
+    admin(&["friend"], "<login>", "Adds a new friend", Right::ManageFriends, |s, l, a| s.give_rank(l, a, Rank::Friend)),
+    admin(&["unfriend"], "<login>", "Removes a friend", Right::ManageFriends, |s, l, a| {
         s.take_rank(l, a, Rank::Friend)
     }),
-    admin(&["ranks", "friends"], "", "Friends and moderators", Right::ManageFriends, |s, l, _| s.ranks_window(l)),
-    admin(&["mod"], "<login>", "Make somebody a moderator", Right::ManageModerators, |s, l, a| {
+    admin(&["ranks", "friends"], "", "Displays friends and moderators", Right::ManageFriends, |s, l, _| {
+        s.ranks_window(l)
+    }),
+    admin(&["mod"], "<login>", "Adds a new moderator", Right::ManageModerators, |s, l, a| {
         s.give_rank(l, a, Rank::Moderator)
     }),
-    admin(&["unmod"], "<login>", "Take the moderator rank away", Right::ManageModerators, |s, l, a| {
+    admin(&["unmod"], "<login>", "Removes a moderator", Right::ManageModerators, |s, l, a| {
         s.take_rank(l, a, Rank::Moderator)
     }),
-    admin(&["delrec"], "<rank>", "Delete a local record", Right::DeleteRecord, Session::delete_record),
-    admin(&["name"], "<text>", "Rename the server", Right::ServerSettings, |s, l, a| {
+    admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record),
+    admin(&["name"], "<text>", "Changes the name of the server", Right::ServerSettings, |s, l, a| {
         s.set_text(l, "SetServerName", a, false)
     }),
-    admin(&["comment"], "[text]", "Change the comment", Right::ServerSettings, |s, l, a| {
+    admin(&["comment"], "[text]", "Changes the server comment", Right::ServerSettings, |s, l, a| {
         s.set_text(l, "SetServerComment", a, true)
     }),
-    admin(&["password"], "[text]", "Change or remove the password", Right::ServerSettings, |s, l, a| {
+    admin(&["password"], "[text]", "Changes the player password", Right::ServerSettings, |s, l, a| {
         s.set_text(l, "SetServerPassword", a, true)
     }),
-    admin(&["specpassword"], "[text]", "Change or remove the spectator password", Right::ServerSettings, |s, l, a| {
+    admin(&["specpassword"], "[text]", "Changes the spectator password", Right::ServerSettings, |s, l, a| {
         s.set_text(l, "SetServerPasswordForSpectator", a, true)
     }),
-    admin(&["maxplayers"], "<number>", "Player slots, from the next map", Right::ServerSettings, |s, l, a| {
+    admin(&["maxplayers"], "<number>", "Sets a new maximum of players", Right::ServerSettings, |s, l, a| {
         s.set_number(l, "SetMaxPlayers", a)
     }),
-    admin(&["maxspecs"], "<number>", "Spectator slots, from the next map", Right::ServerSettings, |s, l, a| {
+    admin(&["maxspecs"], "<number>", "Sets a new maximum of spectators", Right::ServerSettings, |s, l, a| {
         s.set_number(l, "SetMaxSpectators", a)
     }),
-    admin(&["relaunch"], "", "Restart Warden; nobody is disconnected", Right::Restart, |s, l, _| s.restart(l)),
+    admin(&["relaunch"], "", "Restarts Warden", Right::Restart, |s, l, _| s.restart(l)),
 ];
+
+const NO_RIGHT: &str = "You don't have the required admin rights to do that!";
 
 fn find(table: &'static [Command], name: &str) -> Option<&'static Command> {
     table.iter().find(|c| c.names.contains(&name))
@@ -137,7 +143,7 @@ impl Session {
             _ => match find(PLAYER_COMMANDS, &name) {
                 Some(command) => (command.run)(self, login, arguments),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare")),
-                None => self.refuse(login, format!("Unknown command. See {HIGHLIGHT}/help")),
+                None => self.refuse(login, "Unknown command!"),
             },
         }
     }
@@ -149,10 +155,10 @@ impl Session {
             return self.admin_help(login);
         }
         let Some(command) = find(ADMIN_COMMANDS, &name) else {
-            return self.refuse(login, format!("Unknown command. See {HIGHLIGHT}/admin help"));
+            return self.refuse(login, "Unknown admin command!");
         };
         if command.right.is_some_and(|r| !self.can(login, r)) {
-            return self.refuse(login, "You do not have the right to do that.");
+            return self.refuse(login, NO_RIGHT);
         }
         tracing::info!(by = login, "/admin {name} {}", if name.contains("password") { "***" } else { arguments });
         (command.run)(self, login, arguments);
@@ -161,7 +167,7 @@ impl Session {
     fn help(&mut self, login: &str) {
         let mut rows: Vec<Row> = Vec::new();
         if ADMIN_COMMANDS.iter().any(|c| c.right.is_some_and(|r| self.can(login, r))) {
-            rows.push(vec![button("Your admin commands", "admin help"), cell("")]);
+            rows.push(vec![button("Admin commands", "admin help"), cell("")]);
         }
         rows.extend(PLAYER_COMMANDS.iter().map(|c| help_row("/", c)));
         self.open(login, OpenWindow::new("Commands", ("BgRaceScore2", "Warmup"), &[0.5, 0.5], rows).wide());
@@ -171,7 +177,7 @@ impl Session {
         let allowed = |c: &&Command| c.right.is_some_and(|r| self.can(login, r));
         let rows: Vec<Row> = ADMIN_COMMANDS.iter().filter(allowed).map(|c| help_row("/admin ", c)).collect();
         if rows.is_empty() {
-            return self.refuse(login, "You do not have the right to do that.");
+            return self.refuse(login, NO_RIGHT);
         }
         let title = format!("{} commands", self.rank_of(login).title());
         self.open(login, OpenWindow::new(title, ("Icons128x128_1", "ProfileAdvanced"), &[0.5, 0.5], rows).wide());
@@ -185,19 +191,19 @@ impl Session {
         }
         let Some(map) = self.pick_map(login, arguments) else { return };
         if map.uid == self.map.uid {
-            return self.refuse(login, "This map is being played.");
+            return self.refuse(login, "This is the current track!");
         }
         if self.queue.iter().any(|q| q.uid == map.uid) {
-            return self.refuse(login, "This map is already in the queue.");
+            return self.refuse(login, "This track has already been added to the jukebox!");
         }
         self.enqueue(login, &map);
+        let (who, name) = (self.name_of(login), text::colored(&map.name));
+        self.say(format!("{HIGHLIGHT}{name}$z$s{JUKEBOX} was added to the jukebox by {HIGHLIGHT}{who}"));
     }
 
     fn enqueue(&mut self, login: &str, map: &MapInfo) {
         self.queue.push(Queued { uid: map.uid.clone(), login: login.to_owned() });
         self.save_queue();
-        let (who, name, place) = (self.name_of(login), text::colored(&map.name), self.queue.len());
-        self.say(format!("{HIGHLIGHT}{who}$z$s{MESSAGE} queued {HIGHLIGHT}{name}$z$s{MESSAGE} (place {place})"));
     }
 
     /// A map given by its number in `/list`, or by UID from a button.
@@ -207,7 +213,7 @@ impl Session {
             None => argument.parse::<usize>().ok().and_then(|n| self.maps.get(n.checked_sub(1)?)).cloned(),
         };
         if map.is_none() {
-            self.refuse(login, format!("Unknown map. Use a number from {HIGHLIGHT}/list"));
+            self.refuse(login, "Track not found!");
         }
         map
     }
@@ -218,15 +224,15 @@ impl Session {
         } else {
             self.queue.iter().position(|q| q.uid == uid)
         };
-        let Some(index) = index else { return self.refuse(login, "This map is not in the queue.") };
+        let Some(index) = index else { return self.refuse(login, "You don't have a track in the jukebox!") };
         if self.queue[index].login != login && !self.can(login, Right::ManageQueue) {
-            return self.refuse(login, "Somebody else queued this map.");
+            return self.refuse(login, NO_RIGHT);
         }
         let removed = self.queue.remove(index);
         self.save_queue();
         let name = self.find_map(&removed.uid).map(|m| text::colored(&m.name)).unwrap_or_default();
         let who = self.name_of(login);
-        self.say(format!("{HIGHLIGHT}{who}$z$s{MESSAGE} took {HIGHLIGHT}{name}$z$s{MESSAGE} out of the queue"));
+        self.say(format!("{HIGHLIGHT}{who}$z$s{JUKEBOX} dropped {HIGHLIGHT}{name}$z$s{JUKEBOX} from the jukebox!"));
         if self.players[login].window.is_some() {
             if self.queue.is_empty() {
                 self.close_window(login);
@@ -247,35 +253,35 @@ impl Session {
 
     fn force_skip(&mut self, login: &str) {
         let who = self.signed(login);
-        self.say(format!("{who} skips the map"));
+        self.say(format!("{who} skips challenge!"));
         self.next_map();
     }
 
     fn force_previous(&mut self, login: &str) {
         if self.previous_map() {
             let who = self.signed(login);
-            self.say(format!("{who} goes back to the previous map"));
+            self.say(format!("{who} revisits previous challenge!"));
         } else {
-            self.refuse(login, "No previous map is known.");
+            self.refuse(login, "No previous challenge!");
         }
     }
 
     fn force_replay(&mut self, login: &str) {
         let who = self.signed(login);
-        self.say(format!("{who} starts the map again"));
+        self.say(format!("{who} restarts challenge!"));
         self.replay_map();
     }
 
     fn decide(&mut self, login: &str, pass: bool) {
         if self.vote.is_none() {
-            return self.refuse(login, "There is no vote right now.");
+            return self.refuse(login, "There is no vote right now!");
         }
         let who = self.signed(login);
         if pass {
-            self.say(format!("{who} accepts the vote"));
+            self.say(format!("{who} passes vote!"));
             self.next_map();
         } else {
-            self.say(format!("{who} cancels the vote"));
+            self.say(format!("{who} cancels vote!"));
             self.end_vote();
         }
     }
@@ -284,25 +290,25 @@ impl Session {
         self.queue.clear();
         self.save_queue();
         let who = self.signed(login);
-        self.say(format!("{who} empties the queue"));
+        self.say(format!("{who} clears jukebox!"));
     }
 
     fn add_map(&mut self, login: &str, arguments: &str) {
         let (id, option) = split(arguments);
         let Some(id) = id.parse::<i64>().ok().filter(|&id| id > 0) else {
-            return self.refuse(login, "Give the number of the map on TMX: /admin add 1234567");
+            return self.refuse(login, "You must include a TMX Track_ID!");
         };
         self.close_window(login);
-        self.tell(login, format!("Getting map {id} from TMX..."));
+        self.tell(login, format!("Getting track {id} from TMX..."));
         self.act(Action::AddFromTmx { by: login.to_owned(), id, confirmed: option == "confirm" });
     }
 
     pub(super) fn tmx_done(&mut self, login: &str, id: i64, result: Result<TmxResult, String>) {
         match result {
-            Err(e) => self.refuse(login, format!("Map {id} was not added. {e}")),
+            Err(e) => self.refuse(login, e),
             Ok(TmxResult::NeedsConfirmation { name }) => {
-                let question = format!("{} is not known on tmrpg.com. Add it anyway?", text::plain(&name));
-                self.ask(login, &question, "Add it", format!("admin add {id} confirm"));
+                let question = format!("{} is not on tmrpg.com", text::plain(&name));
+                self.ask(login, &question, "Add", format!("admin add {id} confirm"));
             }
             Ok(TmxResult::Added(map)) => {
                 self.save(Write::Map(map.clone()));
@@ -311,7 +317,7 @@ impl Session {
                 self.maps.push(map.clone());
                 self.save_map_list();
                 let (who, name) = (self.signed(login), text::colored(&map.name));
-                self.say(format!("{who} added {HIGHLIGHT}{name}"));
+                self.say(format!("{who} adds track: {HIGHLIGHT}{name}"));
                 if map.uid != self.map.uid && !self.queue.iter().any(|q| q.uid == map.uid) {
                     self.enqueue(login, &map);
                 }
@@ -325,12 +331,12 @@ impl Session {
         let Some(map) = self.pick_map(login, if which.is_empty() { &current } else { which }) else { return };
         let name = text::colored(&map.name);
         if option != "confirm" {
-            let question = format!("Remove {name}$z from the server? Its records are kept.");
-            return self.ask(login, &question, "Remove it", format!("admin remove uid:{} confirm", map.uid));
+            let question = format!("Remove {name}$z from the server");
+            return self.ask(login, &question, "Remove", format!("admin remove uid:{} confirm", map.uid));
         }
         self.close_window(login);
         if self.maps.len() <= 1 {
-            return self.refuse(login, "This is the last map of the server.");
+            return self.refuse(login, "This is the last track of the server!");
         }
         self.maps.retain(|m| m.uid != map.uid);
         self.queue.retain(|q| q.uid != map.uid);
@@ -338,7 +344,7 @@ impl Session {
         self.call("RemoveChallenge", vec![map.file.into()]);
         self.save_map_list();
         let who = self.signed(login);
-        self.say(format!("{who} removed {HIGHLIGHT}{name}"));
+        self.say(format!("{who} removes track: {HIGHLIGHT}{name}"));
     }
 
     fn delete_record(&mut self, login: &str, arguments: &str) {
@@ -348,12 +354,13 @@ impl Session {
             _ => which.parse::<usize>().ok().and_then(|n| Some((n, self.local.all().get(n.checked_sub(1)?)?))),
         };
         let Some((rank, record)) = target else {
-            return self.refuse(login, "Give the rank of the record on this map, as shown by /recs");
+            return self.refuse(login, "You must include a record number!");
         };
         let (owner, name, time) = (record.login.clone(), text::colored(&record.nickname), record.time);
         if option != "confirm" {
-            let question = format!("Delete record {rank} by {name}$z ({}) and all their times here?", text::time(time));
-            return self.ask(login, &question, "Delete it", format!("admin delrec {owner} confirm"));
+            let question =
+                format!("Delete record {rank} ({}) and all other times of {name}$z on this track", text::time(time));
+            return self.ask(login, &question, "Delete", format!("admin delrec {owner} confirm"));
         }
         self.close_window(login);
         self.local.remove(&owner);
@@ -361,7 +368,7 @@ impl Session {
         let name_key = format!("deleted:{}", self.map.uid);
         self.save(Write::Preference { login: owner, name: name_key, value: time.to_string() });
         let who = self.signed(login);
-        self.say(format!("{who} deleted the record of {HIGHLIGHT}{name}"));
+        self.say(format!("{who} removes record {HIGHLIGHT}{rank}{ADMIN} by {HIGHLIGHT}{name}"));
         self.refresh_records_panels();
     }
 
@@ -373,10 +380,10 @@ impl Session {
             return self.refuse(login, "Use /pm <login> <message>");
         }
         if !self.players.contains_key(to) {
-            return self.refuse(login, format!("{} is not here.", text::plain(to)));
+            return self.refuse(login, not_a_player(to));
         }
         if self.muted.contains(login) {
-            return self.refuse(login, "You are muted.");
+            return self.refuse(login, "You are muted!");
         }
         let (from, dest) = (self.name_of(login), self.name_of(to));
         let line = format!(
@@ -393,7 +400,7 @@ impl Session {
         if self.players.contains_key(target) {
             return Some((target, rest));
         }
-        self.refuse(login, format!("Give the login of a player who is here, as shown by {HIGHLIGHT}/players"));
+        self.refuse(login, not_a_player(target));
         None
     }
 
@@ -401,7 +408,7 @@ impl Session {
     fn outranks(&mut self, login: &str, target: &str) -> bool {
         let allowed = self.rank_of(login) > self.rank_of(target);
         if !allowed {
-            self.refuse(login, format!("{} is a {}.", self.name_of(target), self.rank_of(target).title()));
+            self.refuse(login, format!("{} is a {}!", self.name_of(target), self.rank_of(target).title()));
         }
         allowed
     }
@@ -411,12 +418,20 @@ impl Session {
         if !self.outranks(login, target) {
             return;
         }
-        let rows = ["A moderator asks you to respect the other players.", "", "Next time you may be kicked or banned."]
-            .map(|line| vec![cell(line)])
-            .to_vec();
+        let rows = [
+            "This is an administrative warning.",
+            "",
+            "Whatever you wrote is against our server's policy.",
+            "Not respecting other players, or using offensive",
+            "language might result in a kick, or ban the next time.",
+            "",
+            "The server administrators.",
+        ]
+        .map(|line| vec![cell(line)])
+        .to_vec();
         self.open(target, OpenWindow::new("Warning", ("Icons64x64_1", "TrackInfo"), &[1.0], rows));
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} warns {HIGHLIGHT}{name}"));
+        self.say(format!("{who} warned {HIGHLIGHT}{name}$z$s{ADMIN} !"));
     }
 
     fn kick(&mut self, login: &str, arguments: &str) {
@@ -425,8 +440,8 @@ impl Session {
             return;
         }
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} kicks {HIGHLIGHT}{name}"));
-        let reason = if reason.is_empty() { "You were kicked." } else { reason };
+        self.say(format!("{who} kicked {HIGHLIGHT}{name}$z$s{ADMIN} !"));
+        let reason = if reason.is_empty() { "" } else { reason };
         self.call("Kick", vec![target.into(), reason.into()]);
     }
 
@@ -438,18 +453,18 @@ impl Session {
         self.save(Write::Mute { login: target.into(), by: login.into(), at: self.now });
         self.call("Ignore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} mutes {HIGHLIGHT}{name}"));
+        self.say(format!("{who} mutes {HIGHLIGHT}{name}$z$s{ADMIN} !"));
     }
 
     fn unmute(&mut self, login: &str, arguments: &str) {
         let (target, _) = split(arguments);
         if !self.muted.remove(target) {
-            return self.refuse(login, "This player is not muted.");
+            return self.refuse(login, "This player is not muted!");
         }
         self.save(Write::Unmute { login: target.into() });
         self.call("UnIgnore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} unmutes {HIGHLIGHT}{name}"));
+        self.say(format!("{who} un-mutes {HIGHLIGHT}{name}"));
     }
 
     fn ban(&mut self, login: &str, arguments: &str) {
@@ -465,20 +480,20 @@ impl Session {
         if hours.is_none() && length != "forever" {
             // No length given: let the moderator choose.
             let name = self.name_of(target);
-            let choices = [("1 hour", "1"), ("1 day", "24"), ("1 week", "168"), ("For good", "forever")];
+            let choices = [("1 hour", "1"), ("1 day", "24"), ("1 week", "168"), ("Forever", "forever")];
             let mut row: Row = choices.map(|(t, v)| button(t, format!("admin ban {target} {v}"))).to_vec();
             row.push(button("Cancel", "close"));
-            let rows = vec![vec![cell(format!("Ban {name}$z ({target}) for how long?"))], vec![], row];
+            let rows = vec![vec![cell(format!("Ban {name}$z ({target})"))], vec![], row];
             return self.open(login, OpenWindow::new("Ban", ("Icons64x64_1", "TrackInfo"), &[0.2; 5], rows));
         }
         self.close_window(login);
         let until = hours.map(|h| self.now + h * 3600);
         self.save(Write::Ban { login: target.into(), until, reason: reason.into(), by: login.into(), at: self.now });
-        let length = hours.map_or("for good".into(), |h| format!("for {h} h"));
+        let length = hours.map_or("forever".into(), |h| format!("for {h} h"));
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} bans {HIGHLIGHT}{name}$z$s{ADMIN} {length}"));
+        self.say(format!("{who} bans {HIGHLIGHT}{name}$z$s{ADMIN} {length} !"));
         if self.players.contains_key(target) {
-            self.call("Kick", vec![target.into(), format!("You are banned {length}. {reason}").into()]);
+            self.call("Kick", vec![target.into(), ban_text(&length, reason).into()]);
         }
     }
 
@@ -486,12 +501,12 @@ impl Session {
         let (target, _) = split(arguments);
         let banned = self.store.bans(self.now).iter().any(|b| b.login == target);
         if !banned && !self.store.on_shared_blacklist(target) {
-            return self.refuse(login, "This login is not banned.");
+            return self.refuse(login, format!("{} is not a banned player!", text::plain(target)));
         }
         self.save(Write::Unban { login: target.into() });
         self.close_window(login);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} lifts the ban of {HIGHLIGHT}{name}"));
+        self.say(format!("{who} un-bans {HIGHLIGHT}{name}"));
     }
 
     fn bans_window(&mut self, login: &str) {
@@ -500,7 +515,7 @@ impl Session {
             .bans(self.now)
             .into_iter()
             .map(|b| {
-                let left = b.until.map_or_else(|| "for good".into(), |u| text::duration(u - self.now + 59));
+                let left = b.until.map_or_else(|| "forever".into(), |u| text::duration(u - self.now + 59));
                 vec![
                     cell(self.name_of(&b.login)),
                     cell(left),
@@ -511,7 +526,7 @@ impl Session {
             })
             .collect();
         if rows.is_empty() {
-            return self.tell(login, "Nobody is banned.");
+            return self.tell(login, "No banned player found!");
         }
         self.open(
             login,
@@ -522,33 +537,33 @@ impl Session {
     fn give_rank(&mut self, login: &str, arguments: &str, rank: Rank) {
         let (target, _) = split(arguments);
         if target.is_empty() || (!self.players.contains_key(target) && self.store.player(target).is_none()) {
-            return self.refuse(login, "Unknown login. The player must have come at least once.");
+            return self.refuse(login, not_a_player(target));
         }
         if self.rank_of(target) >= rank {
             return self
-                .refuse(login, format!("{} is already a {}.", self.name_of(target), self.rank_of(target).title()));
+                .refuse(login, format!("{} is already a {}!", self.name_of(target), self.rank_of(target).title()));
         }
         self.set_rank(target, rank, login);
         let (who, name) = (self.signed(login), self.name_of(target));
-        self.say(format!("{who} makes {HIGHLIGHT}{name}$z$s{ADMIN} a {}", rank.title()));
+        self.say(format!("{who} adds {} {HIGHLIGHT}{name}", rank.title()));
     }
 
     fn take_rank(&mut self, login: &str, arguments: &str, rank: Rank) {
         let (target, _) = split(arguments);
         if self.rank_of(target) != rank {
-            return self.refuse(login, format!("This login is not a {}.", rank.title()));
+            return self.refuse(login, format!("{} is not a {}!", text::plain(target), rank.title()));
         }
         self.set_rank(target, Rank::Player, login);
         self.close_window(login);
-        let name = self.name_of(target);
-        self.tell(login, format!("{HIGHLIGHT}{name}$z$s{MESSAGE} is no longer a {}", rank.title()));
+        let (who, name) = (self.signed(login), self.name_of(target));
+        self.tell(login, format!("{who} removes {} {HIGHLIGHT}{name}", rank.title()));
     }
 
     fn ranks_window(&mut self, login: &str) {
         let mut ranks: Vec<_> = self.ranks.iter().map(|(l, r)| (l.clone(), *r)).collect();
         ranks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         if ranks.is_empty() {
-            return self.tell(login, "No friend or moderator yet.");
+            return self.tell(login, "No friend or moderator found!");
         }
         let rows = ranks
             .into_iter()
@@ -575,23 +590,33 @@ impl Session {
 
     fn set_text(&mut self, login: &str, method: &str, value: &str, may_be_empty: bool) {
         if value.is_empty() && !may_be_empty {
-            return self.refuse(login, "Give the new text.");
+            return self.refuse(login, "You must include a name!");
         }
         self.call(method, vec![value.into()]);
-        self.tell(login, "Setting changed.");
+        let what = match method {
+            "SetServerName" => "servername",
+            "SetServerComment" => "server comment",
+            "SetServerPassword" => "player password",
+            _ => "spectator password",
+        };
+        let verb = if value.is_empty() { "clears" } else { "sets" };
+        let who = self.signed(login);
+        self.tell(login, format!("{who} {verb} {what}"));
     }
 
     fn set_number(&mut self, login: &str, method: &str, value: &str) {
         let Some(n) = value.parse::<i32>().ok().filter(|n| (0..=250).contains(n)) else {
-            return self.refuse(login, "Give a number from 0 to 250.");
+            return self.refuse(login, "You must include a number from 0 to 250!");
         };
         self.call(method, vec![n.into()]);
-        self.tell(login, "Setting changed.");
+        let what = if method == "SetMaxPlayers" { "player" } else { "spectator" };
+        let who = self.signed(login);
+        self.tell(login, format!("{who} sets new {what} maximum to {HIGHLIGHT}{n}{ADMIN} !"));
     }
 
     fn restart(&mut self, login: &str) {
         let who = self.signed(login);
-        self.say(format!("{who} restarts Warden. Your run goes on."));
+        self.say(format!("{who} restarts Warden!"));
         self.act(Action::Restart);
     }
 
@@ -635,6 +660,16 @@ impl Session {
         }
         self.open(login, OpenWindow::new("Warden", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows));
     }
+}
+
+fn not_a_player(login: &str) -> String {
+    format!("{} is not a valid player!", text::plain(login))
+}
+
+/// `You are banned for 3 h: reason`
+pub(super) fn ban_text(length: &str, reason: &str) -> String {
+    let reason = if reason.is_empty() { String::new() } else { format!(": {reason}") };
+    format!("You are banned {length}{reason}")
 }
 
 fn help_row(prefix: &str, command: &Command) -> Row {

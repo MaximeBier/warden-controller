@@ -10,7 +10,7 @@ use super::{
     session::{Player, RemoteState, Session},
     text::{
         self,
-        color::{AHEAD, BEHIND, HIGHLIGHT},
+        color::{AHEAD, BEHIND, HIGHLIGHT, MESSAGE},
     },
     windows::{OpenWindow, Tab, cell},
 };
@@ -250,22 +250,21 @@ impl Session {
             return self.compare_window(login);
         }
         let Some(target) = Target::parse(arguments) else {
-            return self.refuse(login, format!("Try {HIGHLIGHT}/c 1$z$s, rpg 1, dedi 1, local 1, me, next or off"));
+            return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, me, next or off");
         };
         if let Target::Rank(source, rank) = target {
             let name = source.label();
             if let Source::Remote(remote) = source {
                 match self.remote.get(&remote) {
-                    None => return self.refuse(login, format!("{name} records are off on this server.")),
+                    None => return self.refuse(login, format!("{name} records are disabled on this server!")),
                     Some(RemoteState::Failed) => {
-                        return self.refuse(login, format!("{name} records are not available right now."));
+                        return self.refuse(login, format!("{name} records are unavailable!"));
                     }
                     _ => {}
                 }
             }
-            let count = self.source(source).map(|b| b.all().len());
-            if let Some(count) = count.filter(|&c| c < rank) {
-                return self.refuse(login, format!("There are only {count} {name} records on this map."));
+            if self.source(source).is_some_and(|b| b.all().len() < rank) {
+                return self.refuse(login, format!("No record {name} {rank} on this track!"));
             }
         }
         let remotes = self.remote.values();
@@ -274,36 +273,45 @@ impl Session {
             && loaded
             && self.reference(login, target).is_none()
         {
-            return self.refuse(login, format!("There is no RPG or Dedi record number {rank} on this map."));
+            return self.refuse(login, format!("No record RPG {rank} or Dedi {rank} on this track!"));
         }
         self.save(Write::Preference { login: login.into(), name: "compare".into(), value: target.words() });
         let reference = self.reference(login, target);
         let player = self.players.get_mut(login).unwrap();
         player.target = target;
         player.reference = reference.clone();
+        player.awaits_replay = false;
         let in_window = player.window.as_ref().is_some_and(|w| w.title.starts_with(WINDOW));
         self.show_compare(login);
         if in_window {
             return self.compare_window(login);
         }
         self.close_window(login);
-        match reference {
-            _ if target == Target::Off => self.tell(login, "Comparison is off."),
-            None => self.tell(login, "Comparing as soon as there is a record to compare with."),
-            Some(r) => {
-                let missing = match r.checkpoints.is_empty() {
-                    true if self.wanted_replay(login).is_some() => ". Looking for its checkpoint times on TMX",
-                    true => ". Its checkpoint times are not known",
-                    false => "",
-                };
-                let (name, time) = (text::colored(&r.nickname), text::time(r.time));
-                let label = &r.label;
-                self.tell(
-                    login,
-                    format!("Comparing with {HIGHLIGHT}{label}$z$s: {name}$z$s {HIGHLIGHT}{time}$z$s{missing}"),
-                );
-            }
+        if target == Target::Off {
+            return self.tell(login, "Comparison off");
         }
+        let searching = self.wanted_replay(login).filter(|_| self.tmx_answers());
+        self.players.get_mut(login).unwrap().awaits_replay = searching.is_some();
+        match reference {
+            Some(r) if r.checkpoints.is_empty() && searching.is_some() => {
+                self.tell(login, format!("Getting {HIGHLIGHT}{}$z$s{MESSAGE} checkpoint times from TMX...", r.label));
+            }
+            _ => self.tell_reference(login),
+        }
+    }
+
+    pub(super) fn tell_reference(&mut self, login: &str) {
+        let message = match self.players.get(login).and_then(|p| p.reference.as_ref()) {
+            None => "No record to compare with".into(),
+            Some(r) if r.checkpoints.is_empty() => {
+                format!("No checkpoint times for {HIGHLIGHT}{}", r.label)
+            }
+            Some(r) => {
+                let (label, name, time) = (&r.label, text::colored(&r.nickname), text::time(r.time));
+                format!("Comparing with {HIGHLIGHT}{label}{MESSAGE}: {HIGHLIGHT}{name}$z$s {HIGHLIGHT}{time}")
+            }
+        };
+        self.tell(login, message);
     }
 
     pub(super) fn compare_window(&mut self, login: &str) {
@@ -374,7 +382,7 @@ impl Session {
             }
         }
         if rows.is_empty() {
-            rows.push(vec![cell("The times appear once somebody has finished this map.")]);
+            rows.push(vec![cell("No checkpoint times")]);
         }
         let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
         let heading: Vec<&str> = ["CP", mine, "Them", "Gap", "Sect."].repeat(2);

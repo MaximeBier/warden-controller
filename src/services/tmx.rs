@@ -25,9 +25,9 @@ impl std::fmt::Display for Refused {
 pub fn explain(error: &anyhow::Error) -> String {
     let text = match error.downcast_ref::<Refused>() {
         Some(refused) => refused.0,
-        None if error.chain().any(|e| e.is::<reqwest::Error>()) => "TMX is not responding, try again later.",
-        None if format!("{error:#}").contains("already") => "It is already on this server.",
-        None => "The game server did not accept it.",
+        None if error.chain().any(|e| e.is::<reqwest::Error>()) => "TMX is not responding, try again later!",
+        None if format!("{error:#}").contains("already") => "Track already in server list!",
+        None => "The server refused this track!",
     };
     text.into()
 }
@@ -38,13 +38,13 @@ pub const PAUSE: Duration = Duration::from_secs(2);
 async fn get(http: &Client, address: String) -> Result<Vec<u8>> {
     let mut response = http.get(address).send().await?;
     if response.status() == StatusCode::NOT_FOUND {
-        return Err(Refused("TMX does not have it.").into());
+        return Err(Refused("No such track on TMX!").into());
     }
     response = response.error_for_status()?;
     let mut bytes = Vec::new();
     while let Some(part) = response.chunk().await? {
         bytes.extend_from_slice(&part);
-        ensure!(bytes.len() <= MAX_SIZE, Refused("The file is too large."));
+        ensure!(bytes.len() <= MAX_SIZE, Refused("The file is too large!"));
     }
     Ok(bytes)
 }
@@ -98,10 +98,10 @@ pub async fn replay(http: &Client, site: &str, id: i64) -> Result<Vec<u8>> {
 
 /// Reads the description that every map file carries in clear text.
 pub fn read_header(file: &[u8]) -> Result<MapInfo> {
-    ensure!(file.starts_with(b"GBX"), Refused("This is not a map file."));
+    ensure!(file.starts_with(b"GBX"), Refused("This is not a track file!"));
     let find = |needle: &[u8]| file.windows(needle.len()).position(|w| w == needle);
-    let start = find(b"<header ").ok_or(Refused("The file is damaged."))?;
-    let end = find(b"</header>").filter(|&e| e > start).ok_or(Refused("The file is damaged."))? + 9;
+    let start = find(b"<header ").ok_or(Refused("The track file is damaged!"))?;
+    let end = find(b"</header>").filter(|&e| e > start).ok_or(Refused("The track file is damaged!"))? + 9;
     let text = String::from_utf8_lossy(&file[start..end]);
 
     let mut map = MapInfo::default();
@@ -127,9 +127,9 @@ pub fn read_header(file: &[u8]) -> Result<MapInfo> {
             _ => {}
         }
     }
-    ensure!(kind == "challenge", Refused("This is not a TrackMania Forever map."));
-    ensure!(!map.uid.is_empty() && !map.uid.contains(char::is_whitespace), Refused("The file is damaged."));
-    ensure!(map.environment == "Stadium", Refused("This is not a Stadium map."));
+    ensure!(kind == "challenge", Refused("This is not a TrackMania Forever track!"));
+    ensure!(!map.uid.is_empty() && !map.uid.contains(char::is_whitespace), Refused("The track file is damaged!"));
+    ensure!(map.environment == "Stadium", Refused("This is not a Stadium track!"));
     Ok(map)
 }
 

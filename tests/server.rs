@@ -147,7 +147,7 @@ async fn a_whole_evening() {
 
     // A queued map comes next.
     game.chat("ann", "/juke 3");
-    game.expect("ChatSendServerMessage", "queued Map 3 & co").await;
+    game.expect("ChatSendServerMessage", "Map 3 & co").await;
     game.chat("ann", "/skip");
     until("map 3", || game.state.lock().unwrap().current == 2).await;
 
@@ -189,7 +189,7 @@ async fn servers_do_not_mix() {
     a.expect("ChatSendServerMessage", "ann joined").await;
     b.expect("ChatSendServerMessage", "bob joined").await;
     a.chat("ann", "/juke 2");
-    a.expect("ChatSendServerMessage", "ann queued").await;
+    a.expect("ChatSendServerMessage", "added to the jukebox by").await;
     assert_eq!(b.count("ChatSendServerMessage", "ann"), 0);
     let reader = warden.store.reader().unwrap();
     until("queue", || reader.queue("s0").len() == 1).await;
@@ -213,11 +213,11 @@ async fn a_map_is_added_from_tmx() {
     game.join("boss");
     game.expect("ChatSendServerMessage", "boss joined").await;
     game.chat("boss", "/admin add 404");
-    game.expect("ChatSendServerMessageToLogin", "Map 404 was not added. TMX does not have it.").await;
+    game.expect("ChatSendServerMessageToLogin", "No such track on TMX!").await;
     game.chat("boss", "/admin add 503");
-    game.expect("ChatSendServerMessageToLogin", "TMX is not responding, try again later.").await;
+    game.expect("ChatSendServerMessageToLogin", "TMX is not responding, try again later!").await;
     game.chat("boss", "/admin add 123");
-    game.expect("ChatSendServerMessage", "added Nine").await;
+    game.expect("ChatSendServerMessage", "adds track: $fffNine").await;
     game.expect("SaveMatchSettings", "MatchSettings/warden.txt").await;
     assert!(dir.path().join("Challenges/Warden/123.Challenge.Gbx").is_file());
     game.chat("boss", "/skip");

@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
+    commands::ban_text,
     compare::{Reference, Target},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
@@ -214,6 +215,8 @@ pub(super) struct Player {
     pub target: Target,
     /// The run `/compare` uses now.
     pub reference: Option<Reference>,
+    /// Told what they compare with once TMX has answered.
+    pub awaits_replay: bool,
     pub window: Option<OpenWindow>,
     windows_opened: i64,
 }
@@ -509,6 +512,7 @@ impl Session {
             watching: info.watching,
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             reference: None,
+            awaits_replay: false,
             window: None,
             windows_opened: 0,
         }
@@ -517,21 +521,20 @@ impl Session {
     /// Why this player may not come in, if so.
     fn barred(&self, login: &str) -> Option<String> {
         if let Some(ban) = self.store.bans(self.now).into_iter().find(|b| b.login == login) {
-            let left = ban.until.map(|until| format!(" for another {}", text::duration(until - self.now + 59)));
-            let reason = if ban.reason.is_empty() { String::new() } else { format!(" Reason: {}", ban.reason) };
-            return Some(format!("You are banned from this server{}.{reason}", left.unwrap_or_default()));
+            let left = ban.until.map(|until| format!("for {}", text::duration(until - self.now + 59)));
+            return Some(ban_text(&left.unwrap_or_else(|| "forever".into()), &ban.reason));
         }
         if self.can(login, Right::AlwaysJoin) {
             return None;
         }
         if self.store.on_shared_blacklist(login) {
-            return Some("You are on the shared TrackMania blacklist used by this server.".into());
+            return Some("You are on the TrackMania blacklist".into());
         }
         let member_here = self.players.values().any(|p| p.rank.can(Right::AlwaysJoin));
         if self.settings.members_only && !member_here {
             let others = &self.settings.other_servers;
-            let invite = if others.is_empty() { String::new() } else { format!(" You are welcome on {others}!") };
-            return Some(format!("This private server is open when one of its members is online.{invite}"));
+            let invite = if others.is_empty() { String::new() } else { format!(". Public servers: {others}") };
+            return Some(format!("Private server, open when a member is online{invite}"));
         }
         None
     }
@@ -783,6 +786,7 @@ impl Session {
             let player = self.players.get_mut(&login).unwrap();
             player.forget_run();
             player.reference = None;
+            player.awaits_replay = false;
         }
         if previous.uid == map.uid {
             // Replayed, by us or by the game server.
@@ -917,6 +921,7 @@ impl Session {
             player.forget_run();
             // The reference may have changed since the last run.
             player.reference = None;
+            player.awaits_replay = false;
         }
         player.run.checkpoint(index, time);
         let checkpoints = player.run.checkpoints().to_vec();
@@ -1104,30 +1109,25 @@ impl Session {
         }
         if self.now < self.no_vote_before {
             let wait = self.no_vote_before - self.now;
-            return self.refuse(login, format!("The last vote just failed. Try again in {wait} seconds."));
+            return self.refuse(login, format!("Next vote possible in {wait} seconds!"));
         }
         if !self.voters().contains(&login) {
-            return self.refuse(login, "Only players who are driving can start a vote.");
+            return self.refuse(login, "Spectators not allowed to start votes!");
         }
         self.vote = Some(Vote::new(login, self.now));
-        let next = self.queue.first().map(|q| q.uid.clone());
-        let next = next.and_then(|uid| self.find_map(&uid)).map(|m| text::colored(&m.name));
-        let to = next.map(|n| format!(" to {HIGHLIGHT}{n}$z$s{SERVER}")).unwrap_or_default();
         if self.voters().len() > 1 {
             let name = self.name_of(login);
-            self.say(format!(
-                "{HIGHLIGHT}{name}$z$s{SERVER} wants to skip this map{to}. Press {HIGHLIGHT}F5{SERVER} for yes, {HIGHLIGHT}F6{SERVER} for no."
-            ));
+            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to skip this track"));
         }
         self.refresh_vote();
     }
 
     pub(super) fn cast(&mut self, login: &str, yes: bool) {
         if self.vote.is_none() {
-            return self.refuse(login, "There is no vote right now.");
+            return self.refuse(login, "There is no vote right now!");
         }
         if !self.voters().contains(&login) {
-            return self.refuse(login, "Only players who are driving can vote.");
+            return self.refuse(login, "Spectators not allowed to vote!");
         }
         if self.vote.as_mut().unwrap().cast(login, yes) {
             self.hide(login, Slot::Vote);
@@ -1148,11 +1148,11 @@ impl Session {
         let Some(vote) = &self.vote else { return };
         match vote.outcome(&self.voters(), self.now) {
             Some(Outcome::Passed) => {
-                self.say(format!("{SERVER}Vote passed: next map."));
+                self.say(format!("{VOTE}Vote Passed!"));
                 self.next_map();
             }
             Some(Outcome::Failed) => {
-                self.say(format!("{SERVER}Vote failed: the map stays."));
+                self.say(format!("{VOTE}Vote Failed!"));
                 self.no_vote_before = self.now + VOTE_PAUSE;
                 self.end_vote();
             }
@@ -1195,7 +1195,10 @@ impl Session {
             let at_start = !player.spectator && player.run.checkpoints().is_empty();
             if at_start && self.now - player.last_active >= IDLE_TO_SPECTATOR {
                 let name = player.name();
-                self.say(format!("{HIGHLIGHT}{name}$z$s{MESSAGE} is away and now spectates."));
+                self.say(format!(
+                    "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}",
+                    text::duration(IDLE_TO_SPECTATOR)
+                ));
                 self.call("ForceSpectator", vec![login.as_str().into(), 1.into()]);
                 self.release.push(login.clone());
                 // Even if the game server refuses, do not try again every second.

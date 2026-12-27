@@ -75,6 +75,11 @@ impl Session {
         (record.checkpoints.is_empty() && !self.replays.known.contains_key(&run)).then_some(run)
     }
 
+    /// Whether TMX can be asked within seconds, so not after a failure.
+    pub(super) fn tmx_answers(&self) -> bool {
+        self.no_replay_before <= self.now + PAUSE
+    }
+
     /// Called every second. Asks TMX one thing, if there is one to ask.
     pub(super) fn search_replays(&mut self) {
         // Dedimania comes first: it answers for many records at once.
@@ -108,6 +113,9 @@ impl Session {
         if uid == self.map.uid {
             self.replays.busy = false;
             self.replays.list = result.ok();
+            if self.replays.list.is_none() {
+                self.replays_failed(uid);
+            }
         }
     }
 
@@ -123,6 +131,28 @@ impl Session {
             Err(e) => {
                 tracing::warn!("TMX replay unavailable: {e}");
                 self.no_replay_before = self.now + LONG_PAUSE;
+                self.replays_failed(&uid);
+            }
+        }
+    }
+
+    /// TMX did not answer: those who wait are told what there is.
+    fn replays_failed(&mut self, uid: &str) {
+        if uid == self.map.uid {
+            for login in self.logins() {
+                if std::mem::take(&mut self.players.get_mut(&login).unwrap().awaits_replay) {
+                    self.tell_reference(&login);
+                }
+            }
+        }
+    }
+
+    /// Tells those whose search is over, whatever it gave.
+    fn tell_waiting(&mut self) {
+        for login in self.logins() {
+            if self.players[&login].awaits_replay && self.wanted_replay(&login).is_none() {
+                self.players.get_mut(&login).unwrap().awaits_replay = false;
+                self.tell_reference(&login);
             }
         }
     }
@@ -139,6 +169,7 @@ impl Session {
             self.replays.known.insert((login, time), checkpoints);
             self.complete_rpg_records();
             self.refresh_all_compare();
+            self.tell_waiting();
         }
     }
 }

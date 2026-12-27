@@ -258,10 +258,10 @@ fn times_driven_while_warden_was_away_are_kept() {
 fn a_deleted_record_does_not_come_back() {
     let mut g = Game::with(&["ann", "boss"]);
     g.drive("ann", &[10_000, 20_000, 30_000]);
-    assert!(said(&g.chat("ann", "/admin delrec 1"), "do not have the right"));
+    assert!(said(&g.chat("ann", "/admin delrec 1"), "required admin rights"));
     let ask = g.chat("boss", "/admin delrec 1");
     assert_eq!(g.store.reader().unwrap().records("uid1").len(), 1, "it asks first");
-    g.input(Input::Answer { login: "boss".into(), answer: button(&ask, "Delete it") });
+    g.input(Input::Answer { login: "boss".into(), answer: button(&ask, "Delete") });
     assert!(g.store.reader().unwrap().records("uid1").is_empty());
     let old = ServerTime {
         login: "ann".into(),
@@ -288,22 +288,22 @@ fn the_map_never_changes_by_itself() {
 #[test]
 fn queued_maps_come_first() {
     let mut g = Game::with(&["ann", "bob"]);
-    assert!(said(&g.chat("ann", "/juke 1"), "being played"));
-    assert!(said(&g.chat("ann", "/juke 3"), "ann queued Map 3 (place 1)"));
-    assert!(said(&g.chat("bob", "/juke 3"), "already in the queue"));
-    assert!(said(&g.chat("bob", "/drop uid3"), "Somebody else"));
+    assert!(said(&g.chat("ann", "/juke 1"), "This is the current track"));
+    assert!(said(&g.chat("ann", "/juke 3"), "Map 3 was added to the jukebox by ann"));
+    assert!(said(&g.chat("bob", "/juke 3"), "already been added"));
+    assert!(said(&g.chat("bob", "/drop uid3"), "required admin rights"));
     // The queue survives a restart.
     g.session = Session::new(settings(), g.store.reader().unwrap());
     g.start(&["ann", "bob", "boss"]);
     let out = g.chat("boss", "/skip");
     assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/3.Challenge.Gbx", "NextChallenge"]);
     assert!(calls(&g.arrive(3)).is_empty());
-    assert!(said(&g.chat("ann", "/juke"), "queue is empty"));
+    assert!(said(&g.chat("ann", "/juke"), "No tracks in the jukebox"));
     // Back to where we were.
     let out = g.chat("boss", "/admin previous");
     assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
     g.input(Input::MapBegan(map(1)));
-    assert!(said(&g.chat("boss", "/admin previous"), "No previous map"));
+    assert!(said(&g.chat("boss", "/admin previous"), "No previous challenge"));
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn a_map_is_queued_with_one_click() {
     let list = g.chat("ann", "/list nofin map 2");
     assert_eq!(window(&list).rows.len(), 1);
     let click = button(&list, "Map 2");
-    assert!(said(&g.input(Input::Answer { login: "ann".into(), answer: click }), "queued Map 2"));
+    assert!(said(&g.input(Input::Answer { login: "ann".into(), answer: click }), "Map 2 was added to the jukebox"));
     // The same number means nothing once another window is open.
     g.chat("ann", "/help");
     assert!(g.input(Input::Answer { login: "ann".into(), answer: click }).is_empty());
@@ -337,15 +337,15 @@ fn skipping_takes_more_than_half_of_the_drivers() {
 
     g.input(Input::MapBegan(map(2)));
     g.chat("ann", "/skip");
-    assert!(said(&g.wait(60), "Vote failed"));
-    assert!(said(&g.chat("ann", "/skip"), "Try again in 60 seconds"));
+    assert!(said(&g.wait(60), "Vote Failed"));
+    assert!(said(&g.chat("ann", "/skip"), "Next vote possible in 60 seconds"));
 }
 
 #[test]
 fn spectators_do_not_block_a_vote() {
     let mut g = Game::with(&["ann", "bob"]);
     g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: None });
-    assert!(said(&g.chat("bob", "/skip"), "Only players who are driving"));
+    assert!(said(&g.chat("bob", "/skip"), "Spectators not allowed"));
     assert_eq!(calls(&g.chat("ann", "/skip")), ["NextChallenge"]);
 }
 
@@ -392,13 +392,13 @@ fn a_private_server_filters_only_arrivals() {
 #[test]
 fn rights_follow_ranks() {
     let mut g = Game::with(&["ann", "bob", "boss"]);
-    assert!(said(&g.chat("ann", "/admin kick bob"), "do not have the right"));
+    assert!(said(&g.chat("ann", "/admin kick bob"), "required admin rights"));
     g.chat("boss", "/admin mod ann");
-    assert!(said(&g.chat("ann", "/admin mod bob"), "do not have the right"));
+    assert!(said(&g.chat("ann", "/admin mod bob"), "required admin rights"));
     assert!(said(&g.chat("ann", "/admin kick boss"), "is a MasterAdmin"));
-    assert!(said(&g.chat("ann", "/admin friend bob"), "makes bob a Friend"));
+    assert!(said(&g.chat("ann", "/admin friend bob"), "adds Friend bob"));
     assert_eq!(calls(&g.chat("bob", "/skip")), ["NextChallenge"]);
-    assert!(said(&g.chat("bob", "/admin replay"), "do not have the right"));
+    assert!(said(&g.chat("bob", "/admin replay"), "required admin rights"));
     assert_eq!(calls(&g.chat("ann", "/admin kick bob being rude")), ["Kick bob"]);
     let help = g.chat("ann", "/admin help");
     let shown = |w: &str| window(&help).rows.iter().any(|r| r[0].text.contains(w));
@@ -434,11 +434,11 @@ fn unknown_maps_need_a_confirmation() {
     assert!(out.contains(&Action::AddFromTmx { by: "boss".into(), id: 123, confirmed: false }));
     let result = Ok(TmxResult::NeedsConfirmation { name: "New".into() });
     let ask = g.input(Input::TmxMap { by: "boss".into(), id: 123, result });
-    let out = g.input(Input::Answer { login: "boss".into(), answer: button(&ask, "Add it") });
+    let out = g.input(Input::Answer { login: "boss".into(), answer: button(&ask, "Add") });
     assert!(out.contains(&Action::AddFromTmx { by: "boss".into(), id: 123, confirmed: true }));
     let out = g.input(Input::TmxMap { by: "boss".into(), id: 123, result: Ok(TmxResult::Added(map(9))) });
     assert_eq!(calls(&out), ["SaveMatchSettings MatchSettings/warden.txt"]);
-    assert!(said(&out, "queued Map 9"));
+    assert!(said(&out, "adds track: Map 9"));
 }
 
 #[test]
@@ -541,8 +541,8 @@ fn the_choice_is_kept_and_ztrack_still_works() {
     // Never replaced in silence.
     let out = g.chat("ann", "/c rpg 1");
     assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Unavailable);
-    assert!(said(&out, "Looking for its checkpoint times"));
-    assert!(said(&g.chat("ann", "/c rpg 7"), "only 1"));
+    assert!(said(&out, "Getting RPG 1 checkpoint times from TMX"));
+    assert!(said(&g.chat("ann", "/c rpg 7"), "No record RPG 7"));
     // Nothing is sent without a comparison, only the counter stays.
     assert!(g.chat("ann", "/compare off").contains(&Action::Hide { to: "ann".into(), slot: Slot::Compare }));
     g.input(Input::Left { login: "ann".into() });
@@ -605,7 +605,7 @@ fn a_rank_alone_means_rpg_as_soon_as_it_has_checkpoint_times() {
         assert_eq!(compared(&out, "ann").unwrap().reference, "Dedi 1");
     }
     assert_eq!(compared(&g.chat("ann", "/c 2"), "ann").unwrap().reference, "Dedi 2");
-    assert!(said(&g.chat("ann", "/c 9"), "no RPG or Dedi record number 9"));
+    assert!(said(&g.chat("ann", "/c 9"), "No record RPG 9"));
     g.chat("ann", "/c 1");
     // The same choice, once tmrpg.com gives the times.
     let out = g.remote(Remote::Rpg, vec![record("z", &[8_000, 18_000, 28_000])]);
@@ -662,7 +662,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     g.input(loaded(Remote::Rpg, records()));
     assert!(asked_tmx(&g.wait(1)).is_empty(), "Dedimania comes first");
     g.input(loaded(Remote::Dedimania, vec![]));
-    assert!(said(&g.chat("ann", "/c 1"), "Looking for its checkpoint times on TMX"));
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
     assert_eq!(asked_tmx(&g.wait(1)), [Action::ListReplays { uid: "uid1".into() }]);
     assert!(asked_tmx(&g.wait(1)).is_empty(), "one question at a time");
     let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| TmxReplay { id, time });
@@ -675,10 +675,12 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     let line = compared(&out, "ann").unwrap();
     assert_eq!((line.reference.as_str(), line.comparison), ("RPG 1", Comparison::ToBeat(28_000)));
 
+    assert_eq!(chat(&out), [("ann".into(), "> Comparing with RPG 1: x 0:28.00".into())]);
+
     // The list says that the second one has no replay: no need to ask.
     g.chat("ann", "/c 2");
     assert!(asked_tmx(&g.wait(5)).is_empty());
-    assert!(said(&g.chat("ann", "/c 2"), "Its checkpoint times are not known"));
+    assert!(said(&g.chat("ann", "/c 2"), "No checkpoint times for RPG 2"));
 
     // Back on this map, everything is known already.
     g.arrive(2);

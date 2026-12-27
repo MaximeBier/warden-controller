@@ -195,12 +195,12 @@ impl Session {
     pub(super) fn remote_window(&mut self, login: &str, remote: Remote) {
         let name = remote.name();
         let (board, stars) = match self.remote.get(&remote) {
-            None => return self.refuse(login, format!("{name} records are off on this server.")),
+            None => return self.refuse(login, format!("{name} records are disabled on this server!")),
             Some(RemoteState::Failed) => {
-                return self.refuse(login, format!("{name} records are not available right now."));
+                return self.refuse(login, format!("{name} records are unavailable!"));
             }
             Some(RemoteState::Waiting | RemoteState::Loading) => {
-                return self.tell(login, format!("{name} records are loading, try again in a moment."));
+                return self.tell(login, format!("{name} records are loading..."));
             }
             Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
         };
@@ -211,12 +211,12 @@ impl Session {
 
     fn show_records(&mut self, login: &str, title: String, rows: Vec<Row>, board: &Leaderboard) {
         if rows.is_empty() {
-            return self.tell(login, "There is no record on this map yet.");
+            return self.tell(login, "No records on this track!");
         }
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
         let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.11, 0.43, 0.42, 0.26], rows)
             .wide()
-            .heading(&["Rank", "Player (compare)", "Login", "Time"])
+            .heading(&["Rank", "Player", "Login", "Time"])
             .at_row(own);
         self.open(login, window);
     }
@@ -254,7 +254,7 @@ impl Session {
 
     pub(super) fn queue_window(&mut self, login: &str) {
         if self.queue.is_empty() {
-            return self.tell(login, format!("The queue is empty. Pick a map with {HIGHLIGHT}/list"));
+            return self.tell(login, "No tracks in the jukebox!");
         }
         let manager = self.can(login, Right::ManageQueue);
         let rows = self
@@ -270,7 +270,7 @@ impl Session {
             .collect();
         self.open(
             login,
-            OpenWindow::new("Next maps", ("Icons128x128_1", "LoadTrack"), &[0.08, 0.47, 0.3, 0.15], rows).wide(),
+            OpenWindow::new("Jukebox", ("Icons128x128_1", "LoadTrack"), &[0.08, 0.47, 0.3, 0.15], rows).wide(),
         );
     }
 
@@ -308,12 +308,12 @@ impl Session {
             })
             .collect();
         if found.is_empty() {
-            return self.tell(login, "No map matches.");
+            return self.tell(login, "No tracks found!");
         }
         let title = format!("Tracks ({})", found.len());
         let window = OpenWindow::new(title, ("Icons128x128_1", "Browse"), &[0.08, 0.43, 0.22, 0.17, 0.1], found)
             .wide()
-            .heading(&["", "Track (queue)", "Author", "My best", "Rank"]);
+            .heading(&["", "Track", "Author", "My best", "Rank"]);
         self.open(login, window);
     }
 
@@ -332,10 +332,10 @@ impl Session {
             ("Local records", self.local.all().len().to_string()),
         ];
         if let Some(stars) = stars.filter(|&s| s > 0) {
-            rows.push(("Difficulty", format!("{stars} stars on tmrpg.com")));
+            rows.push(("Difficulty", format!("{stars} stars")));
         }
         let rows = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
-        self.open(login, OpenWindow::new("Current map", ("Icons128x128_1", "Challenge"), &[0.3, 0.7], rows));
+        self.open(login, OpenWindow::new("Current Track", ("Icons128x128_1", "Challenge"), &[0.3, 0.7], rows));
     }
 }
 
