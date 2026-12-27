@@ -28,6 +28,9 @@ pub struct MapInfo {
     pub author_time: Option<u32>,
     /// Finish included. The game server gives it only once the map is loaded.
     pub checkpoints: Option<u32>,
+    /// Zero for a map without laps.
+    pub laps: u32,
+    pub mood: String,
 }
 
 impl MapInfo {
@@ -41,6 +44,8 @@ impl MapInfo {
             file: v.get("FileName").str().to_owned(),
             author_time: positive("AuthorTime"),
             checkpoints: positive("NbCheckpoints"),
+            laps: if v.get("LapRace").bool() { positive("NbLaps").unwrap_or(0) } else { 0 },
+            mood: v.get("Mood").str().to_owned(),
         }
     }
 }

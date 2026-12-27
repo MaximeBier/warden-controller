@@ -1,6 +1,7 @@
 //! Web services. Nothing here can block the game.
 
 pub mod dedimania;
+pub mod karma;
 pub mod replay;
 pub mod tmrpg;
 pub mod tmx;

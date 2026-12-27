@@ -8,7 +8,7 @@ use crate::{
         spectator_status,
     },
     rpc::{Call, Callback, Client, RpcError, Value},
-    services::{self, Failure, MAX_REFUSALS, dedimania, replay, retry_delay, tmrpg, tmx},
+    services::{self, Failure, MAX_REFUSALS, dedimania, karma, replay, retry_delay, tmrpg, tmx},
     store::{Store, Write},
     ui::Screens,
 };
@@ -67,22 +67,25 @@ pub async fn run(
         send_rpg: shared.config.tmrpg.send,
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
+        share_karma: server.karma.is_some(),
         match_settings: server.match_settings.clone(),
     };
     let (current_map, map_seen) = watch::channel(String::new());
     let (inputs, mut answers) = mpsc::unbounded_channel();
+    let karma = server.karma.clone().map(|config| Arc::new(karma::Link::new(config)));
     let mut runner = Runner {
         session: Session::new(settings, shared.store.reader()?),
         screens: Screens::default(),
         joining: HashSet::new(),
         shared: shared.clone(),
         server: server.clone(),
-        inputs,
+        inputs: inputs.clone(),
+        karma: karma.clone(),
         restart,
         current_map,
         tracks: None,
     };
-    let sender = tokio::spawn(deliver(shared, server.clone(), map_seen));
+    let sender = tokio::spawn(deliver(shared, server.clone(), map_seen, karma, inputs));
 
     let mut pause = Duration::from_secs(1);
     while !*stop.borrow() {
@@ -120,6 +123,7 @@ struct Runner {
     shared: Arc<Shared>,
     server: config::Server,
     inputs: mpsc::UnboundedSender<Input>,
+    karma: Option<Arc<karma::Link>>,
     restart: mpsc::Sender<()>,
     current_map: watch::Sender<String>,
     /// Tracks folder of the game server, when it is on this machine.
@@ -329,6 +333,23 @@ impl Runner {
                 let reply = client.send(&Call::new("GetCurrentRanking", vec![300.into(), 0.into()]));
                 self.answer(async move { Some(Input::Ranking(ServerTime::list(&reply.await.ok()?.ok()?))) });
             }
+            Action::LoadKarma { map, players } => {
+                let Some(link) = self.karma.clone() else { return };
+                let (shared, client) = (self.shared.clone(), client.clone());
+                self.answer(async move {
+                    let uid = map.uid.clone();
+                    let result = async {
+                        if !link.is_introduced().await {
+                            let identity = identity(&client).await.map_err(|e| e.to_string())?;
+                            link.introduce(identity).await;
+                        }
+                        link.read(&shared.http, &map, &players).await.map_err(|e| match e {
+                            Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e) => e,
+                        })
+                    };
+                    Some(Input::GlobalKarma { uid, result: result.await })
+                });
+            }
             Action::LoadRemote { remote, map } => {
                 let (shared, server, client) = (self.shared.clone(), self.server.clone(), client.clone());
                 self.answer(async move {
@@ -477,6 +498,17 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
         .collect())
 }
 
+async fn identity(client: &Client) -> Result<karma::Identity> {
+    let login = client.call("GetSystemInfo", vec![]).await?.get("ServerLogin").str().to_owned();
+    anyhow::ensure!(!login.is_empty(), "the game server has no login");
+    // The zone is a detail, the service can do without.
+    let details = client.call("GetDetailedPlayerInfo", vec![login.as_str().into()]).await;
+    let path = details.map(|d| d.get("Path").str().to_owned()).unwrap_or_default();
+    let name = client.call("GetServerName", vec![]).await?.str().to_owned();
+    let zone = path.strip_prefix("World|").unwrap_or(&path).to_owned();
+    Ok(karma::Identity { login, name, zone })
+}
+
 async fn server_info(client: &Client) -> Result<dedimania::ServerInfo> {
     let options = client.call("GetServerOptions", vec![]).await?;
     let next = client.call("GetNextChallengeInfo", vec![]).await?;
@@ -601,7 +633,13 @@ async fn wait_for_file(path: &Path) -> bool {
 }
 
 /// Sends what waits in the outbox, one at a time and oldest first.
-async fn deliver(shared: Arc<Shared>, server: config::Server, current_map: watch::Receiver<String>) {
+async fn deliver(
+    shared: Arc<Shared>,
+    server: config::Server,
+    current_map: watch::Receiver<String>,
+    karma: Option<Arc<karma::Link>>,
+    inputs: mpsc::UnboundedSender<Input>,
+) {
     let Ok(outbox) = shared.store.reader() else { return };
     loop {
         sleep(Duration::from_secs(3)).await;
@@ -621,6 +659,19 @@ async fn deliver(shared: Arc<Shared>, server: config::Server, current_map: watch
                 }
                 finish_delivery(&shared, item.id, item.attempts, result);
             }
+        }
+        if let Some(link) = &karma
+            && link.is_introduced().await
+            && let Some(item) = outbox.deliveries(&server.key, karma::KEY, now()).into_iter().next()
+        {
+            let result = match serde_json::from_str::<karma::Delivery>(&item.payload) {
+                Ok(d) => link.send(&shared.http, &d).await.map(|()| d.uid),
+                Err(e) => Err(Failure::Final(e.to_string())),
+            };
+            if let Ok(uid) = &result {
+                let _ = inputs.send(Input::VoteSent { uid: uid.clone() });
+            }
+            finish_delivery(&shared, item.id, item.attempts, result.map(|_| ()));
         }
         if let Some(account) = server.dedimania.as_ref().filter(|d| d.send) {
             let playing = current_map.borrow().clone();

@@ -5,8 +5,9 @@ use warden::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
         rank::Rank, records::Record, replays::TmxReplay,
     },
+    services::karma::GlobalKarma,
     store::{Store, Write},
-    ui::{CompareLine, Comparison, Counter, Gap, KarmaPanel, Slot, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Slot, View, action},
 };
 
 const START: i64 = 1_800_000_000;
@@ -27,6 +28,7 @@ fn map(n: u32) -> MapInfo {
         file: format!("Challenges/{n}.Challenge.Gbx"),
         author_time: Some(60_000),
         checkpoints: Some(3),
+        ..MapInfo::default()
     }
 }
 
@@ -759,7 +761,7 @@ fn players_rate_a_map_they_have_finished() {
     g.store.write(Write::Rating { uid: "uid1".into(), login: "old".into(), value: -1 });
     g.store.flush();
     let out = g.start(&["ann", "bob"]);
-    let panel = KarmaPanel { karma: Some(40), votes: 1, own: None, locked: true };
+    let panel = KarmaPanel { karma: Some(40), votes: 1, global: None, own: None, locked: true };
     assert_eq!(karma(&out, "ann"), Some(panel), "earlier votes count");
     assert!(said(&g.chat("ann", "/+++"), "You need to finish this track"));
 
@@ -768,11 +770,17 @@ fn players_rate_a_map_they_have_finished() {
     // The first button is the best vote.
     let out = g.input(Input::Answer { login: "ann".into(), answer: *action::KARMA_VOTES.start() });
     assert_eq!(chat(&out), [("ann".into(), "> Vote successful for Track Map 1!".into())]);
-    assert_eq!(karma(&out, "bob"), Some(KarmaPanel { karma: Some(70), votes: 2, own: None, locked: true }));
+    assert_eq!(
+        karma(&out, "bob"),
+        Some(KarmaPanel { karma: Some(70), votes: 2, global: None, own: None, locked: true })
+    );
     assert!(said(&g.chat("ann", "+++"), "already voted"), "without a slash too");
     let out = g.chat("ann", "/--");
     assert!(said(&out, "Vote changed for Track Map 1!"));
-    assert_eq!(karma(&out, "ann"), Some(KarmaPanel { karma: Some(30), votes: 2, own: Some(-2), locked: false }));
+    assert_eq!(
+        karma(&out, "ann"),
+        Some(KarmaPanel { karma: Some(30), votes: 2, global: None, own: Some(-2), locked: false })
+    );
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
     assert_eq!(window(&g.chat("bob", "/karma details")).rows.len(), 6);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
@@ -821,4 +829,38 @@ fn only_the_first_thirty_live_times_go_to_dedimania() {
     g.input(Input::Started { map: map(1), maps: vec![], players: vec![person("ann")], ranking: vec![best] });
     assert_eq!(g.store.reader().unwrap().records("uid1").len(), 1);
     assert_eq!(deliveries(&g), 0);
+}
+
+#[test]
+fn ratings_are_shared_only_when_configured() {
+    let waiting = |g: &Game| g.store.reader().unwrap().deliveries("test", "karma", START + 9_999);
+    let asked = |out: &[Action]| out.iter().filter(|a| matches!(a, Action::LoadKarma { .. })).count();
+    let mut g = Game::with(&["ann"]);
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert!(said(&g.chat("ann", "+++"), "Vote successful"));
+    assert_eq!((waiting(&g).len(), asked(&g.wait(1))), (0, 0), "nothing leaves the server");
+
+    let mut g = Game::new(Settings { share_karma: true, ..settings() });
+    let out = g.start(&["ann", "bob"]);
+    assert_eq!(karma(&out, "ann").unwrap().global, Some(GlobalScore::Loading));
+    assert_eq!((asked(&g.wait(1)), asked(&g.wait(1))), (1, 0));
+    let out = g.input(Input::GlobalKarma { uid: "uid1".into(), result: Err("down".into()) });
+    assert_eq!(karma(&out, "ann").unwrap().global, Some(GlobalScore::Unavailable));
+    assert_eq!((asked(&g.wait(60)), asked(&g.wait(600))), (0, 1), "not asked in a loop");
+    let global = GlobalKarma { karma: 81, votes: 12, players: [("bob".to_owned(), -1)].into() };
+    let out = g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global) });
+    let panel = karma(&out, "bob").unwrap();
+    assert_eq!(panel.global, Some(GlobalScore::Known { karma: 81, votes: 12 }));
+    assert_eq!((panel.own, panel.locked), (Some(-1), false), "voted on another server");
+    assert!(said(&g.chat("ann", "/karma"), "Karma of Map 1 is 81"));
+
+    // The last vote replaces the one that waits.
+    g.chat("bob", "/++");
+    g.chat("bob", "/+++");
+    g.chat("bob", "/+++");
+    let votes = waiting(&g);
+    assert_eq!(votes.len(), 1);
+    assert!(votes[0].payload.contains(r#""login":"bob","vote":3"#), "{}", votes[0].payload);
+    g.input(Input::VoteSent { uid: "uid1".into() });
+    assert_eq!(asked(&g.wait(1)), 1, "read again with the vote");
 }

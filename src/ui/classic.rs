@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    CompareLine, Comparison, Counter, KarmaPanel, MapPanel, RecordList, RecordsPanel, Slot, Theme, View, VotePanel,
-    Window, action,
+    CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, MapPanel, RecordList, RecordsPanel, Slot, Theme, View,
+    VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -169,27 +169,52 @@ fn current_map(map: &MapPanel) -> String {
     page.finish()
 }
 
-/// The widget of ManiaKarma: ten cups, the karma and six buttons.
-fn karma(panel: KarmaPanel) -> String {
-    let mut page = Page::new(Slot::Karma);
-    side_panel(&mut page, 32.86, 10.6, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
-    let won = panel.karma.unwrap_or(0) / 10;
-    for i in 0..10 {
-        let cup = if i < won { "CupFinisher" } else { "CupPotentialFinisher" };
-        quad(&mut page, (2.0 + i as f32 * 1.15, -2.7, 0.2), (1.3, 1.9), ("BgRaceScore2", cup), None);
-    }
-    let colour = match panel.karma {
+fn votes_text(votes: usize) -> String {
+    format!("{votes} {}", if votes == 1 { "vote" } else { "votes" })
+}
+
+/// `LOCAL 76` with the number of votes below, next to a thin line.
+fn karma_score(page: &mut Page, x: f32, name: &str, karma: Option<usize>, votes: &str) {
+    let colour = match karma {
         None => "ffff",
         Some(0..=30) => "f00f",
         Some(31..=60) => "ff0f",
         Some(_) => "0f0f",
     };
-    let value = panel.karma.map_or_else(|| "--".to_owned(), |k| k.to_string());
-    let votes = format!("{} {}", panel.votes, if panel.votes == 1 { "vote" } else { "votes" });
-    label(&mut page, (2.1, -6.0, 0.2), 3.0, "LOCAL", Label { scale: 0.65, ..Label::default() });
-    label(&mut page, (5.6, -6.0, 0.2), 3.0, &format!("$o{value}"), Label { scale: 0.9, colour, ..Label::default() });
-    let right = Label { align: "right", scale: 0.85, colour: "0f3f", ..Label::default() };
-    label(&mut page, (13.5, -6.0, 0.2), 6.0, &votes, right);
+    let value = karma.map_or_else(|| "--".to_owned(), |k| k.to_string());
+    let line = format!("{x} -4.95 0.2");
+    page.add("quad", &[("posn", &line), ("sizen", &"0.1 2.7"), ("bgcolor", &"fff5")]);
+    label(page, (x + 0.3, -5.6, 0.2), 3.0, name, Label { scale: 0.65, ..Label::default() });
+    label(page, (x + 3.6, -5.6, 0.2), 3.0, &format!("$o{value}"), Label { scale: 0.9, colour, ..Label::default() });
+    label(page, (x + 0.3, -7.0, 0.2), 6.6, votes, Label { scale: 0.85, colour: "0f3f", ..Label::default() });
+}
+
+/// The widget of ManiaKarma: ten cups, the karma and six buttons.
+fn karma(panel: KarmaPanel) -> String {
+    let mut page = Page::new(Slot::Karma);
+    side_panel(&mut page, 32.86, 10.6, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    // The cups follow all servers together, when this one shares its ratings.
+    let global = match panel.global {
+        Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),
+        Some(_) | None => panel.karma,
+    };
+    let won = global.unwrap_or(0) / 10;
+    for i in 0..10 {
+        let cup = if i < won { "CupFinisher" } else { "CupPotentialFinisher" };
+        quad(&mut page, (2.0 + i as f32 * 1.15, -2.7, 0.2), (1.3, 1.9), ("BgRaceScore2", cup), None);
+    }
+    match panel.global {
+        None => karma_score(&mut page, 2.1, "LOCAL", panel.karma, &votes_text(panel.votes)),
+        Some(global) => {
+            let (karma, votes) = match global {
+                GlobalScore::Loading => (None, "Loading...".to_owned()),
+                GlobalScore::Unavailable => (None, "Unavailable".to_owned()),
+                GlobalScore::Known { karma, votes } => ((votes > 0).then_some(karma), votes_text(votes)),
+            };
+            karma_score(&mut page, 2.1, "GLOBAL", karma, &votes);
+            karma_score(&mut page, 8.75, "LOCAL", panel.karma, &votes_text(panel.votes));
+        }
+    }
     for (i, (value, text, ..)) in STEPS.into_iter().enumerate() {
         let x = 1.83 + 2.0 * i as f32;
         let (free, text_colour) = if value > 0 { ("dfdf", "070f") } else { ("fddf", "700f") };
@@ -200,7 +225,7 @@ fn karma(panel: KarmaPanel) -> String {
             _ => free,
         };
         // The game highlights this kind of label under the mouse.
-        let (position, vote) = (format!("{x:.2} -7.9 0.3"), action::KARMA_VOTES.start() + i as i64);
+        let (position, vote) = (format!("{x:.2} -8.3 0.3"), action::KARMA_VOTES.start() + i as i64);
         page.add(
             "label",
             &[
@@ -213,7 +238,7 @@ fn karma(panel: KarmaPanel) -> String {
             ],
         );
         let look = Label { align: "center", scale: 0.8, colour: text_colour, ..Label::default() };
-        label(&mut page, (x + 0.9, -8.6, 0.4), 1.8, text, look);
+        label(&mut page, (x + 0.9, -9.0, 0.4), 1.8, text, look);
     }
     page.close("frame");
     page.finish()
@@ -525,7 +550,14 @@ mod tests {
             let views = [
                 View::Admin,
                 View::Menu,
-                View::Karma(KarmaPanel { karma: Some(76), votes: 5, own: Some(2), locked: false }),
+                View::Karma(KarmaPanel { karma: Some(76), votes: 5, global: None, own: Some(2), locked: false }),
+                View::Karma(KarmaPanel {
+                    karma: None,
+                    votes: 0,
+                    global: Some(GlobalScore::Loading),
+                    own: None,
+                    locked: true,
+                }),
                 View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),

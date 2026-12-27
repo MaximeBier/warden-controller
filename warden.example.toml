@@ -46,4 +46,11 @@ match_settings = "MatchSettings/warden.txt"
 # Send times too. Leave this off until Dedimania has accepted Warden.
 # send = false
 
+# Share the map ratings with other servers. This registers the server there and
+# sends its name, the maps, and the login of each voter with the vote.
+# [servers.karma]
+# url = "http://worldwide.mania-karma.com/api/tmforever-trackmania-v4.php"
+# url = "http://karma.wrmania.net/api/tmforever-trackmania-v4.php"
+# nation = "FRA"
+
 # More servers: add other [[servers]] sections, each with its own key.

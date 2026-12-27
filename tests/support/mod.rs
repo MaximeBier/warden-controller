@@ -179,6 +179,8 @@ impl FakeServer {
                 ]),
                 None => return Err("Login unknown.".into()),
             },
+            "GetSystemInfo" => members(vec![("ServerLogin", "server".into())]),
+            "GetServerName" => "My server".into(),
             "ChooseNextChallenge" => {
                 s.next = Some(find(&s, text(0)).ok_or("Challenge not found.")?);
                 true.into()

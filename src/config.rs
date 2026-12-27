@@ -75,6 +75,19 @@ pub struct Server {
     #[serde(default = "default_match_settings")]
     pub match_settings: String,
     pub dedimania: Option<Dedimania>,
+    /// Without it, ratings stay on this server.
+    pub karma: Option<Karma>,
+}
+
+/// Ratings shared with other servers. The service receives the login and name
+/// of the server, the maps, and the login of each voter with the vote.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Karma {
+    /// Any service with the protocol of ManiaKarma.
+    pub url: String,
+    /// Three-letter country code.
+    pub nation: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

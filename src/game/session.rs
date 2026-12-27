@@ -4,7 +4,7 @@ use super::{
     MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
     commands::ban_text,
     compare::{Reference, Target},
-    karma::{self, STEPS},
+    karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     replays::{ReplaySearch, TmxReplay},
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     rpc::{Call, Value},
-    services::dedimania,
+    services::{dedimania, karma::GlobalKarma},
     store::{Reader, Write},
     ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
@@ -58,6 +58,8 @@ pub struct Settings {
     pub send_dedimania: bool,
     /// Look on TMX for the checkpoints of RPG records.
     pub tmx_replays: bool,
+    /// Exchange the ratings with other servers.
+    pub share_karma: bool,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
 }
@@ -107,6 +109,14 @@ pub enum Input {
     Map(MapInfo),
     MapList(Vec<MapInfo>),
     Ranking(Vec<ServerTime>),
+    GlobalKarma {
+        uid: String,
+        result: Result<GlobalKarma, String>,
+    },
+    /// A vote reached the service.
+    VoteSent {
+        uid: String,
+    },
     RemoteRecords {
         remote: Remote,
         uid: String,
@@ -167,6 +177,11 @@ pub enum Action {
     ReadMap,
     ReadMapList,
     ReadRanking,
+    /// Reads the ratings of all servers, and the votes of these players there.
+    LoadKarma {
+        map: MapInfo,
+        players: Vec<String>,
+    },
     LoadRemote {
         remote: Remote,
         map: MapInfo,
@@ -267,6 +282,7 @@ pub struct Session {
     pub(super) remote: HashMap<Remote, RemoteState>,
     /// Votes about this map, from -3 to 3.
     pub(super) ratings: HashMap<String, i64>,
+    pub(super) shared_karma: SharedKarma,
     pub(super) maps: Vec<MapInfo>,
     pub(super) queue: Vec<Queued>,
     /// UIDs of the maps played before this one, latest last.
@@ -333,6 +349,7 @@ impl Session {
             local: Leaderboard::default(),
             remote: HashMap::new(),
             ratings: HashMap::new(),
+            shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
             no_replay_before: 0,
             maps: Vec::new(),
@@ -390,6 +407,12 @@ impl Session {
             }
             Input::MapList(maps) => self.maps = maps,
             Input::Ranking(ranking) => self.confirm(ranking, false),
+            Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
+            Input::VoteSent { uid } => {
+                if uid == self.map.uid {
+                    self.shared_karma.wanted = true;
+                }
+            }
             Input::RemoteRecords { remote, uid, result } => self.remote_loaded(remote, &uid, result),
             Input::Replays { uid, result } => self.replays_listed(&uid, result),
             Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
@@ -582,6 +605,7 @@ impl Session {
         self.settle(&login);
         self.show_panels(&login);
         self.load_remote();
+        self.shared_karma.wanted |= self.settings.share_karma;
         self.refresh_vote();
     }
 
@@ -1236,6 +1260,7 @@ impl Session {
         }
         self.refresh_vote();
         self.search_replays();
+        self.load_karma();
         for login in self.logins() {
             let player = &self.players[&login];
             if self.now - player.counted_from >= PLAY_TIME_PERIOD {

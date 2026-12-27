@@ -338,3 +338,42 @@ async fn no_replay_leaves_for_a_map_the_site_does_not_know() {
     assert_eq!(game.count("ChatSendServerMessage", "RPG"), 0);
     warden.stop().await;
 }
+
+#[tokio::test]
+async fn votes_go_to_the_karma_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| {
+        let answer = |body: &str| (200, format!("<result><status>200</status>{body}</result>").into_bytes());
+        match request {
+            r if r.contains("Action=Auth") => {
+                answer("<authcode>c0de</authcode><api_url>http://elsewhere.example/</api_url>")
+            }
+            r if r.contains("Action=Get") && r.contains("authcode=c0de") => {
+                answer(r#"<votes><karma>81</karma><good count="12" percent="100"/></votes>"#)
+            }
+            r if r.contains("Action=Vote") && r.contains("authcode=c0de") => answer(""),
+            _ => (404, vec![]),
+        }
+    })
+    .await;
+    let link = format!("[servers.karma]\nurl = \"{site}/api.php\"\nnation = \"FRA\"\n");
+    let warden = Running::start(&config(dir.path(), &site, &[&game], &link), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    let sent = |what: &str| requests.lock().unwrap().iter().filter(|(r, _)| r.contains(what)).count();
+    assert_eq!(sent("Action="), 0, "nobody is there");
+    game.join("ann");
+    until("ratings read", || sent("Action=Get") == 1).await;
+    for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &[10_000, 20_000, 30_000]);
+    game.expect("ChatSendServerMessage", "1. Local").await;
+    game.chat("ann", "/++");
+    until("vote sent", || sent("votes=ann%3D2") == 1).await;
+    until("read again", || sent("Action=Get") == 2).await;
+    assert_eq!(sent("Action=Auth"), 1);
+    let reader = warden.store.reader().unwrap();
+    until("empty outbox", || reader.outbox_counts("karma") == (0, 0)).await;
+    warden.stop().await;
+}

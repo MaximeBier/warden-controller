@@ -179,10 +179,19 @@ pub struct MapPanel {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GlobalScore {
+    Loading,
+    Unavailable,
+    Known { karma: usize, votes: usize },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KarmaPanel {
     /// From 0 to 100.
     pub karma: Option<usize>,
     pub votes: usize,
+    /// Karma and votes of all servers, when this one shares its ratings.
+    pub global: Option<GlobalScore>,
     /// The vote of this player, from -3 to 3.
     pub own: Option<i64>,
     /// This player may not vote yet.
