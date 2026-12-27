@@ -13,6 +13,8 @@ use std::time::Duration;
 pub enum Failure {
     /// Try again later.
     Retry(String),
+    /// The service answered with an error: a few more tries, no more.
+    Refused(String),
     /// Trying again cannot help.
     Final(String),
 }
@@ -33,6 +35,9 @@ pub fn http() -> Result<reqwest::Client> {
         .cookie_store(true)
         .build()?)
 }
+
+/// How many times a service may refuse the same thing.
+pub const MAX_REFUSALS: u32 = 5;
 
 /// Seconds to wait after a failure: one minute, then twice as long each time,
 /// up to one hour.

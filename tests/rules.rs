@@ -167,7 +167,7 @@ fn button(actions: &[Action], label: &str) -> i64 {
 fn a_first_record_is_saved_and_announced_once() {
     let mut g = Game::with(&["ann"]);
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
-    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local".into())]);
+    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local Record!".into())]);
     let saved = g.store.reader().unwrap().records("uid1");
     assert_eq!((saved[0].time, saved[0].checkpoints.clone()), (30_000, vec![10_000, 20_000, 30_000]));
 
@@ -723,7 +723,7 @@ fn a_service_that_gets_no_times_is_not_said_to_have_them() {
     g.input(loaded(Remote::Rpg, vec![]));
     g.input(loaded(Remote::Dedimania, vec![remote_record("x", 40_000, &[])]));
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);
-    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local, 1. RPG".into())]);
+    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local, 1. RPG Record!".into())]);
     assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))));
 }
 
@@ -793,4 +793,32 @@ fn a_new_player_is_compared_with_a_record_that_has_times() {
     assert!(chat(&out).is_empty(), "no message on each map");
     // A choice is never replaced.
     assert_eq!(compared(&g.chat("ann", "/c dedi 3"), "ann").unwrap().comparison, Comparison::Unavailable);
+}
+
+#[test]
+fn only_the_first_thirty_live_times_go_to_dedimania() {
+    let deliveries = |g: &Game| g.store.reader().unwrap().deliveries("test", "dedimania", START).len();
+    let full = |n: u32| (1..=n).map(|i| record(&format!("p{i}"), &[9_000, 19_000, 25_000 + i])).collect::<Vec<_>>();
+    let mut g = Game::with(&["ann"]);
+    g.remote(Remote::Dedimania, full(30));
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert!(!said(&out, "Dedimania"), "31st: {:?}", chat(&out));
+    assert_eq!(deliveries(&g), 0);
+    let out = g.drive("ann", &[9_000, 19_000, 25_005]);
+    assert!(said(&out, "1. Local, 6. Dedimania Record!"), "{:?}", chat(&out));
+    assert_eq!(deliveries(&g), 1);
+    let out = g.drive("ann", &[9_000, 19_000, 25_005]);
+    assert!(said(&out, "equaled his/her 1. Local, 6. Dedimania Record!"), "{:?}", chat(&out));
+
+    // Found in the ranking of the game server when Warden starts.
+    let mut g = Game::new(settings());
+    let best = ServerTime {
+        login: "ann".into(),
+        nickname: "ann".into(),
+        time: 30_000,
+        checkpoints: vec![10_000, 20_000, 30_000],
+    };
+    g.input(Input::Started { map: map(1), maps: vec![], players: vec![person("ann")], ranking: vec![best] });
+    assert_eq!(g.store.reader().unwrap().records("uid1").len(), 1);
+    assert_eq!(deliveries(&g), 0);
 }

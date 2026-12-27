@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{
     rpc::{Call, Value},
+    services::dedimania,
     store::{Reader, Write},
     ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
@@ -1036,11 +1037,16 @@ impl Session {
         }
         for (remote, sent) in [(Remote::Rpg, self.settings.send_rpg), (Remote::Dedimania, self.settings.send_dedimania)]
         {
-            if !sent {
+            // Only what was driven live goes to Dedimania, not what is caught up at the start.
+            if !sent || (remote == Remote::Dedimania && (quiet || !self.fits_dedimania(&record))) {
                 continue;
             }
             let gain = match self.remote.get_mut(&remote) {
                 Some(RemoteState::Ready { board, .. }) => match board.submit(record.clone()) {
+                    Some(gain) if remote == Remote::Dedimania && gain.rank > dedimania::MAX_RANK as usize => {
+                        board.remove(&record.login);
+                        false
+                    }
                     Some(gain) => {
                         ranks.push(format!("{RANK}{}.{RECORD} {}", gain.rank, remote.name()));
                         announce_all = true;
@@ -1077,7 +1083,7 @@ impl Session {
             } else {
                 ranks.extend(equaled.iter().map(|rank| format!("equaled {rank}")));
                 format!(
-                    "{RECORD}{HIGHLIGHT}{nickname}$z$s{RECORD} finished in {HIGHLIGHT}{time}{RECORD}{}: {}",
+                    "{RECORD}{HIGHLIGHT}{nickname}$z$s{RECORD} finished in {HIGHLIGHT}{time}{RECORD}{}: {} Record!",
                     gain.unwrap_or_default(),
                     ranks.join(", ")
                 )
@@ -1091,6 +1097,15 @@ impl Session {
         self.refresh_records_panels();
     }
 
+    fn fits_dedimania(&self, record: &Record) -> bool {
+        // The login of a player on the local network ends with an address.
+        let lan = record.login.contains('/') || record.login.rsplit('_').nth(1).is_some_and(|ip| ip.contains('.'));
+        self.map.author_time.is_none_or(|t| t >= DEDIMANIA_MIN_AUTHOR)
+            && record.time >= DEDIMANIA_MIN_TIME
+            && is_complete(&record.checkpoints, record.time, self.map.checkpoints)
+            && !lan
+    }
+
     fn deliver(&mut self, remote: Remote, record: &Record) {
         match remote {
             Remote::Rpg => self.act(Action::SendReplay {
@@ -1099,11 +1114,7 @@ impl Session {
                 time: record.time,
             }),
             Remote::Dedimania => {
-                let too_short = self.map.author_time.is_some_and(|t| t < DEDIMANIA_MIN_AUTHOR);
-                if too_short || record.time < DEDIMANIA_MIN_TIME || record.checkpoints.is_empty() {
-                    return;
-                }
-                let payload = crate::services::dedimania::Delivery::new(&self.map, record);
+                let payload = dedimania::Delivery::new(&self.map, record);
                 self.save(Write::Deliver {
                     server: self.settings.key.clone(),
                     service: remote.key().into(),

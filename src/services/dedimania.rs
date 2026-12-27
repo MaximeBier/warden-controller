@@ -14,7 +14,8 @@ use std::io::{Read, Write};
 
 const GAME: &str = "TMF";
 const TIME_ATTACK: i32 = 1;
-const MAX_RANK: i32 = 30;
+/// Dedimania keeps this many records for a server like this one.
+pub const MAX_RANK: i32 = 30;
 
 /// A time waiting to be sent, with all that is needed to send it later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,17 +151,26 @@ fn unpack(encoding: &str, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 fn read_answer(bytes: &[u8]) -> Result<Value, Failure> {
     let answer = match xml::decode(bytes) {
         Ok(xml::Message::Response(v)) => v,
-        Ok(xml::Message::Fault { message, .. }) => return Err(Failure::Retry(message)),
+        Ok(xml::Message::Fault { message, .. }) => return Err(Failure::Refused(message)),
         _ => return Err(Failure::Retry("unreadable answer".into())),
     };
     let mut results = split_multicall(answer.first().unwrap_or(&Value::Array(vec![]))).into_iter();
     let account = results.next();
     if !matches!(&account, Some(Ok(_))) {
-        return Err(Failure::Retry(format!("Dedimania refused the server account: {account:?}")));
+        return Err(Failure::Refused(format!("Dedimania refused the server account: {account:?}")));
     }
-    match results.next() {
+    let value = results.next();
+    if let Some(Ok(warnings)) = results.next() {
+        for method in warnings.get("methods").items() {
+            let errors = method.get("errors").str();
+            if !errors.is_empty() {
+                tracing::warn!("Dedimania about {}: {errors}", method.get("methodName").str());
+            }
+        }
+    }
+    match value {
         Some(Ok(value)) => Ok(value),
-        Some(Err(e)) => Err(Failure::Retry(e.to_string())),
+        Some(Err(e)) => Err(Failure::Refused(e.to_string())),
         None => Err(Failure::Retry("incomplete answer".into())),
     }
 }
@@ -227,7 +237,15 @@ pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<(),
         MAX_RANK.into(),
         Value::Array(vec![time]),
     ];
-    request(http, config, "dedimania.ChallengeRaceTimes", params).await.map(|_| ())
+    let answer = request(http, config, "dedimania.ChallengeRaceTimes", params).await?;
+    // The answer holds the records once the time is in.
+    let records = read_records(answer.get("Records"));
+    let (login, time) = (&d.login, d.time);
+    match records.iter().position(|r| r.login == *login && r.time == time) {
+        Some(i) => tracing::info!("time of {login} ({time} ms) sent to Dedimania: rank {}", i + 1),
+        None => tracing::warn!("time of {login} ({time} ms) sent to Dedimania, but not among its records"),
+    }
+    Ok(())
 }
 
 /// Tells Dedimania, every few minutes, that the server is alive.
@@ -263,7 +281,7 @@ mod tests {
         assert!(records[1].checkpoints.is_empty(), "checkpoints that do not reach the finish are useless");
 
         let refused = Value::Array(vec![xml::fault(1, "bad account"), account]);
-        assert!(matches!(read_answer(xml::encode_response(&refused).as_bytes()), Err(Failure::Retry(_))));
+        assert!(matches!(read_answer(xml::encode_response(&refused).as_bytes()), Err(Failure::Refused(_))));
     }
 
     #[test]

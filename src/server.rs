@@ -8,7 +8,7 @@ use crate::{
         spectator_status,
     },
     rpc::{Call, Callback, Client, RpcError, Value},
-    services::{self, Failure, dedimania, replay, retry_delay, tmrpg, tmx},
+    services::{self, Failure, MAX_REFUSALS, dedimania, replay, retry_delay, tmrpg, tmx},
     store::{Store, Write},
     ui::Screens,
 };
@@ -409,7 +409,7 @@ impl Runner {
         tokio::spawn(async move {
             let Ok(info) = server_info(&client).await else { return };
             if !info.players.is_empty()
-                && let Err(Failure::Retry(e) | Failure::Final(e)) =
+                && let Err(Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e)) =
                     dedimania::update(&shared.http, &account, &info).await
             {
                 tracing::warn!("Dedimania update failed: {e}");
@@ -506,7 +506,7 @@ async fn load_remote(
             let account = server.dedimania.as_ref().context("not configured")?;
             let info = server_info(client).await?;
             dedimania::records(&shared.http, account, map, &info).await.map(Some).map_err(|e| match e {
-                Failure::Retry(e) | Failure::Final(e) => anyhow::anyhow!(e),
+                Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e) => anyhow::anyhow!(e),
             })
         }
     }
@@ -646,6 +646,7 @@ fn finish_delivery(shared: &Shared, id: i64, attempts: u32, result: Result<(), F
             return;
         }
         Err(Failure::Retry(e)) => (e, false),
+        Err(Failure::Refused(e)) => (e, attempts + 1 >= MAX_REFUSALS),
         Err(Failure::Final(e)) => (e, true),
     };
     tracing::warn!("delivery {id} failed{}: {error}", if give_up { ", given up" } else { "" });
