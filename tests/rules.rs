@@ -1547,3 +1547,34 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     let restarted = g.start(&["ann"]);
     assert_eq!(bar(&restarted, "ann").unwrap().len(), 1, "kept");
 }
+
+#[test]
+fn a_button_for_friends_says_when_they_cannot_use_it() {
+    let mut g = Game::with(&["ann", "boss"]);
+    g.chat("boss", "/friend ann");
+    let shown =
+        |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { to, view: View::Admin(_), .. } if to == "ann"));
+    g.chat("boss", "/buttons rank 0");
+    let out = g.chat("boss", "/buttons rank 0");
+    assert!(said(&out, "Friends can't use /previous."));
+    assert!(!shown(&out));
+    assert!(said(&g.chat("ann", "/previous"), "required admin rights"));
+
+    // Also for a button chosen before.
+    let out = g.chat("boss", "/buttons");
+    assert!(said(&out, "Friends can't use /previous."));
+    let out = clicks(&mut g, "boss", out, &["Allow"]);
+    assert!(said(&out, "Friends can now use /previous."));
+    assert!(shown(&out));
+    assert!(!said(&g.chat("ann", "/previous"), "required admin rights"));
+    assert!(said(&g.chat("ann", "/replay"), "required admin rights"), "only this one");
+
+    // It goes away with the button, and never covers kicks.
+    g.chat("boss", "/buttons remove 0");
+    assert!(said(&g.chat("ann", "/previous"), "required admin rights"));
+    g.chat("boss", "/buttons add kick");
+    g.chat("boss", "/buttons rank 0");
+    let out = g.chat("boss", "/buttons rank 0");
+    assert!(said(&out, "Friends can't use /kick."));
+    assert!(!window(&out).rows.iter().flatten().any(|c| c.text == "Allow"));
+}

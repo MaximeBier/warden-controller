@@ -4,9 +4,9 @@
 use super::{
     commands::{ADMIN_COMMANDS, PLAYER_COMMANDS, split},
     menu,
-    rank::Rank,
+    rank::{Rank, Right},
     session::Session,
-    text::color::HIGHLIGHT,
+    text::color::{HIGHLIGHT, MESSAGE},
     windows::{OpenWindow, Row, Tab, button, cell},
 };
 use crate::{
@@ -162,6 +162,8 @@ const DEFAULT: [(usize, &str); 6] = [
     (5, "players"),
 ];
 const RANKS: [Rank; 3] = [Rank::Friend, Rank::Moderator, Rank::MasterAdmin];
+/// Saved instead of a rank.
+const FRIENDS_ALLOWED: usize = RANKS.len();
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct BarButton {
@@ -170,6 +172,8 @@ pub(super) struct BarButton {
     icon: usize,
     /// Who sees it, from this rank on.
     rank: Rank,
+    /// Friends may use its command, which asks for a higher rank.
+    friends: bool,
     command: String,
 }
 
@@ -187,14 +191,21 @@ fn read(text: &str) -> Vec<BarButton> {
         let mut words = line.splitn(4, ' ');
         let mut number = || words.next()?.parse::<usize>().ok();
         let (id, icon, rank) = (number()? as i64, number()?, number()?);
-        let button = BarButton { id, icon, rank: *RANKS.get(rank)?, command: words.next()?.to_owned() };
+        let button = BarButton {
+            id,
+            icon,
+            rank: if rank == FRIENDS_ALLOWED { Rank::Friend } else { *RANKS.get(rank)? },
+            friends: rank == FRIENDS_ALLOWED,
+            command: words.next()?.to_owned(),
+        };
         (icon < icons().count() && id < action::ADMIN_MAX as i64).then_some(button)
     };
     text.lines().filter_map(line).collect()
 }
 
 fn write(buttons: &[BarButton]) -> String {
-    let rank = |b: &BarButton| RANKS.iter().position(|r| *r == b.rank).unwrap_or(1);
+    let rank =
+        |b: &BarButton| if b.friends { FRIENDS_ALLOWED } else { RANKS.iter().position(|r| *r == b.rank).unwrap_or(1) };
     let lines: Vec<_> = buttons.iter().map(|b| format!("{} {} {} {}", b.id, b.icon, rank(b), b.command)).collect();
     lines.join("\n")
 }
@@ -204,12 +215,41 @@ fn default() -> Vec<BarButton> {
         id: id as i64,
         icon: *icon,
         rank: Rank::Moderator,
+        friends: false,
         command: (*command).to_owned(),
     };
     DEFAULT.iter().enumerate().map(button).collect()
 }
 
+impl BarButton {
+    /// Whether everybody who should see it has the right to use it.
+    fn usable(&self) -> bool {
+        self.friends || menu::right_of(&self.command).is_none_or(|r| self.rank.can(r))
+    }
+
+    /// Kicking, bans and ranks stay with the moderators.
+    fn can_be_allowed(&self) -> bool {
+        use Right::*;
+        let right = menu::right_of(&self.command);
+        self.rank == Rank::Friend && matches!(right, Some(ReplayMap | ManageQueue | DecideVote | ManageMaps))
+    }
+}
+
 impl Session {
+    /// Commands above the rank of friends that the master admin gave them.
+    pub(super) fn given_to_friends(&self, login: &str, name: &str) -> bool {
+        self.rank_of(login) >= Rank::Friend
+            && self.bar.iter().any(|b| b.friends && menu::admin_name(&b.command) == Some(name))
+    }
+
+    fn warn_unusable(&mut self, login: &str, index: usize) {
+        let button = &self.bar[index];
+        if !button.usable() {
+            let (rank, name) = (button.rank.title(), menu::typed(&button.command));
+            self.refuse(login, format!("{rank}s can't use /{name}."));
+        }
+    }
+
     pub(super) fn load_buttons(&mut self) {
         let saved = self.store.setting(&self.settings.key, SETTING);
         self.bar = saved.map_or_else(default, |text| read(&text));
@@ -254,13 +294,15 @@ impl Session {
                 }
                 let Some(command) = self.command_for_button(login, rest) else { return };
                 let icon = (0..icons().count()).find(|i| self.bar.iter().all(|b| b.icon != *i)).unwrap_or(0);
-                self.bar.push(BarButton { id, icon, rank: Rank::Moderator, command });
+                self.bar.push(BarButton { id, icon, rank: Rank::Moderator, friends: false, command });
             }
             ("reset", _) => self.bar = default(),
             ("command", Some(_)) if value.is_empty() => return self.pick_command(login, &format!("command {id}")),
             ("command", Some(i)) => {
                 let Some(command) = self.command_for_button(login, value) else { return };
                 self.bar[i].command = command;
+                self.bar[i].friends = false;
+                self.warn_unusable(login, i);
             }
             ("write", _) => {
                 let title = format!("{TITLE}: Command");
@@ -273,13 +315,27 @@ impl Session {
             ("rank", Some(i)) => {
                 let next = RANKS.iter().position(|r| *r == self.bar[i].rank).map_or(1, |r| (r + 1) % RANKS.len());
                 self.bar[i].rank = RANKS[next];
+                self.bar[i].friends = false;
+                self.warn_unusable(login, i);
+            }
+            ("allow", Some(i)) if self.bar[i].friends || self.bar[i].can_be_allowed() => {
+                let button = &mut self.bar[i];
+                button.friends = !button.friends;
+                let (can, name) =
+                    (if button.friends { "can now" } else { "can't" }, menu::typed(&button.command).to_owned());
+                self.tell(login, format!("Friends {can} use {HIGHLIGHT}/{name}{MESSAGE}."));
             }
             ("up", Some(i)) if i > 0 => self.bar.swap(i, i - 1),
             ("down", Some(i)) if i + 1 < self.bar.len() => self.bar.swap(i, i + 1),
             ("remove", Some(i)) => {
                 self.bar.remove(i);
             }
-            _ => return self.buttons_window(login),
+            _ => {
+                for i in 0..self.bar.len() {
+                    self.warn_unusable(login, i);
+                }
+                return self.buttons_window(login);
+            }
         }
         self.save(Write::Setting { server: self.settings.key.clone(), name: SETTING.into(), value: write(&self.bar) });
         for login in self.logins() {
@@ -305,7 +361,12 @@ impl Session {
             vec![
                 button("", change("icon")).icon(icon(b.icon)),
                 button(format!("{HIGHLIGHT}/{}", menu::typed(&b.command)), change("command")),
-                button(format!("{}+", b.rank.title()), change("rank")),
+                button(format!("{}{}+", if b.usable() { "" } else { "$f44" }, b.rank.title()), change("rank")),
+                match (b.friends, b.can_be_allowed()) {
+                    (true, _) => button("Allowed", change("allow")),
+                    (_, true) => button("Allow", change("allow")),
+                    _ => cell(""),
+                },
                 button("Up", change("up")),
                 button("Down", change("down")),
                 button("Remove", change("remove")),
@@ -320,7 +381,7 @@ impl Session {
             command: format!("admin buttons {step}"),
             selected: false,
         };
-        let window = OpenWindow::new(TITLE, WINDOW_ICON, &[0.1, 0.36, 0.21, 0.09, 0.11, 0.13], rows)
+        let window = OpenWindow::new(TITLE, WINDOW_ICON, &[0.08, 0.28, 0.2, 0.14, 0.08, 0.1, 0.13], rows)
             .wide()
             .tabs(vec![tab("Add", "add"), tab("Reset", "reset")]);
         self.open(login, window);
@@ -363,6 +424,8 @@ mod tests {
     fn buttons_are_read_back() {
         let mut buttons = default();
         buttons[1].rank = Rank::MasterAdmin;
+        buttons[3].rank = Rank::Friend;
+        buttons[3].friends = true;
         buttons[2].command = "admin ban bob 3 too rude".into();
         assert_eq!(read(&write(&buttons)), buttons);
         assert!(read("").is_empty());

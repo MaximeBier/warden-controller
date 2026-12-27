@@ -9,7 +9,7 @@
 
 use super::{
     commands::{ADMIN_COMMANDS, Command, Group, NO_RIGHT, PLAYER_COMMANDS, find, split},
-    rank::Rank,
+    rank::{Rank, Right},
     session::Session,
     text::{self, color::HIGHLIGHT},
     windows::{OpenWindow, Question, Row, Tab, button, cell},
@@ -85,6 +85,16 @@ pub(super) fn typed(line: &str) -> &str {
     line.strip_prefix("admin ").unwrap_or(line)
 }
 
+/// The right this command asks for.
+pub(super) fn right_of(line: &str) -> Option<Right> {
+    read(line).and_then(|(_, command, _)| command.right)
+}
+
+/// The first name of an admin command.
+pub(super) fn admin_name(line: &str) -> Option<&'static str> {
+    read(line).filter(|(_, command, _)| command.right.is_some()).map(|(_, command, _)| command.names[0])
+}
+
 /// Whether this command cannot run without something more.
 pub(super) fn needs_more(line: &str) -> bool {
     let Some((_, command, given)) = read(line) else { return false };
@@ -117,8 +127,8 @@ impl Session {
         }
     }
 
-    fn allows(&self, login: &str, command: &Command) -> bool {
-        command.right.is_none_or(|r| self.can(login, r))
+    pub(super) fn allows(&self, login: &str, command: &Command) -> bool {
+        command.right.is_none_or(|r| self.can(login, r) || self.given_to_friends(login, command.names[0]))
     }
 
     fn help_home(&mut self, login: &str) {

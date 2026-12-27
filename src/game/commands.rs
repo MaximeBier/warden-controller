@@ -376,7 +376,7 @@ impl Session {
         let Some((_, command)) = find(ADMIN_COMMANDS, &name) else {
             return self.refuse(login, "Unknown admin command!");
         };
-        if command.right.is_some_and(|r| !self.can(login, r)) {
+        if !self.allows(login, command) {
             return self.refuse(login, NO_RIGHT);
         }
         tracing::info!(by = login, "/admin {name} {}", if name.contains("password") { "***" } else { arguments });
