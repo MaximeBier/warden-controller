@@ -698,7 +698,7 @@ async fn replay_times(shared: &Shared, uid: &str, login: &str, time: u32, ids: V
                 tracing::info!("replay {id} of TMX: {} in {} on {}, {count} checkpoints", r.login, r.time, r.uid);
                 if r.uid == uid && r.time == time {
                     let found = r.login.eq_ignore_ascii_case(login);
-                    runs.push(TmxRun { login: r.login, checkpoints: r.checkpoints });
+                    runs.push(TmxRun { id, login: r.login, checkpoints: r.checkpoints });
                     if found {
                         break;
                     }

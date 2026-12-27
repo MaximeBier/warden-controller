@@ -49,6 +49,14 @@ pub enum Write {
         uid: String,
         checkpoints: Vec<u32>,
     },
+    /// A run that ended before the finish line.
+    Attempt {
+        server: String,
+        login: String,
+        uid: String,
+        checkpoints: Vec<u32>,
+        at: i64,
+    },
     ClearLiveRun {
         server: String,
         login: String,
@@ -218,12 +226,25 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             db.execute("DELETE FROM records WHERE map_id = ?1 AND player_id = ?2", ids)?;
             db.execute("DELETE FROM sections WHERE map_id = ?1 AND player_id = ?2", ids)?;
             db.execute("DELETE FROM runs WHERE map_id = ?1 AND player_id = ?2", ids)?;
+            db.execute("DELETE FROM attempts WHERE map_id = ?1 AND player_id = ?2", ids)?;
         }
         Write::LiveRun { server, login, uid, checkpoints } => {
             db.prepare_cached("INSERT OR REPLACE INTO live_runs VALUES (?1, ?2, ?3, ?4)")?.execute(params![
                 server_id(db, server)?,
                 login,
                 uid,
+                pack(checkpoints)
+            ])?;
+        }
+        Write::Attempt { server, login, uid, checkpoints, at } => {
+            db.prepare_cached(
+                "INSERT INTO attempts(map_id, player_id, server_id, ended_at, checkpoints) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![
+                map_id(db, uid)?,
+                player_id(db, login)?,
+                server_id(db, server)?,
+                at,
                 pack(checkpoints)
             ])?;
         }

@@ -1048,7 +1048,7 @@ fn the_best_time_of_tmx_is_read_once_per_map() {
 }
 
 fn run(login: &str, checkpoints: &[u32]) -> TmxRun {
-    TmxRun { login: login.into(), checkpoints: checkpoints.into() }
+    TmxRun { id: 0, login: login.into(), checkpoints: checkpoints.into() }
 }
 
 /// What `/c 1` ends with when the only replay in this time is of `driver`.
@@ -2142,4 +2142,66 @@ fn a_track_is_queued_by_a_part_of_its_name() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Hanging") });
     assert!(said(&out, "Hanging gardens was added"));
     assert_eq!(window(&g.chat("ann", "/j author")).rows.len(), 5);
+}
+
+#[test]
+fn runs_that_do_not_finish_are_kept_once() {
+    let mut g = Game::with(&["ann"]);
+    let pass = |g: &mut Game, times: &[u32]| {
+        for (index, &time) in times.iter().enumerate() {
+            g.input(Input::Checkpoint { login: "ann".into(), time, index });
+        }
+    };
+    let kept = |out: Vec<Action>| {
+        let attempt = |a: &Action| match a {
+            Action::Save(Write::Attempt { uid, checkpoints, .. }) => Some((uid.clone(), checkpoints.clone())),
+            _ => None,
+        };
+        out.iter().filter_map(attempt).collect::<Vec<_>>()
+    };
+    let spectate =
+        |spectator| Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator, watching: None };
+    pass(&mut g, &[9_000, 19_000]);
+    let gone = kept(g.input(Input::Finish { login: "ann".into(), time: 0 }));
+    assert_eq!(gone, [("uid1".to_owned(), vec![9_000, 19_000])]);
+    assert!(kept(g.input(Input::Finish { login: "ann".into(), time: 0 })).is_empty());
+    // Whole runs are saved elsewhere.
+    assert!(kept(g.drive("ann", &[9_000, 19_000, 30_000])).is_empty());
+    assert!(kept(g.input(Input::MapEnded)).is_empty());
+    g.arrive(2);
+    // Another run, the scoreboard, the spectators or the way out end it as well.
+    pass(&mut g, &[8_000]);
+    let next = kept(g.input(Input::Checkpoint { login: "ann".into(), time: 8_500, index: 0 }));
+    assert_eq!(next, [("uid2".to_owned(), vec![8_000])]);
+    assert_eq!(kept(g.input(spectate(true))), [("uid2".to_owned(), vec![8_500])]);
+    g.input(spectate(false));
+    pass(&mut g, &[8_100]);
+    assert_eq!(kept(g.input(Input::MapEnded)).len(), 1);
+    assert!(kept(g.arrive(3)).is_empty());
+    pass(&mut g, &[8_200]);
+    assert_eq!(kept(g.input(Input::Left { login: "ann".into() })), [("uid3".to_owned(), vec![8_200])]);
+    // One that may mix two runs is not worth keeping.
+    g.start(&["ann"]);
+    g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 1 });
+    assert!(kept(g.input(Input::Finish { login: "ann".into(), time: 0 })).is_empty());
+}
+
+#[test]
+fn a_replay_of_somebody_else_is_not_read_twice() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.input(loaded(Remote::Rpg, vec![remote_record("nil", 30_000, &[]), remote_record("jer", 30_000, &[])]));
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(7, 30_000), on(8, 30_000)])) });
+    let mut read = Vec::new();
+    for _ in 0..60 {
+        for a in g.wait(1) {
+            let Action::ReadReplay { uid, login, time, ids } = a else { continue };
+            read.push((login.clone(), ids));
+            let id = if login == "nil" { 7 } else { 8 };
+            let found = TmxRun { id, login: login.clone(), checkpoints: vec![9_000, 19_000, 30_000] };
+            g.input(Input::ReplayTimes { uid, login, time, result: Ok(vec![found]) });
+        }
+    }
+    assert_eq!(read, [("jer".to_owned(), vec![7, 8]), ("nil".to_owned(), vec![7])]);
 }

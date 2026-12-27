@@ -775,6 +775,7 @@ impl Session {
     }
 
     fn left(&mut self, login: &str) {
+        self.keep_attempt(login);
         self.count_play_time(login);
         let Some(player) = self.players.remove(login) else { return };
         let stay = text::duration(self.now - player.joined_at);
@@ -788,6 +789,7 @@ impl Session {
     fn changed(&mut self, login: &str, nickname: String, spectator: bool, watching: Option<i64>) {
         let Some(player) = self.players.get(login) else { return };
         if player.spectator != spectator {
+            self.keep_attempt(login);
             self.count_play_time(login);
         }
         let player = self.players.get_mut(login).unwrap();
@@ -1026,6 +1028,7 @@ impl Session {
     }
 
     fn map_began(&mut self, map: MapInfo) {
+        self.keep_attempts();
         self.racing = false;
         self.ending = false;
         let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
@@ -1081,6 +1084,7 @@ impl Session {
     }
 
     fn map_ended(&mut self) {
+        self.keep_attempts();
         self.racing = false;
         self.ending = true;
         for login in self.logins() {
@@ -1184,6 +1188,9 @@ impl Session {
 
     fn checkpoint(&mut self, login: &str, time: u32, index: usize) {
         self.active(login);
+        if index == 0 {
+            self.keep_attempt(login);
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         if index == 0 {
             player.forget_run();
@@ -1201,11 +1208,34 @@ impl Session {
         self.refresh_compare(login);
     }
 
+    /// Most runs end before the finish line, and still have good sections.
+    fn keep_attempt(&mut self, login: &str) {
+        let Some(checkpoints) = self.players.get_mut(login).and_then(|p| p.run.give_up()) else { return };
+        tracing::debug!("{login} gave up after {} checkpoints", checkpoints.len());
+        self.save(Write::Attempt {
+            server: self.settings.key.clone(),
+            login: login.to_owned(),
+            uid: self.map.uid.clone(),
+            checkpoints,
+            at: self.now,
+        });
+    }
+
+    fn keep_attempts(&mut self) {
+        for login in self.logins() {
+            self.keep_attempt(&login);
+        }
+    }
+
     fn finish(&mut self, login: &str, time: u32) {
         self.active(login);
         let count = self.map.checkpoints;
         let Some(player) = self.players.get_mut(login) else { return };
         let had_checkpoints = !player.run.checkpoints().is_empty();
+        if time == 0 {
+            self.keep_attempt(login);
+        }
+        let Some(player) = self.players.get_mut(login) else { return };
         let finish = player.run.finish(time, count);
         if had_checkpoints || time > 0 {
             self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });

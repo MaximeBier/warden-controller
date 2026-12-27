@@ -32,6 +32,12 @@ impl Run {
         &self.checkpoints
     }
 
+    /// Takes the checkpoints of a run that ends here, if they are all of the same run.
+    pub fn give_up(&mut self) -> Option<Vec<u32>> {
+        let run = std::mem::take(self);
+        (run.trusted && !run.checkpoints.is_empty()).then_some(run.checkpoints)
+    }
+
     /// `index` counts from 0 and starts again with each run.
     pub fn checkpoint(&mut self, index: usize, time: u32) {
         if index == 0 {

@@ -59,6 +59,8 @@ pub struct TmxMap {
 /// A run read from a replay, on the right map and with the right time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TmxRun {
+    /// Number of the replay on TMX.
+    pub id: i64,
     pub login: String,
     pub checkpoints: Vec<u32>,
 }
@@ -81,6 +83,8 @@ pub(super) struct ReplaySearch {
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
     best_is_old: bool,
+    /// Who drove the replays read so far: two players may have the same time.
+    drivers: HashMap<i64, String>,
     busy: bool,
 }
 
@@ -248,6 +252,11 @@ impl Session {
         let ids: Vec<i64> = list
             .iter()
             .filter(|r| r.time == time && (!login.starts_with('#') || this_one(r)))
+            // Not one that is known to be of somebody else.
+            .filter(|r| {
+                login.starts_with('#')
+                    || self.replays.drivers.get(&r.id).is_none_or(|d| !self.has_rpg_record(d, &login))
+            })
             .map(|r| r.id)
             .take(MAX_READS)
             .collect();
@@ -348,6 +357,9 @@ impl Session {
         }
         match result {
             Ok(runs) => {
+                if uid == self.map.uid {
+                    self.replays.drivers.extend(runs.iter().map(|r| (r.id, r.login.clone())));
+                }
                 let checkpoints = self.choose_run(&uid, &login, time, runs);
                 self.no_replay_before = self.now + PAUSE;
                 self.replay_found(uid, login, time, checkpoints);
@@ -358,6 +370,12 @@ impl Session {
                 self.tell_waiting();
             }
         }
+    }
+
+    /// Whether somebody else than `login` drove for this record.
+    fn has_rpg_record(&self, driver: &str, login: &str) -> bool {
+        !driver.eq_ignore_ascii_case(login)
+            && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.login.eq_ignore_ascii_case(driver)))
     }
 
     fn choose_run(&self, uid: &str, login: &str, time: u32, runs: Vec<TmxRun>) -> Vec<u32> {
