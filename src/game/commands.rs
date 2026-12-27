@@ -107,8 +107,7 @@ const TARGETS: Pick = Pick::List(&[
     ("Off", "off"),
 ]);
 
-const RECORDS: Pick =
-    Pick::List(&[("RPG 1", "rpg 1"), ("Dedi 1", "dedi 1"), ("Local 1", "local 1"), ("TMX 1", "tmx 1")]);
+const BOARDS: Pick = Pick::List(&[("RPG", "rpg"), ("Dedi", "dedi"), ("TMX", "tmx")]);
 
 pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
@@ -130,12 +129,25 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
             player(
-                &["cptms", "sectms"],
-                "[rank|rpg|dedi|local|tmx <rank>|me]",
-                "Displays all checkpoint times of a record",
+                &["cptms"],
+                "[rpg|dedi|local|tmx] [rank]",
+                "Displays all checkpoint times of the records",
                 Session::times,
             )
-            .asks(&[choose("Record", RECORDS).or("My best time").or_write("rpg 5")]),
+            .asks(&[choose("Records", BOARDS).or("Local").or_write("rpg 3")]),
+            player(&["sectms"], "", "Displays all section times of the local records", |s, l, _| {
+                s.times(l, "local sections")
+            }),
+            player(&["dedicptms"], "", "Displays all checkpoint times of the Dedimania records", |s, l, _| {
+                s.times(l, "dedi")
+            }),
+            player(&["dedisectms"], "", "Displays all section times of the Dedimania records", |s, l, _| {
+                s.times(l, "dedi sections")
+            }),
+            player(&["rpgcptms"], "", "Displays all checkpoint times of the RPG records", |s, l, _| s.times(l, "rpg")),
+            player(&["rpgsectms"], "", "Displays all section times of the RPG records", |s, l, _| {
+                s.times(l, "rpg sections")
+            }),
             player(&["secrecs"], "[section]", "Displays the best time of each section", Session::sections),
         ],
     },

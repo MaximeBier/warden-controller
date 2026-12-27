@@ -2096,7 +2096,7 @@ fn the_time_of_a_record_opens_all_its_checkpoints() {
     assert!(said(&out, "Comparing with RPG 3"));
     assert!(said(&g.chat("ann", "/cptms rpg 2"), "No checkpoint times for RPG 2."));
     assert!(said(&g.chat("ann", "/cptms rpg 9"), "No such record"));
-    assert!(window(&g.chat("ann", "/cptms")).title.contains("RPG 4"));
+    assert!(window(&g.chat("ann", "/cptms me")).title.contains("RPG 4"));
 }
 
 #[test]
@@ -2221,4 +2221,53 @@ fn the_numbers_of_the_maps_stay() {
     let players = vec![person("ann")];
     g.input(Input::Started { map: map(1), maps: vec![map(3), map(4), map(1)], players, ranking: vec![] });
     assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 3", "3|$f00Map 4"]);
+}
+
+#[test]
+fn all_records_show_all_their_checkpoints_in_one_table() {
+    let mut g = Game::new(settings());
+    let long = MapInfo { checkpoints: Some(24), ..map(1) };
+    g.input(Input::Started { map: long, maps: vec![], players: vec![person("ann")], ranking: vec![] });
+    assert!(said(&g.chat("ann", "/cptms"), "No checkpoint times for the Local records."));
+    let run = |step: u32| (1..=24).map(|i| i * step).collect::<Vec<u32>>();
+    let mut records: Vec<_> =
+        (0..20).map(|n| remote_record(&format!("p{n}"), 24 * (1_000 + n), &run(1_000 + n))).collect();
+    records[1].checkpoints.clear();
+    g.input(loaded(Remote::Dedimania, records));
+    g.drive("ann", &run(1_500));
+    let click = |g: &mut Game, out: &[Action], label: &str| {
+        let answer = button(out, label);
+        g.input(Input::Answer { login: "ann".into(), answer })
+    };
+    let out = g.chat("ann", "/dedicptms");
+    let w = window(&out);
+    assert_eq!((w.page, w.pages, w.rows.len()), (1, 2, 15), "opens where the player is, with their own row below");
+    assert_eq!(w.heading[3..], ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    assert_eq!(
+        texts(&out)[6],
+        "$ffc21.|$0f0ann|$ffc36.00|$ffc1.50|$ffc3.00|$ffc4.50|$ffc6.00|$ffc7.50|$ffc9.00|$ffc10.50|$ffc12.00|$ffc13.50|$ffc15.00"
+    );
+    assert!(w.rows[7..14].iter().all(Vec::is_empty));
+    assert_eq!(w.rows[14][0].text, "$ffc21.", "always at the same place");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::FIRST_PAGE });
+    assert!(texts(&out)[0].starts_with("1.|p0|24.00|$0f31.00|$0f32.00|"), "{:?}", texts(&out)[0]);
+    assert_eq!(texts(&out)[1], "2.|p1|24.02|--");
+    // Other checkpoints and other views keep the page.
+    let out = click(&mut g, &out, "CP 21-24");
+    let w = window(&out);
+    assert_eq!((w.page, w.heading[3..].join(" ")), (0, "21 22 23 F".into()));
+    let out = click(&mut g, &out, "Sections");
+    assert_eq!(texts(&out)[2], "3.|p2|24.04|1.00|1.00|1.00|1.00");
+    let out = click(&mut g, &out, "Gaps");
+    assert_eq!(texts(&out)[0], "1.|p0|24.00|21.00|22.00|23.00|24.00");
+    assert!(texts(&out)[14].ends_with("|$f76+10.50|$f76+11.00|$f76+11.50|$f76+12.00"), "{}", texts(&out)[14]);
+    // One record alone, and back to the same place.
+    let out = click(&mut g, &out, "24.04");
+    assert!(window(&out).title.starts_with("Checkpoints: Dedi 3 p2"));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
+    assert_eq!((window(&out).page, window(&out).heading[3].as_str()), (0, "21"));
+    let out = click(&mut g, &out, "Local");
+    assert_eq!(window(&out).title, "Local Checkpoint Times on Map 1");
+    assert_eq!(window(&out).heading[3], "21");
+    assert!(window(&g.chat("ann", "/sectms")).tabs.iter().any(|t| t.text == "Sections" && t.selected));
 }

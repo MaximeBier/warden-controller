@@ -97,6 +97,8 @@ pub(super) struct OpenWindow {
     chosen: Vec<Tab>,
     rows: Vec<Row>,
     rows_per_page: usize,
+    /// Below the rows of every page.
+    last_row: Option<Row>,
     page: usize,
     block: i64,
     commands: Vec<String>,
@@ -120,6 +122,7 @@ impl OpenWindow {
             chosen: Vec::new(),
             rows,
             rows_per_page: ROWS,
+            last_row: None,
             page: 0,
             block: 0,
             commands: Vec::new(),
@@ -175,6 +178,20 @@ impl OpenWindow {
         self
     }
 
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    pub fn last_row(mut self, row: Option<Row>) -> Self {
+        self.last_row = row;
+        self
+    }
+
+    pub fn page(&self) -> usize {
+        self.page
+    }
+
     /// Opens on the page that holds this row.
     pub fn at_row(mut self, row: usize) -> Self {
         self.page = row / self.rows_per_page;
@@ -194,11 +211,17 @@ impl OpenWindow {
         let mut tabs: Vec<_> =
             tabs.map(|(t, action)| ui::Tab { text: t.text.clone(), action, selected: t.selected }).collect();
         let chosen = tabs.split_off(self.tabs.len());
+        let lines = self.rows.len().min(self.rows_per_page);
+        // The last row does not move from a page to the next.
+        let here = self.rows.len() - self.page * self.rows_per_page;
+        let padding = vec![Row::new(); if self.last_row.is_some() { lines.saturating_sub(here) } else { 0 }];
         let rows = self
             .rows
             .iter()
             .skip(self.page * self.rows_per_page)
             .take(self.rows_per_page)
+            .chain(padding.iter())
+            .chain(&self.last_row)
             .map(|row| {
                 row.iter()
                     .map(|c| {
@@ -216,7 +239,7 @@ impl OpenWindow {
             icon: self.icon,
             back: self.back,
             width: self.width,
-            lines: self.rows.len().min(self.rows_per_page),
+            lines: lines + usize::from(self.last_row.is_some()),
             columns: self.columns.clone(),
             heading: self.heading.clone(),
             tabs,
@@ -387,17 +410,37 @@ impl Session {
         self.show_records(login, "Local", "", rows, &self.local.clone());
     }
 
+    /// Tells the player why there is none.
+    pub(super) fn board_or_reason(&mut self, login: &str, source: Source) -> Option<Leaderboard> {
+        let state = match source {
+            Source::Local => return Some(self.local.clone()),
+            Source::Tmx => match self.replays.board() {
+                _ if !self.settings.tmx_replays => None,
+                Some(board) => return Some(board.clone()),
+                None if self.tmx_failed() => Some(&RemoteState::Failed),
+                None => Some(&RemoteState::Loading),
+            },
+            Source::Remote(remote) => self.remote.get(&remote),
+        };
+        let name = match source {
+            Source::Remote(remote) => remote.name(),
+            _ => "TMX",
+        };
+        match state {
+            None => self.refuse(login, format!("{name} records are disabled on this server!")),
+            Some(RemoteState::UnknownMap) => self.refuse(login, format!("No {name} records on this track!")),
+            Some(RemoteState::Failed) => self.refuse(login, format!("{name} records are unavailable!")),
+            Some(RemoteState::Waiting | RemoteState::Loading) => {
+                self.tell(login, format!("{name} records are loading..."));
+            }
+            Some(RemoteState::Ready { board, .. }) => return Some(board.clone()),
+        }
+        None
+    }
+
     /// TMX gives no logins, and its list was read with the map.
     pub(super) fn tmx_window(&mut self, login: &str) {
-        if !self.settings.tmx_replays {
-            return self.refuse(login, "TMX records are disabled on this server!");
-        }
-        let Some(board) = self.replays.board().cloned() else {
-            if self.tmx_failed() {
-                return self.refuse(login, "TMX records are unavailable!");
-            }
-            return self.tell(login, "TMX records are loading...");
-        };
+        let Some(board) = self.board_or_reason(login, Source::Tmx) else { return };
         if board.all().is_empty() {
             return self.refuse(login, "No TMX records on this track!");
         }
@@ -412,18 +455,10 @@ impl Session {
 
     pub(super) fn remote_window(&mut self, login: &str, remote: Remote) {
         let name = remote.name();
-        let (board, stars) = match self.remote.get(&remote) {
-            None => return self.refuse(login, format!("{name} records are disabled on this server!")),
-            Some(RemoteState::UnknownMap) => {
-                return self.refuse(login, format!("No {name} records on this track!"));
-            }
-            Some(RemoteState::Failed) => {
-                return self.refuse(login, format!("{name} records are unavailable!"));
-            }
-            Some(RemoteState::Waiting | RemoteState::Loading) => {
-                return self.tell(login, format!("{name} records are loading..."));
-            }
-            Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
+        let Some(board) = self.board_or_reason(login, Source::Remote(remote)) else { return };
+        let stars = match self.remote.get(&remote) {
+            Some(RemoteState::Ready { stars, .. }) => *stars,
+            _ => None,
         };
         let rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
         let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({})", s));

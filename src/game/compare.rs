@@ -45,7 +45,7 @@ impl Source {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Source::Local => "Local",
             Source::Tmx => "TMX",
