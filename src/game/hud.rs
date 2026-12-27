@@ -14,7 +14,7 @@ use crate::{
 
 const LIVE_ROWS: usize = 24;
 
-/// Panels each player may add, with `/warden panels`.
+/// Panels each player may add or take away, with `/w`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Extra {
     Tiles,
@@ -25,7 +25,7 @@ pub enum Extra {
 impl Extra {
     pub const ALL: [Self; 3] = [Self::Tiles, Self::Live, Self::ServerName];
 
-    /// What follows `/warden panels`.
+    /// What follows `/w`.
     pub fn word(self) -> &'static str {
         match self {
             Self::Tiles => "tiles",
@@ -48,6 +48,11 @@ impl Extra {
             Self::Live => "panel live",
             Self::ServerName => "panel server",
         }
+    }
+
+    /// Whether a player who never chose sees it.
+    pub fn by_default(self) -> bool {
+        self == Self::Live
     }
 
     fn slots(self) -> &'static [Slot] {

@@ -182,12 +182,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Settings",
         commands: &[
-            player(
-                &["warden", "w"],
-                "[panels [tiles|live|server]|shortcuts]",
-                "Changes your Warden settings",
-                Session::warden,
-            ),
+            player(&["warden", "w"], "[live|tiles|server|shortcuts]", "Changes your Warden settings", Session::warden),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
@@ -915,20 +910,18 @@ impl Session {
         let (what, value) = split(arguments);
         match what {
             "relaunch" => self.command(login, "admin relaunch"),
-            "panels" => {
-                match Extra::ALL.into_iter().find(|e| e.word() == value) {
-                    Some(extra) => self.toggle_extra(login, extra),
-                    None if value.is_empty() => self.toggle_panels(login),
-                    None => {}
-                }
-                self.warden_window(login);
-            }
+            // The button that does the same as the key.
+            "f7" => self.toggle_panels(login),
             "shortcuts" => {
                 let Some(player) = self.players.get_mut(login) else { return };
                 player.shortcuts_hidden = !player.shortcuts_hidden;
                 let value = if player.shortcuts_hidden { "off" } else { "on" };
                 self.save(Write::Preference { login: login.into(), name: "shortcuts".into(), value: value.into() });
-                self.warden_window(login);
+                if self.click.is_some() {
+                    self.warden_window(login);
+                } else {
+                    self.tell(login, format!("Shortcut reminders are {HIGHLIGHT}{value}{MESSAGE}."));
+                }
             }
             "style" => {
                 let Some(theme) = ui::themes().iter().find(|t| t.name().eq_ignore_ascii_case(value)) else {
@@ -939,23 +932,35 @@ impl Session {
                     player.theme = theme.name().to_owned();
                 }
                 self.show_panels(login);
-                self.warden_window(login);
+                self.refresh_warden_window(login);
             }
-            _ => self.warden_window(login),
+            _ => match Extra::ALL.into_iter().find(|e| e.word() == if what == "panels" { value } else { what }) {
+                Some(extra) => {
+                    self.toggle_extra(login, extra);
+                    self.refresh_warden_window(login);
+                }
+                None => self.warden_window(login),
+            },
+        }
+    }
+
+    /// Typed, a setting only does what it says. Its button shows the new state.
+    fn refresh_warden_window(&mut self, login: &str) {
+        if self.click.is_some() {
+            self.warden_window(login);
         }
     }
 
     fn warden_window(&mut self, login: &str) {
         let player = &self.players[login];
-        let panels = if player.panels_hidden { "Show the panels (F7)" } else { "Hide the panels (F7)" };
         let mut rows = vec![
             vec![cell(concat!("Warden Controller ", env!("CARGO_PKG_VERSION")))],
             vec![],
-            vec![button(panels, "warden panels"), cell("")],
+            vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
         ];
         for extra in Extra::ALL {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };
-            rows.push(vec![button(extra.title(), format!("warden panels {}", extra.word())), cell(state)]);
+            rows.push(vec![button(extra.title(), format!("warden {}", extra.word())), cell(state)]);
         }
         let state = if player.shortcuts_hidden { "Off" } else { "$0f0On" };
         rows.push(vec![button("Shortcut reminders", "warden shortcuts"), cell(state)]);

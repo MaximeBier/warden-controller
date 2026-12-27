@@ -669,7 +669,7 @@ impl Session {
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
             extras: Extra::ALL
                 .into_iter()
-                .filter(|e| preferences.get(e.preference()).is_some_and(|v| v == "on"))
+                .filter(|e| preferences.get(e.preference()).map_or(e.by_default(), |v| v == "on"))
                 .collect(),
             live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),

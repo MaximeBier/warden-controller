@@ -1354,7 +1354,6 @@ fn a_player_without_a_record_comes_last_in_the_panel() {
 #[test]
 fn everybody_sees_where_the_others_are() {
     let mut g = Game::with(&["ann", "bob", "cat"]);
-    g.chat("ann", "/w panels live");
     let live = |out: &[Action], login: &str| {
         out.iter().rev().find_map(|a| match a {
             Action::Show { to, view: View::Live(l), .. } if to == login => Some(l.clone()),
@@ -1404,8 +1403,8 @@ fn numbers_of_the_server_follow_who_is_there() {
     let details = ServerDetails { name: "Mine".into(), max_players: 40, max_spectators: 16 };
     let out = g.input(Input::Server(details));
     assert!(!sees(&out, Slot::ServerName), "off until the player asks");
-    assert!(sees(&g.chat("ann", "/w panels server"), Slot::ServerName));
-    let out = g.chat("ann", "/w panels tiles");
+    assert!(sees(&g.chat("ann", "/w server"), Slot::ServerName));
+    let out = g.chat("ann", "/w tiles");
     assert!(out.iter().any(|a| matches!(a, Action::Show { view: View::ServerName(n), .. } if n == "Mine")));
     let expected = Tiles { visitors: 1, tracks: 3, players: (1, 40), spectators: (0, 16) };
     assert_eq!(tiles(&out), Some(expected.clone()));
@@ -1417,7 +1416,7 @@ fn numbers_of_the_server_follow_who_is_there() {
     // Kept for the next visit, and taken away the same way.
     g.input(Input::Left { login: "ann".into() });
     assert!(sees(&g.input(Input::Joined(person("ann"))), Slot::Tiles));
-    let out = g.chat("ann", "/w panels tiles");
+    let out = g.chat("ann", "/w tiles");
     assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Clock }));
     assert!(!sees(&g.input(Input::Joined(person("cat"))), Slot::Tiles));
 }
@@ -1960,4 +1959,26 @@ fn the_logs_show_what_happened_and_nothing_private() {
     g.store.write(Write::ForgetActivity { before: g.now + 1 });
     g.store.flush();
     assert_eq!(texts(&g.chat("boss", "/logs")).len(), 1);
+}
+
+#[test]
+fn settings_do_what_they_say_and_open_nothing() {
+    let mut g = Game::with(&["ann"]);
+    let opens = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Window(_), .. }));
+    let live = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
+    for line in ["/w live", "/w live", "/w tiles", "/w shortcuts"] {
+        assert!(!opens(&g.chat("ann", line)), "{line}");
+    }
+    let menu = g.chat("ann", "/w");
+    let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
+    let f7 = button(&menu, "Show/hide panels (F7)");
+    let out = click(&mut g, f7);
+    assert!(!opens(&out) && out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Records }));
+    let out = click(&mut g, f7);
+    assert!(!opens(&out) && live(&out), "shown until the player takes it away");
+    // In the window, the button shows the new state.
+    assert!(texts(&click(&mut g, button(&menu, "Checkpoints Live"))).contains(&"Checkpoints Live|Off".to_owned()));
+    g.input(Input::Left { login: "ann".into() });
+    assert!(!live(&g.input(Input::Joined(person("ann")))), "their choice is kept");
+    assert!(live(&g.input(Input::Joined(person("bob")))));
 }
