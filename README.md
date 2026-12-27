@@ -12,7 +12,7 @@ Status: first version under development. It is tested against a stand-in for the
 - `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. By default, the record just ahead of the player's own.
 - A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
 - Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
-- Players see the panels and windows they know from XAseco. Each player can choose another look in `/warden`, such as `compact`, with one panel for all records.
+- Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.
 - Several game servers in one process, with the same players and records.
 - Import of an existing XAseco or PyXaseco database.
 

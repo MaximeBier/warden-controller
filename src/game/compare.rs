@@ -12,7 +12,7 @@ use super::{
         self,
         color::{AHEAD, BEHIND, HIGHLIGHT},
     },
-    windows::{OpenWindow, Tab, button, cell},
+    windows::{OpenWindow, Tab, cell},
 };
 use crate::{
     store::Write,
@@ -364,24 +364,21 @@ impl Session {
             rows.push(vec![cell("The times appear once somebody has finished this map.")]);
         }
         let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
-        let heading: Vec<&str> = ["CP", mine, "Them", "Gap", "Section"].repeat(2);
-        let columns = [0.05, 0.13, 0.13, 0.1, 0.1].repeat(2);
+        let heading: Vec<&str> = ["CP", mine, "Them", "Gap", "Sect."].repeat(2);
+        let columns = [0.05, 0.13, 0.13, 0.11, 0.1].repeat(2);
         let window = OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
+            .wide()
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
             .at_row(page * HALF_PAGE);
         self.open(login, window);
     }
+}
 
-    /// The button at the end of a line of records.
-    pub(super) fn compare_button(&self, login: &str, source: Source, rank: usize) -> super::windows::Cell {
-        if self.players[login].target == Target::Rank(source, rank) {
-            cell("Comparing")
-        } else {
-            button("Compare", format!("compare {} {rank}", source.key()))
-        }
-    }
+/// What a click on a record runs.
+pub(super) fn compare_command(source: Source, rank: usize) -> String {
+    format!("compare {} {rank}", source.key())
 }
 
 #[cfg(test)]

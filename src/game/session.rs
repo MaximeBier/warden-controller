@@ -13,7 +13,7 @@ use super::{
 use crate::{
     rpc::{Call, Value},
     store::{Reader, Write},
-    ui::{RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
+    ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -239,12 +239,14 @@ pub struct Session {
     out: Vec<Action>,
 }
 
-/// The first record, then `around` others close to the player's own.
-fn record_list(title: impl Into<String>, action: i64, board: &Leaderboard, login: &str, around: usize) -> RecordList {
+/// The first three records, then seven others around the player's own.
+fn record_list(title: impl Into<String>, action: i64, board: &Leaderboard, login: &str) -> RecordList {
+    const TOP: usize = 3;
+    const AROUND: usize = 7;
     let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
-    let last_start = board.all().len().saturating_sub(around).max(1);
-    let start = own.saturating_sub(around / 2).clamp(1, last_start);
-    let rows = board.all().iter().enumerate().filter(|&(i, _)| i == 0 || (start..start + around).contains(&i));
+    let last_start = board.all().len().saturating_sub(AROUND).max(TOP);
+    let start = own.saturating_sub(AROUND / 2).clamp(TOP, last_start);
+    let rows = board.all().iter().enumerate().filter(|&(i, _)| i < TOP || (start..start + AROUND).contains(&i));
     let row = |(i, r): (usize, &Record)| RecordRow {
         rank: i + 1,
         time: r.time,
@@ -586,10 +588,18 @@ impl Session {
         let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
         self.show(login, View::Keys);
         if hidden {
-            self.hide(login, Slot::Records);
-            self.hide(login, Slot::Admin);
+            for slot in [Slot::Records, Slot::Map, Slot::Menu, Slot::Admin] {
+                self.hide(login, slot);
+            }
         } else {
             self.show_records_panel(login);
+            let map = MapPanel {
+                name: text::colored(&self.map.name),
+                author: self.map.author.clone(),
+                author_time: self.map.author_time,
+            };
+            self.show(login, View::Map(map));
+            self.show(login, View::Menu);
             if moderator {
                 self.show(login, View::Admin);
             } else {
@@ -635,7 +645,7 @@ impl Session {
             rpg: best(self.board(Remote::Rpg)),
             dedimania: best(self.board(Remote::Dedimania)),
             main: self.main_list(login),
-            locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, login, 3),
+            locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, login),
         };
         self.show(login, View::Records(panel));
     }
@@ -649,9 +659,9 @@ impl Session {
                 _ => String::new(),
             };
             let title = format!("RPG Records{stars}");
-            return Some(record_list(title, action::RPG_RECORDS, board, login, 5));
+            return Some(record_list(title, action::RPG_RECORDS, board, login));
         }
-        filled(Remote::Dedimania).map(|b| record_list("Dedimania", action::DEDIMANIA_RECORDS, b, login, 5))
+        filled(Remote::Dedimania).map(|b| record_list("Dedimania Records", action::DEDIMANIA_RECORDS, b, login))
     }
 
     pub(super) fn refresh_records_panels(&mut self) {
@@ -723,7 +733,9 @@ impl Session {
         if previous.uid == map.uid {
             // Replayed, by us or by the game server.
             self.map = previous;
-            self.refresh_all_compare();
+            for login in self.logins() {
+                self.show_panels(&login);
+            }
             return;
         }
         let must_return =
@@ -760,6 +772,10 @@ impl Session {
         for login in self.logins() {
             self.count_play_time(&login);
             self.close_window(&login);
+            // The scoreboard comes now.
+            for slot in [Slot::Records, Slot::Map, Slot::Counter, Slot::Compare] {
+                self.hide(&login, slot);
+            }
         }
         self.end_vote();
     }
@@ -1118,6 +1134,8 @@ impl Session {
             action::LOCAL_RECORDS => self.command(login, "recs"),
             action::DEDIMANIA_RECORDS => self.command(login, "dedirecs"),
             action::RPG_RECORDS => self.command(login, "rpgrecs"),
+            action::MENU => self.command(login, "help"),
+            action::MAP => self.command(login, "map"),
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
             action::VOTE_NO if self.vote.is_some() => self.cast(login, false),

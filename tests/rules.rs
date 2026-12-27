@@ -576,7 +576,7 @@ fn the_window_compares_every_checkpoint() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: off });
     assert!(window(&out).tabs.iter().any(|t| t.text == "Off" && t.selected));
     let out = g.chat("ann", "/dedirecs");
-    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Compare") });
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "x") });
     assert!(said(&out, "Comparing with Dedi 1"));
 }
 

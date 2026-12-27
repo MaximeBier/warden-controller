@@ -22,6 +22,8 @@ pub mod action {
     pub const DEDIMANIA_RECORDS: i64 = 9;
     pub const RPG_RECORDS: i64 = 10;
     pub const COMPARE: i64 = 11;
+    pub const MENU: i64 = 12;
+    pub const MAP: i64 = 13;
     pub const VOTE_YES: i64 = 18;
     pub const VOTE_NO: i64 = 19;
     pub const ADMIN_PREVIOUS: i64 = 21;
@@ -42,6 +44,8 @@ pub enum Slot {
     Compare,
     Admin,
     Records,
+    Map,
+    Menu,
     Vote,
     Keys,
 }
@@ -55,6 +59,8 @@ impl Slot {
             Slot::Admin => 3,
             Slot::Records => 4,
             Slot::Vote => 5,
+            Slot::Map => 7,
+            Slot::Menu => 8,
             Slot::Keys => 90,
         }
     }
@@ -70,6 +76,10 @@ pub enum View {
     /// Buttons for moderators.
     Admin,
     Records(RecordsPanel),
+    /// The map being played.
+    Map(MapPanel),
+    /// Opens the commands.
+    Menu,
     Vote(VotePanel),
     /// Invisible, catches the key that hides the panels.
     Keys,
@@ -83,6 +93,8 @@ impl View {
             View::Compare(_) => Slot::Compare,
             View::Admin => Slot::Admin,
             View::Records(_) => Slot::Records,
+            View::Map(_) => Slot::Map,
+            View::Menu => Slot::Menu,
             View::Vote(_) => Slot::Vote,
             View::Keys => Slot::Keys,
         }
@@ -148,6 +160,13 @@ pub struct RecordRow {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct MapPanel {
+    pub name: String,
+    pub author: String,
+    pub author_time: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct VotePanel {
     pub yes: usize,
     pub needed: usize,
@@ -156,6 +175,10 @@ pub struct VotePanel {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     pub title: String,
+    /// 1 is half the height of the screen.
+    pub width: f32,
+    /// Rows of the first page, so that the window keeps its size.
+    pub lines: usize,
     pub icon: (&'static str, &'static str),
     /// Relative widths of the columns.
     pub columns: Vec<f32>,
@@ -188,9 +211,10 @@ pub trait Theme: Sync {
 
 static THEMES: [&dyn Theme; 2] = [&classic::Classic, &compact::Compact];
 
-/// Themes a player can choose. The first one is the default.
+/// Themes a player can choose. The first one is the default. The compact one
+/// is not finished, so it is not offered yet.
 pub fn themes() -> &'static [&'static dyn Theme] {
-    &THEMES
+    &THEMES[..1]
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {

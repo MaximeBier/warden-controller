@@ -5,7 +5,7 @@
 
 use super::{
     Remote, Session,
-    compare::Source,
+    compare::{Source, compare_command},
     rank::Right,
     records::{Leaderboard, Record},
     session::{LOCAL_TOP, RemoteState},
@@ -13,7 +13,9 @@ use super::{
 };
 use crate::ui::{self, Slot, View, action};
 
-const ROWS: usize = 18;
+const ROWS: usize = 15;
+/// For windows with many columns, as wide as those of XAseco.
+pub(super) const WIDE: f32 = 1.22;
 /// Buttons per opened page. Old windows keep other numbers, so a late click
 /// cannot hit the wrong button.
 const BLOCK: i64 = 200;
@@ -45,6 +47,7 @@ pub(super) struct Tab {
 pub(super) struct OpenWindow {
     pub title: String,
     icon: (&'static str, &'static str),
+    width: f32,
     columns: Vec<f32>,
     heading: Vec<String>,
     tabs: Vec<Tab>,
@@ -60,6 +63,7 @@ impl OpenWindow {
         Self {
             title: title.into(),
             icon,
+            width: 1.0,
             columns: columns.to_vec(),
             heading: Vec::new(),
             tabs: Vec::new(),
@@ -69,6 +73,11 @@ impl OpenWindow {
             block: 0,
             commands: Vec::new(),
         }
+    }
+
+    pub fn wide(mut self) -> Self {
+        self.width = WIDE;
+        self
     }
 
     pub fn heading(mut self, names: &[&str]) -> Self {
@@ -123,6 +132,8 @@ impl OpenWindow {
         View::Window(ui::Window {
             title: self.title.clone(),
             icon: self.icon,
+            width: self.width,
+            lines: self.rows.len().min(self.rows_per_page),
             columns: self.columns.clone(),
             heading: self.heading.clone(),
             tabs,
@@ -203,8 +214,11 @@ impl Session {
             return self.tell(login, "There is no record on this map yet.");
         }
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
-        let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.1, 0.5, 0.22, 0.18], rows);
-        self.open(login, window.at_row(own));
+        let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.11, 0.43, 0.42, 0.26], rows)
+            .wide()
+            .heading(&["Rank", "Player (compare)", "Login", "Time"])
+            .at_row(own);
+        self.open(login, window);
     }
 
     pub(super) fn players_window(&mut self, login: &str) {
@@ -235,7 +249,7 @@ impl Session {
         let columns: &[f32] =
             if moderator { &[0.27, 0.2, 0.13, 0.1, 0.11, 0.09, 0.09] } else { &[0.35, 0.2, 0.15, 0.3] };
         let title = format!("Players ({})", rows.len());
-        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Buddies"), columns, rows));
+        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Buddies"), columns, rows).wide());
     }
 
     pub(super) fn queue_window(&mut self, login: &str) {
@@ -254,7 +268,10 @@ impl Session {
                 vec![cell(format!("{}.", i + 1)), cell(name), cell(self.name_of(&q.login)), remove]
             })
             .collect();
-        self.open(login, OpenWindow::new("Next maps", ("Icons128x128_1", "LoadTrack"), &[0.08, 0.47, 0.3, 0.15], rows));
+        self.open(
+            login,
+            OpenWindow::new("Next maps", ("Icons128x128_1", "LoadTrack"), &[0.08, 0.47, 0.3, 0.15], rows).wide(),
+        );
     }
 
     /// `/list` with an optional filter and words to look for.
@@ -293,8 +310,11 @@ impl Session {
         if found.is_empty() {
             return self.tell(login, "No map matches.");
         }
-        let title = format!("Maps ({}) - click a name to queue it", found.len());
-        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Browse"), &[0.08, 0.43, 0.22, 0.17, 0.1], found));
+        let title = format!("Tracks ({})", found.len());
+        let window = OpenWindow::new(title, ("Icons128x128_1", "Browse"), &[0.08, 0.43, 0.22, 0.17, 0.1], found)
+            .wide()
+            .heading(&["", "Track (queue)", "Author", "My best", "Rank"]);
+        self.open(login, window);
     }
 
     pub(super) fn map_window(&mut self, login: &str) {
@@ -324,11 +344,12 @@ impl Session {
         let row = |(i, r): (usize, &Record)| {
             let own = r.login == login;
             let mark = if own { HIGHLIGHT } else { "" };
+            let name = text::colored(&r.nickname);
             vec![
                 cell(format!("{mark}{}.", i + 1)),
-                cell(text::colored(&r.nickname)),
+                if own { cell(name) } else { button(name, compare_command(source, i + 1)) },
+                cell(format!("{mark}{}", r.login)),
                 cell(format!("{mark}{}", text::time(r.time))),
-                if own { cell("") } else { self.compare_button(login, source, i + 1) },
             ]
         };
         board.all().iter().take(limit).enumerate().map(row).collect()

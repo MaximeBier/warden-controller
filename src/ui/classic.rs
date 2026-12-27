@@ -1,9 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    CompareLine, Comparison, Counter, RecordsPanel, Slot, Theme, View, VotePanel, Window, action,
+    CompareLine, Comparison, Counter, MapPanel, RecordList, RecordsPanel, Slot, Theme, View, VotePanel, Window, action,
     manialink::Page,
-    manialink::{Label, label},
+    manialink::{Label, label, quad},
 };
 use crate::game::text;
 use std::fmt::Display;
@@ -20,6 +20,8 @@ impl Theme for Classic {
             View::Window(w) => window(w),
             View::Counter(c) => counter(*c),
             View::Compare(line) => compare(line),
+            View::Map(map) => current_map(map),
+            View::Menu => menu(),
             View::Admin => admin(),
             View::Records(r) => records(r),
             View::Vote(v) => vote(v),
@@ -69,7 +71,7 @@ fn records(panel: &RecordsPanel) -> String {
     let mut page = Page::new(Slot::Records);
     page.open("frame", &[("posn", &"53.5 -32.7 0")]);
     let label = |page: &mut Page, x: f32, y: f32, align: &str, text: &str, action: Option<i64>| {
-        let (pos, size) = (format!("{x} {y} 2"), format!("{} 2", if align == "right" { 4.5 } else { 6.5 }));
+        let (pos, size) = (format!("{x} {y} 2"), format!("{} 2", if align == "right" { 4.5 } else { 4.9 }));
         let mut attributes: Vec<(&str, &dyn Display)> =
             vec![("posn", &pos), ("sizen", &size), ("halign", &align), ("valign", &"center"), ("text", &text)];
         if let Some(action) = &action {
@@ -86,6 +88,79 @@ fn records(panel: &RecordsPanel) -> String {
         let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
         label(&mut page, 5.0, row_y(i), "left", &time, *action);
     }
+    page.close("frame");
+    record_list(&mut page, 22.1, &panel.locals);
+    if let Some(list) = &panel.main {
+        record_list(&mut page, 0.7, list);
+    }
+    page.finish()
+}
+
+const PANEL: (&str, &str) = ("BgsPlayerCard", "BgRacePlayerName");
+const TITLE: (&str, &str) = ("BgsPlayerCard", "ProgressBar");
+const PANEL_WIDTH: f32 = 15.5;
+
+/// A panel on the right side of the screen, with its title bar.
+fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &str, action: i64) {
+    page.open("frame", &[("posn", &format!("49.2 {y} 0"))]);
+    quad(page, (0.0, 0.0, 0.0), (PANEL_WIDTH, height), PANEL, None);
+    quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.4, 2.0), TITLE, Some(action));
+    quad(page, (0.7, -0.2, 0.2), (1.9, 2.3), icon, None);
+    label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
+}
+
+/// Ten lines: the first three records, then those around the player.
+fn record_list(page: &mut Page, y: f32, list: &RecordList) {
+    const HEIGHT: f32 = 21.0;
+    side_panel(page, y, HEIGHT, ("Icons128x128_1", "Rankings"), &list.title, list.action);
+    quad(page, (0.4, -2.6, 0.05), (PANEL_WIDTH - 0.4, 5.5), ("BgsPlayerCard", "BgCardSystem"), None);
+    for (x, width, colour) in [(0.4, 1.75, "aaa5"), (2.15, 3.2, "aaa3")] {
+        page.add(
+            "quad",
+            &[
+                ("posn", &format!("{x} -2.6 0.02")),
+                ("sizen", &format!("{width} {:.1}", HEIGHT - 3.0)),
+                ("bgcolor", &colour),
+            ],
+        );
+    }
+    let own = list.rows.iter().find(|r| r.own).map(|r| r.rank);
+    for (i, row) in list.rows.iter().enumerate() {
+        let y = -3.6 - i as f32 * 1.8;
+        let look = |align, colour| Label { align, colour, scale: 0.9, ..Label::default() };
+        let colour = match row.rank {
+            _ if row.own => "3f5f",
+            1..=3 => "ff0f",
+            // Better than the player, then worse.
+            rank if own.is_none_or(|own| rank < own) => "f00f",
+            _ => "cccf",
+        };
+        label(page, (2.0, y, 0.2), 1.7, &format!("{}.", row.rank), look("right", "ffff"));
+        label(page, (5.2, y, 0.2), 3.0, &text::time(row.time), look("right", colour));
+        label(page, (5.4, y - 0.15, 0.2), 9.9, &row.name, look("left", "ffff"));
+    }
+    page.close("frame");
+}
+
+fn current_map(map: &MapPanel) -> String {
+    let mut page = Page::new(Slot::Map);
+    side_panel(&mut page, 48.0, 8.6, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
+    label(&mut page, (1.0, -3.55, 0.2), 13.6, &map.name, Label::default());
+    label(&mut page, (1.0, -5.3, 0.2), 13.6, &format!("by {}", map.author), Label { scale: 0.9, ..Label::default() });
+    if let Some(time) = map.author_time {
+        quad(&mut page, (0.8, -6.2, 0.2), (1.6, 1.9), ("BgRaceScore2", "ScoreReplay"), None);
+        label(&mut page, (2.7, -7.2, 0.2), 5.0, &text::time(time), Label { scale: 0.82, ..Label::default() });
+    }
+    page.close("frame");
+    page.finish()
+}
+
+fn menu() -> String {
+    let mut page = Page::new(Slot::Menu);
+    page.open("frame", &[("posn", &"-49.7 47.7 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), ("Bgs1InRace", "NavButton"), Some(action::MENU));
+    quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "Manialink"), None);
+    label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
     page.close("frame");
     page.finish()
 }
@@ -168,15 +243,15 @@ fn keys() -> String {
 
 const HEADER: f32 = 0.07;
 const LINE: f32 = 0.04;
-const WIDTH: f32 = 1.0;
 
 /// Windows use the old relative units of the game, like XAseco, where x grows
 /// to the left.
 fn window(w: &Window) -> String {
     let tabs = usize::from(!w.tabs.is_empty());
     let above = tabs + usize::from(!w.heading.is_empty());
-    let body = (w.rows.len() + above) as f32 * LINE;
-    let half = WIDTH / 2.0;
+    let body = (w.rows.len().max(w.lines) + above) as f32 * LINE;
+    let width = w.width;
+    let half = width / 2.0;
     let mut page = Page::new(Slot::Window);
     let text_style = "TextTitle3";
 
@@ -184,19 +259,19 @@ fn window(w: &Window) -> String {
         .add(
             "quad",
             &[
-                ("size", &format!("{WIDTH} {:.3}", 0.11 + HEADER + body)),
-                ("style", &"Bgs1"),
-                ("substyle", &"BgWindow3"),
+                ("size", &format!("{width} {:.3}", 0.11 + HEADER + body)),
+                ("style", &"Bgs1InRace"),
+                ("substyle", &"BgWindow1"),
             ],
         )
         .add(
             "quad",
             &[
                 ("pos", &format!("-{half} -0.01 -0.1")),
-                ("size", &format!("{:.3} {HEADER}", WIDTH - 0.02)),
+                ("size", &format!("{:.3} {HEADER}", width - 0.02)),
                 ("halign", &"center"),
-                ("style", &"BgsPlayerCard"),
-                ("substyle", &"BgPlayerName"),
+                ("style", &"Bgs1InRace"),
+                ("substyle", &"BgTitle2"),
             ],
         )
         .add(
@@ -214,7 +289,7 @@ fn window(w: &Window) -> String {
             "label",
             &[
                 ("pos", &"-0.10 -0.025 -0.2"),
-                ("size", &format!("{:.3} {HEADER}", WIDTH - 0.27)),
+                ("size", &format!("{:.3} {HEADER}", width - 0.27)),
                 ("halign", &"left"),
                 ("style", &"TextTitle2"),
                 ("text", &w.title),
@@ -224,11 +299,11 @@ fn window(w: &Window) -> String {
         page.add(
             "label",
             &[
-                ("pos", &format!("-{:.3} -0.028 -0.2", WIDTH - 0.03)),
+                ("pos", &format!("-{:.3} -0.028 -0.2", width - 0.03)),
                 ("size", &format!("0.12 {HEADER}")),
                 ("halign", &"right"),
                 ("style", &"TextTitle2"),
-                ("text", &format!("{}/{}", w.page + 1, w.pages)),
+                ("text", &format!("$n({}/{})", w.page + 1, w.pages)),
             ],
         );
     }
@@ -236,15 +311,15 @@ fn window(w: &Window) -> String {
         "quad",
         &[
             ("pos", &format!("-{half} -{:.3} -0.1", 0.02 + HEADER)),
-            ("size", &format!("{:.3} {:.3}", WIDTH - 0.02, 0.02 + body)),
+            ("size", &format!("{:.3} {:.3}", width - 0.02, 0.02 + body)),
             ("halign", &"center"),
-            ("style", &"BgsPlayerCard"),
-            ("substyle", &"BgActivePlayerName"),
+            ("style", &"Bgs1InRace"),
+            ("substyle", &"BgList"),
         ],
     );
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
-    let tab = WIDTH / w.tabs.len().max(1) as f32;
+    let tab = width / w.tabs.len().max(1) as f32;
     for (i, choice) in w.tabs.iter().enumerate() {
         let (x, y) = (i as f32 * tab, HEADER + LINE);
         page.add(
@@ -253,7 +328,7 @@ fn window(w: &Window) -> String {
                 ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
                 ("size", &format!("{:.3} {:.3}", tab - 0.03, LINE + 0.005)),
                 ("style", &"Bgs1InRace"),
-                ("substyle", &(if choice.selected { "NavButtonBlink" } else { "NavButton" })),
+                ("substyle", &"NavButton"),
                 ("action", &choice.action),
             ],
         )
@@ -263,35 +338,35 @@ fn window(w: &Window) -> String {
                 ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
                 ("size", &format!("{:.3} {:.3}", tab - 0.05, LINE + 0.02)),
                 ("style", &text_style),
-                ("text", &choice.text),
+                ("text", &format!("{}{}", if choice.selected { "$ff0" } else { "" }, choice.text)),
             ],
         );
     }
     let mut x = 0.0;
     for (name, column) in w.heading.iter().zip(&w.columns) {
-        let width = column / total * WIDTH;
+        let column_width = column / total * width;
         page.add(
             "label",
             &[
                 ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, HEADER + (tabs + 1) as f32 * LINE - 0.008)),
-                ("size", &format!("{:.3} {:.3}", width - 0.01, LINE + 0.02)),
+                ("size", &format!("{:.3} {:.3}", column_width - 0.01, LINE + 0.02)),
                 ("style", &text_style),
-                ("text", &format!("$fc0{name}")),
+                ("text", name),
             ],
         );
-        x += width;
+        x += column_width;
     }
     for (n, row) in w.rows.iter().enumerate() {
         let y = HEADER + (above + n + 1) as f32 * LINE;
         let mut x = 0.0;
         for (i, cell) in row.iter().enumerate() {
-            let width = if row.len() == 1 { WIDTH } else { w.columns.get(i).map_or(0.1, |c| c / total * WIDTH) };
+            let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
             if let Some(action) = &cell.action {
                 page.add(
                     "quad",
                     &[
                         ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
-                        ("size", &format!("{:.3} {:.3}", width - 0.03, LINE + 0.005)),
+                        ("size", &format!("{:.3} {:.3}", cell_width - 0.03, LINE + 0.005)),
                         ("halign", &"left"),
                         ("style", &"Bgs1InRace"),
                         ("substyle", &"NavButton"),
@@ -305,47 +380,56 @@ fn window(w: &Window) -> String {
                     ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
                     (
                         "size",
-                        &format!("{:.3} {:.3}", width - if w.heading.is_empty() { 0.05 } else { 0.01 }, LINE + 0.02),
+                        &format!(
+                            "{:.3} {:.3}",
+                            cell_width - if w.heading.is_empty() { 0.05 } else { 0.01 },
+                            LINE + 0.02
+                        ),
                     ),
                     ("halign", &"left"),
                     ("style", &text_style),
                     ("text", &cell.text),
                 ],
             );
-            x += width;
+            x += cell_width;
         }
     }
 
     let y = 0.04 + HEADER + body;
-    let mut button = |x: f32, icon: &str, action: i64| {
-        page.add(
-            "quad",
-            &[
-                ("pos", &format!("-{x:.3} -{y:.3} -0.2")),
-                ("size", &"0.06 0.06"),
-                ("halign", &"center"),
-                ("style", &"Icons64x64_1"),
-                ("substyle", &icon),
-                ("action", &action),
-            ],
-        );
+    let mut button = |x: f32, y: f32, size: f32, icon: &str, action: Option<i64>| {
+        let (pos, size) = (format!("-{x:.3} -{y:.3} -0.2"), format!("{size} {size}"));
+        let mut attributes: Vec<(&str, &dyn Display)> = vec![
+            ("pos", &pos),
+            ("size", &size),
+            ("halign", &"center"),
+            ("style", &"Icons64x64_1"),
+            ("substyle", &icon),
+        ];
+        if let Some(action) = &action {
+            attributes.push(("action", action));
+        }
+        page.add("quad", &attributes);
     };
-    button(half, "Close", action::CLOSE);
-    if w.page > 0 {
-        button(0.05, "ArrowFirst", action::FIRST_PAGE);
-        button(0.12, "ArrowPrev", action::PREVIOUS_PAGE);
+    // A star where an arrow leads nowhere.
+    let arrows = [
+        (0.04, "ArrowFirst", action::FIRST_PAGE, w.page > 0),
+        (width * 0.25, "ArrowPrev", action::PREVIOUS_PAGE, w.page > 0),
+        (width * 0.75, "ArrowNext", action::NEXT_PAGE, w.page + 1 < w.pages),
+        (width - 0.04, "ArrowLast", action::LAST_PAGE, w.page + 1 < w.pages),
+    ];
+    if w.pages > 1 {
+        for (x, icon, action, on) in arrows {
+            button(x, y + 0.005, 0.055, if on { icon } else { "StarGold" }, on.then_some(action));
+        }
     }
-    if w.page + 1 < w.pages {
-        button(WIDTH - 0.12, "ArrowNext", action::NEXT_PAGE);
-        button(WIDTH - 0.05, "ArrowLast", action::LAST_PAGE);
-    }
+    button(half, y, 0.06, "Close", Some(action::CLOSE));
     page.close("frame");
     page.finish()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Cell, Gap, RecordList, RecordRow, Screens, themes};
+    use super::super::{Cell, Gap, RecordList, RecordRow, Screens};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -376,6 +460,8 @@ mod tests {
         for page in [0, 1, 2] {
             let views = [
                 View::Admin,
+                View::Menu,
+                View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {
@@ -392,6 +478,8 @@ mod tests {
                 View::Window(Window {
                     title: "A & \"B\" <c>".into(),
                     icon: ("BgRaceScore2", "Podium"),
+                    width: 1.22,
+                    lines: 4,
                     columns: vec![0.2, 0.8],
                     heading: vec!["CP".into(), "Me & you".into()],
                     tabs: vec![super::super::Tab { text: "<Off>".into(), action: 10_002, selected: page == 1 }],
@@ -404,7 +492,7 @@ mod tests {
                     pages: 3,
                 }),
             ];
-            for theme in themes() {
+            for theme in super::super::THEMES {
                 views.iter().for_each(|v| check(&theme.draw(v)));
             }
         }

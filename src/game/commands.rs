@@ -164,7 +164,7 @@ impl Session {
             rows.push(vec![button("Your admin commands", "admin help"), cell("")]);
         }
         rows.extend(PLAYER_COMMANDS.iter().map(|c| help_row("/", c)));
-        self.open(login, OpenWindow::new("Commands", ("BgRaceScore2", "Warmup"), &[0.45, 0.55], rows));
+        self.open(login, OpenWindow::new("Commands", ("BgRaceScore2", "Warmup"), &[0.5, 0.5], rows).wide());
     }
 
     fn admin_help(&mut self, login: &str) {
@@ -174,7 +174,7 @@ impl Session {
             return self.refuse(login, "You do not have the right to do that.");
         }
         let title = format!("{} commands", self.rank_of(login).title());
-        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "ProfileAdvanced"), &[0.5, 0.5], rows));
+        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "ProfileAdvanced"), &[0.5, 0.5], rows).wide());
     }
 
     // ---- maps -------------------------------------------------------------
@@ -625,7 +625,8 @@ impl Session {
             vec![],
             vec![button(panels, "warden panels"), cell("")],
         ];
-        for theme in ui::themes() {
+        // Nothing to choose from while there is only one.
+        for theme in ui::themes().iter().filter(|_| ui::themes().len() > 1) {
             let mark = if player.theme == theme.name() { " (in use)" } else { "" };
             rows.push(vec![
                 button(format!("Style: {}{mark}", theme.name()), format!("warden style {}", theme.name())),
