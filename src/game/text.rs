@@ -4,6 +4,8 @@
 pub mod color {
     pub const SERVER: &str = "$ff0";
     pub const HIGHLIGHT: &str = "$fff";
+    /// What stands out in a window, a little warmer than its white text.
+    pub const IN_WINDOW: &str = "$ffc";
     /// The record a player compares with, in a list.
     pub const COMPARED: &str = "$0cf";
     pub const MESSAGE: &str = "$39f";

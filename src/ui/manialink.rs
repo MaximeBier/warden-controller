@@ -89,6 +89,21 @@ pub fn label(page: &mut Page, (x, y, z): (f32, f32, f32), width: f32, text: &str
     page.add("label", &attributes);
 }
 
+/// Like `label`, from its top as in the widgets players know from other servers.
+pub fn top_label(page: &mut Page, (x, y, z): (f32, f32, f32), width: f32, text: &str, look: Label) {
+    let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} 1.7"));
+    let attributes: Vec<(&str, &dyn Display)> = vec![
+        ("posn", &position),
+        ("sizen", &size),
+        ("halign", &look.align),
+        ("textsize", &look.size),
+        ("scale", &look.scale),
+        ("textcolor", &look.colour),
+        ("text", &text),
+    ];
+    page.add("label", &attributes);
+}
+
 /// A picture of the game, clickable when it has an action.
 pub fn quad(
     page: &mut Page,

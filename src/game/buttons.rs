@@ -6,7 +6,7 @@ use super::{
     menu,
     rank::{Rank, Right},
     session::Session,
-    text::color::{HIGHLIGHT, MESSAGE},
+    text::color::{HIGHLIGHT, IN_WINDOW, MESSAGE},
     windows::{OpenWindow, Row, Tab, button, cell},
 };
 use crate::{
@@ -360,7 +360,7 @@ impl Session {
             let change = |what: &str| format!("admin buttons {what} {}", b.id);
             vec![
                 button("", change("icon")).icon(icon(b.icon)),
-                button(format!("{HIGHLIGHT}/{}", menu::typed(&b.command)), change("command")),
+                button(format!("{IN_WINDOW}/{}", menu::typed(&b.command)), change("command")),
                 button(format!("{}{}+", if b.usable() { "" } else { "$f44" }, b.rank.title()), change("rank")),
                 match (b.friends, b.can_be_allowed()) {
                     (true, _) => button("Allowed", change("allow")),
@@ -393,7 +393,7 @@ impl Session {
         for (prefix, group) in all {
             rows.extend(group.commands.iter().map(|c| {
                 let command = format!("admin buttons {step} {prefix}{}", c.names[0]);
-                vec![button(format!("{HIGHLIGHT}/{}", c.title()), command), cell(c.help)]
+                vec![button(format!("{IN_WINDOW}/{}", c.title()), command), cell(c.help)]
             }));
         }
         self.open(login, OpenWindow::new("Command of the button", WINDOW_ICON, &[0.35, 0.65], rows).passing());

@@ -11,7 +11,7 @@ use super::{
     commands::{ADMIN_COMMANDS, Command, Group, NO_RIGHT, PLAYER_COMMANDS, find, split},
     rank::{Rank, Right},
     session::Session,
-    text::{self, color::HIGHLIGHT},
+    text::{self, color::IN_WINDOW},
     windows::{OpenWindow, Question, Row, Tab, button, cell},
 };
 
@@ -150,7 +150,7 @@ impl Session {
         let row = |c: &Command| {
             let prefix = if c.right.is_some() { "admin " } else { "" };
             let name = c.names[0];
-            let text = format!("{HIGHLIGHT}/{} {}", c.title(), c.arguments);
+            let text = format!("{IN_WINDOW}/{} {}", c.title(), c.arguments);
             vec![button(text, format!("help do {prefix}{name}")), cell(c.help)]
         };
         allowed.map(row).collect()

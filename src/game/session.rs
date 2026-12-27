@@ -1392,7 +1392,6 @@ impl Session {
             return self.refuse(login, "Spectators not allowed to vote!");
         }
         if self.vote.as_mut().unwrap().cast(login, yes) {
-            self.hide(login, Slot::Vote);
             self.refresh_vote();
         }
     }
@@ -1400,10 +1399,10 @@ impl Session {
     fn show_vote(&mut self, login: &str) {
         let Some(vote) = &self.vote else { return };
         let voters = self.voters();
-        if voters.contains(&login) && !vote.has_voted(login) {
-            let (yes, needed) = vote.count(&voters);
-            self.show(login, View::Vote(VotePanel { yes, needed }));
-        }
+        let (yes, needed) = vote.count(&voters);
+        let may_vote = voters.contains(&login);
+        let panel = VotePanel { yes, needed, left: vote.left(self.now), own: vote.of(login), may_vote };
+        self.show(login, View::Vote(panel));
     }
 
     fn refresh_vote(&mut self) {

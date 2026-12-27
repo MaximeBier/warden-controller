@@ -11,7 +11,7 @@ use super::{
     session::{LOCAL_TOP, RemoteState},
     text::{
         self,
-        color::{COMPARED, HIGHLIGHT},
+        color::{COMPARED, IN_WINDOW},
     },
 };
 use crate::ui::{self, Slot, View, action};
@@ -349,6 +349,8 @@ impl Session {
         window.page = match answer {
             action::FIRST_PAGE => 0,
             action::PREVIOUS_PAGE => window.page.saturating_sub(1),
+            action::BACK_FIVE => window.page.saturating_sub(5),
+            action::ON_FIVE => window.page + 5,
             action::NEXT_PAGE => window.page + 1,
             action::LAST_PAGE => usize::MAX,
             _ => window.page,
@@ -589,7 +591,7 @@ impl Session {
             let mark = if compared {
                 COMPARED
             } else if own {
-                HIGHLIGHT
+                IN_WINDOW
             } else {
                 ""
             };

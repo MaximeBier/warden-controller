@@ -27,8 +27,14 @@ impl Vote {
         self.ballots.insert(login.into(), yes) != Some(yes)
     }
 
-    pub fn has_voted(&self, login: &str) -> bool {
-        self.ballots.contains_key(login)
+    pub fn of(&self, login: &str) -> Option<bool> {
+        self.ballots.get(login).copied()
+    }
+
+    /// Seconds left, in steps: a page that changes under the mouse loses clicks.
+    pub fn left(&self, now: i64) -> i64 {
+        const STEP: i64 = 5;
+        ((self.ends_at - now).max(0) + STEP - 1) / STEP * STEP
     }
 
     /// Yes votes and votes needed, among the players who are driving.

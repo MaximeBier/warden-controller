@@ -348,23 +348,32 @@ fn a_map_is_queued_with_one_click() {
 #[test]
 fn skipping_takes_more_than_half_of_the_drivers() {
     let mut g = Game::with(&["ann", "bob", "cat"]);
+    let shown = |out: &[Action]| -> Vec<(String, usize, i64, Option<bool>)> {
+        let panel = |a: &Action| match a {
+            Action::Show { to, view: View::Vote(v), .. } => Some((to.clone(), v.yes, v.left, v.own)),
+            _ => None,
+        };
+        out.iter().filter_map(panel).collect()
+    };
     let out = g.chat("ann", "/skip");
     assert!(calls(&out).is_empty());
-    let asked: Vec<_> = out
-        .iter()
-        .filter_map(|a| match a {
-            Action::Show { to, view: View::Vote(_), .. } => Some(to.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(asked, ["bob", "cat"]);
+    let expected = [("ann".into(), 1, 60, Some(true)), ("bob".into(), 1, 60, None), ("cat".into(), 1, 60, None)];
+    assert_eq!(shown(&out), expected, "also for the one who asks");
+    let out = g.input(Input::Answer { login: "bob".into(), answer: action::VOTE_NO });
+    assert_eq!(shown(&out)[1], ("bob".into(), 1, 60, Some(false)), "stays with the choice");
+    assert_eq!(shown(&g.wait(12))[0].2, 50);
+    // They may change their mind.
     let out = g.input(Input::Answer { login: "bob".into(), answer: action::VOTE_YES });
     assert_eq!(calls(&out), ["NextChallenge"]);
-    assert!(out.contains(&Action::Hide { to: "cat".into(), slot: Slot::Vote }));
+    for login in ["ann", "bob", "cat"] {
+        assert!(out.contains(&Action::Hide { to: login.into(), slot: Slot::Vote }));
+    }
 
     g.input(Input::MapBegan(map(2)));
     g.chat("ann", "/skip");
-    assert!(said(&g.wait(60), "Vote Failed"));
+    let out = g.wait(60);
+    assert!(said(&out, "Vote Failed"));
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Vote }));
     assert!(said(&g.chat("ann", "/skip"), "Next vote available in 60 seconds"));
 }
 

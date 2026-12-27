@@ -17,6 +17,8 @@ pub mod action {
     /// To the window this one was opened from.
     pub const BACK: i64 = 6;
     pub const FIRST_PAGE: i64 = -4;
+    pub const BACK_FIVE: i64 = -3;
+    pub const ON_FIVE: i64 = 3;
     pub const PREVIOUS_PAGE: i64 = -2;
     pub const NEXT_PAGE: i64 = 2;
     pub const LAST_PAGE: i64 = 4;
@@ -248,6 +250,12 @@ pub struct KarmaPanel {
 pub struct VotePanel {
     pub yes: usize,
     pub needed: usize,
+    /// Seconds left, in steps.
+    pub left: i64,
+    /// What this player voted.
+    pub own: Option<bool>,
+    /// Spectators only watch.
+    pub may_vote: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
