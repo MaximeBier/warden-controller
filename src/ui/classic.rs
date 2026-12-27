@@ -39,17 +39,14 @@ impl Theme for Classic {
 
 /// For spectators only: the cameras of the game start at -33.7, everything
 /// raised stays above.
-const RAISE: f32 = 8.5;
+const RAISE: f32 = 9.1;
 
 /// Two centred lines without a background, not even under the mouse.
-fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2], action: Option<i64>) -> String {
+fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2]) -> String {
     let mut page = Page::new(slot);
     page.open("frame", &[("posn", &format!("0 {y} 0"))]);
     label(&mut page, (0.0, 0.0, 0.1), 16.0, small.0, small.1);
     label(&mut page, (0.0, -1.9, 0.1), 16.0, big.0, big.1);
-    if let Some(action) = action {
-        click_area(&mut page, (-6.0, 0.9), (12.0, 4.0), action, "0000");
-    }
     page.close("frame");
     page.finish()
 }
@@ -65,22 +62,33 @@ fn counter(counter: Counter) -> String {
         Slot::Counter,
         -34.2 + if counter.raised { RAISE } else { 0.0 },
         [("$sCHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))],
-        None,
     )
 }
 
 fn compare(line: &CompareLine) -> String {
     let (gap, look) = match line.comparison {
         Comparison::Unavailable => ("$sno checkpoint times".to_owned(), centred(0.8, "cccf")),
-        Comparison::ToBeat(time) => (format!("$s{}", text::time(time)), centred(1.1, "ff0f")),
+        Comparison::ToBeat(time) => (format!("$s{}", text::time(time)), centred(1.35, "ff0f")),
         Comparison::Gap(gap) => {
-            (format!("$s$o{}", text::gap(gap.total)), centred(1.1, if gap.total > 0 { "f00f" } else { "00ff" }))
+            (format!("$s$o{}", text::gap(gap.total)), centred(1.35, if gap.total > 0 { "f44f" } else { "4bff" }))
         }
     };
+    // One plain box, as wide for a short gap as for a long one. It ends right
+    // above the race time.
+    let (width, height) = (15.0, 4.8);
+    let y = -37.9 + if line.raised { RAISE } else { 0.0 };
+    let mut page = Page::new(Slot::Compare);
+    page.open("frame", &[("posn", &format!("0 {y:.1} 0"))]);
+    page.add(
+        "quad",
+        &[("posn", &format!("{} 0 0", -width / 2.0)), ("sizen", &format!("{width} {height}")), ("bgcolor", &"000a")],
+    );
+    label(&mut page, (0.0, -1.2, 0.1), width - 1.0, &format!("$svs {}", line.reference), centred(0.85, "ffff"));
+    label(&mut page, (0.0, -3.25, 0.1), width - 1.0, &gap, look);
     // A click opens the window.
-    let y = -38.7 + if line.raised { RAISE } else { 0.0 };
-    let title = format!("$svs {}", line.reference);
-    two_lines(Slot::Compare, y, [(&title, centred(0.8, "ffff")), (&gap, look)], Some(action::COMPARE))
+    click_area(&mut page, (-width / 2.0, 0.0), (width, height), action::COMPARE, "0000");
+    page.close("frame");
+    page.finish()
 }
 
 fn records(panel: &RecordsPanel) -> String {
