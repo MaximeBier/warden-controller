@@ -248,6 +248,36 @@ pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<(),
     Ok(())
 }
 
+/// Where the records of all game modes can be read.
+pub const PAGES: &str = "https://dedimania.net/tmstats/";
+const MAX_PAGE: usize = 4 * 1024 * 1024;
+
+/// The checkpoints of one run, from the page of the records of a player on a
+/// map. Empty when that run is not there. Only reads: the other way to get the
+/// records of another mode is to announce that the server plays it.
+pub async fn run(http: &Client, pages: &str, uid: &str, login: &str, time: u32) -> anyhow::Result<Vec<u32>> {
+    let query = [("do", "stat"), ("Login", login), ("Uid", uid), ("Show", "RECORD")];
+    let mut response = http.get(pages).query(&query).send().await?.error_for_status()?;
+    let mut page = Vec::new();
+    while let Some(part) = response.chunk().await? {
+        page.extend_from_slice(&part);
+        anyhow::ensure!(page.len() <= MAX_PAGE, "the page is too large");
+    }
+    let page = String::from_utf8_lossy(&page);
+    anyhow::ensure!(page.to_lowercase().contains("checkpoints"), "the page holds no records ({} bytes)", page.len());
+    Ok(find_run(&page, time))
+}
+
+/// `4300,8810,12050`: the one list of rising times that ends with this time.
+fn find_run(page: &str, time: u32) -> Vec<u32> {
+    let last = time.to_string();
+    page.split(|c: char| !c.is_ascii_digit() && c != ',')
+        .filter(|list| list.ends_with(&last) && list.contains(','))
+        .filter_map(|list| list.split(',').map(|t| t.parse().ok()).collect::<Option<Vec<u32>>>())
+        .find(|times| times.last() == Some(&time) && times.is_sorted())
+        .unwrap_or_default()
+}
+
 /// Tells Dedimania, every few minutes, that the server is alive.
 pub async fn update(http: &Client, config: &Dedimania, info: &ServerInfo) -> Result<(), Failure> {
     let (server, players) = info.to_values();
@@ -282,6 +312,14 @@ mod tests {
 
         let refused = Value::Array(vec![xml::fault(1, "bad account"), account]);
         assert!(matches!(read_answer(xml::encode_response(&refused).as_bytes()), Err(Failure::Refused(_))));
+    }
+
+    #[test]
+    fn a_run_is_found_on_its_page() {
+        let page = "<td>7</td><td>1:49.57</td><td>9000,50000,109570</td><tr><td>8000,60000,109580</td>";
+        assert_eq!(find_run(page, 109_580), [8_000, 60_000, 109_580]);
+        assert!(find_run(page, 9_580).is_empty());
+        assert!(find_run("<b>1,234</b>", 1_000).is_empty());
     }
 
     #[test]

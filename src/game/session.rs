@@ -60,6 +60,8 @@ pub struct Settings {
     /// Times that are not sent take no place in the records of the service.
     pub send_rpg: bool,
     pub send_dedimania: bool,
+    /// Look for runs on the web pages of Dedimania.
+    pub dedimania_pages: bool,
     /// Look on TMX for the checkpoints of RPG records.
     pub tmx_replays: bool,
     /// Rate a map only after a finish.
@@ -144,6 +146,13 @@ pub enum Input {
         time: u32,
         result: Result<Vec<TmxRun>, String>,
     },
+    /// Answer to [`Action::ReadDedimaniaRun`], empty when it is not there.
+    DedimaniaRun {
+        uid: String,
+        login: String,
+        time: u32,
+        result: Result<Vec<u32>, String>,
+    },
     /// Answer to [`Action::AddFromTmx`].
     TmxMap {
         by: String,
@@ -192,6 +201,9 @@ impl Input {
             }
             Input::ReplayTimes { uid, login, result, .. } => {
                 format!("TMX replay of {login} on {uid}: {}", outcome(result.is_ok()))
+            }
+            Input::DedimaniaRun { uid, login, time, result } => {
+                format!("Dedimania page of {login} in {time} on {uid}: {:?} checkpoints", result.as_ref().map(Vec::len))
             }
             Input::TmxMap { by, id, result } => format!("TMX map {id} asked by {by}: {}", outcome(result.is_ok())),
             Input::Tick => "tick".into(),
@@ -257,6 +269,13 @@ pub enum Action {
         login: String,
         time: u32,
         ids: Vec<i64>,
+    },
+    /// Looks for this very run on the page Dedimania has for each record, where
+    /// all game modes are together.
+    ReadDedimaniaRun {
+        uid: String,
+        login: String,
+        time: u32,
     },
     AddFromTmx {
         by: String,
@@ -503,6 +522,7 @@ impl Session {
             Input::RemoteRecords { remote, uid, result } => self.remote_loaded(remote, &uid, result),
             Input::Replays { uid, result } => self.replays_listed(&uid, result),
             Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
+            Input::DedimaniaRun { uid, login, time, result } => self.dedimania_run_read(uid, login, time, result),
             Input::TmxMap { by, id, result } => self.tmx_done(&by, id, result),
             Input::Tick => self.tick(),
             Input::Stopping => {

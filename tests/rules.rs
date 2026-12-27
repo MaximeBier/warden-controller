@@ -56,6 +56,7 @@ fn settings() -> Settings {
         dedimania: true,
         send_rpg: true,
         send_dedimania: true,
+        dedimania_pages: true,
         tmx_replays: true,
         match_settings: "MatchSettings/warden.txt".into(),
         ..Settings::default()
@@ -870,9 +871,20 @@ fn on_tmx(replays: Vec<TmxReplay>) -> TmxMap {
     TmxMap { track: Some(TmxTrack { id: 5, awards: 12 }), replays }
 }
 
+impl Game {
+    /// Its page does not hold this run: TMX comes next.
+    fn not_at_dedimania(&mut self, login: &str, time: u32) {
+        let run = Action::ReadDedimaniaRun { uid: "uid1".into(), login: login.into(), time };
+        assert!(self.wait(5).contains(&run));
+        self.input(Input::DedimaniaRun { uid: "uid1".into(), login: login.into(), time, result: Ok(vec![]) });
+    }
+}
+
 /// What Warden asks TMX.
 fn asked_tmx(actions: &[Action]) -> Vec<Action> {
-    let tmx = |a: &&Action| matches!(a, Action::ListReplays { .. } | Action::ReadReplay { .. });
+    let tmx = |a: &&Action| {
+        matches!(a, Action::ListReplays { .. } | Action::ReadReplay { .. } | Action::ReadDedimaniaRun { .. })
+    };
     actions.iter().filter(tmx).cloned().collect()
 }
 
@@ -903,7 +915,8 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     assert!(asked_tmx(&g.wait(1)).is_empty(), "Dedimania comes first");
     g.input(loaded(Remote::Dedimania, vec![]));
     assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times from TMX"));
-    assert_eq!(asked_tmx(&g.wait(1)), [Action::ListReplays { uid: "uid1".into() }]);
+    g.not_at_dedimania("x", 28_000);
+    assert_eq!(asked_tmx(&g.wait(3)), [Action::ListReplays { uid: "uid1".into() }]);
     assert!(asked_tmx(&g.wait(1)).is_empty(), "one question at a time");
     let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| on(id, time));
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list.into())) });
@@ -919,6 +932,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
 
     // The list says that the second one has no replay: no need to ask.
     g.chat("ann", "/c 2");
+    g.not_at_dedimania("y", 29_000);
     assert!(asked_tmx(&g.wait(5)).is_empty());
     assert!(said(&g.chat("ann", "/c 2"), "No checkpoint times for RPG 2"));
 
@@ -1609,4 +1623,27 @@ fn the_records_of_tmx_open_from_their_time_and_stay_known() {
     g.arrive(1);
     assert_eq!(texts(&g.chat("ann", "/tmxrecs")).len(), 2);
     assert!(said(&press(&mut g, action::OWN_BEST), "No record to compare with"));
+}
+
+#[test]
+fn a_run_driven_in_rounds_is_read_on_its_page_at_dedimania() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.chat("ann", "/c rpg 1");
+    let page = |login: &str, time| Action::ReadDedimaniaRun { uid: "uid1".into(), login: login.into(), time };
+    assert_eq!(asked_tmx(&g.wait(1)), [page("x", 28_000)]);
+    let answer =
+        |login: &str, time, result| Input::DedimaniaRun { uid: "uid1".into(), login: login.into(), time, result };
+    let out = g.input(answer("x", 28_000, Ok(vec![9_000, 19_000, 28_000])));
+    assert!(said(&out, "Comparing with RPG 1: x 28.00"));
+
+    // Asked once, then it is the turn of TMX.
+    g.chat("ann", "/c rpg 2");
+    assert_eq!(asked_tmx(&g.wait(5)), [page("y", 29_000)]);
+    g.input(answer("y", 29_000, Err("down".into())));
+    assert_eq!(asked_tmx(&g.wait(5)), [Action::ListReplays { uid: "uid1".into() }]);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    g.wait(5);
+    assert!(g.store.reader().unwrap().replay_times("uid1", 0).iter().all(|((login, _), _)| login != "y"));
 }

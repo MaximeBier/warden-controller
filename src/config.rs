@@ -130,6 +130,10 @@ pub struct Dedimania {
     /// Send times without waiting for the end of the map. Needs the consent of Dedimania.
     #[serde(default)]
     pub send_during_map: bool,
+    /// Read the web pages of its records too, for runs driven in Rounds. Needs
+    /// the consent of Dedimania: these pages are not for programs.
+    #[serde(default)]
+    pub read_pages: bool,
 }
 
 /// A password that never shows up in logs.

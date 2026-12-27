@@ -2,7 +2,8 @@
 //!
 //! The same run is often known elsewhere: on Dedimania, in the local records or
 //! as a replay on TMX. It is the same one when the login and the time are both
-//! equal. On TMX the login may be another account of the same player, which is
+//! equal. The records of Dedimania are those of Time Attack: a run driven in
+//! Rounds is only on the page of its record there. On TMX the login may be another account of the same player, which is
 //! accepted when nobody else can be meant. TMX is asked for its list once per map, which gives its best
 //! time too, then for the records somebody compares with. What it answers is kept in the database.
 
@@ -14,7 +15,7 @@ use super::{
     session::{Action, RemoteState, Session},
 };
 use crate::store::Write;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Seconds between two questions, and after a failure.
 const PAUSE: i64 = 3;
@@ -63,6 +64,10 @@ pub(super) struct ReplaySearch {
     list: Option<Vec<TmxReplay>>,
     /// The same list as records, once it is there.
     board: Option<Leaderboard>,
+    /// Runs already looked for on the pages of Dedimania, and those it did not
+    /// answer about.
+    on_dedimania: HashSet<(String, u32)>,
+    unanswered: HashSet<(String, u32)>,
     pub track: Option<TmxTrack>,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
@@ -190,6 +195,15 @@ impl Session {
         }
         let wanted = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target));
         let uid = self.map.uid.clone();
+        if let Some(run) = &wanted
+            && self.settings.dedimania_pages
+            && !run.0.starts_with('#')
+            && self.replays.on_dedimania.insert(run.clone())
+        {
+            let (login, time) = run.clone();
+            self.replays.busy = true;
+            return self.act(Action::ReadDedimaniaRun { uid, login, time });
+        }
         if self.replays.list.is_none()
             && (wanted.is_some()
                 || self.replays.best_is_old
@@ -235,6 +249,30 @@ impl Session {
                 }
             }
             self.tell_waiting();
+        }
+    }
+
+    pub(super) fn dedimania_run_read(
+        &mut self,
+        uid: String,
+        login: String,
+        time: u32,
+        result: Result<Vec<u32>, String>,
+    ) {
+        if uid != self.map.uid {
+            return;
+        }
+        self.replays.busy = false;
+        self.no_replay_before = self.now + PAUSE;
+        match result {
+            Ok(times) if is_complete(&times, time, self.map.checkpoints) => {
+                self.replay_found(uid, login, time, times);
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!("Dedimania page unavailable: {e}");
+                self.replays.unanswered.insert((login, time));
+            }
         }
     }
 
@@ -289,13 +327,16 @@ impl Session {
     }
 
     fn replay_found(&mut self, uid: String, login: String, time: u32, checkpoints: Vec<u32>) {
-        self.save(Write::ReplayTimes {
-            uid: uid.clone(),
-            login: login.clone(),
-            time,
-            checkpoints: checkpoints.clone(),
-            at: self.now,
-        });
+        // Asked again the next time the map is played.
+        if !checkpoints.is_empty() || !self.replays.unanswered.contains(&(login.clone(), time)) {
+            self.save(Write::ReplayTimes {
+                uid: uid.clone(),
+                login: login.clone(),
+                time,
+                checkpoints: checkpoints.clone(),
+                at: self.now,
+            });
+        }
         if uid == self.map.uid {
             if let Some(board) = self.replays.board.as_mut().filter(|_| login.starts_with('#')) {
                 board.complete(&login, checkpoints.clone());

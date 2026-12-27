@@ -163,7 +163,9 @@ const EDGE: f32 = 63.7;
 fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &str, action: i64) {
     page.open("frame", &[("posn", &format!("{PANEL_X} {y} 0"))]);
     quad(page, (0.0, 0.0, 0.01), (PANEL_WIDTH, height), PANEL, None);
-    quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.8, 2.0), PANEL, Some(action));
+    quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.8, 2.0), PANEL, None);
+    // Not the bar itself: the game lights it up, but may keep the click.
+    click_area(page, (0.4, -0.36), (PANEL_WIDTH - 0.8, 2.0), action, HOVER);
     quad(page, (0.7, -0.2, 0.2), (1.9, 2.3), icon, None);
     label(page, (3.2, -1.36, 0.2), 11.8, title, Label::default());
 }

@@ -41,11 +41,18 @@ pub struct Shared {
     pub store: Store,
     pub http: reqwest::Client,
     pub tmx_url: String,
+    pub dedimania_pages: String,
 }
 
 impl Shared {
     pub fn new(config: Config, store: Store) -> Result<Self> {
-        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into() })
+        Ok(Self {
+            config,
+            store,
+            http: services::http()?,
+            tmx_url: tmx::URL.into(),
+            dedimania_pages: dedimania::PAGES.into(),
+        })
     }
 }
 
@@ -66,6 +73,7 @@ pub async fn run(
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
         send_rpg: shared.config.tmrpg.send,
+        dedimania_pages: server.dedimania.as_ref().is_some_and(|d| d.read_pages),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
         vote_needs_finish: server.vote_needs_finish,
@@ -476,6 +484,14 @@ impl Runner {
                     let result =
                         timed("reading TMX replays".into(), replay_times(&shared, &uid, &login, time, ids)).await;
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
+                });
+            }
+            Action::ReadDedimaniaRun { uid, login, time } => {
+                let shared = self.shared.clone();
+                self.answer(async move {
+                    let read = dedimania::run(&shared.http, &shared.dedimania_pages, &uid, &login, time);
+                    let result = timed("reading a page of Dedimania".into(), read).await;
+                    Some(Input::DedimaniaRun { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
             Action::AddFromTmx { by, id, confirmed } => {
