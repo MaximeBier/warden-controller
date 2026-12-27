@@ -200,6 +200,16 @@ impl Reader {
         )
     }
 
+    /// The best time on TMX, if any, and when it was asked for.
+    pub fn tmx_best(&self, uid: &str) -> Option<(Option<u32>, i64)> {
+        self.list(
+            "SELECT b.time, b.checked_at FROM tmx_best b JOIN maps m ON m.id = b.map_id WHERE m.uid = ?1",
+            params![uid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .pop()
+    }
+
     /// Deliveries that may be tried now, oldest first.
     pub fn deliveries(&self, server: &str, service: &str, now: i64) -> Vec<OutboxItem> {
         self.list(

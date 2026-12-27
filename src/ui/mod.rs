@@ -175,9 +175,9 @@ pub struct Gap {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RecordsPanel {
     pub personal: Option<u32>,
-    pub local: Option<u32>,
-    pub rpg: Option<u32>,
     pub dedimania: Option<u32>,
+    pub tmx: Option<u32>,
+    pub rpg: Option<u32>,
     /// The first records and those around the player, on the main web site.
     pub main: Option<RecordList>,
     pub locals: RecordList,

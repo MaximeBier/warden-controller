@@ -83,8 +83,8 @@ fn compare(line: &CompareLine) -> String {
 fn records(panel: &RecordsPanel) -> String {
     let rows = [
         ("PB:", panel.personal, None),
-        ("Local:", panel.local, Some(action::LOCAL_RECORDS)),
         ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
+        ("TMX:", panel.tmx, None),
         ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
     ];
     let mut page = Page::new(Slot::Records);
@@ -274,17 +274,17 @@ fn karma(panel: KarmaPanel) -> String {
 
 fn menu() -> String {
     let mut page = Page::new(Slot::Menu);
-    page.open("frame", &[("posn", &"-49.7 47.7 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), PANEL, Some(action::MENU));
-    quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "United"), None);
+    page.open("frame", &[("posn", &"-64.2 47.8 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), ("Bgs1InRace", "NavButton"), Some(action::MENU));
+    quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "Manialink"), None);
     label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
     page.close("frame");
     page.finish()
 }
 
-/// A small box at the top left, in three columns and two lines.
-fn tile(page: &mut Page, column: usize, line: usize, action: Option<i64>) {
-    page.open("frame", &[("posn", &format!("{:.1} {:.1} 0", -63.9 + 4.7 * column as f32, 47.8 - 6.7 * line as f32))]);
+/// A small box below the menu, in one line of four.
+fn tile(page: &mut Page, column: usize, action: Option<i64>) {
+    page.open("frame", &[("posn", &format!("{:.1} 45.3 0", -63.9 + 4.7 * column as f32))]);
     quad(page, (0.0, 0.0, 0.0), (4.6, 6.5), ("BgsPlayerCard", "ProgressBar"), action);
 }
 
@@ -302,12 +302,12 @@ fn tiles(tiles: &Tiles) -> String {
     let numbers =
         [("Buddies", tiles.visitors, "VISITORS", None), ("LoadTrack", tiles.tracks, "TRACKS", Some(action::TRACKS))];
     for (i, (icon, number, name, action)) in numbers.into_iter().enumerate() {
-        tile(&mut page, i, 0, action);
+        tile(&mut page, i, action);
         quad(&mut page, (0.7, -0.3, 0.1), (3.2, 3.2), ("Icons128x128_1", icon), None);
         tile_value(&mut page, LOWER, &number.to_string(), "ffff", name);
         page.close("frame");
     }
-    tile(&mut page, 0, 1, None);
+    tile(&mut page, 3, None);
     for (y, (count, places), name) in [(UPPER, tiles.players, "PLAYER"), (LOWER, tiles.spectators, "SPECTATOR")] {
         let full = places > 0 && count as i64 >= places;
         tile_value(&mut page, y, &format!("{count}/{places}"), if full { "f00f" } else { "ffff" }, name);
@@ -318,7 +318,7 @@ fn tiles(tiles: &Tiles) -> String {
 
 fn clock(clock: &Clock) -> String {
     let mut page = Page::new(Slot::Clock);
-    tile(&mut page, 2, 0, None);
+    tile(&mut page, 2, None);
     tile_value(&mut page, UPPER, &clock.time, "ffff", &clock.zone);
     tile_value(&mut page, LOWER, &format!("{:03}", clock.beat), "ffff", "BEAT");
     page.close("frame");
@@ -777,7 +777,7 @@ mod tests {
     #[test]
     fn panels_are_sent_once() {
         let mut screens = Screens::default();
-        let panel = |time| View::Records(RecordsPanel { local: Some(time), ..Default::default() });
+        let panel = |time| View::Records(RecordsPanel { tmx: Some(time), ..Default::default() });
         assert!(screens.show("a", "classic", &panel(1000)).is_some());
         assert!(screens.show("a", "classic", &panel(1000)).is_none());
         assert!(screens.show("b", "classic", &panel(1000)).is_some());

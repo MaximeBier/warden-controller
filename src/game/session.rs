@@ -5,7 +5,7 @@ use super::{
     chatlog::ChatLine,
     commands::ban_text,
     compare::{Reference, Target},
-    hud::{Hud, ServerDetails},
+    hud::{Extra, Hud, ServerDetails},
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
@@ -21,7 +21,7 @@ use crate::{
     store::{Reader, Write},
     ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Without activity for this long, a player who is still at the start becomes
 /// a spectator.
@@ -273,6 +273,8 @@ pub(super) struct Player {
     pub panels_hidden: bool,
     /// The list of checkpoints is reduced to its title.
     pub live_closed: bool,
+    /// Panels that are off until the player asks for them.
+    pub extras: BTreeSet<Extra>,
     pub joined_at: i64,
     pub last_active: i64,
     /// Since when the current stretch of play time runs.
@@ -581,6 +583,7 @@ impl Session {
                 player.joined_at = old.joined_at;
                 player.panels_hidden = old.panels_hidden;
                 player.live_closed = old.live_closed;
+                player.extras = old.extras.clone();
             }
             let checkpoints = match known {
                 Some(old) if same_map => Some(old.run.checkpoints().to_vec()),
@@ -604,6 +607,10 @@ impl Session {
         Player {
             rank: self.rank_of(&info.login),
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
+            extras: Extra::ALL
+                .into_iter()
+                .filter(|e| preferences.get(e.preference()).is_some_and(|v| v == "on"))
+                .collect(),
             live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
@@ -809,9 +816,9 @@ impl Session {
         let best = |board: Option<&Leaderboard>| board.and_then(|b| b.best()).map(|r| r.time);
         let panel = RecordsPanel {
             personal: self.personal_best(login),
-            local: best(Some(&self.local)),
-            rpg: best(self.board(Remote::Rpg)),
             dedimania: best(self.board(Remote::Dedimania)),
+            tmx: self.replays.best,
+            rpg: best(self.board(Remote::Rpg)),
             main: self.main_list(player),
             locals: record_list("Local Records", action::LOCAL_RECORDS, &self.local, player),
         };

@@ -3,8 +3,8 @@
 //! The same run is often known elsewhere: on Dedimania, in the local records or
 //! as a replay on TMX. It is the same one when the login and the time are both
 //! equal. On TMX the login may be another account of the same player, which is
-//! accepted when nobody else can be meant. TMX is asked for the records somebody compares with, one at a
-//! time, and what it answers is kept in the database.
+//! accepted when nobody else can be meant. TMX is asked for its list once per map, which gives its best
+//! time too, then for the records somebody compares with. What it answers is kept in the database.
 
 use super::{
     Remote,
@@ -21,6 +21,8 @@ const PAUSE: i64 = 3;
 const LONG_PAUSE: i64 = 10 * 60;
 /// A replay may be published later, so a failed search is done again.
 const SEARCH_AGAIN: i64 = 7 * 24 * 3600;
+/// A map that comes back sooner keeps the best time known.
+const BEST_AGAIN: i64 = 3600;
 /// Replays with exactly the time of the record, at most.
 const MAX_READS: usize = 3;
 
@@ -44,13 +46,18 @@ pub(super) struct ReplaySearch {
     /// Checkpoints by login and time. Empty when TMX does not have them.
     known: HashMap<(String, u32), Vec<u32>>,
     list: Option<Vec<TmxReplay>>,
+    /// The best time of all, and whether to ask for it again.
+    pub best: Option<u32>,
+    best_is_old: bool,
     busy: bool,
 }
 
 impl Session {
     pub(super) fn new_replay_search(&mut self) {
         let known = self.store.replay_times(&self.map.uid, self.now - SEARCH_AGAIN).into_iter().collect();
-        self.replays = ReplaySearch { known, ..ReplaySearch::default() };
+        let (best, checked_at) = self.store.tmx_best(&self.map.uid).unwrap_or_default();
+        let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
+        self.replays = ReplaySearch { known, best, best_is_old, ..ReplaySearch::default() };
     }
 
     /// Gives the RPG records the checkpoints of the same runs found elsewhere.
@@ -118,19 +125,19 @@ impl Session {
         // Dedimania comes first: it answers for many records at once.
         let dedimania = self.remote.get(&Remote::Dedimania);
         if self.replays.busy
+            || self.players.is_empty()
             || self.now < self.no_replay_before
             || matches!(dedimania, Some(RemoteState::Waiting | RemoteState::Loading))
         {
             return;
         }
-        let Some((login, time)) = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target)) else {
-            return;
-        };
+        let wanted = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target));
         let uid = self.map.uid.clone();
-        let Some(list) = &self.replays.list else {
+        if self.replays.list.is_none() && (wanted.is_some() || self.replays.best_is_old) {
             self.replays.busy = true;
             return self.act(Action::ListReplays { uid });
-        };
+        }
+        let (Some((login, time)), Some(list)) = (wanted, &self.replays.list) else { return };
         let ids: Vec<i64> = list.iter().filter(|r| r.time == time).map(|r| r.id).take(MAX_READS).collect();
         if ids.is_empty() {
             tracing::info!("TMX has no replay in {time} on {uid}, the time of {login} on tmrpg.com");
@@ -148,7 +155,16 @@ impl Session {
         }
         if uid == self.map.uid {
             self.replays.busy = false;
-            self.replays.list = result.ok();
+            if let Ok(list) = result {
+                let best = list.iter().map(|r| r.time).min();
+                self.save(Write::TmxBest { uid: uid.into(), time: best, at: self.now });
+                self.replays.best_is_old = false;
+                self.replays.list = Some(list);
+                if self.replays.best != best {
+                    self.replays.best = best;
+                    self.refresh_records_panels();
+                }
+            }
             self.tell_waiting();
         }
     }

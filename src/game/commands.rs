@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, Remote, ServerDetails,
+    hud::Extra,
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
@@ -72,7 +73,12 @@ static PLAYER_COMMANDS: &[Command] = &[
     player(&["players"], "", "Displays current list of nicks/logins", |s, l, _| s.players_window(l)),
     player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
     player(&["pm"], "<login> <message>", "Sends a private message to login", Session::private_message),
-    player(&["warden", "w"], "[style <name>|panels]", "Changes your Warden settings", Session::warden),
+    player(
+        &["warden", "w"],
+        "[style <name>|panels [tiles|live|server]]",
+        "Changes your Warden settings",
+        Session::warden,
+    ),
 ];
 
 static ADMIN_COMMANDS: &[Command] = &[
@@ -651,7 +657,11 @@ impl Session {
         let (what, value) = split(arguments);
         match what {
             "panels" => {
-                self.toggle_panels(login);
+                match Extra::ALL.into_iter().find(|e| e.word() == value) {
+                    Some(extra) => self.toggle_extra(login, extra),
+                    None if value.is_empty() => self.toggle_panels(login),
+                    None => {}
+                }
                 self.warden_window(login);
             }
             "style" => {
@@ -677,6 +687,10 @@ impl Session {
             vec![],
             vec![button(panels, "warden panels"), cell("")],
         ];
+        for extra in Extra::ALL {
+            let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };
+            rows.push(vec![button(extra.title(), format!("warden panels {}", extra.word())), cell(state)]);
+        }
         // Nothing to choose from while there is only one.
         for theme in ui::themes().iter().filter(|_| ui::themes().len() > 1) {
             let mark = if player.theme == theme.name() { " (in use)" } else { "" };

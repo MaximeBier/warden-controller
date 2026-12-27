@@ -14,6 +14,51 @@ use crate::{
 
 const LIVE_ROWS: usize = 24;
 
+/// Panels each player may add, with `/warden panels`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Extra {
+    Tiles,
+    Live,
+    ServerName,
+}
+
+impl Extra {
+    pub const ALL: [Self; 3] = [Self::Tiles, Self::Live, Self::ServerName];
+
+    /// What follows `/warden panels`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Tiles => "tiles",
+            Self::Live => "live",
+            Self::ServerName => "server",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Tiles => "Server tiles",
+            Self::Live => "Checkpoints Live",
+            Self::ServerName => "Server name",
+        }
+    }
+
+    pub fn preference(self) -> &'static str {
+        match self {
+            Self::Tiles => "panel tiles",
+            Self::Live => "panel live",
+            Self::ServerName => "panel server",
+        }
+    }
+
+    fn slots(self) -> &'static [Slot] {
+        match self {
+            Self::Tiles => &[Slot::Tiles, Slot::Clock],
+            Self::Live => &[Slot::Live],
+            Self::ServerName => &[Slot::ServerName],
+        }
+    }
+}
+
 /// What the game server says about itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ServerDetails {
@@ -50,30 +95,54 @@ impl Session {
     }
 
     fn show_server_name(&mut self, login: &str) {
-        if !self.hud.server.name.is_empty() && self.sees_panels(login) {
+        if !self.hud.server.name.is_empty() && self.sees(login, Extra::ServerName) {
             self.show(login, View::ServerName(text::colored(&self.hud.server.name)));
         }
     }
 
-    fn sees_panels(&self, login: &str) -> bool {
-        self.players.get(login).is_some_and(|p| !p.panels_hidden)
+    fn sees(&self, login: &str, extra: Extra) -> bool {
+        self.players.get(login).is_some_and(|p| !p.panels_hidden && p.extras.contains(&extra))
+    }
+
+    /// Adds one of these panels, or takes it away.
+    pub(super) fn toggle_extra(&mut self, login: &str, extra: Extra) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        let on = player.extras.insert(extra);
+        if !on {
+            player.extras.remove(&extra);
+        }
+        let value = if on { "on" } else { "off" };
+        self.save(Write::Preference { login: login.into(), name: extra.preference().into(), value: value.into() });
+        if on {
+            self.show_hud(login);
+        } else {
+            self.hide_extra(login, extra);
+        }
+    }
+
+    fn hide_extra(&mut self, login: &str, extra: Extra) {
+        for &slot in extra.slots() {
+            self.hide(login, slot);
+        }
     }
 
     /// For a player who arrives, or shows the panels again.
     pub(super) fn show_hud(&mut self, login: &str) {
         self.show_server_name(login);
-        if let Some(tiles) = self.hud.tiles.clone() {
-            self.show(login, View::Tiles(tiles));
-        }
-        if let Some(clock) = self.hud.clock.clone() {
-            self.show(login, View::Clock(clock));
+        if self.sees(login, Extra::Tiles) {
+            if let Some(tiles) = self.hud.tiles.clone() {
+                self.show(login, View::Tiles(tiles));
+            }
+            if let Some(clock) = self.hud.clock.clone() {
+                self.show(login, View::Clock(clock));
+            }
         }
         self.show_live(login);
     }
 
     pub(super) fn hide_hud(&mut self, login: &str) {
-        for slot in [Slot::ServerName, Slot::Tiles, Slot::Clock, Slot::Live] {
-            self.hide(login, slot);
+        for extra in Extra::ALL {
+            self.hide_extra(login, extra);
         }
     }
 
@@ -91,7 +160,7 @@ impl Session {
         };
         if self.hud.tiles.as_ref() != Some(&tiles) {
             self.hud.tiles = Some(tiles.clone());
-            self.show_all(View::Tiles(tiles));
+            self.show_tiles(View::Tiles(tiles));
         }
         // Beats divide the day in a thousand parts, the same everywhere.
         let beat = (self.now + 3600).rem_euclid(86_400) * 10 / 864;
@@ -107,7 +176,7 @@ impl Session {
                 };
                 let clock = Clock { time, zone, beat };
                 self.hud.clock = Some(clock.clone());
-                self.show_all(View::Clock(clock));
+                self.show_tiles(View::Clock(clock));
             }
         }
         // Once a second at most, however many players there are.
@@ -123,9 +192,9 @@ impl Session {
         }
     }
 
-    fn show_all(&mut self, view: View) {
+    fn show_tiles(&mut self, view: View) {
         for login in self.logins() {
-            if self.sees_panels(&login) {
+            if self.sees(&login, Extra::Tiles) {
                 self.show(&login, view.clone());
             }
         }
@@ -151,7 +220,10 @@ impl Session {
     }
 
     fn show_live(&mut self, login: &str) {
-        let Some(player) = self.players.get(login).filter(|p| !p.panels_hidden) else { return };
+        if !self.sees(login, Extra::Live) {
+            return;
+        }
+        let player = &self.players[login];
         let live = Live {
             open: !player.live_closed,
             // Players do not count the finish line.

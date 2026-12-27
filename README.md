@@ -11,7 +11,7 @@ Status: first version under development. It is tested against a stand-in for the
 - No time limit. The map changes only by a vote, or when somebody with the right to do so asks for it.
 - `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay, also when the player drove it with another account. By default, the record just ahead of the player's own.
 - `/chatlog`: the last lines of the public chat.
-- Checkpoints Live: where everybody is on the map. Spectators click a driver to watch them.
+- Panels to add with `/w panels`: Checkpoints Live (spectators click a driver to watch them), numbers of the server, its name.
 - A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
 - Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
 - Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.

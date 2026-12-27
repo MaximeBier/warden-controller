@@ -717,6 +717,39 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     assert!(asked_tmx(&g.wait(60)).is_empty());
 }
 
+#[test]
+fn the_best_time_of_tmx_is_read_once_per_map() {
+    let mut g = Game::with(&["ann"]);
+    let best = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Records(p), .. } => Some(p.tmx),
+            _ => None,
+        })
+    };
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
+    let list = [28_500, 28_000].map(|time| TmxReplay { id: 1, time });
+    let out = g.input(Input::Replays { uid: "uid1".into(), result: Ok(list.into()) });
+    assert_eq!(best(&out), Some(Some(28_000)));
+    assert!(asked_tmx(&g.wait(60)).is_empty());
+    // Known at once when the map comes back, and read again after an hour.
+    g.arrive(2);
+    assert_eq!(best(&g.arrive(1)), Some(Some(28_000)));
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert!(asked_tmx(&g.wait(5)).is_empty());
+    g.now += 3600;
+    g.arrive(2);
+    g.arrive(1);
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert_eq!(asked_tmx(&g.wait(5)).len(), 1);
+    // Nobody to see it.
+    let mut g = Game::with(&[]);
+    assert!(asked_tmx(&g.wait(60)).is_empty());
+}
+
 fn run(login: &str, checkpoints: &[u32]) -> TmxRun {
     TmxRun { login: login.into(), checkpoints: checkpoints.into() }
 }
@@ -1022,6 +1055,7 @@ fn a_player_without_a_record_comes_last_in_the_panel() {
 #[test]
 fn everybody_sees_where_the_others_are() {
     let mut g = Game::with(&["ann", "bob", "cat"]);
+    g.chat("ann", "/w panels live");
     let live = |out: &[Action], login: &str| {
         out.iter().rev().find_map(|a| match a {
             Action::Show { to, view: View::Live(l), .. } if to == login => Some(l.clone()),
@@ -1066,8 +1100,13 @@ fn numbers_of_the_server_follow_who_is_there() {
             _ => None,
         })
     };
+    let sees =
+        |out: &[Action], slot: Slot| out.iter().any(|a| matches!(a, Action::Show { view, .. } if view.slot() == slot));
     let details = ServerDetails { name: "Mine".into(), max_players: 40, max_spectators: 16 };
     let out = g.input(Input::Server(details));
+    assert!(!sees(&out, Slot::ServerName), "off until the player asks");
+    assert!(sees(&g.chat("ann", "/w panels server"), Slot::ServerName));
+    let out = g.chat("ann", "/w panels tiles");
     assert!(out.iter().any(|a| matches!(a, Action::Show { view: View::ServerName(n), .. } if n == "Mine")));
     let expected = Tiles { visitors: 1, tracks: 3, players: (1, 40), spectators: (0, 16) };
     assert_eq!(tiles(&out), Some(expected.clone()));
@@ -1076,4 +1115,10 @@ fn numbers_of_the_server_follow_who_is_there() {
     // One clock for each minute or beat, not for each second.
     let clocks = (0..60).filter(|_| g.wait(1).iter().any(|a| matches!(a, Action::Show { view: View::Clock(_), .. })));
     assert!(clocks.count() <= 2);
+    // Kept for the next visit, and taken away the same way.
+    g.input(Input::Left { login: "ann".into() });
+    assert!(sees(&g.input(Input::Joined(person("ann"))), Slot::Tiles));
+    let out = g.chat("ann", "/w panels tiles");
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Clock }));
+    assert!(!sees(&g.input(Input::Joined(person("cat"))), Slot::Tiles));
 }
