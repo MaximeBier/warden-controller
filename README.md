@@ -9,7 +9,7 @@ Status: first version under development. It is tested against a stand-in for the
 - Records with all their checkpoints, a local top 100, and the records of tmrpg.com and Dedimania. One chat message covers all rankings.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for tmrpg.com or Dedimania stay on disk until they are delivered.
 - No time limit. The map changes only by a vote, or when somebody with the right to do so asks for it.
-- `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. By default, the record just ahead of the player's own.
+- `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay. By default, the record just ahead of the player's own.
 - A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
 - Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
 - Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.
@@ -30,7 +30,7 @@ target/release/warden
 
 Run it under a service manager that starts it again when it ends (`Restart=always` with systemd): `/admin relaunch` relies on it. Only one controller at a time should look after a game server.
 
-To send replays to tmrpg.com, Warden must run on the machine of the game server and be able to read its `Tracks` folder. Sending is off by default. Dedimania is off too: a new controller needs its consent first.
+To send replays to tmrpg.com, Warden must run on the machine of the game server and be able to read its `Tracks` folder. Sending is off by default. Dedimania is off too. Reading its records needs an account; sending times is a separate setting, because a new controller needs the consent of Dedimania first.
 
 ## Code
 

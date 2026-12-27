@@ -1,6 +1,8 @@
 //! A stand-in for the dedicated server, and a small web server. They only
 //! know what Warden uses, and remember what they were asked.
 
+include!("replay.rs");
+
 use std::{
     collections::HashMap,
     path::PathBuf,

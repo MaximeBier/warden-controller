@@ -1,27 +1,107 @@
 //! TMX, the site where maps are published.
 
-use crate::game::MapInfo;
+use crate::game::{MapInfo, replays::TmxReplay};
 use anyhow::{Context, Result, ensure};
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
+use serde::{Deserialize, de::DeserializeOwned};
+use std::time::Duration;
 
 pub const URL: &str = "https://tmnf.exchange";
 const MAX_SIZE: usize = 16 * 1024 * 1024;
 
+/// Why a map cannot be added, in words for the player who asked.
+#[derive(Debug)]
+pub struct Refused(pub &'static str);
+
+impl std::error::Error for Refused {}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+/// What to tell the player. The details are for the log.
+pub fn explain(error: &anyhow::Error) -> String {
+    let text = match error.downcast_ref::<Refused>() {
+        Some(refused) => refused.0,
+        None if error.chain().any(|e| e.is::<reqwest::Error>()) => "TMX is not responding, try again later.",
+        None if format!("{error:#}").contains("already") => "It is already on this server.",
+        None => "The game server did not accept it.",
+    };
+    text.into()
+}
+
+/// Between two requests of the same search.
+pub const PAUSE: Duration = Duration::from_secs(2);
+
+async fn get(http: &Client, address: String) -> Result<Vec<u8>> {
+    let mut response = http.get(address).send().await?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Err(Refused("TMX does not have it.").into());
+    }
+    response = response.error_for_status()?;
+    let mut bytes = Vec::new();
+    while let Some(part) = response.chunk().await? {
+        bytes.extend_from_slice(&part);
+        ensure!(bytes.len() <= MAX_SIZE, Refused("The file is too large."));
+    }
+    Ok(bytes)
+}
+
 /// Downloads a map file. Hidden maps work too, as long as their number is known.
 pub async fn download(http: &Client, site: &str, id: i64) -> Result<(MapInfo, Vec<u8>)> {
-    let response = http.get(format!("{site}/trackgbx/{id}")).send().await?;
-    ensure!(response.status().is_success(), "TMX answered {}", response.status());
-    let bytes = response.bytes().await?;
-    ensure!(bytes.len() <= MAX_SIZE, "the file is too large");
-    Ok((read_header(&bytes)?, bytes.to_vec()))
+    let bytes = get(http, format!("{site}/trackgbx/{id}")).await?;
+    Ok((read_header(&bytes)?, bytes))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Page<T> {
+    results: Vec<T>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Track {
+    track_id: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Row {
+    replay_id: i64,
+    replay_time: i64,
+}
+
+async fn search<T: DeserializeOwned>(http: &Client, address: String) -> Result<Vec<T>> {
+    let page: Page<T> = serde_json::from_slice(&get(http, address).await?).context("unreadable answer of TMX")?;
+    Ok(page.results)
+}
+
+/// The best replay of each player on a map. None when TMX does not have the map.
+pub async fn replays(http: &Client, site: &str, uid: &str) -> Result<Vec<TmxReplay>> {
+    ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
+    let tracks: Vec<Track> = search(http, format!("{site}/api/tracks?fields=TrackId&uid={uid}")).await?;
+    let Some(track) = tracks.first() else { return Ok(Vec::new()) };
+    tokio::time::sleep(PAUSE).await;
+    let id = track.track_id;
+    let address = format!("{site}/api/replays?fields=ReplayId,ReplayTime&trackId={id}&best=1&count=100");
+    let rows: Vec<Row> = search(http, address).await?;
+    let read = |r: Row| Some(TmxReplay { id: r.replay_id, time: u32::try_from(r.replay_time).ok()? });
+    Ok(rows.into_iter().filter_map(read).collect())
+}
+
+pub async fn replay(http: &Client, site: &str, id: i64) -> Result<Vec<u8>> {
+    get(http, format!("{site}/recordgbx/{id}")).await
 }
 
 /// Reads the description that every map file carries in clear text.
 pub fn read_header(file: &[u8]) -> Result<MapInfo> {
-    ensure!(file.starts_with(b"GBX"), "this is not a map file");
+    ensure!(file.starts_with(b"GBX"), Refused("This is not a map file."));
     let find = |needle: &[u8]| file.windows(needle.len()).position(|w| w == needle);
-    let start = find(b"<header ").context("the map has no description")?;
-    let end = find(b"</header>").filter(|&e| e > start).context("the map has no description")? + 9;
+    let start = find(b"<header ").ok_or(Refused("The file is damaged."))?;
+    let end = find(b"</header>").filter(|&e| e > start).ok_or(Refused("The file is damaged."))? + 9;
     let text = String::from_utf8_lossy(&file[start..end]);
 
     let mut map = MapInfo::default();
@@ -47,9 +127,9 @@ pub fn read_header(file: &[u8]) -> Result<MapInfo> {
             _ => {}
         }
     }
-    ensure!(kind == "challenge", "this is not a TrackMania Forever map");
-    ensure!(!map.uid.is_empty() && !map.uid.contains(char::is_whitespace), "the map has no UID");
-    ensure!(map.environment == "Stadium", "this map is not a Stadium map");
+    ensure!(kind == "challenge", Refused("This is not a TrackMania Forever map."));
+    ensure!(!map.uid.is_empty() && !map.uid.contains(char::is_whitespace), Refused("The file is damaged."));
+    ensure!(map.environment == "Stadium", Refused("This is not a Stadium map."));
     Ok(map)
 }
 

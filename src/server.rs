@@ -8,7 +8,7 @@ use crate::{
         spectator_status,
     },
     rpc::{Call, Callback, Client, RpcError, Value},
-    services::{self, Failure, dedimania, retry_delay, tmrpg, tmx},
+    services::{self, Failure, dedimania, replay, retry_delay, tmrpg, tmx},
     store::{Store, Write},
     ui::Screens,
 };
@@ -64,6 +64,9 @@ pub async fn run(
         hold_map: server.hold_map,
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
+        send_rpg: shared.config.tmrpg.send,
+        send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
+        tmx_replays: shared.config.tmx_replays,
         match_settings: server.match_settings.clone(),
     };
     let (current_map, map_seen) = watch::channel(String::new());
@@ -335,11 +338,28 @@ impl Runner {
                     Some(Input::RemoteRecords { remote, uid, result })
                 });
             }
+            Action::ListReplays { uid } => {
+                let shared = self.shared.clone();
+                self.answer(async move {
+                    let result = tmx::replays(&shared.http, &shared.tmx_url, &uid).await;
+                    Some(Input::Replays { uid, result: result.map_err(|e| format!("{e:#}")) })
+                });
+            }
+            Action::ReadReplay { uid, login, time, ids } => {
+                let shared = self.shared.clone();
+                self.answer(async move {
+                    let result = replay_times(&shared, &uid, &login, time, ids).await;
+                    Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
+                });
+            }
             Action::AddFromTmx { by, id, confirmed } => {
                 let (shared, client, tracks) = (self.shared.clone(), client.clone(), self.tracks.clone());
                 self.answer(async move {
                     let result = add_from_tmx(&shared, &client, tracks.as_deref(), id, confirmed).await;
-                    Some(Input::TmxMap { by, id, result: result.map_err(|e| format!("{e:#}")) })
+                    if let Err(e) = &result {
+                        tracing::warn!("map {id} of TMX was not added: {e:#}");
+                    }
+                    Some(Input::TmxMap { by, id, result: result.map_err(|e| tmx::explain(&e)) })
                 });
             }
             Action::SendReplay { uid, login, time } => self.save_replay(client, uid, login, time),
@@ -384,7 +404,7 @@ impl Runner {
     }
 
     fn update_dedimania(&self, client: &Client) {
-        let Some(account) = self.server.dedimania.clone() else { return };
+        let Some(account) = self.server.dedimania.clone().filter(|d| d.send) else { return };
         let (shared, client) = (self.shared.clone(), client.clone());
         tokio::spawn(async move {
             let Ok(info) = server_info(&client).await else { return };
@@ -492,6 +512,25 @@ async fn load_remote(
     }
 }
 
+/// Checkpoints of this very run. Only the file tells for sure who drove it.
+async fn replay_times(shared: &Shared, uid: &str, login: &str, time: u32, ids: Vec<i64>) -> Result<Vec<u32>> {
+    for id in ids {
+        let file = match tmx::replay(&shared.http, &shared.tmx_url, id).await {
+            Err(e) if e.is::<tmx::Refused>() => continue,
+            file => file?,
+        };
+        match tokio::task::spawn_blocking(move || replay::read(&file)).await? {
+            Ok(r) if r.uid == uid && r.login.eq_ignore_ascii_case(login) && r.time == time => {
+                return Ok(r.checkpoints);
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!("replay {id} of TMX cannot be read: {e:#}"),
+        }
+        sleep(tmx::PAUSE).await;
+    }
+    Ok(Vec::new())
+}
+
 async fn add_from_tmx(
     shared: &Shared,
     client: &Client,
@@ -583,7 +622,7 @@ async fn deliver(shared: Arc<Shared>, server: config::Server, current_map: watch
                 finish_delivery(&shared, item.id, item.attempts, result);
             }
         }
-        if let Some(account) = &server.dedimania {
+        if let Some(account) = server.dedimania.as_ref().filter(|d| d.send) {
             let playing = current_map.borrow().clone();
             let ready = |d: &dedimania::Delivery| account.send_during_map || d.uid != playing;
             let next = outbox

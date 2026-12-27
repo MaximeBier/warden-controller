@@ -20,7 +20,8 @@ use std::{
     time::Duration,
 };
 
-const VERSION: i32 = 1;
+/// Each file brings the database one version further. Never change an old one.
+const UPGRADES: [&str; 2] = [include_str!("schema.sql"), include_str!("upgrade-2.sql")];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {
     checkpoints.iter().flat_map(|c| c.to_le_bytes()).collect()
@@ -48,12 +49,14 @@ pub fn open(path: &Path) -> Result<Connection> {
     db.pragma_update(None, "synchronous", "NORMAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
     db.busy_timeout(Duration::from_secs(10))?;
-    let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    anyhow::ensure!(version <= VERSION, "this database was written by a newer version of Warden");
-    if version == 0 {
+    let version: usize = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    anyhow::ensure!(version <= UPGRADES.len(), "this database was written by a newer version of Warden");
+    if version < UPGRADES.len() {
         let tx = db.transaction()?;
-        tx.execute_batch(include_str!("schema.sql"))?;
-        tx.pragma_update(None, "user_version", VERSION)?;
+        for upgrade in &UPGRADES[version..] {
+            tx.execute_batch(upgrade)?;
+        }
+        tx.pragma_update(None, "user_version", UPGRADES.len() as i64)?;
         tx.commit()?;
     }
     Ok(db)
@@ -157,4 +160,26 @@ fn backup(db: &Connection, to: &Path) -> Result<()> {
     db.backup(rusqlite::DatabaseName::Main, &part, None)?;
     std::fs::rename(&part, to)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_database_is_upgraded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(UPGRADES[0]).unwrap();
+        old.execute_batch("PRAGMA user_version = 1; INSERT INTO maps(uid) VALUES ('kept')").unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let db = open(&path).unwrap();
+            let count = |table: &str| -> i64 {
+                db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+            };
+            assert_eq!((count("maps"), count("replay_times")), (1, 0));
+        }
+    }
 }

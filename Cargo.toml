@@ -16,6 +16,7 @@ path = "src/main.rs"
 anyhow = "1"
 base64 = "0.22"
 flate2 = "1"
+lzokay-native = { version = "0.2.1", default-features = false, features = ["decompress"] }
 quick-xml = "0.37"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "cookies"] }
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
@@ -28,6 +29,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
+lzokay-native = "0.2.1"
 tempfile = "3"
 
 [profile.release]

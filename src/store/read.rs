@@ -136,6 +136,17 @@ impl Reader {
         )
     }
 
+    /// Checkpoints read from the replays of TMX, by login and time. They are
+    /// empty when TMX did not have them, which counts only after `since`.
+    pub fn replay_times(&self, uid: &str, since: i64) -> Vec<((String, u32), Vec<u32>)> {
+        self.list(
+            "SELECT r.login, r.time, r.checkpoints FROM replay_times r JOIN maps m ON m.id = r.map_id
+             WHERE m.uid = ?1 AND (r.checkpoints <> x'' OR r.checked_at > ?2)",
+            params![uid, since],
+            |r| Ok(((r.get(0)?, r.get(1)?), unpack(&r.get::<_, Vec<u8>>(2)?))),
+        )
+    }
+
     /// Deliveries that may be tried now, oldest first.
     pub fn deliveries(&self, server: &str, service: &str, now: i64) -> Vec<OutboxItem> {
         self.list(

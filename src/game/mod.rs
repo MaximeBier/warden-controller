@@ -4,6 +4,7 @@ mod commands;
 mod compare;
 pub mod rank;
 pub mod records;
+pub mod replays;
 pub mod run;
 mod session;
 pub mod text;

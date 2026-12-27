@@ -5,6 +5,7 @@ use super::{
     compare::{Reference, Target},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
+    replays::{ReplaySearch, TmxReplay},
     run::{Finish, Run, is_complete},
     text::{self, color::*},
     vote::{Outcome, Vote},
@@ -49,6 +50,11 @@ pub struct Settings {
     pub hold_map: bool,
     pub rpg: bool,
     pub dedimania: bool,
+    /// Times that are not sent take no place in the records of the service.
+    pub send_rpg: bool,
+    pub send_dedimania: bool,
+    /// Look on TMX for the checkpoints of RPG records.
+    pub tmx_replays: bool,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
 }
@@ -103,6 +109,17 @@ pub enum Input {
         uid: String,
         result: Result<RemoteRecords, String>,
     },
+    /// Answers to [`Action::ListReplays`] and [`Action::ReadReplay`].
+    Replays {
+        uid: String,
+        result: Result<Vec<TmxReplay>, String>,
+    },
+    ReplayTimes {
+        uid: String,
+        login: String,
+        time: u32,
+        result: Result<Vec<u32>, String>,
+    },
     /// Answer to [`Action::AddFromTmx`].
     TmxMap {
         by: String,
@@ -149,6 +166,17 @@ pub enum Action {
     LoadRemote {
         remote: Remote,
         map: MapInfo,
+    },
+    /// Asks which replays of this map TMX has.
+    ListReplays {
+        uid: String,
+    },
+    /// Reads these replays of TMX until one is this very run.
+    ReadReplay {
+        uid: String,
+        login: String,
+        time: u32,
+        ids: Vec<i64>,
     },
     AddFromTmx {
         by: String,
@@ -241,6 +269,8 @@ pub struct Session {
     /// Calls for a map change, kept until the race is on.
     waiting: Vec<Call>,
     held_at: i64,
+    pub(super) replays: ReplaySearch,
+    pub(super) no_replay_before: i64,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
     out: Vec<Action>,
@@ -289,6 +319,8 @@ impl Session {
             map_since: 0,
             local: Leaderboard::default(),
             remote: HashMap::new(),
+            replays: ReplaySearch::default(),
+            no_replay_before: 0,
             maps: Vec::new(),
             history: Vec::new(),
             vote: None,
@@ -343,6 +375,8 @@ impl Session {
             Input::MapList(maps) => self.maps = maps,
             Input::Ranking(ranking) => self.confirm(ranking, false),
             Input::RemoteRecords { remote, uid, result } => self.remote_loaded(remote, &uid, result),
+            Input::Replays { uid, result } => self.replays_listed(&uid, result),
+            Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
             Input::TmxMap { by, id, result } => self.tmx_done(&by, id, result),
             Input::Tick => self.tick(),
             Input::Stopping => {
@@ -700,6 +734,7 @@ impl Session {
         self.map = map;
         self.map_since = self.now;
         self.remote.clear();
+        self.new_replay_search();
         if self.settings.rpg {
             self.remote.insert(Remote::Rpg, RemoteState::Waiting);
         }
@@ -736,6 +771,7 @@ impl Session {
                 RemoteState::Failed
             }
         };
+        self.complete_rpg_records();
         self.refresh_records_panels();
     }
 
@@ -968,7 +1004,11 @@ impl Session {
             ranks.push(format!("{RANK}{}.{RECORD} Local", gain.rank));
             announce_all |= gain.rank <= LOCAL_TOP;
         }
-        for remote in [Remote::Rpg, Remote::Dedimania] {
+        for (remote, sent) in [(Remote::Rpg, self.settings.send_rpg), (Remote::Dedimania, self.settings.send_dedimania)]
+        {
+            if !sent {
+                continue;
+            }
             let gain = match self.remote.get_mut(&remote) {
                 Some(RemoteState::Ready { board, .. }) => match board.submit(record.clone()) {
                     Some(gain) => {
@@ -1145,6 +1185,7 @@ impl Session {
             self.call("ForceSpectator", vec![login.into(), 0.into()]);
         }
         self.refresh_vote();
+        self.search_replays();
         for login in self.logins() {
             let player = &self.players[&login];
             if self.now - player.counted_from >= PLAY_TIME_PERIOD {

@@ -22,6 +22,7 @@ pub enum Write {
     Unmute { login: String },
     PlayTime { uid: String, login: String, spectating: bool, seconds: i64, at: i64 },
     Preference { login: String, name: String, value: String },
+    ReplayTimes { uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
     Deliver { server: String, service: String, subject: String, payload: String, at: i64 },
     Delivered { id: i64 },
     DeliveryFailed { id: i64, error: String, not_before: i64, give_up: bool },
@@ -139,6 +140,12 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::Preference { login, name, value } => {
             db.execute("INSERT OR REPLACE INTO preferences VALUES (?1, ?2, ?3)", params![login, name, value])?;
+        }
+        Write::ReplayTimes { uid, login, time, checkpoints, at } => {
+            db.execute(
+                "INSERT OR REPLACE INTO replay_times VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![map_id(db, uid)?, login, time, pack(checkpoints), at],
+            )?;
         }
         Write::Deliver { server, service, subject, payload, at } => {
             // Replacing gives a new id, so a delivery already under way cannot

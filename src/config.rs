@@ -16,6 +16,9 @@ pub struct Config {
     pub master_admins: Vec<String>,
     #[serde(default)]
     pub tmrpg: Tmrpg,
+    /// Look on TMX for the checkpoints of the RPG records players compare with.
+    #[serde(default = "yes")]
+    pub tmx_replays: bool,
     pub servers: Vec<Server>,
 }
 
@@ -84,6 +87,9 @@ pub struct Dedimania {
     pub password: Secret,
     /// Three-letter country code.
     pub nation: String,
+    /// Send times too, not only read records. Needs the consent of Dedimania.
+    #[serde(default)]
+    pub send: bool,
     /// Send times without waiting for the end of the map. Needs the consent of Dedimania.
     #[serde(default)]
     pub send_during_map: bool,

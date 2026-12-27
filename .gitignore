@@ -5,6 +5,6 @@
 *.db
 *.db-*
 *.sql
-!src/store/schema.sql
+!src/store/*.sql
 *.Gbx
 .env

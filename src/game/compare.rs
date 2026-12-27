@@ -87,6 +87,25 @@ impl Target {
         Some(Target::Rank(source, rank))
     }
 
+    /// The rank it stands for among these records.
+    fn rank(self, board: &Leaderboard, login: &str) -> Option<usize> {
+        match self {
+            Target::Off => None,
+            Target::Main(rank) | Target::Rank(_, rank) => Some(rank),
+            Target::Own => board.of(login).map(|(rank, _)| rank),
+            // The last one for a newcomer, their own record for the first.
+            Target::Next => Some(board.of(login).map_or(board.all().len(), |(rank, _)| rank - 1).max(1)),
+        }
+    }
+
+    /// The same among the records of tmrpg.com, when they are part of the choice.
+    pub fn rpg_rank(self, board: &Leaderboard, login: &str) -> Option<usize> {
+        match self {
+            Target::Rank(source, _) if source != Source::Remote(Remote::Rpg) => None,
+            _ => self.rank(board, login),
+        }
+    }
+
     /// The words [`Target::parse`] understands.
     fn words(self) -> String {
         match self {
@@ -139,31 +158,21 @@ impl Session {
     }
 
     fn reference(&self, login: &str, target: Target) -> Option<Reference> {
-        let make = |source, rank: usize| {
-            let record = self.source(source)?.all().get(rank - 1)?;
-            Some(Reference::new(source, rank, record, &self.map))
+        let make = |&source: &Source| {
+            let board = self.source(source)?;
+            let rank = target.rank(board, login)?;
+            Some(Reference::new(source, rank, board.all().get(rank - 1)?, &self.map))
         };
         let candidates: Vec<Reference> = match target {
             Target::Off => return None,
-            Target::Rank(source, rank) => return make(source, rank),
-            Target::Main(rank) => [Remote::Rpg, Remote::Dedimania]
-                .into_iter()
-                .filter_map(|remote| make(Source::Remote(remote), rank))
-                .collect(),
+            Target::Rank(source, _) => return make(&source),
+            Target::Main(_) => SOURCES[..2].iter().filter_map(make).collect(),
             Target::Own => {
-                let own = |&s: &Source| make(s, self.source(s)?.of(login)?.0);
-                let mut own: Vec<_> = SOURCES.iter().filter_map(own).collect();
+                let mut own: Vec<_> = SOURCES.iter().filter_map(make).collect();
                 own.sort_by_key(|r| r.time);
                 own
             }
-            Target::Next => {
-                let next = |&s: &Source| {
-                    let board = self.source(s)?;
-                    // The last one for a newcomer, their own record for the first.
-                    make(s, board.of(login).map_or(board.all().len(), |(rank, _)| (rank - 1).max(1)).max(1))
-                };
-                SOURCES.iter().filter_map(next).collect()
-            }
+            Target::Next => SOURCES.iter().filter_map(make).collect(),
         };
         // A record without checkpoint times is of little use when another has them.
         let best = candidates.iter().position(|r| !r.checkpoints.is_empty()).unwrap_or(0);
@@ -282,7 +291,11 @@ impl Session {
             _ if target == Target::Off => self.tell(login, "Comparison is off."),
             None => self.tell(login, "Comparing as soon as there is a record to compare with."),
             Some(r) => {
-                let missing = if r.checkpoints.is_empty() { ". Its checkpoint times are not known" } else { "" };
+                let missing = match r.checkpoints.is_empty() {
+                    true if self.wanted_replay(login).is_some() => ". Looking for its checkpoint times on TMX",
+                    true => ". Its checkpoint times are not known",
+                    false => "",
+                };
                 let (name, time) = (text::colored(&r.nickname), text::time(r.time));
                 let label = &r.label;
                 self.tell(

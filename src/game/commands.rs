@@ -299,7 +299,7 @@ impl Session {
 
     pub(super) fn tmx_done(&mut self, login: &str, id: i64, result: Result<TmxResult, String>) {
         match result {
-            Err(e) => self.refuse(login, format!("Map {id} was not added: {e}")),
+            Err(e) => self.refuse(login, format!("Map {id} was not added. {e}")),
             Ok(TmxResult::NeedsConfirmation { name }) => {
                 let question = format!("{} is not known on tmrpg.com. Add it anyway?", text::plain(&name));
                 self.ask(login, &question, "Add it", format!("admin add {id} confirm"));

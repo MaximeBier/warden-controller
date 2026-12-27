@@ -203,6 +203,7 @@ async fn a_map_is_added_from_tmx() {
     let game = FakeServer::start(dir.path().to_owned()).await;
     let (site, _) = web(|request, _| match request {
         "GET /trackgbx/123" => (200, br#"GBX....<header type="challenge"><ident uid="uid9" name="Nine" author="a"/><desc envir="Stadium"/><times authortime="5"/></header>"#.to_vec()),
+        "GET /trackgbx/503" => (503, vec![]),
         "GET /api/pyxaseco/maps/uid9/records" => (200, br#"{"challenge_uid":"uid9","stars":1,"records":[]}"#.to_vec()),
         _ => (404, vec![]),
     })
@@ -212,7 +213,9 @@ async fn a_map_is_added_from_tmx() {
     game.join("boss");
     game.expect("ChatSendServerMessage", "boss joined").await;
     game.chat("boss", "/admin add 404");
-    game.expect("ChatSendServerMessageToLogin", "Map 404 was not added").await;
+    game.expect("ChatSendServerMessageToLogin", "Map 404 was not added. TMX does not have it.").await;
+    game.chat("boss", "/admin add 503");
+    game.expect("ChatSendServerMessageToLogin", "TMX is not responding, try again later.").await;
     game.chat("boss", "/admin add 123");
     game.expect("ChatSendServerMessage", "added Nine").await;
     game.expect("SaveMatchSettings", "MatchSettings/warden.txt").await;
@@ -236,8 +239,9 @@ async fn dedimania_gets_the_times_once_the_map_is_over() {
         _ => (404, vec![]),
     })
     .await;
-    let account =
-        format!("[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\n");
+    let account = format!(
+        "[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n"
+    );
     let warden = Running::start(&config(dir.path(), &site, &[&game], &account), "");
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     game.join("ann");
@@ -275,5 +279,38 @@ async fn a_wrong_password_is_not_fatal() {
     let warden = Running::start(&text, "");
     until("two tries", || game.count("Authenticate", "") >= 2).await;
     assert_eq!(game.count("EnableCallbacks", ""), 0);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "GET /api/pyxaseco/maps/uid1/records" => (
+            200,
+            br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"zed","nickname_raw":"Zed","best_score":28000}]}"#.to_vec(),
+        ),
+        r if r.starts_with("GET /api/tracks?") => (200, br#"{"More":false,"Results":[{"TrackId":5}]}"#.to_vec()),
+        r if r.starts_with("GET /api/replays?") => {
+            let rows = r#"{"ReplayId":1,"ReplayTime":28000},{"ReplayId":2,"ReplayTime":28000}"#;
+            (200, format!(r#"{{"More":false,"Results":[{rows}]}}"#).into_bytes())
+        }
+        // Somebody else drove the same time.
+        "GET /recordgbx/1" => (200, support::replay_file("uid1", "other", &[8_000, 18_000, 28_000], true)),
+        "GET /recordgbx/2" => (200, support::replay_file("uid1", "zed", &[9_000, 19_000, 28_000], true)),
+        _ => (404, vec![]),
+    })
+    .await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), &site);
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    until("replay read", || requests.lock().unwrap().iter().any(|(r, _)| r == "GET /recordgbx/2")).await;
+    let reader = warden.store.reader().unwrap();
+    let saved = [(("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000])];
+    until("times saved", || reader.replay_times("uid1", 0) == saved).await;
+    game.chat("ann", "/c 1");
+    game.expect("ChatSendServerMessageToLogin", "Comparing with").await;
+    assert_eq!(game.count("ChatSendServerMessageToLogin", "checkpoint times"), 0);
     warden.stop().await;
 }

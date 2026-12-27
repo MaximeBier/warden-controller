@@ -54,6 +54,13 @@ impl Leaderboard {
         Some(Improvement { rank: index + 1, previous })
     }
 
+    /// Adds the checkpoints of a record that had none.
+    pub fn complete(&mut self, login: &str, checkpoints: Vec<u32>) {
+        if let Some(record) = self.records.iter_mut().find(|r| r.login == login) {
+            record.checkpoints = checkpoints;
+        }
+    }
+
     pub fn remove(&mut self, login: &str) {
         self.records.retain(|r| r.login != login);
     }

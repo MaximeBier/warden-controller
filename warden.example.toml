@@ -9,6 +9,9 @@ backups_kept = 14
 # Logins with every right.
 master_admins = ["your_login"]
 
+# Look on TMX for the checkpoints of the RPG records players compare with.
+tmx_replays = true
+
 [tmrpg]
 read = true
 # Send the replays of new personal bests to tmrpg.com.
@@ -35,10 +38,12 @@ hold_map = true
 # Warden saves the map list there, in the Tracks folder of the game server.
 match_settings = "MatchSettings/warden.txt"
 
-# Leave this out until Dedimania has accepted Warden.
+# Records of Dedimania. The password is sent to them unencrypted.
 # [servers.dedimania]
 # login = "server_login"
 # password = "env:DEDIMANIA_PASSWORD"
 # nation = "FRA"
+# Send times too. Leave this off until Dedimania has accepted Warden.
+# send = false
 
 # More servers: add other [[servers]] sections, each with its own key.

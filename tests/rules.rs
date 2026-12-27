@@ -3,7 +3,7 @@
 use warden::{
     game::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
-        rank::Rank, records::Record,
+        rank::Rank, records::Record, replays::TmxReplay,
     },
     store::{Store, Write},
     ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action},
@@ -49,6 +49,9 @@ fn settings() -> Settings {
         hold_map: true,
         rpg: true,
         dedimania: true,
+        send_rpg: true,
+        send_dedimania: true,
+        tmx_replays: true,
         match_settings: "MatchSettings/warden.txt".into(),
         ..Settings::default()
     }
@@ -538,7 +541,7 @@ fn the_choice_is_kept_and_ztrack_still_works() {
     // Never replaced in silence.
     let out = g.chat("ann", "/c rpg 1");
     assert_eq!(compared(&out, "ann").unwrap().comparison, Comparison::Unavailable);
-    assert!(said(&out, "not known"));
+    assert!(said(&out, "Looking for its checkpoint times"));
     assert!(said(&g.chat("ann", "/c rpg 7"), "only 1"));
     // Nothing is sent without a comparison, only the counter stays.
     assert!(g.chat("ann", "/compare off").contains(&Action::Hide { to: "ann".into(), slot: Slot::Compare }));
@@ -623,4 +626,87 @@ fn a_change_asked_too_early_waits_for_the_race() {
     g.chat("boss", "/admin replay");
     assert!(calls(&g.wait(29)).is_empty());
     assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
+}
+
+fn remote_record(login: &str, time: u32, checkpoints: &[u32]) -> Record {
+    Record { login: login.into(), nickname: login.into(), time, set_at: 0, checkpoints: checkpoints.into() }
+}
+
+fn loaded(remote: Remote, records: Vec<Record>) -> Input {
+    Input::RemoteRecords { remote, uid: "uid1".into(), result: Ok(RemoteRecords { records, stars: None }) }
+}
+
+/// What Warden asks TMX.
+fn asked_tmx(actions: &[Action]) -> Vec<Action> {
+    let tmx = |a: &&Action| matches!(a, Action::ListReplays { .. } | Action::ReadReplay { .. });
+    actions.iter().filter(tmx).cloned().collect()
+}
+
+#[test]
+fn an_rpg_record_takes_the_checkpoints_of_the_same_run_on_dedimania() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])]));
+    let dedimania = [("x", 28_000), ("z", 28_500), ("y", 29_010)];
+    let dedimania = dedimania.map(|(login, time)| remote_record(login, time, &[9_000, 19_000, time]));
+    g.input(loaded(Remote::Dedimania, dedimania.into()));
+    assert_eq!(compared(&g.chat("ann", "/c 1"), "ann").unwrap().reference, "RPG 1");
+    // Not the same time: another run.
+    assert_eq!(compared(&g.chat("ann", "/c 2"), "ann").unwrap().reference, "Dedi 2");
+    assert!(said(&g.chat("ann", "/c rpg 1"), "Comparing with RPG 1"));
+}
+
+#[test]
+fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
+    let mut g = Game::with(&["ann"]);
+    let records = || vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])];
+    g.input(loaded(Remote::Rpg, records()));
+    assert!(asked_tmx(&g.wait(1)).is_empty(), "Dedimania comes first");
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert!(said(&g.chat("ann", "/c 1"), "Looking for its checkpoint times on TMX"));
+    assert_eq!(asked_tmx(&g.wait(1)), [Action::ListReplays { uid: "uid1".into() }]);
+    assert!(asked_tmx(&g.wait(1)).is_empty(), "one question at a time");
+    let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| TmxReplay { id, time });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(list.into()) });
+    assert!(asked_tmx(&g.wait(1)).is_empty(), "never two questions in a row");
+    let read = Action::ReadReplay { uid: "uid1".into(), login: "x".into(), time: 28_000, ids: vec![7, 9] };
+    assert_eq!(asked_tmx(&g.wait(3)), [read]);
+    let times = Ok(vec![9_000, 19_000, 28_000]);
+    let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "x".into(), time: 28_000, result: times });
+    let line = compared(&out, "ann").unwrap();
+    assert_eq!((line.reference.as_str(), line.comparison), ("RPG 1", Comparison::ToBeat(28_000)));
+
+    // The list says that the second one has no replay: no need to ask.
+    g.chat("ann", "/c 2");
+    assert!(asked_tmx(&g.wait(5)).is_empty());
+    assert!(said(&g.chat("ann", "/c 2"), "Its checkpoint times are not known"));
+
+    // Back on this map, everything is known already.
+    g.arrive(2);
+    g.arrive(1);
+    g.input(loaded(Remote::Rpg, records()));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert!(said(&g.chat("ann", "/c 1"), "Comparing with RPG 1: x 0:28.00"));
+    assert!(asked_tmx(&g.wait(60)).is_empty());
+}
+
+#[test]
+fn tmx_is_left_alone_after_a_failure() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Err("TMX answered 503".into()) });
+    assert!(asked_tmx(&g.wait(599)).is_empty());
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
+}
+
+#[test]
+fn a_service_that_gets_no_times_is_not_said_to_have_them() {
+    let mut g = Game::new(Settings { send_dedimania: false, ..settings() });
+    g.start(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![remote_record("x", 40_000, &[])]));
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local, 1. RPG".into())]);
+    assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))));
 }
