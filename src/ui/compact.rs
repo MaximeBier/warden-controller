@@ -40,8 +40,8 @@ const GOLD: &str = "fc0f";
 /// Right above the race time.
 fn counter(counter: Counter) -> String {
     let mut page = Page::new(Slot::Counter);
-    page.open("frame", &[("posn", &"-3.2 -39.5 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (6.4, 2.8), PANEL, Some(action::COMPARE));
+    page.open("frame", &[("posn", &format!("-3.2 {} 0", if counter.raised { -30.8 } else { -39.5 }))]);
+    quad(&mut page, (0.0, 0.0, 0.0), (6.4, 2.8), PANEL, None);
     let total = counter.total.map(|n| format!("/{n}")).unwrap_or_default();
     let look = Label { align: "center", ..Label::default() };
     label(&mut page, (3.2, -1.45, 0.1), 5.6, &format!("$s$o{}$o{total}", counter.passed), look);
@@ -52,7 +52,7 @@ fn counter(counter: Counter) -> String {
 /// Above the counter: total gap, gap of the last section, reference.
 fn compare(line: &CompareLine) -> String {
     let mut page = Page::new(Slot::Compare);
-    page.open("frame", &[("posn", &"-8 -36.4 0")]);
+    page.open("frame", &[("posn", &format!("-8 {} 0", if line.raised { -27.7 } else { -36.4 }))]);
     quad(&mut page, (0.0, 0.0, 0.0), (16.0, 2.8), PANEL, Some(action::COMPARE));
     let mut put = |x: f32, width: f32, text: &str, look: Label| {
         label(&mut page, (x, -1.45, 0.1), width, &format!("$s{text}"), look);

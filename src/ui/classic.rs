@@ -32,12 +32,16 @@ impl Theme for Classic {
     }
 }
 
-/// Two centred lines without a background, clickable like any label.
+/// The cameras of the game start at -33.7, everything raised stays above.
+const RAISE: f32 = 8.5;
+
+/// Two centred lines without a background. The game highlights what can be
+/// clicked, so only lines with an action have one.
 fn two_lines(slot: Slot, y: f32, [small, big]: [(&str, Label); 2]) -> String {
     let mut page = Page::new(slot);
     page.open("frame", &[("posn", &format!("0 {y} 0"))]);
-    label(&mut page, (0.0, 0.0, 0.1), 16.0, small.0, Label { action: Some(action::COMPARE), ..small.1 });
-    label(&mut page, (0.0, -1.6, 0.1), 16.0, big.0, Label { action: Some(action::COMPARE), ..big.1 });
+    label(&mut page, (0.0, 0.0, 0.1), 16.0, small.0, small.1);
+    label(&mut page, (0.0, -1.9, 0.1), 16.0, big.0, big.1);
     page.close("frame");
     page.finish()
 }
@@ -49,7 +53,11 @@ fn centred(scale: f32, colour: &'static str) -> Label {
 fn counter(counter: Counter) -> String {
     let total = counter.total.map(|n| format!(" of $o{n}")).unwrap_or_default();
     let count = format!("$o{}$o{total}", counter.passed);
-    two_lines(Slot::Counter, -35.2, [("CHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))])
+    two_lines(
+        Slot::Counter,
+        -34.2 + if counter.raised { RAISE } else { 0.0 },
+        [("CHECKPOINT", centred(0.72, "fc0f")), (&count, centred(0.9, "ffff"))],
+    )
 }
 
 fn compare(line: &CompareLine) -> String {
@@ -60,7 +68,11 @@ fn compare(line: &CompareLine) -> String {
             (format!("$s$o{}", text::gap(gap.total)), centred(1.1, if gap.total > 0 { "f00f" } else { "00ff" }))
         }
     };
-    two_lines(Slot::Compare, -39.0, [(&format!("$svs {}", line.reference), centred(0.8, "ffff")), (&gap, look)])
+    // A click opens the window.
+    let click = |look: Label| Label { action: Some(action::COMPARE), ..look };
+    let y = -38.7 + if line.raised { RAISE } else { 0.0 };
+    let title = format!("$svs {}", line.reference);
+    two_lines(Slot::Compare, y, [(&title, click(centred(0.8, "ffff"))), (&gap, click(look))])
 }
 
 fn records(panel: &RecordsPanel) -> String {
@@ -195,7 +207,7 @@ fn karma(panel: KarmaPanel) -> String {
                 ("posn", &position),
                 ("sizen", &"1.8 1.4"),
                 ("focusareacolor1", &background),
-                ("focusareacolor2", &if own { background } else { "ffff" }),
+                ("focusareacolor2", &if own || panel.locked { background } else { "ffff" }),
                 ("action", &vote),
                 ("text", &" "),
             ],
@@ -508,7 +520,7 @@ mod tests {
             action: 8,
             rows: [1, 5].map(|rank| RecordRow { rank, time: 1, name: "<&>".into(), own: rank == 5 }).into(),
         };
-        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison });
+        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
         for page in [0, 1, 2] {
             let views = [
                 View::Admin,
@@ -522,8 +534,8 @@ mod tests {
                     locals: list("Local"),
                     ..Default::default()
                 }),
-                View::Counter(Counter { passed: 0, total: None }),
-                View::Counter(Counter { passed: 2, total: Some(9) }),
+                View::Counter(Counter { passed: 0, total: None, raised: false }),
+                View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
                 run(Comparison::Unavailable),
                 run(Comparison::ToBeat(1)),
                 run(Comparison::Gap(Gap { total: 61_000, section: -10 })),

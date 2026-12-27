@@ -212,6 +212,8 @@ pub(super) struct Player {
     pub run: Run,
     /// Checkpoints of the run that just ended, until the next one starts.
     pub arrived: Vec<u32>,
+    /// Over the finish line, until the next start.
+    pub finished: bool,
     pub id: i64,
     pub watching: Option<i64>,
     pub target: Target,
@@ -236,6 +238,7 @@ impl Player {
     pub fn forget_run(&mut self) {
         self.run = Run::default();
         self.arrived.clear();
+        self.finished = false;
     }
 
     /// Number of the next window, starting again after `limit`.
@@ -517,6 +520,7 @@ impl Session {
             counted_from: self.now,
             run: Run::default(),
             arrived: Vec::new(),
+            finished: false,
             id: info.id,
             watching: info.watching,
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
@@ -964,12 +968,15 @@ impl Session {
             Finish::Valid { time, checkpoints } => {
                 let player = self.players.get_mut(login).unwrap();
                 player.arrived.clone_from(&checkpoints);
+                player.finished = true;
                 let nickname = player.nickname.clone();
                 self.show_compare(login);
                 self.record(ServerTime { login: login.to_owned(), nickname, time, checkpoints }, false);
             }
             Finish::ToConfirm { time } => {
                 tracing::info!("checking a finish of {login} ({time} ms) with the game server");
+                self.players.get_mut(login).unwrap().finished = true;
+                self.show_compare(login);
                 self.act(Action::ReadRanking);
             }
         }

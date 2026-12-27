@@ -175,8 +175,25 @@ impl Session {
             Target::Next => SOURCES.iter().filter_map(make).collect(),
         };
         // A record without checkpoint times is of little use when another has them.
-        let best = candidates.iter().position(|r| !r.checkpoints.is_empty()).unwrap_or(0);
-        candidates.into_iter().nth(best)
+        let best = candidates.iter().position(|r| !r.checkpoints.is_empty());
+        if best.is_none()
+            && target == Target::Next
+            && let Some(near) = SOURCES.iter().find_map(|&source| self.nearest_with_times(login, source))
+        {
+            return Some(near);
+        }
+        candidates.into_iter().nth(best.unwrap_or(0))
+    }
+
+    /// The closest record with checkpoint times: ahead of the player first, then behind.
+    fn nearest_with_times(&self, login: &str, source: Source) -> Option<Reference> {
+        let board = self.source(source)?;
+        let next = Target::Next.rank(board, login)?;
+        (1..next)
+            .rev()
+            .chain(next + 1..=board.all().len())
+            .map(|rank| Reference::new(source, rank, &board.all()[rank - 1], &self.map))
+            .find(|r| !r.checkpoints.is_empty())
     }
 
     /// Whose run this player sees: their own, or the one they are watching.
@@ -224,16 +241,17 @@ impl Session {
             return self.hide(login, Slot::Compare);
         };
         let run = driver.progress();
+        let raised = viewer.spectator || viewer.finished;
         // Players do not count the finish line.
         let total = self.map.checkpoints.map(|n| n as usize - 1);
-        let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total };
+        let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total, raised };
         let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
             let comparison = match run.len().checked_sub(1) {
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
             };
-            CompareLine { reference: r.label.clone(), comparison }
+            CompareLine { reference: r.label.clone(), comparison, raised }
         });
         self.show(login, View::Counter(counter));
         match line {

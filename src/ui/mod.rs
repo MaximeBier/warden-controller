@@ -114,6 +114,8 @@ impl View {
 pub struct Counter {
     pub passed: usize,
     pub total: Option<usize>,
+    /// Higher on the screen: the game shows its cameras at the usual place.
+    pub raised: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,6 +123,8 @@ pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
     pub comparison: Comparison,
+    /// Higher on the screen: the game shows its cameras at the usual place.
+    pub raised: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

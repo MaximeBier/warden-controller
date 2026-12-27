@@ -524,7 +524,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     let line = compared(&out, "ann").unwrap();
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::ToBeat(30_000));
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2) }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false }));
 
     let line = compared(&g.pass("ann", 0, 9_500), "ann").unwrap();
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -500, section: -500 }));
@@ -534,12 +534,13 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     g.pass("ann", 2, 29_900);
     let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
     let line = compared(&out, "ann").unwrap();
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2) }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: true }));
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
+    assert!(line.raised, "the game shows its cameras after the finish");
     // Back at the start, the next record is another one.
     let line = compared(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").unwrap();
-    assert_eq!((&*line.reference, line.comparison), ("Dedi 1", Comparison::ToBeat(29_000)));
+    assert_eq!((&*line.reference, line.comparison, line.raised), ("Dedi 1", Comparison::ToBeat(29_000), false));
 }
 
 #[test]
@@ -570,7 +571,10 @@ fn spectators_see_the_run_they_watch() {
     let watch = |watching| Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching };
     let line = compared(&g.input(watch(Some(ann))), "bob").unwrap();
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 100 }));
-    assert_eq!(counter(&g.pass("ann", 1, 19_000), "bob").unwrap().passed, 2);
+    assert!(line.raised);
+    let out = g.pass("ann", 1, 19_000);
+    assert_eq!(counter(&out, "bob").unwrap().passed, 2);
+    assert!(!counter(&out, "ann").unwrap().raised);
     let out = g.input(watch(None));
     assert!(out.contains(&Action::Hide { to: "bob".into(), slot: Slot::Compare }));
 }
@@ -776,4 +780,17 @@ fn players_rate_a_map_they_have_finished() {
     g.arrive(2);
     let out = g.arrive(1);
     assert_eq!(karma(&out, "ann").unwrap().own, Some(-2), "kept in the database");
+}
+
+#[test]
+fn a_new_player_is_compared_with_a_record_that_has_times() {
+    let mut g = Game::with(&["ann"]);
+    let without = |login: &str, time| Record { checkpoints: vec![], ..record(login, &[time]) };
+    let records = vec![record("x", &[9_000, 19_000, 29_000]), without("y", 30_000), without("z", 31_000)];
+    let out = g.remote(Remote::Dedimania, records);
+    let line = compared(&out, "ann").unwrap();
+    assert_eq!((&*line.reference, line.comparison), ("Dedi 1", Comparison::ToBeat(29_000)));
+    assert!(chat(&out).is_empty(), "no message on each map");
+    // A choice is never replaced.
+    assert_eq!(compared(&g.chat("ann", "/c dedi 3"), "ann").unwrap().comparison, Comparison::Unavailable);
 }
