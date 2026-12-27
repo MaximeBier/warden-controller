@@ -998,7 +998,8 @@ fn the_chat_log_holds_only_the_public_chat() {
     for text in ["$f00hello", "/pm bob secret", " /admin help", "+++", long.trim()] {
         g.chat("ann", text);
     }
-    g.chat("boss", "/admin mute bob");
+    let out = g.chat("boss", "/admin mute bob");
+    assert!(chat(&out).iter().any(|(to, text)| to == "bob" && text.contains("You are muted!")));
     assert!(said(&g.chat("bob", "let me talk"), "You are muted!"));
     let rows = window(&g.chat("ann", "/chatlog")).rows.clone();
     let texts: Vec<&str> = rows.iter().map(|r| r[2].text.as_str()).collect();

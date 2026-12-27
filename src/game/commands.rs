@@ -614,6 +614,8 @@ impl Session {
         self.call("Ignore", vec![target.into()]);
         let (who, name) = (self.signed(login), self.name_of(target));
         self.say(format!("{who} mutes {HIGHLIGHT}{name}$z$s{ADMIN}!"));
+        // The game server may keep what they write to itself: tell them now.
+        self.refuse(target, "You are muted!");
     }
 
     fn unmute(&mut self, login: &str, arguments: &str) {

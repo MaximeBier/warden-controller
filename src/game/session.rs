@@ -714,6 +714,7 @@ impl Session {
         self.save(write);
         if self.muted.contains(login) {
             self.call("Ignore", vec![login.into()]);
+            self.refuse(login, "You are muted!");
         }
     }
 
