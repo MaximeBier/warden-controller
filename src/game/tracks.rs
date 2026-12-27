@@ -1,7 +1,8 @@
 //! `/list`: the maps of the server, with filters and an order.
 //!
 //! Every choice is part of the command, so buttons and typed words do the same:
-//! `/list nofin len:15-30 by:karma short`. A map keeps its number for ever.
+//! `/list nofin len:15-30 by:karma short`. The number of a
+//! map is its place among all those of the server, whatever the filter and the order.
 
 use super::{
     MapInfo,
@@ -52,6 +53,9 @@ const ORDERS: [(Order, &str, &str); 10] = [
     (Order::Recent, "recent", "Last played first"),
     (Order::Forgotten, "oldest", "Not played for long"),
 ];
+
+/// Its number in the list, the map, and what the database knows of it.
+type Track<'a> = (usize, &'a MapInfo, MapFacts);
 
 /// What the player asked for. Empty texts let everything through.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -133,25 +137,24 @@ impl Order {
         ORDERS.iter().find(|(o, ..)| *o == self).map_or("number", |(_, key, _)| key)
     }
 
-    /// Maps without the value come last.
-    fn sort(self, maps: &mut [(&MapInfo, MapFacts)]) {
+    /// Maps without the value come last, and equal ones stay by number.
+    fn sort(self, maps: &mut [Track]) {
         fn known<T: Ord>(value: Option<T>) -> (bool, Option<T>) {
             (value.is_none(), value)
         }
-        let length = |(m, f): &(&MapInfo, MapFacts)| f.author_time.or(m.author_time);
-        maps.sort_by_key(|(_, f)| f.number);
+        let length = |(_, m, f): &Track| f.author_time.or(m.author_time);
         match self {
             Order::Number => {}
-            Order::Name => maps.sort_by_cached_key(|(m, _)| text::searchable(&m.name).trim().to_owned()),
-            Order::Author => maps.sort_by_cached_key(|(m, _)| m.author.to_lowercase()),
+            Order::Name => maps.sort_by_cached_key(|(_, m, _)| text::searchable(&m.name).trim().to_owned()),
+            Order::Author => maps.sort_by_cached_key(|(_, m, _)| m.author.to_lowercase()),
             Order::Shortest => maps.sort_by_key(|m| known(length(m))),
             Order::Longest => maps.sort_by_key(|m| known(length(m).map(Reverse))),
-            Order::Karma => maps.sort_by_key(|(_, f)| known(f.karma.map(Reverse))),
-            Order::Easiest => maps.sort_by_key(|(_, f)| known(f.stars)),
-            Order::Hardest => maps.sort_by_key(|(_, f)| known(f.stars.map(Reverse))),
-            Order::Recent => maps.sort_by_key(|(_, f)| known(f.last_at.map(Reverse))),
+            Order::Karma => maps.sort_by_key(|(_, _, f)| known(f.karma.map(Reverse))),
+            Order::Easiest => maps.sort_by_key(|(_, _, f)| known(f.stars)),
+            Order::Hardest => maps.sort_by_key(|(_, _, f)| known(f.stars.map(Reverse))),
+            Order::Recent => maps.sort_by_key(|(_, _, f)| known(f.last_at.map(Reverse))),
             // Never played is the longest time of all.
-            Order::Forgotten => maps.sort_by_key(|(_, f)| f.last_at),
+            Order::Forgotten => maps.sort_by_key(|(_, _, f)| f.last_at),
         }
     }
 }
@@ -177,11 +180,6 @@ impl Session {
         }
     }
 
-    pub(super) fn track_with_number(&self, number: i64) -> Option<&MapInfo> {
-        let uid = self.store.map_uid(number)?;
-        self.find_map(&uid)
-    }
-
     pub(super) fn tracks(&mut self, login: &str, arguments: &str) {
         let (step, rest) = super::commands::split(arguments);
         match step {
@@ -201,8 +199,9 @@ impl Session {
         let mut found: Vec<_> = self
             .maps
             .iter()
-            .map(|m| (m, facts.get(&m.uid).cloned().unwrap_or_default()))
-            .filter(|(m, f)| query.accepts(m, f, own.contains_key(&m.uid)))
+            .zip(1..)
+            .map(|(m, number)| (number, m, facts.get(&m.uid).cloned().unwrap_or_default()))
+            .filter(|(_, m, f)| query.accepts(m, f, own.contains_key(&m.uid)))
             .collect();
         query.order.sort(&mut found);
 
@@ -216,14 +215,14 @@ impl Session {
         };
         let none = || "--".to_owned();
         let remover = self.can(login, Right::ManageMaps);
-        let row = |(m, f): &(&MapInfo, MapFacts)| {
+        let row = |(number, m, f): &Track| {
             let last = match column {
                 "Karma" => f.karma.map(|k| k.to_string()),
                 "Stars" => f.stars.map(|s| s.to_string()),
                 _ => f.last_at.map(|at| text::ago(self.now - at)),
             };
             let mut row = vec![
-                cell(if f.number > 0 { f.number.to_string() } else { String::new() }),
+                cell(number.to_string()),
                 button(text::colored(&m.name), format!("juke uid:{}", m.uid)),
                 cell(&*m.author),
                 cell(f.author_time.or(m.author_time).map_or_else(none, text::time)),
@@ -332,9 +331,9 @@ mod tests {
     #[test]
     fn unknown_values_come_last() {
         let map = MapInfo::default();
-        let with = |number, author_time| (&map, MapFacts { number, author_time, ..MapFacts::default() });
+        let with = |number, author_time| (number, &map, MapFacts { author_time, ..MapFacts::default() });
         let mut maps = [with(1, None), with(2, Some(5)), with(3, Some(9))];
-        let numbers = |maps: &[(&MapInfo, MapFacts)]| maps.iter().map(|(_, f)| f.number).collect::<Vec<_>>();
+        let numbers = |maps: &[Track]| maps.iter().map(|(number, ..)| *number).collect::<Vec<_>>();
         Order::Longest.sort(&mut maps);
         assert_eq!(numbers(&maps), [3, 2, 1]);
         Order::Shortest.sort(&mut maps);

@@ -45,8 +45,6 @@ impl std::ops::AddAssign for Spent {
 /// What the database knows of a map of the server.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapFacts {
-    /// Never given to another map.
-    pub number: i64,
     pub author_time: Option<u32>,
     pub stars: Option<i64>,
     /// From 0 to 100, with the votes of this server.
@@ -249,23 +247,18 @@ impl Reader {
         )
     }
 
-    pub fn map_uid(&self, number: i64) -> Option<String> {
-        self.one("SELECT uid FROM maps WHERE id = ?1", [number], |r| r.get(0))
-    }
-
     /// By map UID.
     pub fn map_facts(&self) -> HashMap<String, MapFacts> {
         self.list(
-            "SELECT m.uid, m.id, m.author_time, m.stars,
+            "SELECT m.uid, m.author_time, m.stars,
                     (SELECT CAST(round(avg(50 + 20 * r.score - 10 * sign(r.score))) AS INTEGER) FROM ratings r
                      WHERE r.map_id = m.id),
                     (SELECT max(t.last_at) FROM play_time t WHERE t.map_id = m.id AND t.mode = 1)
              FROM maps m",
             [],
             |r| {
-                let (number, author_time, stars, karma, last_at) =
-                    (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
-                Ok((r.get(0)?, MapFacts { number, author_time, stars, karma, last_at }))
+                let (author_time, stars, karma, last_at) = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+                Ok((r.get(0)?, MapFacts { author_time, stars, karma, last_at }))
             },
         )
         .into_iter()

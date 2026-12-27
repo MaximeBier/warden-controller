@@ -1392,11 +1392,13 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
     let out = clicks(&mut g, "boss", ask, &["Remove"]);
     assert_eq!(calls(&out)[0], "RemoveChallenge Challenges/2.Challenge.Gbx");
     assert_eq!(window(&out).title, "Tracks: 2", "back to the same list");
-    // The others keep their number.
-    assert!(texts(&g.chat("ann", "/l"))[1].starts_with("3|"));
-    assert!(said(&g.chat("ann", "/j 3"), "Map 3 was added"));
-    assert!(said(&g.chat("ann", "/j 2"), "Track not found"));
-    assert!(said(&g.chat("ann", "/remove 3"), "required admin rights"));
+    // The next ones move up, in the open window too.
+    assert!(texts(&out)[1].starts_with("2|$f00Map 3"));
+    assert!(texts(&g.chat("ann", "/l map 3"))[0].starts_with("2|"), "the same with a filter");
+    assert!(said(&g.chat("ann", "/j 2"), "Map 3 was added"));
+    assert!(said(&g.chat("ann", "/j 3"), "Track not found"));
+    assert!(said(&g.chat("ann", "/remove 2"), "required admin rights"));
+    assert!(texts(&g.chat("boss", "/remove 2"))[0].contains("Map 3"), "asks with the name");
 }
 
 #[test]

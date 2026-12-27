@@ -270,17 +270,23 @@ impl Session {
         self.go_back(login);
     }
 
-    /// The lists somebody has open lose the rows with this button.
-    pub(super) fn drop_rows(&mut self, login: &str, command: &str) {
+    /// The lists of tracks this player has open lose the row with this button,
+    /// and the tracks after it move up by one number.
+    pub(super) fn drop_track(&mut self, login: &str, command: &str) {
         let Some(player) = self.players.get_mut(login) else { return };
         for window in player.windows_before.iter_mut().chain(&mut player.window) {
-            let count = window.rows.len();
-            window.rows.retain(|row| !row.iter().any(|c| c.command.as_deref() == Some(command)));
-            if window.rows.len() < count {
-                window.page = window.page.min(window.pages() - 1);
-                if let Some((name, _)) = window.title.split_once(": ") {
-                    window.title = format!("{name}: {}", window.rows.len());
+            let place = |row: &Row| row.iter().any(|c| c.command.as_deref() == Some(command));
+            let Some(removed) = window.rows.iter().position(place) else { continue };
+            let number = |row: &Row| row[0].text.parse::<usize>().ok();
+            let gone = number(&window.rows.remove(removed));
+            for row in &mut window.rows {
+                if let Some(n) = number(row).filter(|n| Some(*n) > gone) {
+                    row[0].text = (n - 1).to_string();
                 }
+            }
+            window.page = window.page.min(window.pages() - 1);
+            if let Some((name, _)) = window.title.split_once(": ") {
+                window.title = format!("{name}: {}", window.rows.len());
             }
         }
     }

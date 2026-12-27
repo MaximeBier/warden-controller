@@ -409,7 +409,7 @@ impl Session {
     fn pick_map(&mut self, login: &str, argument: &str) -> Option<MapInfo> {
         let map = match argument.strip_prefix("uid:") {
             Some(uid) => self.find_map(uid).cloned(),
-            None => argument.parse().ok().and_then(|n| self.track_with_number(n)).cloned(),
+            None => argument.parse::<usize>().ok().and_then(|n| self.maps.get(n.checked_sub(1)?)).cloned(),
         };
         if map.is_none() {
             self.refuse(login, "Track not found!");
@@ -538,7 +538,7 @@ impl Session {
             return self.refuse(login, "This is the last track of the server!");
         }
         self.maps.retain(|m| m.uid != map.uid);
-        self.drop_rows(login, &format!("admin remove uid:{}", map.uid));
+        self.drop_track(login, &format!("admin remove uid:{}", map.uid));
         self.queue.retain(|q| q.uid != map.uid);
         self.save_queue();
         self.call("RemoveChallenge", vec![map.file.into()]);
