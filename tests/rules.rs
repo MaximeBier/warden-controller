@@ -1526,13 +1526,15 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
 
     // The shortest maps never played, then without one of the two.
     g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: None });
-    g.input(loaded(Remote::Rpg, vec![remote_record("x", 1, &[]), remote_record("ann", 2, &[])]));
+    let records = vec![remote_record("x", 1, &[]), remote_record("ann", 2, &[])];
+    let result = Ok(Some(RemoteRecords { records, stars: Some(4) }));
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result });
     g.drive("ann", &[9_000, 19_000, 30_000]);
     let out = clicks(&mut g, "ann", found, &["Clear all", "Filter", "Never played", "Sort", "Shortest first"]);
     assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
     let taken = window(&out).chosen[0].action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
-    assert_eq!(texts(&out), ["1|$f00Map 1|author|2", "3|$f00Map 3|author|--", "2|$f00Map 2|Eve|--"]);
+    assert_eq!(texts(&out), ["1|$f00Map 1|author|4$ff0*|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
     // The author of a map gives all the others.
     let out = clicks(&mut g, "ann", out, &["Eve"]);
     assert_eq!(names(&out), ["$f00Map 2"]);
@@ -2018,4 +2020,23 @@ fn the_help_shows_every_command_that_buttons_offer() {
     let mut offered = names(&mut g, "boss", out);
     assert_eq!(offered.remove(0), "Write it...");
     assert_eq!(offered, lists[3]);
+}
+
+#[test]
+fn a_change_asked_before_a_relaunch_is_not_undone() {
+    let mut g = Game::with(&["boss"]);
+    g.chat("boss", "/next");
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.now += 10;
+    g.start(&["boss"]);
+    assert!(calls(&g.arrive(2)).is_empty());
+    // Only that one.
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.input(Input::Started {
+        map: map(2),
+        maps: vec![map(1), map(2), map(3)],
+        players: vec![person("boss")],
+        ranking: vec![],
+    });
+    assert_eq!(calls(&g.arrive(3)), ["ChooseNextChallenge Challenges/2.Challenge.Gbx", "NextChallenge"]);
 }

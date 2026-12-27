@@ -69,8 +69,8 @@ const ORDERS: [(Order, &str, &str); 10] = [
     (Order::Shortest, "shortest", "Shortest first"),
     (Order::Longest, "longest", "Longest first"),
     (Order::Karma, "karma", "Best karma first"),
-    (Order::Easiest, "easiest", "Easiest first"),
-    (Order::Hardest, "hardest", "Hardest first"),
+    (Order::Easiest, "easiest", "Fewest stars first"),
+    (Order::Hardest, "hardest", "Most stars first"),
     (Order::Recent, "recent", "Last played first"),
     (Order::Forgotten, "oldest", "Not played for long"),
 ];
@@ -279,7 +279,7 @@ impl Session {
         query.order.sort(&mut found);
 
         let remover = self.can(login, Right::ManageMaps);
-        let row = |(number, m, _): &Track| {
+        let row = |(number, m, facts): &Track| {
             let mut row = vec![
                 cell(number.to_string()),
                 button(text::colored(&m.name), format!("juke uid:{}", m.uid)),
@@ -288,6 +288,7 @@ impl Session {
                 } else {
                     cell(&*m.author)
                 },
+                cell(facts.stars.map_or_else(|| "--".to_owned(), |n| format!("{n}$ff0*"))),
                 cell(ranks.get(&m.uid).map_or_else(|| "--".to_owned(), usize::to_string)),
             ];
             if remover {
@@ -323,11 +324,12 @@ impl Session {
         if !chosen.is_empty() {
             chosen.push(tab("Clear all", "list".into(), false));
         }
-        let columns: &[f32] = if remover { &[0.07, 0.48, 0.3, 0.17, 0.2] } else { &[0.07, 0.6, 0.36, 0.19] };
+        let columns: &[f32] =
+            if remover { &[0.07, 0.45, 0.28, 0.1, 0.17, 0.2] } else { &[0.07, 0.56, 0.34, 0.1, 0.19] };
         let title = format!("Tracks: {}", found.len());
         let window = OpenWindow::new(title, ICON, columns, rows)
             .wide()
-            .heading(&["", "Track", "Author", "RPG rank"])
+            .heading(&["", "Track", "Author", "Stars", "RPG rank"])
             .tabs(tabs)
             .chosen(chosen);
         self.open(login, window);
@@ -374,7 +376,7 @@ impl Session {
         let rows = (0..height).map(line).collect();
         let window = OpenWindow::new("Filter tracks", ICON, &[0.2, 0.2, 0.15, 0.18, 0.27], rows)
             .wide()
-            .heading(&["Played", "Length", "Difficulty", "Karma", "Author"])
+            .heading(&["Played", "Length", "Stars", "Karma", "Author"])
             .passing();
         self.open(login, window);
     }

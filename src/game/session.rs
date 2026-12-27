@@ -35,6 +35,8 @@ const IDLE_IN_VOTES: i64 = 10 * 60;
 const CHANGE_WINDOW: i64 = 180;
 /// A map change waits at most this long for the race to be on.
 const CHANGE_WAIT: i64 = 30;
+/// Where the time of the last change is saved.
+const CHANGE_ASKED: &str = "change asked";
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
 const VOTE_PAUSE: i64 = 60;
@@ -621,7 +623,9 @@ impl Session {
         self.maps_listed(maps);
         self.load_buttons();
         self.vote = None;
-        self.change_asked = None;
+        // It may have been asked just before Warden was relaunched.
+        let asked = self.store.setting(&self.settings.key, CHANGE_ASKED).and_then(|at| at.parse().ok());
+        self.change_asked = asked.filter(|at| self.now - at <= CHANGE_WINDOW);
         self.going_back = false;
         self.racing = true;
         self.ending = false;
@@ -1022,6 +1026,9 @@ impl Session {
         self.racing = false;
         self.ending = false;
         let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
+        if asked {
+            self.remember_change(0);
+        }
         let previous = std::mem::take(&mut self.map);
         let queued = self.queue.iter().find(|q| q.uid == map.uid).map(|q| format!("chosen by {}", q.login));
         let reasons: Vec<_> = self.change_reason.take().into_iter().chain(queued).collect();
@@ -1128,11 +1135,17 @@ impl Session {
         }
     }
 
+    fn remember_change(&mut self, at: i64) {
+        let (server, name) = (self.settings.key.clone(), CHANGE_ASKED.to_owned());
+        self.save(Write::Setting { server, name, value: at.to_string() });
+    }
+
     fn send_waiting(&mut self) {
         if self.waiting.is_empty() {
             return;
         }
         self.change_asked = Some(self.now);
+        self.remember_change(self.now);
         // Another one would be refused until the next race.
         self.racing = false;
         for call in std::mem::take(&mut self.waiting) {
