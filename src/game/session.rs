@@ -353,7 +353,7 @@ pub struct Session {
     /// Filled while the panels are drawn.
     record_buttons: RefCell<RecordButtons>,
     pub(super) map: MapInfo,
-    /// Buttons next to the menu.
+    /// Buttons below the chat.
     pub(super) bar: Vec<BarButton>,
     map_since: i64,
     pub(super) local: Leaderboard,

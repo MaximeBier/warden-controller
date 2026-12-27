@@ -486,10 +486,10 @@ fn vote(panel: &VotePanel) -> String {
     page.finish()
 }
 
-/// Next to the menu, on the same line.
+/// Below the chat, its left edge under the text. It grows to the right.
 fn admin(buttons: &[AdminButton]) -> String {
     let mut page = Page::new(Slot::Admin);
-    page.open("frame", &[("posn", &"-56.1 47.8 0")]);
+    page.open("frame", &[("posn", &"-62 -45.6 0")]);
     let width = format!("{:.1} 2.1", 3.0 * buttons.len() as f32 + 0.8);
     page.add("quad", &[("sizen", &width), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
     for (i, button) in buttons.iter().enumerate() {

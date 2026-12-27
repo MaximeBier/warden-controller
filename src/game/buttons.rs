@@ -1,4 +1,4 @@
-//! `/buttons`: the bar next to the menu. The master admin chooses its buttons,
+//! `/buttons`: the bar below the chat. The master admin chooses its buttons,
 //! their order, the command each one runs and who sees it.
 
 use super::{
