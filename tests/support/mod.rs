@@ -181,6 +181,11 @@ impl FakeServer {
             },
             "GetSystemInfo" => members(vec![("ServerLogin", "server".into())]),
             "GetServerName" => "My server".into(),
+            "GetServerOptions" => members(vec![
+                ("Name", "My server".into()),
+                ("CurrentMaxPlayers", 40.into()),
+                ("CurrentMaxSpectators", 16.into()),
+            ]),
             "ChooseNextChallenge" => {
                 s.next = Some(find(&s, text(0)).ok_or("Challenge not found.")?);
                 true.into()

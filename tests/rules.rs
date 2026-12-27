@@ -2,14 +2,15 @@
 
 use warden::{
     game::{
-        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
+        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
+        TmxResult,
         rank::Rank,
         records::Record,
         replays::{TmxReplay, TmxRun},
     },
     services::karma::GlobalKarma,
     store::{Store, Write},
-    ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Slot, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Slot, Tiles, View, action},
 };
 
 const START: i64 = 1_800_000_000;
@@ -1016,4 +1017,63 @@ fn a_player_without_a_record_comes_last_in_the_panel() {
     let ranks: Vec<_> = rows.iter().map(|r| r.rank).collect();
     assert_eq!((ranks.len(), ranks[3], ranks[8], ranks[9]), (10, Some(4), Some(9), None));
     assert_eq!((rows[9].own, rows[9].time), (true, None));
+}
+
+#[test]
+fn everybody_sees_where_the_others_are() {
+    let mut g = Game::with(&["ann", "bob", "cat"]);
+    let live = |out: &[Action], login: &str| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Live(l), .. } if to == login => Some(l.clone()),
+            _ => None,
+        })
+    };
+    let names = |l: &Live| l.rows.iter().map(|r| warden::game::text::plain(&r.name)).collect::<Vec<_>>();
+    let pass = |g: &mut Game, login: &str, index, time| {
+        g.now += 1;
+        g.input(Input::Checkpoint { login: login.into(), time, index })
+    };
+    pass(&mut g, "bob", 0, 10_000);
+    pass(&mut g, "cat", 0, 9_000);
+    let out = pass(&mut g, "bob", 1, 20_000);
+    let l = live(&out, "ann").unwrap();
+    assert_eq!((l.total, names(&l)), (Some(2), vec!["bob".to_owned(), "cat".into(), "ann".into()]));
+    assert_eq!((l.rows[0].passed, l.rows[0].time, l.rows[2].time), (2, Some(20_000), None));
+    // Several events in the same second make one update.
+    g.input(Input::Checkpoint { login: "cat".into(), time: 19_000, index: 1 });
+    assert_eq!(names(&live(&g.wait(1), "ann").unwrap())[0], "cat");
+    assert!(live(&g.wait(1), "ann").is_none(), "nothing new");
+
+    // Closed for good, for this player only.
+    let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
+    assert!(!live(&click(&mut g, action::LIVE), "ann").unwrap().open);
+    assert!(!live(&pass(&mut g, "bob", 2, 30_000), "ann").unwrap().open);
+    assert!(live(&click(&mut g, action::LIVE), "ann").unwrap().open);
+    // Only a spectator can choose whom to watch.
+    let watch = action::WATCH.start() + person("bob").id;
+    assert!(calls(&click(&mut g, watch)).is_empty());
+    let sees = Input::Changed { login: "ann".into(), nickname: String::new(), spectator: true, watching: None };
+    g.input(sees);
+    assert_eq!(calls(&click(&mut g, watch)), ["ForceSpectatorTarget ann"]);
+}
+
+#[test]
+fn numbers_of_the_server_follow_who_is_there() {
+    let mut g = Game::with(&["ann"]);
+    let tiles = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Tiles(t), .. } => Some(t.clone()),
+            _ => None,
+        })
+    };
+    let details = ServerDetails { name: "Mine".into(), max_players: 40, max_spectators: 16 };
+    let out = g.input(Input::Server(details));
+    assert!(out.iter().any(|a| matches!(a, Action::Show { view: View::ServerName(n), .. } if n == "Mine")));
+    let expected = Tiles { visitors: 1, tracks: 3, players: (1, 40), spectators: (0, 16) };
+    assert_eq!(tiles(&out), Some(expected.clone()));
+    let out = g.input(Input::Joined(person("bob")));
+    assert_eq!(tiles(&out), Some(Tiles { visitors: 2, players: (2, 40), ..expected }));
+    // One clock for each minute or beat, not for each second.
+    let clocks = (0..60).filter(|_| g.wait(1).iter().any(|a| matches!(a, Action::Show { view: View::Clock(_), .. })));
+    assert!(clocks.count() <= 2);
 }

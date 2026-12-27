@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, MapPanel, RecordList, RecordsPanel, Slot, Theme, View,
-    VotePanel, Window, action,
+    Clock, CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, Live, MapPanel, RecordList, RecordsPanel, Slot,
+    Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad},
 };
@@ -29,6 +29,10 @@ impl Theme for Classic {
             View::Records(r) => records(r),
             View::Vote(v) => vote(v),
             View::Keys => keys(),
+            View::Tiles(t) => tiles(t),
+            View::Clock(c) => clock(c),
+            View::ServerName(name) => server_name(name),
+            View::Live(l) => live(l),
         }
     }
 }
@@ -274,6 +278,123 @@ fn menu() -> String {
     quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), PANEL, Some(action::MENU));
     quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "United"), None);
     label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
+    page.close("frame");
+    page.finish()
+}
+
+/// A small box at the top left, in three columns and two lines.
+fn tile(page: &mut Page, column: usize, line: usize, action: Option<i64>) {
+    page.open("frame", &[("posn", &format!("{:.1} {:.1} 0", -63.9 + 4.7 * column as f32, 47.8 - 6.7 * line as f32))]);
+    quad(page, (0.0, 0.0, 0.0), (4.6, 6.5), ("BgsPlayerCard", "ProgressBar"), action);
+}
+
+/// A value with its name below, in the upper or the lower half of a tile.
+fn tile_value(page: &mut Page, y: f32, value: &str, colour: &'static str, name: &str) {
+    label(page, (2.3, y - 0.8, 0.2), 4.2, value, Label { align: "center", colour, ..Label::default() });
+    label(page, (2.3, y - 2.0, 0.2), 6.4, name, centred(0.6, "fc0f"));
+}
+
+const UPPER: f32 = -0.6;
+const LOWER: f32 = -3.4;
+
+fn tiles(tiles: &Tiles) -> String {
+    let mut page = Page::new(Slot::Tiles);
+    let numbers =
+        [("Buddies", tiles.visitors, "VISITORS", None), ("LoadTrack", tiles.tracks, "TRACKS", Some(action::TRACKS))];
+    for (i, (icon, number, name, action)) in numbers.into_iter().enumerate() {
+        tile(&mut page, i, 0, action);
+        quad(&mut page, (0.7, -0.3, 0.1), (3.2, 3.2), ("Icons128x128_1", icon), None);
+        tile_value(&mut page, LOWER, &number.to_string(), "ffff", name);
+        page.close("frame");
+    }
+    tile(&mut page, 0, 1, None);
+    for (y, (count, places), name) in [(UPPER, tiles.players, "PLAYER"), (LOWER, tiles.spectators, "SPECTATOR")] {
+        let full = places > 0 && count as i64 >= places;
+        tile_value(&mut page, y, &format!("{count}/{places}"), if full { "f00f" } else { "ffff" }, name);
+    }
+    page.close("frame");
+    page.finish()
+}
+
+fn clock(clock: &Clock) -> String {
+    let mut page = Page::new(Slot::Clock);
+    tile(&mut page, 2, 0, None);
+    tile_value(&mut page, UPPER, &clock.time, "ffff", &clock.zone);
+    tile_value(&mut page, LOWER, &format!("{:03}", clock.beat), "ffff", "BEAT");
+    page.close("frame");
+    page.finish()
+}
+
+fn server_name(name: &str) -> String {
+    let mut page = Page::new(Slot::ServerName);
+    let width = (text::plain(name).chars().count() as f32 * 0.82 + 1.2).clamp(7.0, 21.0);
+    page.open("frame", &[("posn", &"-64.4 22.7 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (width, 2.2), PANEL, None);
+    label(&mut page, (0.6, -1.1, 0.1), width - 1.2, name, Label::default());
+    page.close("frame");
+    page.finish()
+}
+
+/// `Checkpoints Live`, or a small button when it is closed.
+fn live(live: &Live) -> String {
+    const WIDTH: f32 = 21.0;
+    // The letters of the plugin this list comes from.
+    let write = |page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, text: &str| {
+        let (position, size) = (format!("{x:.2} {y:.2} 0.2"), format!("{width:.1} 2"));
+        page.add(
+            "label",
+            &[
+                ("posn", &position),
+                ("sizen", &size),
+                ("halign", &align),
+                ("valign", &"center"),
+                ("scale", &scale),
+                ("style", &"TextRaceMessage"),
+                ("text", &text),
+            ],
+        );
+    };
+    let mut page = Page::new(Slot::Live);
+    page.open("frame", &[("posn", &"-64.4 20 0")]);
+    let button = |page: &mut Page, x: f32, icon: &str| {
+        quad(page, (x, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", icon), Some(action::LIVE));
+    };
+    if !live.open {
+        quad(&mut page, (0.0, 0.0, 0.0), (6.8, 2.0), ("BgsPlayerCard", "BgCard"), None);
+        write(&mut page, 0.4, -0.9, 0.45, "left", 10.0, "$ffeCP Live");
+        button(&mut page, 4.9, "Camera");
+        page.close("frame");
+        return page.finish();
+    }
+    quad(&mut page, (0.0, 0.0, 0.0), (WIDTH, 2.0), ("BgsPlayerCard", "BgCard"), None);
+    write(&mut page, 0.4, -0.9, 0.45, "left", 22.0, "$ffeCheckpoints Live");
+    if let Some(total) = live.total {
+        write(&mut page, 10.5, -0.9, 0.45, "left", 18.0, &format!("$abcTrack CPs: $9b1{total}"));
+    }
+    button(&mut page, 19.0, "Close");
+    for (i, row) in live.rows.iter().enumerate() {
+        let y = -2.9 - 1.8 * i as f32;
+        if live.clickable && !row.spectator {
+            let watch = action::WATCH.start() + row.id;
+            quad(&mut page, (0.0, y + 0.9, 0.0), (WIDTH, 1.8), PANEL, Some(watch));
+        }
+        if row.finished {
+            quad(&mut page, (1.4, y + 0.8, 0.1), (1.6, 1.6), ("BgRaceScore2", "Warmup"), None);
+        } else if row.spectator {
+            quad(&mut page, (1.9, y + 0.6, 0.1), (1.2, 1.2), ("Icons64x64_1", "Camera"), None);
+        } else {
+            write(&mut page, 3.0, y + 0.1, 0.48, "right", 6.0, &format!("$f93{}", row.passed));
+        }
+        match (&row.watching, row.time) {
+            (Some(name), _) => write(&mut page, 8.5, y, 0.35, "right", 14.0, name),
+            _ if row.spectator => {}
+            (_, time) => {
+                let time = time.map_or_else(|| "--.--".to_owned(), text::time);
+                write(&mut page, 8.5, y + 0.1, 0.48, "right", 10.9, &format!("$ffc{time}"));
+            }
+        }
+        write(&mut page, 8.8, y + 0.1, 0.48, "left", 24.6, &row.name);
+    }
     page.close("frame");
     page.finish()
 }
@@ -553,7 +674,7 @@ fn window(w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Cell, Gap, RecordList, RecordRow, Screens};
+    use super::super::{Cell, Gap, LiveRow, RecordList, RecordRow, Screens};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -597,6 +718,26 @@ mod tests {
                 }),
                 View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
+                View::Tiles(Tiles { visitors: 657, tracks: 921, players: (40, 40), spectators: (0, 16) }),
+                View::Clock(Clock { time: "21:21".into(), zone: "UTC+1".into(), beat: 7 }),
+                View::ServerName("$f00A & <b>".into()),
+                View::Live(Live { open: false, total: None, clickable: false, rows: vec![] }),
+                View::Live(Live {
+                    open: true,
+                    total: Some(6),
+                    clickable: true,
+                    rows: [(false, false, None), (false, true, Some(1)), (true, false, None)]
+                        .map(|(spectator, finished, time)| LiveRow {
+                            id: 3,
+                            name: "<&>".into(),
+                            passed: 2,
+                            time,
+                            finished,
+                            spectator,
+                            watching: spectator.then(|| "<x>".into()),
+                        })
+                        .into(),
+                }),
                 View::Game { map_box: false },
                 View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {

@@ -5,6 +5,7 @@ use super::{
     chatlog::ChatLine,
     commands::ban_text,
     compare::{Reference, Target},
+    hud::{Hud, ServerDetails},
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
@@ -76,6 +77,8 @@ pub enum Input {
         players: Vec<PlayerInfo>,
         ranking: Vec<ServerTime>,
     },
+    /// Answer to [`Action::ReadServer`].
+    Server(ServerDetails),
     Joined(PlayerInfo),
     Left {
         login: String,
@@ -154,6 +157,7 @@ impl Input {
         let outcome = |ok: bool| if ok { "ok" } else { "failed" };
         match self {
             Input::Started { map, players, .. } => format!("start on {} with {} players", map.uid, players.len()),
+            Input::Server(s) => format!("server for {} players, {} spectators", s.max_players, s.max_spectators),
             Input::Joined(p) => format!("{} joined", p.login),
             Input::Left { login } => format!("{login} left"),
             Input::Changed { login, spectator, watching, .. } => {
@@ -230,6 +234,8 @@ pub enum Action {
         remote: Remote,
         map: MapInfo,
     },
+    /// Asks the game server for its name and its number of places.
+    ReadServer,
     /// Asks which replays of this map TMX has.
     ListReplays {
         uid: String,
@@ -265,6 +271,8 @@ pub(super) struct Player {
     pub rank: Rank,
     pub theme: String,
     pub panels_hidden: bool,
+    /// The list of checkpoints is reduced to its title.
+    pub live_closed: bool,
     pub joined_at: i64,
     pub last_active: i64,
     /// Since when the current stretch of play time runs.
@@ -342,6 +350,7 @@ pub struct Session {
     held_at: i64,
     pub(super) replays: ReplaySearch,
     pub(super) chat_history: VecDeque<ChatLine>,
+    pub(super) hud: Hud,
     pub(super) no_replay_before: i64,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
@@ -385,6 +394,7 @@ pub(super) enum RemoteState {
 
 impl Session {
     pub fn new(settings: Settings, store: Reader) -> Self {
+        let visitors = store.visitors();
         let queue = store.queue(&settings.key).into_iter().map(|(uid, login)| Queued { uid, login }).collect();
         Self {
             ranks: store.ranks(),
@@ -402,6 +412,7 @@ impl Session {
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
             chat_history: VecDeque::new(),
+            hud: Hud::new(visitors),
             no_replay_before: 0,
             maps: Vec::new(),
             history: Vec::new(),
@@ -422,6 +433,7 @@ impl Session {
         self.now = now;
         match input {
             Input::Started { map, maps, players, ranking } => self.started(map, maps, players, ranking),
+            Input::Server(details) => self.server_details(details),
             Input::Joined(info) => self.joined(info),
             Input::Left { login } => self.left(&login),
             Input::Changed { login, nickname, spectator, watching } => {
@@ -477,6 +489,7 @@ impl Session {
                 }
             }
         }
+        self.refresh_hud();
         std::mem::take(&mut self.out)
     }
 
@@ -567,6 +580,7 @@ impl Session {
             if let Some(old) = &known {
                 player.joined_at = old.joined_at;
                 player.panels_hidden = old.panels_hidden;
+                player.live_closed = old.live_closed;
             }
             let checkpoints = match known {
                 Some(old) if same_map => Some(old.run.checkpoints().to_vec()),
@@ -574,11 +588,13 @@ impl Session {
             };
             player.run = Run::resumed(checkpoints.unwrap_or_default());
             let login = player.login.clone();
+            self.hud.visitors += usize::from(self.store.player(&login).is_none());
             self.players.insert(login.clone(), player);
             self.show_panels(&login);
             self.settle(&login);
         }
         self.load_remote();
+        self.read_server();
         // Times driven while Warden was away.
         self.confirm(ranking, true);
     }
@@ -588,6 +604,7 @@ impl Session {
         Player {
             rank: self.rank_of(&info.login),
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
+            live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
             nickname: info.nickname,
@@ -642,6 +659,7 @@ impl Session {
             return;
         }
         let first_visit = self.store.player(&login).is_none();
+        self.hud.visitors += usize::from(first_visit);
         let player = self.new_player(info);
         let title = match player.rank {
             Rank::Player if first_visit => "New Player",
@@ -740,7 +758,9 @@ impl Session {
             for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
+            self.hide_hud(login);
         } else {
+            self.show_hud(login);
             self.show_records_panel(login);
             let map = MapPanel {
                 name: text::colored(&self.map.name),
@@ -919,6 +939,8 @@ impl Session {
         }
         self.open_map(map);
         self.load_remote();
+        // New limits count from the next map on.
+        self.read_server();
         self.refresh_records_panels();
         for login in self.logins() {
             self.show_panels(&login);
@@ -1356,6 +1378,9 @@ impl Session {
             n if action::KARMA_VOTES.contains(&n) => {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)
             }
+            action::TRACKS => self.command(login, "list"),
+            action::LIVE => self.toggle_live(login),
+            n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
             action::VOTE_NO if self.vote.is_some() => self.cast(login, false),

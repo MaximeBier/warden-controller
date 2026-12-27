@@ -4,8 +4,8 @@
 use crate::{
     config::{self, Access, Config},
     game::{
-        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
-        replays::TmxRun, spectator_status,
+        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
+        TmxResult, replays::TmxRun, spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
@@ -436,6 +436,23 @@ impl Runner {
                     let result =
                         timed("listing TMX replays".into(), tmx::replays(&shared.http, &shared.tmx_url, &uid)).await;
                     Some(Input::Replays { uid, result: result.map_err(|e| format!("{e:#}")) })
+                });
+            }
+            Action::ReadServer => {
+                let client = client.clone();
+                self.answer(async move {
+                    // Only what is needed: the answer holds the passwords too.
+                    match client.call("GetServerOptions", vec![]).await {
+                        Ok(options) => Some(Input::Server(ServerDetails {
+                            name: options.get("Name").str().to_owned(),
+                            max_players: options.get("CurrentMaxPlayers").int(),
+                            max_spectators: options.get("CurrentMaxSpectators").int(),
+                        })),
+                        Err(e) => {
+                            tracing::warn!("GetServerOptions: {e}");
+                            None
+                        }
+                    }
                 });
             }
             Action::ReadReplay { uid, login, time, ids } => {

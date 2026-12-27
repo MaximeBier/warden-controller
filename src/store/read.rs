@@ -165,6 +165,22 @@ impl Reader {
         )
     }
 
+    /// Players seen so far.
+    pub fn visitors(&self) -> usize {
+        let count: Option<i64> = self.one("SELECT count(*) FROM players", [], |r| r.get(0));
+        count.map_or(0, |n| n as usize)
+    }
+
+    /// The time of day where the server is, and its distance to UTC in seconds.
+    pub fn local_time(&self, at: i64) -> Option<(String, i64)> {
+        self.one(
+            "SELECT strftime('%H:%M', ?1, 'unixepoch', 'localtime'),
+             CAST(strftime('%s', ?1, 'unixepoch', 'localtime') AS INTEGER) - ?1",
+            params![at],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
     /// The time of day of these moments, where the server is.
     pub fn clock(&self, at: &[i64]) -> Vec<String> {
         let one = |&at: &i64| {

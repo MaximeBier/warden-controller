@@ -27,6 +27,10 @@ impl Theme for Compact {
             | View::Menu
             | View::Admin
             | View::Vote(_)
+            | View::Tiles(_)
+            | View::Clock(_)
+            | View::ServerName(_)
+            | View::Live(_)
             | View::Keys => Classic.draw(view),
         }
     }

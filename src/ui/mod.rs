@@ -35,7 +35,11 @@ pub mod action {
     pub const KARMA: i64 = 30;
     /// The six votes, from best to worst.
     pub const KARMA_VOTES: std::ops::RangeInclusive<i64> = 31..=36;
+    pub const TRACKS: i64 = 40;
+    pub const LIVE: i64 = 41;
     pub const TOGGLE_PANELS: i64 = 90;
+    /// Plus the number of the player to watch.
+    pub const WATCH: std::ops::RangeInclusive<i64> = 5_000..=9_999;
     pub const DYNAMIC: i64 = 10_000;
 }
 
@@ -53,6 +57,10 @@ pub enum Slot {
     Vote,
     Keys,
     Game,
+    Tiles,
+    Clock,
+    ServerName,
+    Live,
 }
 
 impl Slot {
@@ -67,6 +75,10 @@ impl Slot {
             Slot::Map => 7,
             Slot::Menu => 8,
             Slot::Karma => 9,
+            Slot::Tiles => 10,
+            Slot::Clock => 11,
+            Slot::ServerName => 12,
+            Slot::Live => 13,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -96,6 +108,11 @@ pub enum View {
     Vote(VotePanel),
     /// Invisible, catches the key that hides the panels.
     Keys,
+    Tiles(Tiles),
+    Clock(Clock),
+    ServerName(String),
+    /// Checkpoints of everybody.
+    Live(Live),
 }
 
 impl View {
@@ -112,6 +129,10 @@ impl View {
             View::Menu => Slot::Menu,
             View::Vote(_) => Slot::Vote,
             View::Keys => Slot::Keys,
+            View::Tiles(_) => Slot::Tiles,
+            View::Clock(_) => Slot::Clock,
+            View::ServerName(_) => Slot::ServerName,
+            View::Live(_) => Slot::Live,
         }
     }
 }
@@ -229,6 +250,45 @@ pub struct Window {
     pub rows: Vec<Vec<Cell>>,
     pub page: usize,
     pub pages: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tiles {
+    pub visitors: usize,
+    pub tracks: usize,
+    /// How many are there, and places.
+    pub players: (usize, i64),
+    pub spectators: (usize, i64),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clock {
+    pub time: String,
+    pub zone: String,
+    pub beat: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Live {
+    pub open: bool,
+    /// Checkpoints of the map, without the finish line.
+    pub total: Option<usize>,
+    /// Drivers can be clicked to watch them.
+    pub clickable: bool,
+    pub rows: Vec<LiveRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveRow {
+    pub id: i64,
+    pub name: String,
+    pub passed: usize,
+    /// At the last checkpoint.
+    pub time: Option<u32>,
+    pub finished: bool,
+    pub spectator: bool,
+    /// Whom this spectator watches.
+    pub watching: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -3,6 +3,7 @@
 mod chatlog;
 mod commands;
 mod compare;
+mod hud;
 pub mod karma;
 pub mod rank;
 pub mod records;
@@ -13,6 +14,7 @@ pub mod text;
 pub mod vote;
 mod windows;
 
+pub use hud::ServerDetails;
 pub use session::{Action, Input, Session, Settings, TmxResult};
 
 use crate::rpc::Value;

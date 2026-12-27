@@ -1,7 +1,7 @@
 //! Chat commands. The tables below also make the help windows.
 
 use super::{
-    MapInfo, Remote,
+    MapInfo, Remote, ServerDetails,
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
@@ -616,6 +616,10 @@ impl Session {
             return self.refuse(login, "You must include a name!");
         }
         self.call(method, vec![value.into()]);
+        if method == "SetServerName" {
+            let details = ServerDetails { name: value.to_owned(), ..self.hud.server.clone() };
+            self.server_details(details);
+        }
         let what = match method {
             "SetServerName" => "servername",
             "SetServerComment" => "server comment",

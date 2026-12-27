@@ -1,0 +1,185 @@
+//! The left side of the screen: numbers of the server, clock, name of the
+//! server, and where everybody is on the map.
+//!
+//! The same for all, so it is worked out once and sent again only after a change.
+
+use super::{
+    session::{Action, Player, Session},
+    text,
+};
+use crate::{
+    store::Write,
+    ui::{Clock, Live, LiveRow, Slot, Tiles, View, action},
+};
+
+const LIVE_ROWS: usize = 24;
+
+/// What the game server says about itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServerDetails {
+    pub name: String,
+    pub max_players: i64,
+    pub max_spectators: i64,
+}
+
+#[derive(Default)]
+pub(super) struct Hud {
+    pub server: ServerDetails,
+    /// Players seen so far, on all servers of this Warden.
+    pub visitors: usize,
+    tiles: Option<Tiles>,
+    clock: Option<Clock>,
+    /// The minute and the beat of the clock.
+    clock_at: (i64, i64),
+    live: (Option<u32>, Vec<LiveRow>),
+    live_at: i64,
+}
+
+impl Hud {
+    pub fn new(visitors: usize) -> Self {
+        Self { visitors, ..Self::default() }
+    }
+}
+
+impl Session {
+    pub(super) fn server_details(&mut self, details: ServerDetails) {
+        self.hud.server = details;
+        for login in self.logins() {
+            self.show_server_name(&login);
+        }
+    }
+
+    fn show_server_name(&mut self, login: &str) {
+        if !self.hud.server.name.is_empty() && self.sees_panels(login) {
+            self.show(login, View::ServerName(text::colored(&self.hud.server.name)));
+        }
+    }
+
+    fn sees_panels(&self, login: &str) -> bool {
+        self.players.get(login).is_some_and(|p| !p.panels_hidden)
+    }
+
+    /// For a player who arrives, or shows the panels again.
+    pub(super) fn show_hud(&mut self, login: &str) {
+        self.show_server_name(login);
+        if let Some(tiles) = self.hud.tiles.clone() {
+            self.show(login, View::Tiles(tiles));
+        }
+        if let Some(clock) = self.hud.clock.clone() {
+            self.show(login, View::Clock(clock));
+        }
+        self.show_live(login);
+    }
+
+    pub(super) fn hide_hud(&mut self, login: &str) {
+        for slot in [Slot::ServerName, Slot::Tiles, Slot::Clock, Slot::Live] {
+            self.hide(login, slot);
+        }
+    }
+
+    /// Called after each input.
+    pub(super) fn refresh_hud(&mut self) {
+        if self.players.is_empty() {
+            return;
+        }
+        let spectators = self.players.values().filter(|p| p.spectator).count();
+        let tiles = Tiles {
+            visitors: self.hud.visitors,
+            tracks: self.maps.len(),
+            players: (self.players.len() - spectators, self.hud.server.max_players),
+            spectators: (spectators, self.hud.server.max_spectators),
+        };
+        if self.hud.tiles.as_ref() != Some(&tiles) {
+            self.hud.tiles = Some(tiles.clone());
+            self.show_all(View::Tiles(tiles));
+        }
+        // Beats divide the day in a thousand parts, the same everywhere.
+        let beat = (self.now + 3600).rem_euclid(86_400) * 10 / 864;
+        let at = (self.now / 60, beat);
+        if self.hud.clock_at != at {
+            self.hud.clock_at = at;
+            if let Some((time, offset)) = self.store.local_time(self.now) {
+                let (sign, minutes) = (if offset < 0 { '-' } else { '+' }, offset.abs() / 60);
+                let zone = match (minutes / 60, minutes % 60) {
+                    (0, 0) => "UTC".to_owned(),
+                    (h, 0) => format!("UTC{sign}{h}"),
+                    (h, m) => format!("UTC{sign}{h}:{m:02}"),
+                };
+                let clock = Clock { time, zone, beat };
+                self.hud.clock = Some(clock.clone());
+                self.show_all(View::Clock(clock));
+            }
+        }
+        // Once a second at most, however many players there are.
+        if self.hud.live_at != self.now {
+            let live = (self.map.checkpoints, self.live_rows());
+            if live != self.hud.live {
+                self.hud.live = live;
+                self.hud.live_at = self.now;
+                for login in self.logins() {
+                    self.show_live(&login);
+                }
+            }
+        }
+    }
+
+    fn show_all(&mut self, view: View) {
+        for login in self.logins() {
+            if self.sees_panels(&login) {
+                self.show(&login, view.clone());
+            }
+        }
+    }
+
+    /// The furthest first, then the fastest, then those who watch.
+    fn live_rows(&self) -> Vec<LiveRow> {
+        let mut players: Vec<&Player> = self.players.values().collect();
+        players.sort_by_key(|p| (p.spectator, std::cmp::Reverse(p.progress().len()), p.progress().last().copied()));
+        let row = |p: &Player| {
+            let watched = p.watching.and_then(|id| self.players.values().find(|o| o.id == id && !o.spectator));
+            LiveRow {
+                id: p.id,
+                name: p.name(),
+                passed: p.progress().len(),
+                time: p.progress().last().copied(),
+                finished: p.finished && !p.progress().is_empty(),
+                spectator: p.spectator,
+                watching: watched.filter(|_| p.spectator).map(|o| text::plain(&o.nickname)),
+            }
+        };
+        players.into_iter().take(LIVE_ROWS).map(row).collect()
+    }
+
+    fn show_live(&mut self, login: &str) {
+        let Some(player) = self.players.get(login).filter(|p| !p.panels_hidden) else { return };
+        let live = Live {
+            open: !player.live_closed,
+            // Players do not count the finish line.
+            total: self.map.checkpoints.map(|n| n as usize - 1),
+            clickable: player.spectator,
+            rows: if player.live_closed { Vec::new() } else { self.hud.live.1.clone() },
+        };
+        self.show(login, View::Live(live));
+    }
+
+    pub(super) fn toggle_live(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.live_closed = !player.live_closed;
+        let value = if player.live_closed { "closed" } else { "open" };
+        self.save(Write::Preference { login: login.into(), name: "live".into(), value: value.into() });
+        self.show_live(login);
+    }
+
+    /// A spectator clicked on the line of a driver.
+    pub(super) fn watch(&mut self, login: &str, answer: i64) {
+        let id = answer - action::WATCH.start();
+        let target = self.players.values().find(|p| p.id == id && !p.spectator).map(|p| p.login.clone());
+        if let Some(target) = target.filter(|_| self.players[login].spectator) {
+            self.call("ForceSpectatorTarget", vec![login.into(), target.into(), (-1).into()]);
+        }
+    }
+
+    pub(super) fn read_server(&mut self) {
+        self.act(Action::ReadServer);
+    }
+}
