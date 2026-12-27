@@ -7,7 +7,7 @@ pub mod color {
     /// What stands out in a window, a little warmer than its white text.
     pub const IN_WINDOW: &str = "$ffc";
     /// The record a player compares with, in a list.
-    pub const COMPARED: &str = "$0cf";
+    pub const COMPARED: &str = "$ff0";
     pub const MESSAGE: &str = "$39f";
     pub const RECORD: &str = "$0f3";
     pub const RANK: &str = "$ff3";

@@ -221,10 +221,19 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
         if i >= 3 {
             quad(page, (0.4, y, 0.05), (PANEL_WIDTH - 0.8, 2.0), PANEL, None);
         }
-        if list.rows[i].rank.is_some() {
-            quad(page, (-1.9, y, 0.05), (2.0, 2.0), PANEL, None);
-            quad(page, (-1.7, y - 0.2, 0.1), (1.6, 1.6), ("Icons64x64_1", "ArrowNext"), None);
-        }
+    }
+    // Pointers beside the panel: white for the player, red for the record they
+    // compare with, which wins when both are the same.
+    for (i, row) in list.rows.iter().enumerate() {
+        let y = -2.7 - i as f32 * 1.8;
+        let (at, size, icon) = match (row.compared, row.own && row.rank.is_some()) {
+            // This one has wide borders.
+            (true, _) => ((-2.0, y + 0.45, 0.1), (2.2, 2.9), "ArrowRed"),
+            (_, true) => ((-1.7, y - 0.2, 0.1), (1.6, 1.6), "ArrowNext"),
+            _ => continue,
+        };
+        quad(page, (-1.9, y, 0.05), (2.0, 2.0), PANEL, None);
+        quad(page, at, size, ("Icons64x64_1", icon), None);
     }
     let own = list.rows.iter().find(|r| r.own).and_then(|r| r.rank);
     for (i, row) in list.rows.iter().enumerate() {
@@ -242,11 +251,6 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
         top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", "ffff"));
         top_label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
         top_label(page, (6.1, y, 0.2), (EDGE - PANEL_X - 6.1) / 0.9, &row.name, look("left", "ffff"));
-        let position = format!("0.4 {:.1} 0.06", y + 0.3);
-        let size = format!("{:.1} 1.8", PANEL_WIDTH - 0.8);
-        if row.compared {
-            page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &"0cf6")]);
-        }
         if let Some(action) = &row.action {
             click_area(page, (0.4, y + 0.3), (PANEL_WIDTH - 0.8, 1.8), *action, HOVER);
         }
