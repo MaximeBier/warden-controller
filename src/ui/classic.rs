@@ -1,0 +1,327 @@
+//! The look players know from XAseco: same places, same styles of the game.
+
+use super::{RecordsPanel, Slot, Theme, View, VotePanel, Window, action, manialink::Page};
+use crate::game::text;
+use std::fmt::Display;
+
+pub struct Classic;
+
+impl Theme for Classic {
+    fn name(&self) -> &'static str {
+        "classic"
+    }
+
+    fn draw(&self, view: &View) -> String {
+        match view {
+            View::Window(w) => window(w),
+            View::Admin => admin(),
+            View::Records(r) => records(r),
+            View::Vote(v) => vote(v),
+            View::Keys => keys(),
+        }
+    }
+}
+
+fn records(panel: &RecordsPanel) -> String {
+    let rows = [
+        ("PB:", panel.personal, None),
+        ("Local:", panel.local, Some(action::LOCAL_RECORDS)),
+        ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
+        ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
+    ];
+    let mut page = Page::new(Slot::Records);
+    page.open("frame", &[("posn", &"53.5 -32.7 0")]);
+    let label = |page: &mut Page, x: f32, y: f32, align: &str, text: &str, action: Option<i64>| {
+        let (pos, size) = (format!("{x} {y} 2"), format!("{} 2", if align == "right" { 4.5 } else { 6.5 }));
+        let mut attributes: Vec<(&str, &dyn Display)> =
+            vec![("posn", &pos), ("sizen", &size), ("halign", &align), ("valign", &"center"), ("text", &text)];
+        if let Some(action) = &action {
+            attributes.push(("action", action));
+        }
+        page.add("label", &attributes);
+    };
+    page.add("format", &[("textsize", &1), ("textcolor", &"dddf")]);
+    for (i, (name, ..)) in rows.iter().enumerate() {
+        label(&mut page, 4.5, row_y(i), "right", name, None);
+    }
+    page.add("format", &[("textsize", &1), ("textcolor", &"ffff")]);
+    for (i, (_, time, action)) in rows.iter().enumerate() {
+        let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
+        label(&mut page, 5.0, row_y(i), "left", &time, *action);
+    }
+    page.close("frame");
+    page.finish()
+}
+
+fn row_y(i: usize) -> f32 {
+    // Tenths avoid float noise such as -4.3999996 in the page.
+    -((8 + 18 * i) as f32) / 10.0
+}
+
+fn vote(panel: &VotePanel) -> String {
+    let mut page = Page::new(Slot::Vote);
+    let yes = format!("$0f0Yes - F5  $fff{}/{}", panel.yes, panel.needed);
+    let buttons = [("-56.8", yes.as_str(), action::VOTE_YES, 1), ("-46", "$f00No - F6", action::VOTE_NO, 2)];
+    for (x, label, action, key) in buttons {
+        page.open("frame", &[("posn", &format!("{x} -45.6 0"))])
+            .add(
+                "quad",
+                &[
+                    ("sizen", &"10 2.5"),
+                    ("halign", &"center"),
+                    ("style", &"Bgs1InRace"),
+                    ("substyle", &"BgButtonSmall"),
+                    ("action", &action),
+                    ("actionkey", &key),
+                ],
+            )
+            .add(
+                "label",
+                &[
+                    ("posn", &"0 -0.3 2"),
+                    ("sizen", &"9 1.5"),
+                    ("halign", &"center"),
+                    ("style", &"TextButtonSmall"),
+                    ("text", &label),
+                ],
+            )
+            .close("frame");
+    }
+    page.finish()
+}
+
+fn admin() -> String {
+    let buttons = [
+        ("1 -0.4 2", "1.7 1.7", "ClipRewind", action::ADMIN_PREVIOUS),
+        ("4 -0.4 2", "1.7 1.8", "Refresh", action::ADMIN_REPLAY),
+        ("7 -0.4 2", "1.7 1.7", "ClipPlay", action::ADMIN_NEXT),
+        ("10 0.1 2", "2.1 2.8", "ArrowGreen", action::ADMIN_PASS),
+        ("13 0.1 2", "2.1 2.8", "ArrowRed", action::ADMIN_CANCEL),
+        ("16.1 -0.2 2", "1.8 2.1", "Buddy", action::ADMIN_PLAYERS),
+    ];
+    let mut page = Page::new(Slot::Admin);
+    page.open("frame", &[("posn", &"-33.5 -45.6 0")]);
+    page.add("quad", &[("sizen", &"18.8 2.5"), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
+    for (pos, size, icon, action) in buttons {
+        page.add(
+            "quad",
+            &[("posn", &pos), ("sizen", &size), ("style", &"Icons64x64_1"), ("substyle", &icon), ("action", &action)],
+        );
+    }
+    page.close("frame");
+    page.finish()
+}
+
+/// Off screen, only there to catch F7.
+fn keys() -> String {
+    let mut page = Page::new(Slot::Keys);
+    page.add(
+        "quad",
+        &[
+            ("posn", &"70 70 1"),
+            ("sizen", &"1 1"),
+            ("style", &"Bgs1InRace"),
+            ("substyle", &"BgButtonSmall"),
+            ("action", &action::TOGGLE_PANELS),
+            ("actionkey", &3),
+        ],
+    );
+    page.finish()
+}
+
+const HEADER: f32 = 0.07;
+const LINE: f32 = 0.04;
+const WIDTH: f32 = 1.0;
+
+/// Windows use the old relative units of the game, like XAseco, where x grows
+/// to the left.
+fn window(w: &Window) -> String {
+    let body = w.rows.len() as f32 * LINE;
+    let half = WIDTH / 2.0;
+    let mut page = Page::new(Slot::Window);
+    let text_style = "TextTitle3";
+
+    page.open("frame", &[("pos", &format!("{half} 0.47 0"))])
+        .add(
+            "quad",
+            &[
+                ("size", &format!("{WIDTH} {:.3}", 0.11 + HEADER + body)),
+                ("style", &"Bgs1"),
+                ("substyle", &"BgWindow3"),
+            ],
+        )
+        .add(
+            "quad",
+            &[
+                ("pos", &format!("-{half} -0.01 -0.1")),
+                ("size", &format!("{:.3} {HEADER}", WIDTH - 0.02)),
+                ("halign", &"center"),
+                ("style", &"BgsPlayerCard"),
+                ("substyle", &"BgPlayerName"),
+            ],
+        )
+        .add(
+            "quad",
+            &[
+                ("pos", &"-0.055 -0.045 -0.2"),
+                ("size", &format!("{HEADER} {HEADER}")),
+                ("halign", &"center"),
+                ("valign", &"center"),
+                ("style", &w.icon.0),
+                ("substyle", &w.icon.1),
+            ],
+        )
+        .add(
+            "label",
+            &[
+                ("pos", &"-0.10 -0.025 -0.2"),
+                ("size", &format!("{:.3} {HEADER}", WIDTH - 0.27)),
+                ("halign", &"left"),
+                ("style", &"TextTitle2"),
+                ("text", &w.title),
+            ],
+        );
+    if w.pages > 1 {
+        page.add(
+            "label",
+            &[
+                ("pos", &format!("-{:.3} -0.028 -0.2", WIDTH - 0.03)),
+                ("size", &format!("0.12 {HEADER}")),
+                ("halign", &"right"),
+                ("style", &"TextTitle2"),
+                ("text", &format!("{}/{}", w.page + 1, w.pages)),
+            ],
+        );
+    }
+    page.add(
+        "quad",
+        &[
+            ("pos", &format!("-{half} -{:.3} -0.1", 0.02 + HEADER)),
+            ("size", &format!("{:.3} {:.3}", WIDTH - 0.02, 0.02 + body)),
+            ("halign", &"center"),
+            ("style", &"BgsPlayerCard"),
+            ("substyle", &"BgActivePlayerName"),
+        ],
+    );
+
+    let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
+    for (n, row) in w.rows.iter().enumerate() {
+        let y = HEADER + (n + 1) as f32 * LINE;
+        let mut x = 0.0;
+        for (i, cell) in row.iter().enumerate() {
+            let width = if row.len() == 1 { WIDTH } else { w.columns.get(i).map_or(0.1, |c| c / total * WIDTH) };
+            if let Some(action) = &cell.action {
+                page.add(
+                    "quad",
+                    &[
+                        ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
+                        ("size", &format!("{:.3} {:.3}", width - 0.03, LINE + 0.005)),
+                        ("halign", &"left"),
+                        ("style", &"Bgs1InRace"),
+                        ("substyle", &"NavButton"),
+                        ("action", action),
+                    ],
+                );
+            }
+            page.add(
+                "label",
+                &[
+                    ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
+                    ("size", &format!("{:.3} {:.3}", width - 0.05, LINE + 0.02)),
+                    ("halign", &"left"),
+                    ("style", &text_style),
+                    ("text", &cell.text),
+                ],
+            );
+            x += width;
+        }
+    }
+
+    let y = 0.04 + HEADER + body;
+    let mut button = |x: f32, icon: &str, action: i64| {
+        page.add(
+            "quad",
+            &[
+                ("pos", &format!("-{x:.3} -{y:.3} -0.2")),
+                ("size", &"0.06 0.06"),
+                ("halign", &"center"),
+                ("style", &"Icons64x64_1"),
+                ("substyle", &icon),
+                ("action", &action),
+            ],
+        );
+    };
+    button(half, "Close", action::CLOSE);
+    if w.page > 0 {
+        button(0.05, "ArrowFirst", action::FIRST_PAGE);
+        button(0.12, "ArrowPrev", action::PREVIOUS_PAGE);
+    }
+    if w.page + 1 < w.pages {
+        button(WIDTH - 0.12, "ArrowNext", action::NEXT_PAGE);
+        button(WIDTH - 0.05, "ArrowLast", action::LAST_PAGE);
+    }
+    page.close("frame");
+    page.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Cell, Screens};
+    use super::*;
+
+    /// Reads the page like the game would, to catch broken markup.
+    fn check(xml: &str) {
+        let mut reader = quick_xml::Reader::from_str(xml);
+        loop {
+            match reader.read_event().unwrap_or_else(|e| panic!("{e}: {xml}")) {
+                quick_xml::events::Event::Eof => break,
+                quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e) => {
+                    for a in e.attributes() {
+                        a.unwrap().unescape_value().unwrap();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn every_view_is_well_formed() {
+        let cell = |text: &str, action| Cell { text: text.into(), action };
+        for page in [0, 1, 2] {
+            let views = [
+                View::Admin,
+                View::Keys,
+                View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
+                View::Vote(VotePanel { yes: 1, needed: 2 }),
+                View::Window(Window {
+                    title: "A & \"B\" <c>".into(),
+                    icon: ("BgRaceScore2", "Podium"),
+                    columns: vec![0.2, 0.8],
+                    rows: vec![
+                        vec![cell("$f00<&\">", None), cell("x", Some(10_001))],
+                        vec![cell("whole", None)],
+                        vec![],
+                    ],
+                    page,
+                    pages: 3,
+                }),
+            ];
+            views.iter().for_each(|v| check(&Classic.draw(v)));
+        }
+    }
+
+    #[test]
+    fn panels_are_sent_once() {
+        let mut screens = Screens::default();
+        let panel = |time| View::Records(RecordsPanel { local: Some(time), ..Default::default() });
+        assert!(screens.show("a", "classic", &panel(1000)).is_some());
+        assert!(screens.show("a", "classic", &panel(1000)).is_none());
+        assert!(screens.show("b", "classic", &panel(1000)).is_some());
+        assert!(screens.show("a", "unknown theme", &panel(2000)).unwrap().contains("0:02.00"));
+        assert!(screens.hide("a", Slot::Vote).is_none());
+        assert!(screens.hide("a", Slot::Records).is_some());
+        screens.forget("b");
+        assert!(screens.show("b", "classic", &panel(1000)).is_some());
+    }
+}

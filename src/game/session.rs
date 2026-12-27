@@ -1,0 +1,1058 @@
+//! One game server: who is there, which map is played, what happens next.
+
+use super::{
+    MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime,
+    rank::{Rank, Right},
+    records::{Leaderboard, Record},
+    run::{Finish, Run, is_complete},
+    text::{self, color::*},
+    vote::{Outcome, Vote},
+    windows::OpenWindow,
+};
+use crate::{
+    rpc::{Call, Value},
+    store::{Reader, Write},
+    ui::{RecordsPanel, Slot, View, VotePanel, action, themes},
+};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// Without activity for this long, a player who is still at the start becomes
+/// a spectator.
+const IDLE_TO_SPECTATOR: i64 = 30 * 60;
+/// Without activity for this long, a player at the start no longer counts in votes.
+const IDLE_IN_VOTES: i64 = 10 * 60;
+/// A map change is expected for this long after it was asked for.
+const CHANGE_WINDOW: i64 = 180;
+/// The automatic return to a map is not tried more often than this.
+const HOLD_PAUSE: i64 = 5 * 60;
+const VOTE_PAUSE: i64 = 60;
+const PLAY_TIME_PERIOD: i64 = 5 * 60;
+/// Better local ranks than this are announced to everybody.
+pub(super) const LOCAL_TOP: usize = 100;
+/// Dedimania refuses shorter runs, and maps with a shorter author time.
+const DEDIMANIA_MIN_TIME: u32 = 6_000;
+const DEDIMANIA_MIN_AUTHOR: u32 = 8_000;
+
+#[derive(Debug, Clone, Default)]
+pub struct Settings {
+    /// Short name of this server in the database.
+    pub key: String,
+    pub master_admins: Vec<String>,
+    /// Strangers may only join while somebody with a rank is there.
+    pub members_only: bool,
+    /// Shown to strangers who are sent away.
+    pub other_servers: String,
+    /// Go back to the map when the game server changes it by itself.
+    pub hold_map: bool,
+    pub rpg: bool,
+    pub dedimania: bool,
+    /// Where to save the map list, relative to the tracks folder.
+    pub match_settings: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum Input {
+    /// Connected to the game server, with everything it says about now.
+    Started {
+        map: MapInfo,
+        maps: Vec<MapInfo>,
+        players: Vec<PlayerInfo>,
+        ranking: Vec<ServerTime>,
+    },
+    Joined(PlayerInfo),
+    Left {
+        login: String,
+    },
+    Changed {
+        login: String,
+        nickname: String,
+        spectator: bool,
+    },
+    Chat {
+        login: String,
+        text: String,
+    },
+    Answer {
+        login: String,
+        answer: i64,
+    },
+    Checkpoint {
+        login: String,
+        time: u32,
+        index: usize,
+    },
+    /// `time` is 0 when the player gave up.
+    Finish {
+        login: String,
+        time: u32,
+    },
+    MapBegan(MapInfo),
+    MapEnded,
+    /// Answers to [`Action::ReadMap`], [`Action::ReadMapList`] and [`Action::ReadRanking`].
+    Map(MapInfo),
+    MapList(Vec<MapInfo>),
+    Ranking(Vec<ServerTime>),
+    RemoteRecords {
+        remote: Remote,
+        uid: String,
+        result: Result<RemoteRecords, String>,
+    },
+    /// Answer to [`Action::AddFromTmx`].
+    TmxMap {
+        by: String,
+        id: i64,
+        result: Result<TmxResult, String>,
+    },
+    Tick,
+    /// Warden is about to stop.
+    Stopping,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TmxResult {
+    Added(MapInfo),
+    /// Not known on tmrpg.com, so the map may not be an RPG one.
+    NeedsConfirmation {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// To everybody without a login.
+    Chat {
+        to: Option<String>,
+        text: String,
+    },
+    Show {
+        to: String,
+        theme: String,
+        view: View,
+    },
+    Hide {
+        to: String,
+        slot: Slot,
+    },
+    ForgetScreen {
+        login: String,
+    },
+    Call(Call),
+    ReadMap,
+    ReadMapList,
+    ReadRanking,
+    LoadRemote {
+        remote: Remote,
+        map: MapInfo,
+    },
+    AddFromTmx {
+        by: String,
+        id: i64,
+        confirmed: bool,
+    },
+    /// Save the player's best replay of the map and send it to tmrpg.com.
+    SendReplay {
+        uid: String,
+        login: String,
+        time: u32,
+    },
+    Save(Write),
+    Restart,
+}
+
+pub(super) struct Player {
+    pub login: String,
+    pub nickname: String,
+    pub zone: String,
+    pub ladder: i64,
+    pub spectator: bool,
+    pub rank: Rank,
+    pub theme: String,
+    pub panels_hidden: bool,
+    pub joined_at: i64,
+    pub last_active: i64,
+    /// Since when the current stretch of play time runs.
+    counted_from: i64,
+    pub run: Run,
+    pub window: Option<OpenWindow>,
+    windows_opened: i64,
+}
+
+impl Player {
+    pub fn name(&self) -> String {
+        text::colored(&self.nickname)
+    }
+
+    /// Number of the next window, starting again after `limit`.
+    pub fn next_block(&mut self, limit: i64) -> i64 {
+        self.windows_opened = (self.windows_opened + 1) % limit;
+        self.windows_opened
+    }
+}
+
+pub(super) struct Queued {
+    pub uid: String,
+    pub login: String,
+}
+
+pub struct Session {
+    pub(super) settings: Settings,
+    pub(super) store: Reader,
+    pub(super) now: i64,
+    pub(super) players: BTreeMap<String, Player>,
+    pub(super) ranks: HashMap<String, Rank>,
+    pub(super) muted: HashSet<String>,
+    pub(super) map: MapInfo,
+    map_since: i64,
+    pub(super) local: Leaderboard,
+    pub(super) remote: HashMap<Remote, RemoteState>,
+    pub(super) maps: Vec<MapInfo>,
+    pub(super) queue: Vec<Queued>,
+    /// UIDs of the maps played before this one, latest last.
+    history: Vec<String>,
+    pub(super) vote: Option<Vote>,
+    pub(super) no_vote_before: i64,
+    /// When Warden last asked for a map change.
+    change_asked: Option<i64>,
+    going_back: bool,
+    held_at: i64,
+    /// Forced to spectate, to be set free at the next tick.
+    release: Vec<String>,
+    out: Vec<Action>,
+}
+
+pub(super) enum RemoteState {
+    /// Nobody is there to look at it yet.
+    Waiting,
+    Loading,
+    Ready {
+        board: Leaderboard,
+        stars: Option<i64>,
+    },
+    Failed,
+}
+
+impl Session {
+    pub fn new(settings: Settings, store: Reader) -> Self {
+        let queue = store.queue(&settings.key).into_iter().map(|(uid, login)| Queued { uid, login }).collect();
+        Self {
+            ranks: store.ranks(),
+            muted: store.mutes().into_iter().collect(),
+            settings,
+            store,
+            queue,
+            now: 0,
+            players: BTreeMap::new(),
+            map: MapInfo::default(),
+            map_since: 0,
+            local: Leaderboard::default(),
+            remote: HashMap::new(),
+            maps: Vec::new(),
+            history: Vec::new(),
+            vote: None,
+            no_vote_before: 0,
+            change_asked: None,
+            going_back: false,
+            held_at: i64::MIN / 2,
+            release: Vec::new(),
+            out: Vec::new(),
+        }
+    }
+
+    /// Applies one input at the given Unix time and returns what to do, in order.
+    pub fn handle(&mut self, now: i64, input: Input) -> Vec<Action> {
+        self.now = now;
+        match input {
+            Input::Started { map, maps, players, ranking } => self.started(map, maps, players, ranking),
+            Input::Joined(info) => self.joined(info),
+            Input::Left { login } => self.left(&login),
+            Input::Changed { login, nickname, spectator } => self.changed(&login, nickname, spectator),
+            Input::Chat { login, text } => {
+                self.active(&login);
+                if let Some(line) = text.trim().strip_prefix('/') {
+                    self.command(&login, line);
+                }
+            }
+            Input::Answer { login, answer } => {
+                self.active(&login);
+                self.answer(&login, answer);
+            }
+            Input::Checkpoint { login, time, index } => self.checkpoint(&login, time, index),
+            Input::Finish { login, time } => self.finish(&login, time),
+            Input::MapBegan(map) => self.map_began(map),
+            Input::MapEnded => self.map_ended(),
+            Input::Map(map) => {
+                if map.uid == self.map.uid && map.checkpoints.is_some() {
+                    self.save(Write::Map(map.clone()));
+                    self.map = map;
+                }
+            }
+            Input::MapList(maps) => self.maps = maps,
+            Input::Ranking(ranking) => self.confirm(ranking, false),
+            Input::RemoteRecords { remote, uid, result } => self.remote_loaded(remote, &uid, result),
+            Input::TmxMap { by, id, result } => self.tmx_done(&by, id, result),
+            Input::Tick => self.tick(),
+            Input::Stopping => {
+                for login in self.logins() {
+                    self.count_play_time(&login);
+                }
+            }
+        }
+        std::mem::take(&mut self.out)
+    }
+
+    // ---- output -----------------------------------------------------------
+
+    pub(super) fn act(&mut self, action: Action) {
+        self.out.push(action);
+    }
+
+    pub(super) fn save(&mut self, write: Write) {
+        self.act(Action::Save(write));
+    }
+
+    pub(super) fn call(&mut self, method: &str, params: impl Into<Vec<Value>>) {
+        self.act(Action::Call(Call::new(method, params)));
+    }
+
+    pub(super) fn say(&mut self, message: impl AsRef<str>) {
+        self.act(Action::Chat { to: None, text: format!("{SERVER}>> {MESSAGE}{}", message.as_ref()) });
+    }
+
+    pub(super) fn tell(&mut self, login: &str, message: impl AsRef<str>) {
+        let text = format!("{SERVER}> {MESSAGE}{}", message.as_ref());
+        self.act(Action::Chat { to: Some(login.to_owned()), text });
+    }
+
+    pub(super) fn refuse(&mut self, login: &str, message: impl AsRef<str>) {
+        self.tell(login, format!("{ERROR}{}", message.as_ref()));
+    }
+
+    pub(super) fn show(&mut self, login: &str, view: View) {
+        if let Some(player) = self.players.get(login) {
+            let theme = player.theme.clone();
+            self.act(Action::Show { to: login.to_owned(), theme, view });
+        }
+    }
+
+    pub(super) fn hide(&mut self, login: &str, slot: Slot) {
+        self.act(Action::Hide { to: login.to_owned(), slot });
+    }
+
+    // ---- players ----------------------------------------------------------
+
+    pub(super) fn rank_of(&self, login: &str) -> Rank {
+        if self.settings.master_admins.iter().any(|m| m == login) {
+            Rank::MasterAdmin
+        } else {
+            self.ranks.get(login).copied().unwrap_or_default()
+        }
+    }
+
+    pub(super) fn can(&self, login: &str, right: Right) -> bool {
+        self.rank_of(login).can(right)
+    }
+
+    /// Nickname of a player, present or not.
+    pub(super) fn name_of(&self, login: &str) -> String {
+        match self.players.get(login) {
+            Some(p) => p.name(),
+            None => self.store.player(login).map_or_else(|| login.to_owned(), |p| text::colored(&p.nickname)),
+        }
+    }
+
+    fn active(&mut self, login: &str) {
+        if let Some(p) = self.players.get_mut(login) {
+            p.last_active = self.now;
+        }
+    }
+
+    fn started(&mut self, map: MapInfo, maps: Vec<MapInfo>, players: Vec<PlayerInfo>, ranking: Vec<ServerTime>) {
+        let mut before = std::mem::take(&mut self.players);
+        let same_map = self.map.uid == map.uid;
+        self.maps = maps;
+        self.vote = None;
+        self.change_asked = None;
+        self.going_back = false;
+        if !same_map {
+            self.open_map(map);
+        }
+        for info in players {
+            let mut player = self.new_player(info);
+            // Take up the run in progress. It is confirmed at the finish.
+            let known = before.remove(&player.login);
+            if let Some(old) = &known {
+                player.joined_at = old.joined_at;
+                player.panels_hidden = old.panels_hidden;
+            }
+            let checkpoints = match known {
+                Some(old) if same_map => Some(old.run.checkpoints().to_vec()),
+                _ => self.store.live_run(&self.settings.key, &player.login, &self.map.uid),
+            };
+            player.run = Run::resumed(checkpoints.unwrap_or_default());
+            let login = player.login.clone();
+            self.players.insert(login.clone(), player);
+            self.show_panels(&login);
+            self.settle(&login);
+        }
+        self.load_remote();
+        // Times driven while Warden was away.
+        self.confirm(ranking, true);
+    }
+
+    fn new_player(&self, info: PlayerInfo) -> Player {
+        let mut preferences = self.store.preferences(&info.login);
+        Player {
+            rank: self.rank_of(&info.login),
+            theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
+            panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
+            login: info.login,
+            nickname: info.nickname,
+            zone: info.zone,
+            ladder: info.ladder,
+            spectator: info.spectator,
+            joined_at: self.now,
+            last_active: self.now,
+            counted_from: self.now,
+            run: Run::default(),
+            window: None,
+            windows_opened: 0,
+        }
+    }
+
+    /// Why this player may not come in, if so.
+    fn barred(&self, login: &str) -> Option<String> {
+        if let Some(ban) = self.store.bans(self.now).into_iter().find(|b| b.login == login) {
+            let left = ban.until.map(|until| format!(" for another {}", text::duration(until - self.now + 59)));
+            let reason = if ban.reason.is_empty() { String::new() } else { format!(" Reason: {}", ban.reason) };
+            return Some(format!("You are banned from this server{}.{reason}", left.unwrap_or_default()));
+        }
+        if self.can(login, Right::AlwaysJoin) {
+            return None;
+        }
+        if self.store.on_shared_blacklist(login) {
+            return Some("You are on the shared TrackMania blacklist used by this server.".into());
+        }
+        let member_here = self.players.values().any(|p| p.rank.can(Right::AlwaysJoin));
+        if self.settings.members_only && !member_here {
+            let others = &self.settings.other_servers;
+            let invite = if others.is_empty() { String::new() } else { format!(" You are welcome on {others}!") };
+            return Some(format!("This private server is open when one of its members is online.{invite}"));
+        }
+        None
+    }
+
+    fn joined(&mut self, info: PlayerInfo) {
+        // The start snapshot may already hold a player whose arrival comes just after.
+        if self.players.contains_key(&info.login) {
+            return;
+        }
+        let login = info.login.clone();
+        if let Some(reason) = self.barred(&login) {
+            self.call("Kick", vec![login.as_str().into(), reason.into()]);
+            return;
+        }
+        let first_visit = self.store.player(&login).is_none();
+        let player = self.new_player(info);
+        let title = match player.rank {
+            Rank::Player if first_visit => "New Player",
+            rank => rank.title(),
+        };
+        let zone = player.zone.strip_prefix("World|").unwrap_or(&player.zone).to_owned();
+        let mut line = format!("{title}: {HIGHLIGHT}{}$z$s{MESSAGE} joined", player.name());
+        if !zone.is_empty() {
+            line += &format!("  Zone: {HIGHLIGHT}{zone}{MESSAGE}");
+        }
+        if player.ladder > 0 {
+            line += &format!("  Ladder: {HIGHLIGHT}{}", player.ladder);
+        }
+        self.say(line);
+        self.players.insert(login.clone(), player);
+        self.settle(&login);
+        self.show_panels(&login);
+        self.load_remote();
+        self.refresh_vote();
+    }
+
+    /// Things to do for each player who is there, new or not.
+    fn settle(&mut self, login: &str) {
+        let player = &self.players[login];
+        let write = Write::Player {
+            login: login.to_owned(),
+            nickname: player.nickname.clone(),
+            zone: player.zone.clone(),
+            at: self.now,
+        };
+        self.save(write);
+        if self.muted.contains(login) {
+            self.call("Ignore", vec![login.into()]);
+        }
+    }
+
+    fn left(&mut self, login: &str) {
+        self.count_play_time(login);
+        let Some(player) = self.players.remove(login) else { return };
+        let stay = text::duration(self.now - player.joined_at);
+        self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}", player.name()));
+        self.act(Action::ForgetScreen { login: login.to_owned() });
+        self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });
+        self.refresh_vote();
+    }
+
+    fn changed(&mut self, login: &str, nickname: String, spectator: bool) {
+        let Some(player) = self.players.get(login) else { return };
+        if player.spectator != spectator {
+            self.count_play_time(login);
+        }
+        let player = self.players.get_mut(login).unwrap();
+        if player.spectator != spectator {
+            player.spectator = spectator;
+            player.run = Run::default();
+            // Going back to the track is an activity, being sent away is not.
+            if !spectator {
+                player.last_active = self.now;
+            }
+            self.refresh_vote();
+        }
+        if !nickname.is_empty() {
+            self.players.get_mut(login).unwrap().nickname = nickname;
+        }
+    }
+
+    pub(super) fn set_rank(&mut self, login: &str, rank: Rank, by: &str) {
+        if rank == Rank::Player {
+            self.ranks.remove(login);
+        } else {
+            self.ranks.insert(login.to_owned(), rank);
+        }
+        self.save(Write::Rank { login: login.to_owned(), rank, by: by.to_owned(), at: self.now });
+        let rank = self.rank_of(login);
+        if let Some(player) = self.players.get_mut(login) {
+            player.rank = rank;
+            self.show_panels(login);
+        }
+    }
+
+    // ---- panels -----------------------------------------------------------
+
+    pub(super) fn show_panels(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let (hidden, moderator) = (player.panels_hidden, player.rank.can(Right::DecideVote));
+        self.show(login, View::Keys);
+        if hidden {
+            self.hide(login, Slot::Records);
+            self.hide(login, Slot::Admin);
+        } else {
+            self.show_records_panel(login);
+            if moderator {
+                self.show(login, View::Admin);
+            } else {
+                self.hide(login, Slot::Admin);
+            }
+        }
+        self.show_vote(login);
+    }
+
+    pub(super) fn toggle_panels(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.panels_hidden = !player.panels_hidden;
+        let value = if player.panels_hidden { "hidden" } else { "shown" };
+        self.save(Write::Preference { login: login.into(), name: "panels".into(), value: value.into() });
+        self.show_panels(login);
+    }
+
+    pub(super) fn board(&self, remote: Remote) -> Option<&Leaderboard> {
+        match self.remote.get(&remote) {
+            Some(RemoteState::Ready { board, .. }) => Some(board),
+            _ => None,
+        }
+    }
+
+    /// The player's best time on this map, on any service.
+    pub(super) fn personal_best(&self, login: &str) -> Option<u32> {
+        [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)]
+            .into_iter()
+            .flatten()
+            .filter_map(|b| b.of(login).map(|(_, r)| r.time))
+            .min()
+    }
+
+    fn show_records_panel(&mut self, login: &str) {
+        if self.players.get(login).is_none_or(|p| p.panels_hidden) {
+            return;
+        }
+        let best = |board: Option<&Leaderboard>| board.and_then(|b| b.best()).map(|r| r.time);
+        let panel = RecordsPanel {
+            personal: self.personal_best(login),
+            local: best(Some(&self.local)),
+            rpg: best(self.board(Remote::Rpg)),
+            dedimania: best(self.board(Remote::Dedimania)),
+        };
+        self.show(login, View::Records(panel));
+    }
+
+    pub(super) fn refresh_records_panels(&mut self) {
+        for login in self.logins() {
+            self.show_records_panel(&login);
+        }
+    }
+
+    pub(super) fn logins(&self) -> Vec<String> {
+        self.players.keys().cloned().collect()
+    }
+
+    // ---- maps -------------------------------------------------------------
+
+    fn open_map(&mut self, map: MapInfo) {
+        self.save(Write::Map(map.clone()));
+        self.local = Leaderboard::new(self.store.records(&map.uid));
+        self.map = map;
+        self.map_since = self.now;
+        self.remote.clear();
+        if self.settings.rpg {
+            self.remote.insert(Remote::Rpg, RemoteState::Waiting);
+        }
+        if self.settings.dedimania {
+            self.remote.insert(Remote::Dedimania, RemoteState::Waiting);
+        }
+        if self.map.checkpoints.is_none() {
+            self.act(Action::ReadMap);
+        }
+    }
+
+    /// One read per map, and only when somebody is there to see it.
+    fn load_remote(&mut self) {
+        if self.players.is_empty() {
+            return;
+        }
+        for remote in [Remote::Rpg, Remote::Dedimania] {
+            if let Some(state @ RemoteState::Waiting) = self.remote.get_mut(&remote) {
+                *state = RemoteState::Loading;
+                self.act(Action::LoadRemote { remote, map: self.map.clone() });
+            }
+        }
+    }
+
+    fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<RemoteRecords, String>) {
+        if uid != self.map.uid {
+            return;
+        }
+        let Some(state) = self.remote.get_mut(&remote) else { return };
+        *state = match result {
+            Ok(r) => RemoteState::Ready { board: Leaderboard::new(r.records), stars: r.stars },
+            Err(e) => {
+                tracing::warn!("{} records unavailable: {e}", remote.name());
+                RemoteState::Failed
+            }
+        };
+        self.refresh_records_panels();
+    }
+
+    fn map_began(&mut self, map: MapInfo) {
+        let asked = self.change_asked.take().is_some_and(|at| self.now - at <= CHANGE_WINDOW);
+        let previous = std::mem::take(&mut self.map);
+        for login in self.logins() {
+            self.players.get_mut(&login).unwrap().run = Run::default();
+        }
+        if previous.uid == map.uid {
+            // Replayed, by us or by the game server.
+            self.map = previous;
+            return;
+        }
+        let must_return =
+            self.settings.hold_map && !asked && !previous.file.is_empty() && self.now - self.held_at >= HOLD_PAUSE;
+        if must_return {
+            tracing::warn!("the game server left {} by itself, going back", previous.uid);
+            self.held_at = self.now;
+            self.change_asked = Some(self.now);
+            // Not a map that was really played.
+            self.going_back = true;
+            self.call("ChooseNextChallenge", vec![previous.file.as_str().into()]);
+            self.call("NextChallenge", vec![]);
+        } else if !previous.uid.is_empty() && !std::mem::take(&mut self.going_back) {
+            self.history.push(previous.uid);
+            let extra = self.history.len().saturating_sub(50);
+            self.history.drain(..extra);
+        }
+        let before = self.queue.len();
+        if let Some(i) = self.queue.iter().position(|q| q.uid == map.uid) {
+            self.queue.remove(i);
+        }
+        if self.queue.len() != before {
+            self.save_queue();
+        }
+        self.open_map(map);
+        self.load_remote();
+        self.refresh_records_panels();
+        for login in self.logins() {
+            self.show_panels(&login);
+        }
+    }
+
+    fn map_ended(&mut self) {
+        for login in self.logins() {
+            self.count_play_time(&login);
+            self.close_window(&login);
+        }
+        self.end_vote();
+    }
+
+    pub(super) fn find_map(&self, uid: &str) -> Option<&MapInfo> {
+        self.maps.iter().find(|m| m.uid == uid)
+    }
+
+    pub(super) fn save_queue(&mut self) {
+        let entries = self.queue.iter().map(|q| (q.uid.clone(), q.login.clone())).collect();
+        self.save(Write::Queue { server: self.settings.key.clone(), entries });
+    }
+
+    /// Goes to the first map of the queue that still exists, or to the next one of the list.
+    pub(super) fn next_map(&mut self) {
+        let known: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
+        let before = self.queue.len();
+        self.queue.retain(|q| known.contains(q.uid.as_str()));
+        if self.queue.len() != before {
+            self.save_queue();
+        }
+        let file = self.queue.first().and_then(|q| self.find_map(&q.uid)).map(|m| m.file.clone());
+        self.change_map(file);
+    }
+
+    fn change_map(&mut self, file: Option<String>) {
+        self.end_vote();
+        self.change_asked = Some(self.now);
+        if let Some(file) = file {
+            self.call("ChooseNextChallenge", vec![file.into()]);
+        }
+        self.call("NextChallenge", vec![]);
+    }
+
+    pub(super) fn previous_map(&mut self) -> bool {
+        while let Some(uid) = self.history.pop() {
+            if let Some(file) = self.find_map(&uid).map(|m| m.file.clone()) {
+                self.change_map(Some(file));
+                self.going_back = true;
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn replay_map(&mut self) {
+        self.end_vote();
+        self.change_asked = Some(self.now);
+        self.call("ChallengeRestart", vec![]);
+    }
+
+    pub(super) fn save_map_list(&mut self) {
+        let file = self.settings.match_settings.clone();
+        if !file.is_empty() {
+            self.call("SaveMatchSettings", vec![file.into()]);
+        }
+        self.act(Action::ReadMapList);
+    }
+
+    // ---- driving ----------------------------------------------------------
+
+    fn checkpoint(&mut self, login: &str, time: u32, index: usize) {
+        self.active(login);
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.run.checkpoint(index, time);
+        let checkpoints = player.run.checkpoints().to_vec();
+        self.save(Write::LiveRun {
+            server: self.settings.key.clone(),
+            login: login.to_owned(),
+            uid: self.map.uid.clone(),
+            checkpoints,
+        });
+    }
+
+    fn finish(&mut self, login: &str, time: u32) {
+        self.active(login);
+        let count = self.map.checkpoints;
+        let Some(player) = self.players.get_mut(login) else { return };
+        let had_checkpoints = !player.run.checkpoints().is_empty();
+        let finish = player.run.finish(time, count);
+        if had_checkpoints || time > 0 {
+            self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });
+        }
+        match finish {
+            Finish::Abandoned => {}
+            Finish::Valid { time, checkpoints } => {
+                let nickname = self.players[login].nickname.clone();
+                self.record(ServerTime { login: login.to_owned(), nickname, time, checkpoints }, false);
+            }
+            Finish::ToConfirm { time } => {
+                tracing::info!("checking a finish of {login} ({time} ms) with the game server");
+                self.act(Action::ReadRanking);
+            }
+        }
+    }
+
+    /// Takes the best times known to the game server that Warden missed.
+    fn confirm(&mut self, ranking: Vec<ServerTime>, quiet: bool) {
+        for entry in ranking {
+            let better = self.local.of(&entry.login).is_none_or(|(_, r)| entry.time < r.time);
+            if !better {
+                continue;
+            }
+            if !is_complete(&entry.checkpoints, entry.time, self.map.checkpoints) {
+                tracing::warn!("time of {} refused: its checkpoints do not match", entry.login);
+                continue;
+            }
+            // A record deleted by an admin stays in the ranking of the game server.
+            let deleted = self.store.preferences(&entry.login).remove(&format!("deleted:{}", self.map.uid));
+            if deleted.is_some_and(|t| t == entry.time.to_string()) {
+                continue;
+            }
+            self.record(entry, quiet);
+        }
+    }
+
+    /// Saves a complete run, and announces it when it is a new record of the player.
+    fn record(&mut self, run: ServerTime, quiet: bool) {
+        self.save(Write::Run {
+            server: self.settings.key.clone(),
+            uid: self.map.uid.clone(),
+            login: run.login.clone(),
+            time: run.time,
+            checkpoints: run.checkpoints.clone(),
+            at: self.now,
+        });
+        let best = self.personal_best(&run.login);
+        let record = Record {
+            login: run.login.clone(),
+            nickname: run.nickname.clone(),
+            time: run.time,
+            set_at: self.now,
+            checkpoints: run.checkpoints,
+        };
+        // One message for all rankings. The remote ranks come from the lists
+        // already loaded, so nobody waits for a web site.
+        let mut ranks = Vec::new();
+        let mut announce_all = false;
+        let local = self.local.submit(record.clone());
+        if let Some(gain) = &local {
+            ranks.push(format!("{RANK}{}.{RECORD} Local", gain.rank));
+            announce_all |= gain.rank <= LOCAL_TOP;
+        }
+        for remote in [Remote::Rpg, Remote::Dedimania] {
+            let gain = match self.remote.get_mut(&remote) {
+                Some(RemoteState::Ready { board, .. }) => match board.submit(record.clone()) {
+                    Some(gain) => {
+                        ranks.push(format!("{RANK}{}.{RECORD} {}", gain.rank, remote.name()));
+                        announce_all = true;
+                        true
+                    }
+                    None => false,
+                },
+                // The other time is unknown: a new local record is worth sending.
+                Some(_) => local.is_some(),
+                None => false,
+            };
+            if gain {
+                self.deliver(remote, &record);
+            }
+        }
+        if ranks.is_empty() {
+            return;
+        }
+        if !quiet {
+            let gain = best.filter(|&b| b > record.time).map(|b| format!(" $n(-{})$m", text::time(b - record.time)));
+            let message = format!(
+                "{RECORD}{HIGHLIGHT}{}$z$s{RECORD} finished in {HIGHLIGHT}{}{RECORD}{}: {}",
+                text::colored(&record.nickname),
+                text::time(record.time),
+                gain.unwrap_or_default(),
+                ranks.join(", ")
+            );
+            if announce_all {
+                self.say(message);
+            } else {
+                self.tell(&record.login, message);
+            }
+        }
+        self.refresh_records_panels();
+    }
+
+    fn deliver(&mut self, remote: Remote, record: &Record) {
+        match remote {
+            Remote::Rpg => self.act(Action::SendReplay {
+                uid: self.map.uid.clone(),
+                login: record.login.clone(),
+                time: record.time,
+            }),
+            Remote::Dedimania => {
+                let too_short = self.map.author_time.is_some_and(|t| t < DEDIMANIA_MIN_AUTHOR);
+                if too_short || record.time < DEDIMANIA_MIN_TIME || record.checkpoints.is_empty() {
+                    return;
+                }
+                let payload = crate::services::dedimania::Delivery::new(&self.map, record);
+                self.save(Write::Deliver {
+                    server: self.settings.key.clone(),
+                    service: remote.key().into(),
+                    subject: format!("{}/{}", self.map.uid, record.login),
+                    payload: serde_json::to_string(&payload).unwrap_or_default(),
+                    at: self.now,
+                });
+            }
+        }
+    }
+
+    fn count_play_time(&mut self, login: &str) {
+        let now = self.now;
+        let Some(player) = self.players.get_mut(login) else { return };
+        let seconds = now - player.counted_from.max(self.map_since);
+        player.counted_from = now;
+        let spectating = player.spectator;
+        if seconds > 0 && !self.map.uid.is_empty() {
+            self.save(Write::PlayTime {
+                uid: self.map.uid.clone(),
+                login: login.to_owned(),
+                spectating,
+                seconds,
+                at: now,
+            });
+        }
+    }
+
+    // ---- votes ------------------------------------------------------------
+
+    /// Players who are really driving. When nobody is, everybody votes.
+    fn voters(&self) -> Vec<&str> {
+        let driving =
+            |p: &&Player| !p.spectator && (!p.run.checkpoints().is_empty() || self.now - p.last_active < IDLE_IN_VOTES);
+        let voters: Vec<&str> = self.players.values().filter(driving).map(|p| p.login.as_str()).collect();
+        if voters.is_empty() { self.players.keys().map(String::as_str).collect() } else { voters }
+    }
+
+    pub(super) fn start_vote(&mut self, login: &str) {
+        if self.vote.is_some() {
+            return self.cast(login, true);
+        }
+        if self.now < self.no_vote_before {
+            let wait = self.no_vote_before - self.now;
+            return self.refuse(login, format!("The last vote just failed. Try again in {wait} seconds."));
+        }
+        if !self.voters().contains(&login) {
+            return self.refuse(login, "Only players who are driving can start a vote.");
+        }
+        self.vote = Some(Vote::new(login, self.now));
+        let next = self.queue.first().map(|q| q.uid.clone());
+        let next = next.and_then(|uid| self.find_map(&uid)).map(|m| text::colored(&m.name));
+        let to = next.map(|n| format!(" to {HIGHLIGHT}{n}$z$s{SERVER}")).unwrap_or_default();
+        if self.voters().len() > 1 {
+            let name = self.name_of(login);
+            self.say(format!(
+                "{HIGHLIGHT}{name}$z$s{SERVER} wants to skip this map{to}. Press {HIGHLIGHT}F5{SERVER} for yes, {HIGHLIGHT}F6{SERVER} for no."
+            ));
+        }
+        self.refresh_vote();
+    }
+
+    pub(super) fn cast(&mut self, login: &str, yes: bool) {
+        if self.vote.is_none() {
+            return self.refuse(login, "There is no vote right now.");
+        }
+        if !self.voters().contains(&login) {
+            return self.refuse(login, "Only players who are driving can vote.");
+        }
+        if self.vote.as_mut().unwrap().cast(login, yes) {
+            self.hide(login, Slot::Vote);
+            self.refresh_vote();
+        }
+    }
+
+    fn show_vote(&mut self, login: &str) {
+        let Some(vote) = &self.vote else { return };
+        let voters = self.voters();
+        if voters.contains(&login) && !vote.has_voted(login) {
+            let (yes, needed) = vote.count(&voters);
+            self.show(login, View::Vote(VotePanel { yes, needed }));
+        }
+    }
+
+    fn refresh_vote(&mut self) {
+        let Some(vote) = &self.vote else { return };
+        match vote.outcome(&self.voters(), self.now) {
+            Some(Outcome::Passed) => {
+                self.say(format!("{SERVER}Vote passed: next map."));
+                self.next_map();
+            }
+            Some(Outcome::Failed) => {
+                self.say(format!("{SERVER}Vote failed: the map stays."));
+                self.no_vote_before = self.now + VOTE_PAUSE;
+                self.end_vote();
+            }
+            None => {
+                for login in self.logins() {
+                    self.show_vote(&login);
+                }
+            }
+        }
+    }
+
+    /// Closes the vote without a result.
+    pub(super) fn end_vote(&mut self) {
+        if self.vote.take().is_some() {
+            for login in self.logins() {
+                self.hide(&login, Slot::Vote);
+            }
+        }
+    }
+
+    // ---- time passing -----------------------------------------------------
+
+    fn tick(&mut self) {
+        for login in std::mem::take(&mut self.release) {
+            // Lets the player come back to the track whenever they want.
+            self.call("ForceSpectator", vec![login.into(), 0.into()]);
+        }
+        self.refresh_vote();
+        for login in self.logins() {
+            let player = &self.players[&login];
+            if self.now - player.counted_from >= PLAY_TIME_PERIOD {
+                self.count_play_time(&login);
+            }
+            let player = &self.players[&login];
+            let at_start = !player.spectator && player.run.checkpoints().is_empty();
+            if at_start && self.now - player.last_active >= IDLE_TO_SPECTATOR {
+                let name = player.name();
+                self.say(format!("{HIGHLIGHT}{name}$z$s{MESSAGE} is away and now spectates."));
+                self.call("ForceSpectator", vec![login.as_str().into(), 1.into()]);
+                self.release.push(login.clone());
+                // Even if the game server refuses, do not try again every second.
+                self.active(&login);
+            }
+        }
+    }
+
+    // ---- buttons ----------------------------------------------------------
+
+    fn answer(&mut self, login: &str, answer: i64) {
+        if !self.players.contains_key(login) {
+            return;
+        }
+        match answer {
+            action::CLOSE => self.close_window(login),
+            action::FIRST_PAGE..=action::LAST_PAGE => self.turn_page(login, answer),
+            action::LOCAL_RECORDS => self.command(login, "recs"),
+            action::DEDIMANIA_RECORDS => self.command(login, "dedirecs"),
+            action::RPG_RECORDS => self.command(login, "rpgrecs"),
+            action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
+            action::VOTE_NO if self.vote.is_some() => self.cast(login, false),
+            action::TOGGLE_PANELS => self.toggle_panels(login),
+            action::ADMIN_PREVIOUS => self.command(login, "admin previous"),
+            action::ADMIN_NEXT => self.command(login, "admin next"),
+            action::ADMIN_REPLAY => self.command(login, "admin replay"),
+            action::ADMIN_PASS => self.command(login, "admin pass"),
+            action::ADMIN_CANCEL => self.command(login, "admin cancel"),
+            action::ADMIN_PLAYERS => self.command(login, "players"),
+            n if n >= action::DYNAMIC => {
+                if let Some(command) = self.window_command(login, n) {
+                    self.command(login, &command);
+                }
+            }
+            _ => {}
+        }
+    }
+}

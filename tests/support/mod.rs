@@ -1,0 +1,291 @@
+//! A stand-in for the dedicated server, and a small web server. They only
+//! know what Warden uses, and remember what they were asked.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+    sync::broadcast,
+};
+use warden::rpc::{Call, Value, xml};
+
+pub fn members(list: Vec<(&str, Value)>) -> Value {
+    Value::Struct(list.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+pub struct State {
+    pub calls: Vec<(String, Vec<Value>)>,
+    pub maps: Vec<Value>,
+    pub current: usize,
+    pub next: Option<usize>,
+    pub players: Vec<(String, bool)>,
+    pub ranking: Vec<Value>,
+    pub tracks: PathBuf,
+}
+
+#[derive(Clone)]
+pub struct FakeServer {
+    pub address: String,
+    pub state: Arc<Mutex<State>>,
+    callbacks: broadcast::Sender<Option<Call>>,
+}
+
+pub fn challenge(n: u32) -> Value {
+    members(vec![
+        ("UId", format!("uid{n}").into()),
+        ("Name", format!("$f00Map {n} & co").into()),
+        ("FileName", format!("Challenges/{n}.Challenge.Gbx").into()),
+        ("Author", "author".into()),
+        ("Environnement", "Stadium".into()),
+        ("AuthorTime", 60_000.into()),
+        ("NbCheckpoints", 3.into()),
+    ])
+}
+
+impl FakeServer {
+    pub async fn start(tracks: PathBuf) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let state = State {
+            calls: vec![],
+            maps: (1..=3).map(challenge).collect(),
+            current: 0,
+            next: None,
+            players: vec![],
+            ranking: vec![],
+            tracks,
+        };
+        let server = Self { address, state: Arc::new(Mutex::new(state)), callbacks: broadcast::channel(1000).0 };
+        let accept = server.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let server = accept.clone();
+                tokio::spawn(async move {
+                    let _ = server.serve(stream).await;
+                });
+            }
+        });
+        server
+    }
+
+    async fn serve(&self, stream: TcpStream) -> std::io::Result<()> {
+        let mut callbacks = self.callbacks.subscribe();
+        let (mut read, mut write) = stream.into_split();
+        write.write_all(b"\x0b\0\0\0GBXRemote 2").await?;
+        let (tx, mut requests) = tokio::sync::mpsc::channel(100);
+        tokio::spawn(async move {
+            while let Ok(size) = read.read_u32_le().await {
+                let handle = read.read_u32_le().await?;
+                let mut body = vec![0; size as usize];
+                read.read_exact(&mut body).await?;
+                if tx.send((handle, body)).await.is_err() {
+                    break;
+                }
+            }
+            Ok::<_, std::io::Error>(())
+        });
+        let packet = |handle: u32, xml: String| {
+            let mut p = (xml.len() as u32).to_le_bytes().to_vec();
+            p.extend(handle.to_le_bytes());
+            p.extend(xml.into_bytes());
+            p
+        };
+        loop {
+            tokio::select! {
+                Some((handle, body)) = requests.recv() => {
+                    let Ok(xml::Message::Call(call)) = xml::decode(&body) else { panic!("unreadable request") };
+                    let xml = match self.answer(&call) {
+                        Ok(v) => xml::encode_response(&v),
+                        Err(e) => xml::encode_fault(-1000, &e),
+                    };
+                    write.write_all(&packet(handle, xml)).await?;
+                }
+                Ok(callback) = callbacks.recv() => match callback {
+                    Some(call) => write.write_all(&packet(1, xml::encode_call(&call))).await?,
+                    // Cut the connection.
+                    None => return Ok(()),
+                },
+                else => return Ok(()),
+            }
+        }
+    }
+
+    fn answer(&self, call: &Call) -> Result<Value, String> {
+        if call.method == "system.multicall" {
+            let results = call.params[0].items().iter().map(|c| {
+                let call = Call::new(c.get("methodName").str(), c.get("params").items().to_vec());
+                match self.answer(&call) {
+                    Ok(v) => Value::Array(vec![v]),
+                    Err(e) => xml::fault(-1000, &e),
+                }
+            });
+            return Ok(Value::Array(results.collect()));
+        }
+        let mut s = self.state.lock().unwrap();
+        s.calls.push((call.method.clone(), call.params.clone()));
+        let text = |i: usize| call.params.get(i).map_or("", |p| p.str());
+        let find = |s: &State, file: &str| s.maps.iter().position(|m| m.get("FileName").str() == file);
+        Ok(match call.method.as_str() {
+            "Authenticate" if text(1) != "secret" => return Err("Permission denied.".into()),
+            "GetStatus" => members(vec![("Code", 4.into()), ("Name", "Running - Play".into())]),
+            "GetTracksDirectory" => s.tracks.to_str().unwrap().into(),
+            "GetCurrentChallengeInfo" => s.maps[s.current].clone(),
+            "GetChallengeList" => Value::Array(s.maps.iter().skip(call.params[1].int() as usize).cloned().collect()),
+            "GetCurrentRanking" => Value::Array(s.ranking.clone()),
+            "GetPlayerList" => Value::Array(
+                s.players
+                    .iter()
+                    .map(|(login, spec)| {
+                        members(vec![
+                            ("Login", login.as_str().into()),
+                            ("SpectatorStatus", i32::from(*spec).into()),
+                            ("Flags", 0.into()),
+                        ])
+                    })
+                    // The server itself is in the list.
+                    .chain([members(vec![("Login", "server".into()), ("Flags", 101_000.into())])])
+                    .collect(),
+            ),
+            "GetDetailedPlayerInfo" => match s.players.iter().find(|(l, _)| l == text(0)) {
+                Some((login, spec)) => members(vec![
+                    ("Login", login.as_str().into()),
+                    ("NickName", format!("$0f0{login}").into()),
+                    ("Path", "World|France".into()),
+                    ("IsSpectator", (*spec).into()),
+                ]),
+                None => return Err("Login unknown.".into()),
+            },
+            "ChooseNextChallenge" => {
+                s.next = Some(find(&s, text(0)).ok_or("Challenge not found.")?);
+                true.into()
+            }
+            "AddChallenge" => {
+                if !s.tracks.join(text(0)).is_file() {
+                    return Err("Challenge not found.".into());
+                }
+                let mut map = challenge(9);
+                if let Value::Struct(m) = &mut map {
+                    m.iter_mut().find(|(k, _)| k == "FileName").unwrap().1 = text(0).into();
+                }
+                s.maps.push(map);
+                true.into()
+            }
+            "NextChallenge" => {
+                s.current = s.next.take().unwrap_or((s.current + 1) % s.maps.len());
+                s.ranking.clear();
+                let map = s.maps[s.current].clone();
+                drop(s);
+                self.emit("EndChallenge", vec![]);
+                self.emit("BeginChallenge", vec![map, false.into(), false.into()]);
+                true.into()
+            }
+            "SaveBestGhostsReplay" => {
+                let path = s.tracks.join("Replays").join(text(1));
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, format!("GBX replay of {}", text(0))).unwrap();
+                true.into()
+            }
+            _ => true.into(),
+        })
+    }
+
+    pub fn emit(&self, name: &str, params: Vec<Value>) {
+        let _ = self.callbacks.send(Some(Call::new(&format!("TrackMania.{name}"), params)));
+    }
+
+    pub fn cut(&self) {
+        let _ = self.callbacks.send(None);
+    }
+
+    pub fn join(&self, login: &str) {
+        self.state.lock().unwrap().players.push((login.into(), false));
+        self.emit("PlayerConnect", vec![login.into(), false.into()]);
+    }
+
+    pub fn chat(&self, login: &str, text: &str) {
+        self.emit("PlayerChat", vec![7.into(), login.into(), text.into(), false.into()]);
+    }
+
+    pub fn checkpoint(&self, login: &str, index: i32, time: i32) {
+        self.emit("PlayerCheckpoint", vec![7.into(), login.into(), time.into(), 0.into(), index.into()]);
+    }
+
+    pub fn finish(&self, login: &str, checkpoints: &[i32]) {
+        let time = *checkpoints.last().unwrap();
+        let entry = members(vec![
+            ("Login", login.into()),
+            ("NickName", login.into()),
+            ("BestTime", time.into()),
+            ("BestCheckpoints", Value::Array(checkpoints.iter().map(|&c| c.into()).collect())),
+        ]);
+        self.state.lock().unwrap().ranking = vec![entry];
+        self.emit("PlayerFinish", vec![7.into(), login.into(), time.into()]);
+    }
+
+    pub fn count(&self, method: &str, words: &str) -> usize {
+        let s = self.state.lock().unwrap();
+        s.calls
+            .iter()
+            .filter(|(m, p)| {
+                m == method
+                    && (words.is_empty() || p.iter().any(|v| warden::game::text::plain(v.str()).contains(words)))
+            })
+            .count()
+    }
+
+    /// Waits until Warden made such a call.
+    pub async fn expect(&self, method: &str, words: &str) {
+        for _ in 0..200 {
+            if self.count(method, words) > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let s = self.state.lock().unwrap();
+        panic!("no {method} with {words:?} among {:#?}", s.calls.iter().rev().take(15).collect::<Vec<_>>());
+    }
+}
+
+pub type Requests = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// Answers `METHOD /path` with a status and a body. Returns its address and
+/// the requests it received.
+pub async fn web(answers: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync + 'static) -> (String, Requests) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let requests = Requests::default();
+    let (log, answers, base) = (requests.clone(), Arc::new(answers), url.clone());
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (log, answers, base) = (log.clone(), answers.clone(), base.clone());
+            tokio::spawn(async move {
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                let request = line.rsplit_once(" HTTP").map(|(r, _)| r.to_owned()).unwrap_or_default();
+                let mut headers = HashMap::new();
+                loop {
+                    let mut line = String::new();
+                    stream.read_line(&mut line).await.unwrap();
+                    let Some((name, value)) = line.trim().split_once(':') else { break };
+                    headers.insert(name.to_lowercase(), value.trim().to_owned());
+                }
+                let size = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+                let mut body = vec![0; size];
+                stream.read_exact(&mut body).await.unwrap();
+                let (status, answer) = answers(&request, &base);
+                log.lock().unwrap().push((request, body));
+                let head =
+                    format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.len());
+                stream.write_all(head.as_bytes()).await.unwrap();
+                stream.write_all(&answer).await.unwrap();
+            });
+        }
+    });
+    (url, requests)
+}

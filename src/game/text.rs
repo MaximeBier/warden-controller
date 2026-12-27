@@ -1,0 +1,118 @@
+//! Times, nicknames and chat colours.
+
+/// Chat colours, the same as in XAseco.
+pub mod color {
+    pub const SERVER: &str = "$ff0";
+    pub const HIGHLIGHT: &str = "$fff";
+    pub const MESSAGE: &str = "$39f";
+    pub const RECORD: &str = "$0f3";
+    pub const RANK: &str = "$ff3";
+    pub const ERROR: &str = "$f00$i";
+    pub const ADMIN: &str = "$ff0";
+}
+
+/// `12:34.56`, or `1:02:03.45` from one hour. Hundredths are cut, not rounded.
+pub fn time(ms: u32) -> String {
+    let (h, m, s, c) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms / 10 % 100);
+    if h > 0 { format!("{h}:{m:02}:{s:02}.{c:02}") } else { format!("{m}:{s:02}.{c:02}") }
+}
+
+/// `3h 05min` or `12min`, for play time.
+pub fn duration(seconds: i64) -> String {
+    let minutes = seconds.max(0) / 60;
+    if minutes >= 60 { format!("{}h {:02}min", minutes / 60, minutes % 60) } else { format!("{minutes}min") }
+}
+
+/// What a `$` code does.
+enum Code<'a> {
+    Text(char),
+    Format(&'a str),
+}
+
+fn codes(s: &str) -> impl Iterator<Item = Code<'_>> {
+    let mut rest = s;
+    std::iter::from_fn(move || {
+        let c = rest.chars().next()?;
+        if c != '$' {
+            rest = &rest[c.len_utf8()..];
+            return Some(Code::Text(c));
+        }
+        let after = &rest[1..];
+        let len = match after.chars().next() {
+            None => 1,
+            Some('$') => {
+                rest = &rest[2..];
+                return Some(Code::Text('$'));
+            }
+            // A colour takes up to three hexadecimal digits.
+            Some(c) if c.is_ascii_hexdigit() => 1 + after.chars().take(3).take_while(char::is_ascii_hexdigit).count(),
+            Some('l' | 'L' | 'h' | 'H' | 'p' | 'P') => {
+                let link = after[1..].strip_prefix('[').and_then(|l| l.find(']'));
+                2 + link.map_or(0, |end| end + 2)
+            }
+            Some(c) => 1 + c.len_utf8(),
+        };
+        let (code, tail) = rest.split_at(len);
+        rest = tail;
+        Some(Code::Format(code))
+    })
+}
+
+/// The text alone, without colours, styles and links. Safe to show again.
+pub fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for code in codes(s) {
+        match code {
+            Code::Text('$') => out.push_str("$$"),
+            Code::Text(c) if !c.is_control() => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Keeps colours, drops what breaks the layout: size, links, line breaks.
+pub fn colored(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for code in codes(s) {
+        match code {
+            Code::Text('$') => out.push_str("$$"),
+            Code::Text(c) if !c.is_control() => out.push(c),
+            Code::Format(f) => match f.as_bytes().get(1).map(u8::to_ascii_lowercase) {
+                Some(b'w' | b'n' | b'l' | b'h' | b'p' | b'o' | b'm') | None => {}
+                _ => out.push_str(f),
+            },
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Text for a case-insensitive search.
+pub fn searchable(s: &str) -> String {
+    plain(s).to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times() {
+        assert_eq!(time(59_999), "0:59.99");
+        assert_eq!(time(754_560), "12:34.56");
+        assert_eq!(time(5_400_010), "1:30:00.01");
+        assert_eq!(duration(3 * 3600 + 5 * 60 + 59), "3h 05min");
+    }
+
+    #[test]
+    fn nicknames() {
+        assert_eq!(plain("$f00Re$zd $o$$5 $l[http://x.y]link$l é"), "Red $$5 link é");
+        assert_eq!(colored("$w$f00Big$o\n$sName"), "$f00Big$sName");
+        // Short colours, and codes cut at the end of the name.
+        assert_eq!(plain("$fxyz"), "xyz");
+        assert_eq!(plain("ab$"), "ab");
+        assert_eq!(plain("$l[open"), "[open");
+        assert_eq!(plain("$éa"), "a");
+    }
+}

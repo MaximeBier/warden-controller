@@ -1,0 +1,128 @@
+//! The rules of the server, without any input or output.
+
+mod commands;
+pub mod rank;
+pub mod records;
+pub mod run;
+mod session;
+pub mod text;
+pub mod vote;
+mod windows;
+
+pub use session::{Action, Input, Session, Settings, TmxResult};
+
+use crate::rpc::Value;
+use records::Record;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MapInfo {
+    pub uid: String,
+    pub name: String,
+    pub author: String,
+    pub environment: String,
+    /// Path of the file, relative to the tracks folder of the game server.
+    pub file: String,
+    pub author_time: Option<u32>,
+    /// Finish included. The game server gives it only once the map is loaded.
+    pub checkpoints: Option<u32>,
+}
+
+impl MapInfo {
+    pub fn from_value(v: &Value) -> Self {
+        let positive = |key: &str| u32::try_from(v.get(key).int()).ok().filter(|&n| n > 0);
+        Self {
+            uid: v.get("UId").str().to_owned(),
+            name: v.get("Name").str().to_owned(),
+            author: v.get("Author").str().to_owned(),
+            environment: v.get("Environnement").str().to_owned(),
+            file: v.get("FileName").str().to_owned(),
+            author_time: positive("AuthorTime"),
+            checkpoints: positive("NbCheckpoints"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayerInfo {
+    pub login: String,
+    pub nickname: String,
+    /// `World|France|…`
+    pub zone: String,
+    pub ladder: i64,
+    pub spectator: bool,
+}
+
+impl PlayerInfo {
+    /// Reads the answer of `GetDetailedPlayerInfo`.
+    pub fn from_detailed(v: &Value) -> Self {
+        let world = v.get("LadderStats").get("PlayerRankings").at(0);
+        Self {
+            login: v.get("Login").str().to_owned(),
+            nickname: v.get("NickName").str().to_owned(),
+            zone: v.get("Path").str().to_owned(),
+            ladder: world.get("Ranking").int(),
+            spectator: v.get("IsSpectator").bool(),
+        }
+    }
+}
+
+/// One line of the ranking the game server keeps for the current map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerTime {
+    pub login: String,
+    pub nickname: String,
+    pub time: u32,
+    pub checkpoints: Vec<u32>,
+}
+
+impl ServerTime {
+    pub fn list(v: &Value) -> Vec<Self> {
+        v.items()
+            .iter()
+            .filter_map(|r| {
+                Some(Self {
+                    login: r.get("Login").str().to_owned(),
+                    nickname: r.get("NickName").str().to_owned(),
+                    time: u32::try_from(r.get("BestTime").int()).ok().filter(|&t| t > 0)?,
+                    checkpoints: r
+                        .get("BestCheckpoints")
+                        .items()
+                        .iter()
+                        .filter_map(|c| u32::try_from(c.int()).ok())
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// Records of a map on another service.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemoteRecords {
+    pub records: Vec<Record>,
+    /// Difficulty on tmrpg.com.
+    pub stars: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Remote {
+    Rpg,
+    Dedimania,
+}
+
+impl Remote {
+    pub fn name(self) -> &'static str {
+        match self {
+            Remote::Rpg => "RPG",
+            Remote::Dedimania => "Dedimania",
+        }
+    }
+
+    /// Name of the service in the outbox.
+    pub fn key(self) -> &'static str {
+        match self {
+            Remote::Rpg => "tmrpg",
+            Remote::Dedimania => "dedimania",
+        }
+    }
+}

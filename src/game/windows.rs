@@ -1,0 +1,290 @@
+//! Pop-up windows: contents, pages and clickable cells.
+//!
+//! A clickable cell holds a chat command. Clicking it runs that command, so
+//! buttons and typed commands always follow the same rules.
+
+use super::{
+    Remote, Session,
+    rank::Right,
+    records::{Leaderboard, Record},
+    session::{LOCAL_TOP, RemoteState},
+    text::{self, color::HIGHLIGHT},
+};
+use crate::ui::{self, Slot, View, action};
+
+const ROWS: usize = 18;
+/// Buttons per opened page. Old windows keep other numbers, so a late click
+/// cannot hit the wrong button.
+const BLOCK: i64 = 200;
+const BLOCKS: i64 = 1000;
+
+pub(super) type Row = Vec<Cell>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Cell {
+    text: String,
+    command: Option<String>,
+}
+
+pub(super) fn cell(text: impl Into<String>) -> Cell {
+    Cell { text: text.into(), command: None }
+}
+
+pub(super) fn button(text: impl Into<String>, command: impl Into<String>) -> Cell {
+    Cell { text: text.into(), command: Some(command.into()) }
+}
+
+pub(super) struct OpenWindow {
+    title: String,
+    icon: (&'static str, &'static str),
+    columns: Vec<f32>,
+    rows: Vec<Row>,
+    page: usize,
+    block: i64,
+    commands: Vec<String>,
+}
+
+impl OpenWindow {
+    pub fn new(title: impl Into<String>, icon: (&'static str, &'static str), columns: &[f32], rows: Vec<Row>) -> Self {
+        Self { title: title.into(), icon, columns: columns.to_vec(), rows, page: 0, block: 0, commands: Vec::new() }
+    }
+
+    /// Opens on the page that holds this row.
+    pub fn at_row(mut self, row: usize) -> Self {
+        self.page = row / ROWS;
+        self
+    }
+
+    fn pages(&self) -> usize {
+        self.rows.len().div_ceil(ROWS).max(1)
+    }
+
+    fn view(&mut self) -> View {
+        self.commands.clear();
+        self.page = self.page.min(self.pages() - 1);
+        let first = action::DYNAMIC + self.block * BLOCK;
+        let rows = self
+            .rows
+            .iter()
+            .skip(self.page * ROWS)
+            .take(ROWS)
+            .map(|row| {
+                row.iter()
+                    .map(|c| {
+                        let action = c.command.as_ref().map(|command| {
+                            self.commands.push(command.clone());
+                            first + self.commands.len() as i64 - 1
+                        });
+                        ui::Cell { text: c.text.clone(), action }
+                    })
+                    .collect()
+            })
+            .collect();
+        View::Window(ui::Window {
+            title: self.title.clone(),
+            icon: self.icon,
+            columns: self.columns.clone(),
+            rows,
+            page: self.page,
+            pages: self.pages(),
+        })
+    }
+}
+
+impl Session {
+    pub(super) fn open(&mut self, login: &str, mut window: OpenWindow) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        window.block = player.next_block(BLOCKS);
+        let view = window.view();
+        player.window = Some(window);
+        self.show(login, view);
+    }
+
+    pub(super) fn close_window(&mut self, login: &str) {
+        if let Some(player) = self.players.get_mut(login)
+            && player.window.take().is_some()
+        {
+            self.hide(login, Slot::Window);
+        }
+    }
+
+    pub(super) fn turn_page(&mut self, login: &str, answer: i64) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        let Some(mut window) = player.window.take() else { return };
+        window.page = match answer {
+            action::FIRST_PAGE => 0,
+            action::PREVIOUS_PAGE => window.page.saturating_sub(1),
+            action::NEXT_PAGE => window.page + 1,
+            action::LAST_PAGE => usize::MAX,
+            _ => window.page,
+        };
+        self.open(login, window);
+    }
+
+    pub(super) fn window_command(&self, login: &str, answer: i64) -> Option<String> {
+        let window = self.players.get(login)?.window.as_ref()?;
+        let index = answer - action::DYNAMIC - window.block * BLOCK;
+        usize::try_from(index).ok().and_then(|i| window.commands.get(i)).cloned()
+    }
+
+    /// Asks before something that cannot be undone.
+    pub(super) fn ask(&mut self, login: &str, question: &str, yes: &str, command: String) {
+        let rows = vec![vec![cell(question)], vec![], vec![button(yes, command), button("Cancel", "close"), cell("")]];
+        self.open(login, OpenWindow::new("Are you sure?", ("Icons64x64_1", "TrackInfo"), &[0.35, 0.25, 0.4], rows));
+    }
+
+    pub(super) fn records_window(&mut self, login: &str) {
+        let rows = record_rows(&self.local, login, LOCAL_TOP);
+        let title = format!("Local Records on {}", text::plain(&self.map.name));
+        self.show_records(login, title, rows, &self.local.clone());
+    }
+
+    pub(super) fn remote_window(&mut self, login: &str, remote: Remote) {
+        let name = remote.name();
+        let (board, stars) = match self.remote.get(&remote) {
+            None => return self.refuse(login, format!("{name} records are off on this server.")),
+            Some(RemoteState::Failed) => {
+                return self.refuse(login, format!("{name} records are not available right now."));
+            }
+            Some(RemoteState::Waiting | RemoteState::Loading) => {
+                return self.tell(login, format!("{name} records are loading, try again in a moment."));
+            }
+            Some(RemoteState::Ready { board, stars }) => (board.clone(), *stars),
+        };
+        let rows = record_rows(&board, login, usize::MAX);
+        let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({s} stars)")).unwrap_or_default();
+        self.show_records(login, format!("{name} Records on {}{stars}", text::plain(&self.map.name)), rows, &board);
+    }
+
+    fn show_records(&mut self, login: &str, title: String, rows: Vec<Row>, board: &Leaderboard) {
+        if rows.is_empty() {
+            return self.tell(login, "There is no record on this map yet.");
+        }
+        let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
+        let window = OpenWindow::new(title, ("BgRaceScore2", "Podium"), &[0.1, 0.6, 0.3], rows);
+        self.open(login, window.at_row(own));
+    }
+
+    pub(super) fn players_window(&mut self, login: &str) {
+        let moderator = self.can(login, Right::Moderate);
+        let rows = self
+            .players
+            .values()
+            .map(|p| {
+                let status = if p.spectator { " (spec)" } else { "" };
+                let mut row = vec![cell(format!("{}$z{status}", p.name())), cell(&*p.login), cell(p.rank.title())];
+                if moderator {
+                    let muted = self.muted.contains(&p.login);
+                    let mute = if muted { "unmute" } else { "mute" };
+                    for (label, command) in [
+                        ("Warn", "warn"),
+                        (if muted { "Unmute" } else { "Mute" }, mute),
+                        ("Kick", "kick"),
+                        ("Ban", "ban"),
+                    ] {
+                        row.push(button(label, format!("admin {command} {}", p.login)));
+                    }
+                } else {
+                    row.push(cell(p.zone.strip_prefix("World|").unwrap_or(&p.zone)));
+                }
+                row
+            })
+            .collect::<Vec<_>>();
+        let columns: &[f32] =
+            if moderator { &[0.27, 0.2, 0.13, 0.1, 0.11, 0.09, 0.09] } else { &[0.35, 0.2, 0.15, 0.3] };
+        let title = format!("Players ({})", rows.len());
+        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Buddies"), columns, rows));
+    }
+
+    pub(super) fn queue_window(&mut self, login: &str) {
+        if self.queue.is_empty() {
+            return self.tell(login, format!("The queue is empty. Pick a map with {HIGHLIGHT}/list"));
+        }
+        let manager = self.can(login, Right::ManageQueue);
+        let rows = self
+            .queue
+            .iter()
+            .enumerate()
+            .map(|(i, q)| {
+                let name = self.find_map(&q.uid).map_or_else(|| "?".into(), |m| text::colored(&m.name));
+                let remove =
+                    if manager || q.login == login { button("Remove", format!("drop {}", q.uid)) } else { cell("") };
+                vec![cell(format!("{}.", i + 1)), cell(name), cell(self.name_of(&q.login)), remove]
+            })
+            .collect();
+        self.open(login, OpenWindow::new("Next maps", ("Icons128x128_1", "LoadTrack"), &[0.08, 0.47, 0.3, 0.15], rows));
+    }
+
+    /// `/list` with an optional filter and words to look for.
+    pub(super) fn maps_window(&mut self, login: &str, query: &str) {
+        let own = self.store.player_records(login);
+        let mut unfinished = None;
+        let mut words = Vec::new();
+        for word in query.split_whitespace() {
+            match word.to_lowercase().as_str() {
+                "nofin" => unfinished = Some(true),
+                "finished" => unfinished = Some(false),
+                other => words.push(other.to_owned()),
+            }
+        }
+        let found: Vec<_> = self
+            .maps
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| unfinished.is_none_or(|u| own.contains_key(&m.uid) != u))
+            .filter(|(_, m)| {
+                let haystack = format!("{} {}", text::searchable(&m.name), m.author.to_lowercase());
+                words.iter().all(|w| haystack.contains(w.as_str()))
+            })
+            .map(|(i, m)| {
+                let best = own.get(&m.uid);
+                let row = vec![
+                    cell(format!("{}.", i + 1)),
+                    button(text::colored(&m.name), format!("juke uid:{}", m.uid)),
+                    cell(&*m.author),
+                    cell(best.map_or_else(|| "--".into(), |(time, _)| text::time(*time))),
+                    cell(best.map_or_else(String::new, |(_, rank)| format!("#{rank}"))),
+                ];
+                row
+            })
+            .collect();
+        if found.is_empty() {
+            return self.tell(login, "No map matches.");
+        }
+        let title = format!("Maps ({}) - click a name to queue it", found.len());
+        self.open(login, OpenWindow::new(title, ("Icons128x128_1", "Browse"), &[0.08, 0.43, 0.22, 0.17, 0.1], found));
+    }
+
+    pub(super) fn map_window(&mut self, login: &str) {
+        let m = &self.map;
+        let stars = match self.remote.get(&Remote::Rpg) {
+            Some(RemoteState::Ready { stars, .. }) => *stars,
+            _ => None,
+        };
+        let mut rows = vec![
+            ("Name", text::colored(&m.name)),
+            ("Author", m.author.clone()),
+            ("Author time", m.author_time.map_or_else(|| "?".into(), text::time)),
+            // The finish line is not one players count.
+            ("Checkpoints", m.checkpoints.map_or_else(|| "?".into(), |c| (c - 1).to_string())),
+            ("Local records", self.local.all().len().to_string()),
+        ];
+        if let Some(stars) = stars.filter(|&s| s > 0) {
+            rows.push(("Difficulty", format!("{stars} stars on tmrpg.com")));
+        }
+        let rows = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
+        self.open(login, OpenWindow::new("Current map", ("Icons128x128_1", "Challenge"), &[0.3, 0.7], rows));
+    }
+}
+
+fn record_rows(board: &Leaderboard, login: &str, limit: usize) -> Vec<Row> {
+    let row = |(i, r): (usize, &Record)| {
+        let mark = if r.login == login { HIGHLIGHT } else { "" };
+        vec![
+            cell(format!("{mark}{}.", i + 1)),
+            cell(text::colored(&r.nickname)),
+            cell(format!("{mark}{}", text::time(r.time))),
+        ]
+    };
+    board.all().iter().take(limit).enumerate().map(row).collect()
+}

@@ -1,0 +1,279 @@
+//! Warden as a whole, against a stand-in for the game server and the web sites.
+
+mod support;
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use support::{FakeServer, web};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
+};
+use warden::{
+    config::Config,
+    server::{self, Shared},
+    store::Store,
+};
+
+struct Running {
+    store: Store,
+    stop: watch::Sender<bool>,
+    task: JoinHandle<()>,
+    restart: mpsc::Receiver<()>,
+}
+
+impl Running {
+    fn start(config: &str, tmx_url: &str) -> Self {
+        let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warden=debug").try_init();
+        let config = Config::parse(config).unwrap();
+        let (store, _) = Store::start(&config.database).unwrap();
+        let mut shared = Shared::new(config, store.clone()).unwrap();
+        shared.tmx_url = tmx_url.into();
+        let shared = Arc::new(shared);
+        let (stop, stopped) = watch::channel(false);
+        let (ask, restart) = mpsc::channel(1);
+        let task = tokio::spawn(async move {
+            let mut all = tokio::task::JoinSet::new();
+            for s in shared.config.servers.clone() {
+                all.spawn(server::run(shared.clone(), s, stopped.clone(), ask.clone()));
+            }
+            while let Some(end) = all.join_next().await {
+                end.unwrap().unwrap();
+            }
+        });
+        Self { store, stop, task, restart }
+    }
+
+    async fn stop(self) {
+        self.stop.send(true).unwrap();
+        self.task.await.unwrap();
+        self.store.flush();
+    }
+}
+
+fn config(dir: &std::path::Path, tmrpg: &str, servers: &[&FakeServer], more: &str) -> String {
+    let mut text = format!(
+        "database = {:?}\nmaster_admins = [\"boss\"]\n[tmrpg]\nurl = \"{tmrpg}\"\nsend = true\nupload_hosts = [\"127.0.0.1\"]\n",
+        dir.join("w.db")
+    );
+    for (i, s) in servers.iter().enumerate() {
+        text += &format!("[[servers]]\nkey = \"s{i}\"\naddress = \"{}\"\npassword = \"secret\"\n{more}", s.address);
+    }
+    text
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timeout: {what}");
+}
+
+fn no_site(_: &str, _: &str) -> (u16, Vec<u8>) {
+    (404, vec![])
+}
+
+#[tokio::test]
+async fn a_whole_evening() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let site_down = Arc::new(AtomicBool::new(true));
+    let down = site_down.clone();
+    let (site, requests) = web(move |request, base| match request {
+        "GET /api/pyxaseco/maps/uid1/records" => {
+            (200, br#"{"challenge_uid":"uid1","stars":3,"records":[{"login":"x","best_score":20000}]}"#.to_vec())
+        }
+        "POST /createReplayUrl" if down.load(Ordering::SeqCst) => (503, vec![]),
+        "POST /createReplayUrl" => (200, format!("{{\"url\":\"{base}/upload?signature=1\"}}").into_bytes()),
+        "PUT /upload?signature=1" => (200, vec![]),
+        _ => (404, vec![]),
+    })
+    .await;
+    let text = config(dir.path(), &site, &[&game], "");
+    let warden = Running::start(&text, "http://127.0.0.1:1");
+    game.expect("SetTimeAttackLimit", "").await;
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(requests.lock().unwrap().is_empty(), "nobody is here, no site is read");
+
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "New Player: ann joined").await;
+    game.expect("SendDisplayManialinkPageToLogin", "0:20.00").await;
+
+    // A record, sent to the site although it is down at first.
+    for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &[10_000, 20_000, 30_000]);
+    game.expect("ChatSendServerMessage", "ann finished in 0:30.00: 1. Local, 2. RPG").await;
+    until("first try", || requests.lock().unwrap().iter().any(|(r, _)| r.starts_with("POST"))).await;
+    assert_eq!(warden.store.reader().unwrap().outbox_counts("tmrpg"), (1, 0), "the replay still waits");
+
+    // The connection drops in the middle of a run, then Warden itself restarts.
+    game.checkpoint("ann", 0, 9_000);
+    let reader = warden.store.reader().unwrap();
+    until("run saved", || reader.live_run("s0", "ann", "uid1") == Some(vec![9_000])).await;
+    game.cut();
+    until("reconnection", || game.count("Authenticate", "") == 2).await;
+    warden.stop().await;
+    let mut warden = Running::start(&text, "http://127.0.0.1:1");
+    until("second start", || game.count("GetCurrentRanking", "") == 3).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    game.checkpoint("ann", 1, 18_000);
+    game.checkpoint("ann", 2, 27_000);
+    game.finish("ann", &[9_000, 18_000, 27_000]);
+    game.expect("ChatSendServerMessage", "ann finished in 0:27.00 (-0:03.00)").await;
+    assert_eq!(game.count("ChatSendServerMessage", "ann joined"), 1);
+
+    // The site is back: the best replay leaves, once.
+    site_down.store(false, Ordering::SeqCst);
+    let reader = warden.store.reader().unwrap();
+    until("delivery", || requests.lock().unwrap().iter().any(|(r, _)| r.starts_with("PUT"))).await;
+    until("empty outbox", || reader.outbox_counts("tmrpg") == (0, 0)).await;
+    let sent: Vec<_> = requests.lock().unwrap().iter().filter(|(r, _)| r.starts_with("PUT")).cloned().collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1, b"GBX replay of ann");
+    let left = std::fs::read_dir(dir.path().join("Replays/Warden")).unwrap().count();
+    assert_eq!(left, 0, "sent replays do not pile up");
+    assert_eq!(reader.records("uid1")[0].checkpoints, [9_000, 18_000, 27_000]);
+
+    // A queued map comes next.
+    game.chat("ann", "/juke 3");
+    game.expect("ChatSendServerMessage", "queued Map 3 & co").await;
+    game.chat("ann", "/skip");
+    until("map 3", || game.state.lock().unwrap().current == 2).await;
+
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "MasterAdmin: boss joined").await;
+    game.chat("boss", "/admin relaunch");
+    warden.restart.recv().await.unwrap();
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn the_map_is_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The game server goes to another map by itself.
+    game.state.lock().unwrap().current = 1;
+    game.emit("BeginChallenge", vec![support::challenge(2), false.into(), false.into()]);
+    until("return", || game.state.lock().unwrap().current == 0).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(game.count("NextChallenge", ""), 1);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn servers_do_not_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&a, &b], ""), "");
+    for s in [&a, &b] {
+        until("start", || s.count("GetCurrentRanking", "") > 0).await;
+    }
+    a.join("ann");
+    b.join("bob");
+    a.expect("ChatSendServerMessage", "ann joined").await;
+    b.expect("ChatSendServerMessage", "bob joined").await;
+    a.chat("ann", "/juke 2");
+    a.expect("ChatSendServerMessage", "ann queued").await;
+    assert_eq!(b.count("ChatSendServerMessage", "ann"), 0);
+    let reader = warden.store.reader().unwrap();
+    until("queue", || reader.queue("s0").len() == 1).await;
+    assert!(reader.queue("s1").is_empty());
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_map_is_added_from_tmx() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(|request, _| match request {
+        "GET /trackgbx/123" => (200, br#"GBX....<header type="challenge"><ident uid="uid9" name="Nine" author="a"/><desc envir="Stadium"/><times authortime="5"/></header>"#.to_vec()),
+        "GET /api/pyxaseco/maps/uid9/records" => (200, br#"{"challenge_uid":"uid9","stars":1,"records":[]}"#.to_vec()),
+        _ => (404, vec![]),
+    })
+    .await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), &site);
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "boss joined").await;
+    game.chat("boss", "/admin add 404");
+    game.expect("ChatSendServerMessageToLogin", "Map 404 was not added").await;
+    game.chat("boss", "/admin add 123");
+    game.expect("ChatSendServerMessage", "added Nine").await;
+    game.expect("SaveMatchSettings", "MatchSettings/warden.txt").await;
+    assert!(dir.path().join("Challenges/Warden/123.Challenge.Gbx").is_file());
+    game.chat("boss", "/skip");
+    until("new map", || game.state.lock().unwrap().current == 3).await;
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn dedimania_gets_the_times_once_the_map_is_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "POST /Dedimania" => {
+            use warden::rpc::{Value, xml};
+            let one = |v: Value| Value::Array(vec![v]);
+            let map = support::members(vec![("Records", Value::Array(vec![]))]);
+            (200, xml::encode_response(&Value::Array(vec![one(true.into()), one(map), one(true.into())])).into_bytes())
+        }
+        _ => (404, vec![]),
+    })
+    .await;
+    let account =
+        format!("[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\n");
+    let warden = Running::start(&config(dir.path(), &site, &[&game], &account), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    let sent = |method: &str| {
+        let unpack = |body: &[u8]| {
+            use std::io::Read;
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(body).read_to_string(&mut text).unwrap();
+            text
+        };
+        let r = requests.lock().unwrap();
+        r.iter().filter(|(r, _)| r == "POST /Dedimania").filter(|(_, b)| unpack(b).contains(method)).count()
+    };
+    until("records read", || sent("dedimania.CurrentChallenge") == 1).await;
+    for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &[10_000, 20_000, 30_000]);
+    game.expect("ChatSendServerMessage", "1. Local").await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(sent("dedimania.ChallengeRaceTimes"), 0, "the map is still played");
+    game.chat("ann", "/skip");
+    until("times sent", || sent("dedimania.ChallengeRaceTimes") == 1).await;
+    let reader = warden.store.reader().unwrap();
+    until("empty outbox", || reader.outbox_counts("dedimania") == (0, 0)).await;
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_wrong_password_is_not_fatal() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let text = config(dir.path(), &site, &[&game], "").replace("secret", "wrong");
+    let warden = Running::start(&text, "");
+    until("two tries", || game.count("Authenticate", "") >= 2).await;
+    assert_eq!(game.count("EnableCallbacks", ""), 0);
+    warden.stop().await;
+}

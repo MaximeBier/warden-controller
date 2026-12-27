@@ -1,0 +1,197 @@
+use super::{pack, rank_code};
+use crate::game::{MapInfo, rank::Rank};
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// A change to save. Players and maps are named by login and UID, so callers
+/// never wait for database identifiers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Write {
+    Map(MapInfo),
+    MapTmxId { uid: String, tmx_id: i64 },
+    Player { login: String, nickname: String, zone: String, at: i64 },
+    Run { server: String, uid: String, login: String, time: u32, checkpoints: Vec<u32>, at: i64 },
+    DeleteRecord { uid: String, login: String },
+    LiveRun { server: String, login: String, uid: String, checkpoints: Vec<u32> },
+    ClearLiveRun { server: String, login: String },
+    Queue { server: String, entries: Vec<(String, String)> },
+    Rank { login: String, rank: Rank, by: String, at: i64 },
+    Ban { login: String, until: Option<i64>, reason: String, by: String, at: i64 },
+    Unban { login: String },
+    Mute { login: String, by: String, at: i64 },
+    Unmute { login: String },
+    PlayTime { uid: String, login: String, spectating: bool, seconds: i64, at: i64 },
+    Preference { login: String, name: String, value: String },
+    Deliver { server: String, service: String, subject: String, payload: String, at: i64 },
+    Delivered { id: i64 },
+    DeliveryFailed { id: i64, error: String, not_before: i64, give_up: bool },
+}
+
+pub(super) fn server_id(db: &Connection, key: &str) -> Result<i64> {
+    db.prepare_cached("INSERT OR IGNORE INTO servers(key) VALUES (?1)")?.execute([key])?;
+    Ok(db.prepare_cached("SELECT id FROM servers WHERE key = ?1")?.query_row([key], |r| r.get(0))?)
+}
+
+pub(super) fn player_id(db: &Connection, login: &str) -> Result<i64> {
+    db.prepare_cached("INSERT OR IGNORE INTO players(login, nickname) VALUES (?1, ?1)")?.execute([login])?;
+    Ok(db.prepare_cached("SELECT id FROM players WHERE login = ?1")?.query_row([login], |r| r.get(0))?)
+}
+
+pub(super) fn map_id(db: &Connection, uid: &str) -> Result<i64> {
+    db.prepare_cached("SELECT id FROM maps WHERE uid = ?1")?
+        .query_row([uid], |r| r.get(0))
+        .optional()?
+        .with_context(|| format!("unknown map {uid}"))
+}
+
+pub fn apply(db: &Connection, write: &Write) -> Result<()> {
+    match write {
+        Write::Map(m) => {
+            db.prepare_cached(
+                "INSERT INTO maps(uid, name, author, environment, author_time, checkpoints)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(uid) DO UPDATE SET name = excluded.name, author = excluded.author,
+                   environment = excluded.environment,
+                   author_time = coalesce(excluded.author_time, author_time),
+                   checkpoints = coalesce(excluded.checkpoints, checkpoints)",
+            )?
+            .execute(params![m.uid, m.name, m.author, m.environment, m.author_time, m.checkpoints])?;
+        }
+        Write::MapTmxId { uid, tmx_id } => {
+            db.execute("UPDATE maps SET tmx_id = ?2 WHERE uid = ?1", params![uid, tmx_id])?;
+        }
+        Write::Player { login, nickname, zone, at } => {
+            db.prepare_cached(
+                "INSERT INTO players(login, nickname, zone, first_seen, last_seen) VALUES (?1, ?2, ?3, ?4, ?4)
+                 ON CONFLICT(login) DO UPDATE SET nickname = excluded.nickname, last_seen = excluded.last_seen,
+                   zone = CASE excluded.zone WHEN '' THEN zone ELSE excluded.zone END,
+                   first_seen = CASE first_seen WHEN 0 THEN excluded.first_seen ELSE first_seen END",
+            )?
+            .execute(params![login, nickname, zone, at])?;
+        }
+        Write::Run { server, uid, login, time, checkpoints, at } => {
+            let server = server_id(db, server)?;
+            save_run(db, map_id(db, uid)?, player_id(db, login)?, Some(server), *time, checkpoints, *at)?;
+        }
+        Write::DeleteRecord { uid, login } => {
+            // All runs go, otherwise the next best one would come back as the record.
+            let ids = params![map_id(db, uid)?, player_id(db, login)?];
+            db.execute("DELETE FROM records WHERE map_id = ?1 AND player_id = ?2", ids)?;
+            db.execute("DELETE FROM sections WHERE map_id = ?1 AND player_id = ?2", ids)?;
+            db.execute("DELETE FROM runs WHERE map_id = ?1 AND player_id = ?2", ids)?;
+        }
+        Write::LiveRun { server, login, uid, checkpoints } => {
+            db.prepare_cached("INSERT OR REPLACE INTO live_runs VALUES (?1, ?2, ?3, ?4)")?.execute(params![
+                server_id(db, server)?,
+                login,
+                uid,
+                pack(checkpoints)
+            ])?;
+        }
+        Write::ClearLiveRun { server, login } => {
+            db.prepare_cached("DELETE FROM live_runs WHERE server_id = ?1 AND login = ?2")?
+                .execute(params![server_id(db, server)?, login])?;
+        }
+        Write::Queue { server, entries } => {
+            let server = server_id(db, server)?;
+            db.execute("DELETE FROM queue WHERE server_id = ?1", [server])?;
+            let mut insert = db.prepare_cached("INSERT INTO queue VALUES (?1, ?2, ?3, ?4)")?;
+            for (i, (uid, login)) in entries.iter().enumerate() {
+                insert.execute(params![server, i as i64, uid, login])?;
+            }
+        }
+        Write::Rank { login, rank, by, at } => match rank_code(*rank) {
+            Some(code) => {
+                db.execute("INSERT OR REPLACE INTO ranks VALUES (?1, ?2, ?3, ?4)", params![login, code, by, at])?;
+            }
+            None => {
+                db.execute("DELETE FROM ranks WHERE login = ?1", [login])?;
+            }
+        },
+        Write::Ban { login, until, reason, by, at } => {
+            db.execute(
+                "INSERT OR REPLACE INTO bans VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![login, until, reason, by, at],
+            )?;
+        }
+        Write::Unban { login } => {
+            db.execute("DELETE FROM bans WHERE login = ?1", [login])?;
+            db.execute("UPDATE shared_blacklist SET allowed = 1 WHERE login = ?1", [login])?;
+        }
+        Write::Mute { login, by, at } => {
+            db.execute("INSERT OR REPLACE INTO mutes VALUES (?1, ?2, ?3)", params![login, by, at])?;
+        }
+        Write::Unmute { login } => {
+            db.execute("DELETE FROM mutes WHERE login = ?1", [login])?;
+        }
+        Write::PlayTime { uid, login, spectating, seconds, at } => {
+            db.prepare_cached(
+                "INSERT INTO play_time VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
+                 SET seconds = seconds + excluded.seconds, last_at = excluded.last_at",
+            )?
+            .execute(params![
+                map_id(db, uid)?,
+                player_id(db, login)?,
+                1 + i64::from(*spectating),
+                seconds,
+                at
+            ])?;
+        }
+        Write::Preference { login, name, value } => {
+            db.execute("INSERT OR REPLACE INTO preferences VALUES (?1, ?2, ?3)", params![login, name, value])?;
+        }
+        Write::Deliver { server, service, subject, payload, at } => {
+            // Replacing gives a new id, so a delivery already under way cannot
+            // mark the newer one as done.
+            db.execute(
+                "INSERT OR REPLACE INTO outbox(server_id, service, subject, payload, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![server_id(db, server)?, service, subject, payload, at],
+            )?;
+        }
+        Write::Delivered { id } => {
+            db.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+        }
+        Write::DeliveryFailed { id, error, not_before, give_up } => {
+            db.execute(
+                "UPDATE outbox SET attempts = attempts + 1, last_error = ?2, not_before = ?3, given_up = ?4
+                 WHERE id = ?1",
+                params![id, error, not_before, give_up],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Saves a finished run, then updates the player's record and section times.
+pub(super) fn save_run(
+    db: &Connection,
+    map: i64,
+    player: i64,
+    server: Option<i64>,
+    time: u32,
+    checkpoints: &[u32],
+    at: i64,
+) -> Result<()> {
+    db.prepare_cached(
+        "INSERT INTO runs(map_id, player_id, server_id, time, finished_at, checkpoints) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?
+    .execute(params![map, player, server, time, at, pack(checkpoints)])?;
+    let run = db.last_insert_rowid();
+    db.prepare_cached(
+        "INSERT INTO records VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
+         SET run_id = excluded.run_id, time = excluded.time, set_at = excluded.set_at
+         WHERE excluded.time < time",
+    )?
+    .execute(params![map, player, run, time, at])?;
+    let mut section = db.prepare_cached(
+        "INSERT INTO sections VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
+         SET time = excluded.time, run_id = excluded.run_id WHERE excluded.time < time",
+    )?;
+    let mut previous = 0;
+    for (i, &checkpoint) in checkpoints.iter().enumerate() {
+        section.execute(params![map, i as i64, player, checkpoint - previous, run])?;
+        previous = checkpoint;
+    }
+    Ok(())
+}

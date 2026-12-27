@@ -1,0 +1,54 @@
+//! Who may do what. This is the only place where rights are decided.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Rank {
+    #[default]
+    Player,
+    Friend,
+    Moderator,
+    MasterAdmin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Right {
+    /// Join a members-only server at any time.
+    AlwaysJoin,
+    /// Skip the map without a vote.
+    SkipMap,
+    /// Replay the map or go back to the previous one.
+    ReplayMap,
+    /// Remove maps queued by others.
+    ManageQueue,
+    /// Force the result of a vote.
+    DecideVote,
+    /// Add maps to the server or remove them.
+    ManageMaps,
+    /// Warn, kick, mute and ban.
+    Moderate,
+    ManageFriends,
+    ManageModerators,
+    DeleteRecord,
+    ServerSettings,
+    Restart,
+}
+
+impl Rank {
+    pub fn can(self, right: Right) -> bool {
+        use Right::*;
+        let needed = match right {
+            AlwaysJoin | SkipMap => Rank::Friend,
+            ReplayMap | ManageQueue | DecideVote | ManageMaps | Moderate | ManageFriends => Rank::Moderator,
+            ManageModerators | DeleteRecord | ServerSettings | Restart => Rank::MasterAdmin,
+        };
+        self >= needed
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Rank::Player => "Player",
+            Rank::Friend => "Friend",
+            Rank::Moderator => "Moderator",
+            Rank::MasterAdmin => "MasterAdmin",
+        }
+    }
+}

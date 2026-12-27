@@ -1,0 +1,138 @@
+use anyhow::{Context, Result, bail};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::{mpsc, watch},
+    task::JoinSet,
+};
+use warden::{
+    config::Config,
+    server::{self, Shared},
+    store::{self, Store, import},
+};
+
+const USAGE: &str = "\
+Usage: warden [--config FILE] [COMMAND]
+
+Commands:
+  run               Look after the game servers (default)
+  check             Check the configuration file
+  import FILE       Import an XAseco or PyXaseco database (MySQL dump) into a new database
+  blacklist FILE    Import a shared TrackMania blacklist";
+
+fn main() -> Result<()> {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut path = PathBuf::from("warden.toml");
+    if let Some(i) = args.iter().position(|a| a == "--config") {
+        path = args.get(i + 1).context("--config needs a file")?.into();
+        args.drain(i..=i + 1);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if matches!(args[..], ["help" | "--help" | "-h", ..]) {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    let config = Config::load(&path)?;
+    match args[..] {
+        [] | ["run"] => tokio::runtime::Runtime::new()?.block_on(run(config)),
+        ["check"] => {
+            println!("{} is valid, {} server(s)", path.display(), config.servers.len());
+            Ok(())
+        }
+        ["import", file] => {
+            let sql = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+            let mut db = store::open(&config.database)?;
+            let sum = import::import_dump(&mut db, &String::from_utf8_lossy(&sql))?;
+            println!("Imported: {sum:#?}");
+            Ok(())
+        }
+        ["blacklist", file] => {
+            let text = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+            let logins = import::blacklist_logins(&String::from_utf8_lossy(&text));
+            if logins.is_empty() {
+                bail!("no login found in {file}");
+            }
+            let known = import::import_blacklist(&mut store::open(&config.database)?, &logins)?;
+            println!("{} logins imported.", logins.len());
+            println!("Players of this server that are now blocked: {}", known.len());
+            for login in known {
+                println!("  {login}  (let them in with: /admin unban {login})");
+            }
+            Ok(())
+        }
+        _ => bail!("unknown command\n\n{USAGE}"),
+    }
+}
+
+async fn run(config: Config) -> Result<()> {
+    let (store, writer) = Store::start(&config.database)?;
+    let (stop, stopped) = watch::channel(false);
+    let (restart, mut restart_asked) = mpsc::channel(1);
+    let shared = Arc::new(Shared::new(config, store)?);
+
+    let mut servers = JoinSet::new();
+    for server in shared.config.servers.clone() {
+        servers.spawn(server::run(shared.clone(), server, stopped.clone(), restart.clone()));
+    }
+    if let Some(folder) = shared.config.backups.clone() {
+        tokio::spawn(daily_backup(shared.clone(), folder));
+    }
+
+    let mut terminate = signal(SignalKind::terminate())?;
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
+        // The service manager starts Warden again.
+        _ = restart_asked.recv() => tracing::info!("restart asked by an admin"),
+        end = servers.join_next() => tracing::error!("a server task ended: {end:?}"),
+    }
+    tracing::info!("stopping");
+    let _ = stop.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(5), async { while servers.join_next().await.is_some() {} }).await;
+    // Everything queued is written before the process ends.
+    shared.store.flush();
+    drop(writer);
+    Ok(())
+}
+
+async fn daily_backup(shared: Arc<Shared>, folder: PathBuf) {
+    loop {
+        let format = time::macros::format_description!("warden-[year]-[month]-[day].db");
+        if let Ok(name) = time::OffsetDateTime::now_utc().format(format) {
+            let file = folder.join(name);
+            if !file.exists() {
+                shared.store.backup(file);
+                let store = shared.store.clone();
+                let _ = tokio::task::spawn_blocking(move || store.flush()).await;
+                if let Err(e) = prune(&folder, shared.config.backups_kept) {
+                    tracing::warn!("old backups were not removed: {e:#}");
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+    }
+}
+
+/// Keeps the newest daily copies. Other files are never touched.
+fn prune(folder: &Path, kept: usize) -> Result<()> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder)?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.len() == "warden-2000-01-01.db".len() && name.starts_with("warden-") && name.ends_with(".db")
+        })
+        .collect();
+    files.sort();
+    let extra = files.len().saturating_sub(kept.max(1));
+    for file in &files[..extra] {
+        std::fs::remove_file(file)?;
+    }
+    Ok(())
+}

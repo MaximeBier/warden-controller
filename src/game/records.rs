@@ -1,0 +1,78 @@
+//! Leaderboard of one map.
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub login: String,
+    pub nickname: String,
+    pub time: u32,
+    pub set_at: i64,
+    /// Cumulative times, empty when unknown.
+    pub checkpoints: Vec<u32>,
+}
+
+/// Records sorted by time. Equal times keep the first one ahead.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Leaderboard {
+    records: Vec<Record>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Improvement {
+    pub rank: usize,
+    /// Rank and time before this run.
+    pub previous: Option<(usize, u32)>,
+}
+
+impl Leaderboard {
+    pub fn new(mut records: Vec<Record>) -> Self {
+        records.sort_by_key(|r| (r.time, r.set_at));
+        Self { records }
+    }
+
+    pub fn all(&self) -> &[Record] {
+        &self.records
+    }
+
+    pub fn best(&self) -> Option<&Record> {
+        self.records.first()
+    }
+
+    /// Rank (from 1) and record of a player.
+    pub fn of(&self, login: &str) -> Option<(usize, &Record)> {
+        self.records.iter().enumerate().find(|(_, r)| r.login == login).map(|(i, r)| (i + 1, r))
+    }
+
+    /// Adds a run. Returns `None` when it does not beat the player's record.
+    pub fn submit(&mut self, record: Record) -> Option<Improvement> {
+        let previous = self.of(&record.login).map(|(rank, r)| (rank, r.time));
+        if previous.is_some_and(|(_, time)| time <= record.time) {
+            return None;
+        }
+        self.remove(&record.login);
+        let index = self.records.partition_point(|r| r.time <= record.time);
+        self.records.insert(index, record);
+        Some(Improvement { rank: index + 1, previous })
+    }
+
+    pub fn remove(&mut self, login: &str) {
+        self.records.retain(|r| r.login != login);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(login: &str, time: u32) -> Record {
+        Record { login: login.into(), nickname: login.into(), time, set_at: 0, checkpoints: vec![] }
+    }
+
+    #[test]
+    fn ranks_follow_times_and_ties_keep_the_first() {
+        let mut board = Leaderboard::new(vec![rec("a", 300), rec("b", 100)]);
+        assert_eq!(board.submit(rec("c", 100)), Some(Improvement { rank: 2, previous: None }));
+        assert_eq!(board.submit(rec("a", 300)), None);
+        assert_eq!(board.submit(rec("a", 99)), Some(Improvement { rank: 1, previous: Some((3, 300)) }));
+        assert_eq!(board.all().iter().map(|r| r.login.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+}

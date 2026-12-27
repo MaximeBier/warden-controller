@@ -1,0 +1,44 @@
+# Copy this file to warden.toml and adapt it. warden.toml must stay private.
+
+database = "data/warden.db"
+
+# A copy of the database is written there every day.
+backups = "data/backups"
+backups_kept = 14
+
+# Logins with every right.
+master_admins = ["your_login"]
+
+[tmrpg]
+read = true
+# Send the replays of new personal bests to tmrpg.com.
+send = false
+
+[[servers]]
+# Short name of this server in the database. Never change it afterwards.
+key = "rpg"
+address = "127.0.0.1:5000"
+user = "SuperAdmin"
+# "env:NAME" reads the password from an environment variable.
+password = "change me"
+
+# "open": everybody may join.
+# "members": strangers may only join while a friend, a moderator or a master
+# admin is there. They are never sent away once in.
+access = "open"
+# Shown to the strangers who are sent away.
+other_servers = ""
+
+# Go back to the map when the game server changes it by itself.
+hold_map = true
+
+# Warden saves the map list there, in the Tracks folder of the game server.
+match_settings = "MatchSettings/warden.txt"
+
+# Leave this out until Dedimania has accepted Warden.
+# [servers.dedimania]
+# login = "server_login"
+# password = "env:DEDIMANIA_PASSWORD"
+# nation = "FRA"
+
+# More servers: add other [[servers]] sections, each with its own key.

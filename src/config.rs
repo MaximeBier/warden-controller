@@ -1,0 +1,172 @@
+//! The configuration file, see `warden.example.toml`.
+
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Deserializer};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub database: PathBuf,
+    /// Daily copies of the database go there.
+    pub backups: Option<PathBuf>,
+    #[serde(default = "default_backups_kept")]
+    pub backups_kept: usize,
+    /// Logins with every right, on every server.
+    pub master_admins: Vec<String>,
+    #[serde(default)]
+    pub tmrpg: Tmrpg,
+    pub servers: Vec<Server>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Tmrpg {
+    pub url: String,
+    /// Show the records of tmrpg.com.
+    pub read: bool,
+    /// Send the replays of personal bests.
+    pub send: bool,
+    /// Hosts a replay may be uploaded to. The site chooses the address, so a
+    /// surprise there must not make Warden send files elsewhere.
+    pub upload_hosts: Vec<String>,
+}
+
+impl Default for Tmrpg {
+    fn default() -> Self {
+        Self {
+            url: "https://www.tmrpg.com".into(),
+            read: true,
+            send: false,
+            upload_hosts: vec!["tmrpg-replays.s3.eu-north-1.amazonaws.com".into()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    #[default]
+    Open,
+    /// Strangers may only join while somebody with a rank is there.
+    Members,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Server {
+    /// Short name of the server in the database. Never change it.
+    pub key: String,
+    #[serde(default = "default_address")]
+    pub address: String,
+    #[serde(default = "default_user")]
+    pub user: String,
+    #[serde(deserialize_with = "secret")]
+    pub password: Secret,
+    #[serde(default)]
+    pub access: Access,
+    #[serde(default)]
+    pub other_servers: String,
+    #[serde(default = "yes")]
+    pub hold_map: bool,
+    #[serde(default = "default_match_settings")]
+    pub match_settings: String,
+    pub dedimania: Option<Dedimania>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dedimania {
+    #[serde(default = "default_dedimania")]
+    pub url: String,
+    pub login: String,
+    #[serde(deserialize_with = "secret")]
+    pub password: Secret,
+    /// Three-letter country code.
+    pub nation: String,
+    /// Send times without waiting for the end of the map. Needs the consent of Dedimania.
+    #[serde(default)]
+    pub send_during_map: bool,
+}
+
+/// A password that never shows up in logs.
+#[derive(Clone, PartialEq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("***")
+    }
+}
+
+/// `env:NAME` reads the environment, anything else is the password itself.
+fn secret<'de, D: Deserializer<'de>>(d: D) -> Result<Secret, D::Error> {
+    let text = String::deserialize(d)?;
+    match text.strip_prefix("env:") {
+        None => Ok(Secret(text)),
+        Some(name) => std::env::var(name)
+            .map(Secret)
+            .map_err(|_| serde::de::Error::custom(format!("environment variable {name} is not set"))),
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+fn default_backups_kept() -> usize {
+    14
+}
+fn default_address() -> String {
+    "127.0.0.1:5000".into()
+}
+fn default_user() -> String {
+    "SuperAdmin".into()
+}
+fn default_match_settings() -> String {
+    "MatchSettings/warden.txt".into()
+}
+fn default_dedimania() -> String {
+    "http://dedimania.net:8002/Dedimania".into()
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        Self::parse(&text).with_context(|| format!("in {}", path.display()))
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        let config: Self = toml::from_str(text)?;
+        ensure!(!config.servers.is_empty(), "at least one [[servers]] section is needed");
+        let mut keys: Vec<_> = config.servers.iter().map(|s| s.key.as_str()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        ensure!(keys.len() == config.servers.len(), "two servers have the same key");
+        ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
+        Ok(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_is_valid() {
+        let config = Config::parse(include_str!("../warden.example.toml")).unwrap();
+        assert_eq!(config.servers.len(), 1);
+        assert!(!config.tmrpg.send);
+        assert!(config.servers[0].dedimania.is_none());
+        assert!(!format!("{config:?}").contains("change me"));
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        let server = "[[servers]]\nkey = \"a\"\npassword = \"x\"\n";
+        let start = "database = \"w.db\"\nmaster_admins = []\n";
+        assert!(Config::parse(&format!("{start}{server}")).is_ok());
+        assert!(Config::parse(&format!("{start}{server}{server}")).is_err());
+        assert!(Config::parse(&format!("{start}{server}acces = \"open\"\n")).is_err());
+        assert!(Config::parse(start).is_err());
+    }
+}

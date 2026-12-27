@@ -1,0 +1,160 @@
+//! SQLite storage.
+//!
+//! Writes go through one background thread, so a slow disk never delays the
+//! game. Reads use their own connection (WAL mode) and are short.
+
+pub mod import;
+mod read;
+mod write;
+
+pub use read::{Ban, KnownPlayer, OutboxItem, Reader};
+pub use write::{Write, apply};
+
+use crate::game::rank::Rank;
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OpenFlags};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread::JoinHandle,
+    time::Duration,
+};
+
+const VERSION: i32 = 1;
+
+pub fn pack(checkpoints: &[u32]) -> Vec<u8> {
+    checkpoints.iter().flat_map(|c| c.to_le_bytes()).collect()
+}
+
+pub fn unpack(blob: &[u8]) -> Vec<u32> {
+    blob.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect()
+}
+
+pub(crate) fn rank_code(rank: Rank) -> Option<i64> {
+    match rank {
+        Rank::Friend => Some(1),
+        Rank::Moderator => Some(2),
+        Rank::Player | Rank::MasterAdmin => None,
+    }
+}
+
+/// Opens the database for writing and creates or upgrades its tables.
+pub fn open(path: &Path) -> Result<Connection> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    }
+    let mut db = Connection::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    db.pragma_update(None, "journal_mode", "WAL")?;
+    db.pragma_update(None, "synchronous", "NORMAL")?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.busy_timeout(Duration::from_secs(10))?;
+    let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    anyhow::ensure!(version <= VERSION, "this database was written by a newer version of Warden");
+    if version == 0 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("schema.sql"))?;
+        tx.pragma_update(None, "user_version", VERSION)?;
+        tx.commit()?;
+    }
+    Ok(db)
+}
+
+enum Job {
+    Write(Write),
+    Flush(mpsc::Sender<()>),
+    Backup(PathBuf),
+}
+
+/// Handle to the writer thread. Cloning is cheap.
+#[derive(Clone)]
+pub struct Store {
+    path: PathBuf,
+    jobs: mpsc::Sender<Job>,
+}
+
+impl Store {
+    pub fn start(path: &Path) -> Result<(Self, JoinHandle<()>)> {
+        let mut db = open(path)?;
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let thread = std::thread::Builder::new().name("store".into()).spawn(move || {
+            while let Ok(first) = queue.recv() {
+                run_batch(&mut db, std::iter::once(first).chain(queue.try_iter().take(500)));
+            }
+        })?;
+        Ok((Self { path: path.to_owned(), jobs }, thread))
+    }
+
+    pub fn write(&self, write: Write) {
+        if self.jobs.send(Job::Write(write)).is_err() {
+            tracing::error!("the storage thread stopped, a change was lost");
+        }
+    }
+
+    /// Waits until everything queued so far is on disk.
+    pub fn flush(&self) {
+        let (tx, rx) = mpsc::channel();
+        if self.jobs.send(Job::Flush(tx)).is_ok() {
+            let _ = rx.recv();
+        }
+    }
+
+    pub fn backup(&self, to: PathBuf) {
+        let _ = self.jobs.send(Job::Backup(to));
+    }
+
+    pub fn reader(&self) -> Result<Reader> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let db = Connection::open_with_flags(&self.path, flags)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        Ok(Reader::new(db))
+    }
+}
+
+/// Groups waiting writes in one transaction. A failing write is logged and
+/// undone alone, the others are kept.
+fn run_batch(db: &mut Connection, jobs: impl Iterator<Item = Job>) {
+    let mut flushed = Vec::new();
+    let mut backups = Vec::new();
+    let result = (|| -> Result<()> {
+        let mut tx = db.transaction()?;
+        for job in jobs {
+            match job {
+                Job::Write(write) => {
+                    let point = tx.savepoint()?;
+                    match apply(&point, &write) {
+                        Ok(()) => point.commit()?,
+                        Err(e) => tracing::error!("could not save {write:?}: {e:#}"),
+                    }
+                }
+                Job::Flush(done) => flushed.push(done),
+                Job::Backup(to) => backups.push(to),
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        tracing::error!("could not save changes: {e:#}");
+    }
+    for done in flushed {
+        let _ = done.send(());
+    }
+    for to in backups {
+        match backup(db, &to) {
+            Ok(()) => tracing::info!("database saved to {}", to.display()),
+            Err(e) => tracing::error!("backup failed: {e:#}"),
+        }
+    }
+}
+
+/// Writes a complete copy next to the target, then moves it in place.
+fn backup(db: &Connection, to: &Path) -> Result<()> {
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = to.with_extension("part");
+    let _ = std::fs::remove_file(&part);
+    db.backup(rusqlite::DatabaseName::Main, &part, None)?;
+    std::fs::rename(&part, to)?;
+    Ok(())
+}

@@ -1,0 +1,9 @@
+/target
+# Local configuration and data never go in the repository.
+/warden.toml
+/data
+*.db
+*.db-*
+*.sql
+*.Gbx
+.env

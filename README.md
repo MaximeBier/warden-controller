@@ -2,4 +2,44 @@
 
 A server controller for TrackMania Nations Forever, built for RPG maps and designed to work with tmrpg.com.
 
-Status: design stage, no code yet.
+Status: first version under development. It is tested against a stand-in for the dedicated server, not yet on a real one.
+
+## What it does
+
+- Records with all their checkpoints, a local top 100, and the records of tmrpg.com and Dedimania. One chat message covers all rankings.
+- Nothing is lost when Warden restarts: runs in progress go on, and times waiting for tmrpg.com or Dedimania stay on disk until they are delivered.
+- No time limit. The map changes only by a vote, or when somebody with the right to do so asks for it.
+- A map list and a queue open to everybody (`/list`, `/juke`), and a vote to skip (`/skip`, F5, F6).
+- Three ranks: master admin, moderator and friend. `/admin help` shows each player what they may do.
+- Players see the panels and windows they know from XAseco. Looks are separate from the rules, so others can be added; each player picks one in `/warden`.
+- Several game servers in one process, with the same players and records.
+- Import of an existing XAseco or PyXaseco database.
+
+## Use
+
+You need a recent stable [Rust](https://rustup.rs) to build it.
+
+```sh
+cargo build --release
+cp warden.example.toml warden.toml   # then edit it
+target/release/warden check
+target/release/warden import backup.sql   # optional, MySQL dump of XAseco, into a new database
+target/release/warden
+```
+
+Run it under a service manager that starts it again when it ends (`Restart=always` with systemd): `/admin relaunch` relies on it. Only one controller at a time should look after a game server.
+
+To send replays to tmrpg.com, Warden must run on the machine of the game server and be able to read its `Tracks` folder. Sending is off by default. Dedimania is off too: a new controller needs its consent first.
+
+## Code
+
+| Folder | Role |
+|---|---|
+| `src/rpc` | Protocol of the dedicated server (GBXRemote 2) |
+| `src/game` | All the rules, without any input or output |
+| `src/ui` | What players see, one file per look |
+| `src/store` | SQLite database, import |
+| `src/services` | tmrpg.com, Dedimania, TMX |
+| `src/server.rs` | Connects these parts for one game server |
+
+`cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server and the sites (`tests/server.rs`).

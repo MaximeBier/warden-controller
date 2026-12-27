@@ -1,0 +1,452 @@
+//! The rules, played without any server.
+
+use warden::{
+    game::{
+        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerTime, Session, Settings, TmxResult,
+        rank::Rank, records::Record,
+    },
+    store::{Store, Write},
+    ui::{Slot, View, action},
+};
+
+const START: i64 = 1_800_000_000;
+
+struct Game {
+    session: Session,
+    store: Store,
+    now: i64,
+    _dir: tempfile::TempDir,
+}
+
+fn map(n: u32) -> MapInfo {
+    MapInfo {
+        uid: format!("uid{n}"),
+        name: format!("$f00Map {n}"),
+        author: "author".into(),
+        environment: "Stadium".into(),
+        file: format!("Challenges/{n}.Challenge.Gbx"),
+        author_time: Some(60_000),
+        checkpoints: Some(3),
+    }
+}
+
+fn person(login: &str) -> PlayerInfo {
+    PlayerInfo {
+        login: login.into(),
+        nickname: format!("$0f0{login}"),
+        zone: "World|France".into(),
+        ladder: 42,
+        spectator: false,
+    }
+}
+
+fn settings() -> Settings {
+    Settings {
+        key: "test".into(),
+        master_admins: vec!["boss".into()],
+        hold_map: true,
+        rpg: true,
+        dedimania: true,
+        match_settings: "MatchSettings/warden.txt".into(),
+        ..Settings::default()
+    }
+}
+
+impl Game {
+    fn new(settings: Settings) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::start(&dir.path().join("w.db")).unwrap();
+        let session = Session::new(settings, store.reader().unwrap());
+        Self { session, store, now: START, _dir: dir }
+    }
+
+    /// On map 1 of 3, with these players.
+    fn with(players: &[&str]) -> Self {
+        let mut game = Self::new(settings());
+        game.start(players);
+        game
+    }
+
+    fn start(&mut self, players: &[&str]) -> Vec<Action> {
+        self.input(Input::Started {
+            map: map(1),
+            maps: vec![map(1), map(2), map(3)],
+            players: players.iter().map(|p| person(p)).collect(),
+            ranking: vec![],
+        })
+    }
+
+    fn input(&mut self, input: Input) -> Vec<Action> {
+        let actions = self.session.handle(self.now, input);
+        for a in &actions {
+            if let Action::Save(w) = a {
+                self.store.write(w.clone());
+            }
+        }
+        self.store.flush();
+        actions
+    }
+
+    fn chat(&mut self, login: &str, text: &str) -> Vec<Action> {
+        self.input(Input::Chat { login: login.into(), text: text.into() })
+    }
+
+    fn drive(&mut self, login: &str, times: &[u32]) -> Vec<Action> {
+        for (index, &time) in times.iter().enumerate() {
+            self.input(Input::Checkpoint { login: login.into(), time, index });
+        }
+        self.input(Input::Finish { login: login.into(), time: *times.last().unwrap() })
+    }
+
+    fn wait(&mut self, seconds: i64) -> Vec<Action> {
+        self.now += seconds;
+        self.input(Input::Tick)
+    }
+}
+
+fn calls(actions: &[Action]) -> Vec<String> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Call(c) => {
+                Some(format!("{} {}", c.method, c.params.first().map_or("", |p| p.str())).trim().to_owned())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Chat lines, without colours, with their recipient.
+fn chat(actions: &[Action]) -> Vec<(String, String)> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Chat { to, text } => Some((to.clone().unwrap_or_default(), warden::game::text::plain(text))),
+            _ => None,
+        })
+        .collect()
+}
+
+fn said(actions: &[Action], words: &str) -> bool {
+    chat(actions).iter().any(|(_, t)| t.contains(words))
+}
+
+fn window(actions: &[Action]) -> &warden::ui::Window {
+    actions
+        .iter()
+        .rev()
+        .find_map(|a| match a {
+            Action::Show { view: View::Window(w), .. } => Some(w),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no window in {actions:?}"))
+}
+
+fn button(actions: &[Action], label: &str) -> i64 {
+    let cells = window(actions).rows.iter().flatten();
+    cells
+        .clone()
+        .filter(|c| c.text.contains(label))
+        .find_map(|c| c.action)
+        .unwrap_or_else(|| panic!("no button {label}"))
+}
+
+#[test]
+fn a_first_record_is_saved_and_announced_once() {
+    let mut g = Game::with(&["ann"]);
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(chat(&out), [("".into(), ">> ann finished in 0:30.00: 1. Local".into())]);
+    let saved = g.store.reader().unwrap().records("uid1");
+    assert_eq!((saved[0].time, saved[0].checkpoints.clone()), (30_000, vec![10_000, 20_000, 30_000]));
+
+    assert!(chat(&g.drive("ann", &[10_000, 20_000, 31_000])).is_empty(), "a slower run says nothing");
+    let out = g.drive("ann", &[9_000, 19_000, 28_765]);
+    assert!(said(&out, "finished in 0:28.76 (-0:01.23): 1. Local"), "{:?}", chat(&out));
+}
+
+#[test]
+fn one_message_covers_all_rankings() {
+    let mut g = Game::with(&["ann"]);
+    let remote = |login: &str, time| Record {
+        login: login.into(),
+        nickname: login.into(),
+        time,
+        set_at: 0,
+        checkpoints: vec![],
+    };
+    let load = |remote, records| Input::RemoteRecords {
+        remote,
+        uid: "uid1".into(),
+        result: Ok(RemoteRecords { records, stars: Some(4) }),
+    };
+    g.input(load(Remote::Rpg, vec![remote("x", 20_000), remote("ann", 35_000)]));
+    g.input(load(Remote::Dedimania, vec![remote("ann", 25_000)]));
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(chat(&out).len(), 1);
+    // The personal best is the Dedimania one, so no gain is claimed.
+    assert!(said(&out, "ann finished in 0:30.00: 1. Local, 2. RPG"), "{:?}", chat(&out));
+    assert!(out.contains(&Action::SendReplay { uid: "uid1".into(), login: "ann".into(), time: 30_000 }));
+    assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))), "slower than on Dedimania");
+}
+
+#[test]
+fn times_wait_on_disk_for_dedimania() {
+    let mut g = Game::with(&["ann"]);
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    let waiting = g.store.reader().unwrap().deliveries("test", "dedimania", START);
+    assert_eq!(waiting.len(), 1, "only the best time waits");
+    assert!(waiting[0].payload.contains("29000"));
+}
+
+#[test]
+fn a_run_survives_a_restart_of_warden() {
+    let mut g = Game::with(&["ann"]);
+    g.input(Input::Checkpoint { login: "ann".into(), time: 10_000, index: 0 });
+    g.input(Input::Checkpoint { login: "ann".into(), time: 20_000, index: 1 });
+
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    let out = g.start(&["ann"]);
+    assert!(chat(&out).is_empty(), "nobody is announced again");
+    g.input(Input::Checkpoint { login: "ann".into(), time: 30_000, index: 2 });
+    let out = g.input(Input::Finish { login: "ann".into(), time: 30_000 });
+    assert!(out.contains(&Action::ReadRanking), "the game server confirms the checkpoints");
+    let time = ServerTime {
+        login: "ann".into(),
+        nickname: "ann".into(),
+        time: 30_000,
+        checkpoints: vec![10_000, 20_000, 30_000],
+    };
+    assert!(said(&g.input(Input::Ranking(vec![time.clone()])), "1. Local"));
+    assert!(chat(&g.input(Input::Ranking(vec![time]))).is_empty());
+    assert_eq!(g.store.reader().unwrap().records("uid1").len(), 1);
+}
+
+#[test]
+fn times_driven_while_warden_was_away_are_kept() {
+    let mut g = Game::new(settings());
+    let entry = |login: &str, checkpoints: Vec<u32>| ServerTime {
+        login: login.into(),
+        nickname: login.into(),
+        time: 30_000,
+        checkpoints,
+    };
+    let out = g.input(Input::Started {
+        map: map(1),
+        maps: vec![map(1)],
+        players: vec![person("ann")],
+        ranking: vec![entry("ann", vec![1, 2, 30_000]), entry("bad", vec![1, 30_000])],
+    });
+    assert!(chat(&out).is_empty());
+    let saved = g.store.reader().unwrap().records("uid1");
+    assert_eq!(saved.iter().map(|r| r.login.as_str()).collect::<Vec<_>>(), ["ann"]);
+}
+
+#[test]
+fn a_deleted_record_does_not_come_back() {
+    let mut g = Game::with(&["ann", "boss"]);
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert!(said(&g.chat("ann", "/admin delrec 1"), "do not have the right"));
+    let ask = g.chat("boss", "/admin delrec 1");
+    assert_eq!(g.store.reader().unwrap().records("uid1").len(), 1, "it asks first");
+    g.input(Input::Answer { login: "boss".into(), answer: button(&ask, "Delete it") });
+    assert!(g.store.reader().unwrap().records("uid1").is_empty());
+    let old = ServerTime {
+        login: "ann".into(),
+        nickname: "ann".into(),
+        time: 30_000,
+        checkpoints: vec![10_000, 20_000, 30_000],
+    };
+    g.input(Input::Ranking(vec![old]));
+    assert!(g.store.reader().unwrap().records("uid1").is_empty());
+}
+
+#[test]
+fn the_map_never_changes_by_itself() {
+    let mut g = Game::with(&["ann"]);
+    let out = g.input(Input::MapBegan(map(2)));
+    assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
+    assert!(calls(&g.input(Input::MapBegan(map(1)))).is_empty());
+    // The game server insists: do not fight it forever.
+    assert!(calls(&g.input(Input::MapBegan(map(3)))).is_empty());
+}
+
+#[test]
+fn queued_maps_come_first() {
+    let mut g = Game::with(&["ann", "bob"]);
+    assert!(said(&g.chat("ann", "/juke 1"), "being played"));
+    assert!(said(&g.chat("ann", "/juke 3"), "ann queued Map 3 (place 1)"));
+    assert!(said(&g.chat("bob", "/juke 3"), "already in the queue"));
+    assert!(said(&g.chat("bob", "/drop uid3"), "Somebody else"));
+    // The queue survives a restart.
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.start(&["ann", "bob", "boss"]);
+    let out = g.chat("boss", "/skip");
+    assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/3.Challenge.Gbx", "NextChallenge"]);
+    assert!(calls(&g.input(Input::MapBegan(map(3)))).is_empty());
+    assert!(said(&g.chat("ann", "/juke"), "queue is empty"));
+    // Back to where we were.
+    let out = g.chat("boss", "/admin previous");
+    assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/1.Challenge.Gbx", "NextChallenge"]);
+    g.input(Input::MapBegan(map(1)));
+    assert!(said(&g.chat("boss", "/admin previous"), "No previous map"));
+}
+
+#[test]
+fn a_map_is_queued_with_one_click() {
+    let mut g = Game::with(&["ann"]);
+    let list = g.chat("ann", "/list nofin map 2");
+    assert_eq!(window(&list).rows.len(), 1);
+    let click = button(&list, "Map 2");
+    assert!(said(&g.input(Input::Answer { login: "ann".into(), answer: click }), "queued Map 2"));
+    // The same number means nothing once another window is open.
+    g.chat("ann", "/help");
+    assert!(g.input(Input::Answer { login: "ann".into(), answer: click }).is_empty());
+}
+
+#[test]
+fn skipping_takes_more_than_half_of_the_drivers() {
+    let mut g = Game::with(&["ann", "bob", "cat"]);
+    let out = g.chat("ann", "/skip");
+    assert!(calls(&out).is_empty());
+    let asked: Vec<_> = out
+        .iter()
+        .filter_map(|a| match a {
+            Action::Show { to, view: View::Vote(_), .. } => Some(to.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, ["bob", "cat"]);
+    let out = g.input(Input::Answer { login: "bob".into(), answer: action::VOTE_YES });
+    assert_eq!(calls(&out), ["NextChallenge"]);
+    assert!(out.contains(&Action::Hide { to: "cat".into(), slot: Slot::Vote }));
+
+    g.input(Input::MapBegan(map(2)));
+    g.chat("ann", "/skip");
+    assert!(said(&g.wait(60), "Vote failed"));
+    assert!(said(&g.chat("ann", "/skip"), "Try again in 60 seconds"));
+}
+
+#[test]
+fn spectators_do_not_block_a_vote() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true });
+    assert!(said(&g.chat("bob", "/skip"), "Only players who are driving"));
+    assert_eq!(calls(&g.chat("ann", "/skip")), ["NextChallenge"]);
+}
+
+#[test]
+fn only_players_stuck_at_the_start_become_spectators() {
+    let mut g = Game::with(&["idle", "long"]);
+    g.input(Input::Checkpoint { login: "long".into(), time: 1_000, index: 0 });
+    assert!(calls(&g.wait(30 * 60 - 1)).is_empty());
+    assert_eq!(calls(&g.wait(1)), ["ForceSpectator idle"]);
+    assert_eq!(calls(&g.wait(1)), ["ForceSpectator idle"], "freed at once");
+    assert!(calls(&g.wait(1)).is_empty());
+}
+
+#[test]
+fn arrivals_show_the_rank() {
+    let mut g = Game::with(&[]);
+    let out = g.input(Input::Joined(person("boss")));
+    assert!(said(&out, "MasterAdmin: boss joined  Zone: France  Ladder: 42"), "{:?}", chat(&out));
+    assert!(said(&g.input(Input::Joined(person("ann"))), "New Player: ann"));
+    g.chat("boss", "/admin friend ann");
+    g.now += 3 * 3600;
+    assert!(said(&g.input(Input::Left { login: "ann".into() }), "ann left after 3h 00min"));
+    assert!(said(&g.input(Input::Joined(person("ann"))), "Friend: ann joined"));
+}
+
+#[test]
+fn a_private_server_filters_only_arrivals() {
+    let mut g = Game::new(Settings { members_only: true, other_servers: "Other".into(), ..settings() });
+    g.store.write(Write::Rank { login: "friend".into(), rank: Rank::Friend, by: "boss".into(), at: 0 });
+    g.store.flush();
+    g.session = Session::new(
+        Settings { members_only: true, other_servers: "Other".into(), ..settings() },
+        g.store.reader().unwrap(),
+    );
+    g.start(&[]);
+    let out = g.input(Input::Joined(person("stranger")));
+    assert_eq!(calls(&out), ["Kick stranger"]);
+    assert!(chat(&out).is_empty());
+    assert!(calls(&g.input(Input::Joined(person("friend")))).is_empty());
+    assert!(calls(&g.input(Input::Joined(person("stranger")))).is_empty());
+    assert!(calls(&g.input(Input::Left { login: "friend".into() })).is_empty(), "strangers stay");
+}
+
+#[test]
+fn rights_follow_ranks() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    assert!(said(&g.chat("ann", "/admin kick bob"), "do not have the right"));
+    g.chat("boss", "/admin mod ann");
+    assert!(said(&g.chat("ann", "/admin mod bob"), "do not have the right"));
+    assert!(said(&g.chat("ann", "/admin kick boss"), "is a MasterAdmin"));
+    assert!(said(&g.chat("ann", "/admin friend bob"), "makes bob a Friend"));
+    assert_eq!(calls(&g.chat("bob", "/skip")), ["NextChallenge"]);
+    assert!(said(&g.chat("bob", "/admin replay"), "do not have the right"));
+    assert_eq!(calls(&g.chat("ann", "/admin kick bob being rude")), ["Kick bob"]);
+    let help = g.chat("ann", "/admin help");
+    let shown = |w: &str| window(&help).rows.iter().any(|r| r[0].text.contains(w));
+    assert!(shown("/admin ban") && !shown("/admin delrec"));
+}
+
+#[test]
+fn bans_end_by_themselves() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let choice = g.chat("boss", "/admin ban ann");
+    assert!(calls(&choice).is_empty(), "the length is asked first");
+    let out = g.input(Input::Answer { login: "boss".into(), answer: button(&choice, "1 hour") });
+    assert_eq!(calls(&out), ["Kick ann"]);
+    g.input(Input::Left { login: "ann".into() });
+    assert_eq!(calls(&g.input(Input::Joined(person("ann")))), ["Kick ann"]);
+    g.now += 3601;
+    assert!(calls(&g.input(Input::Joined(person("ann")))).is_empty());
+}
+
+#[test]
+fn other_sites_are_read_once_and_only_for_somebody() {
+    let mut g = Game::new(settings());
+    let loads = |a: &[Action]| a.iter().filter(|a| matches!(a, Action::LoadRemote { .. })).count();
+    assert_eq!(loads(&g.start(&[])), 0);
+    assert_eq!(loads(&g.input(Input::Joined(person("ann")))), 2);
+    assert_eq!(loads(&g.input(Input::Joined(person("bob")))), 0);
+}
+
+#[test]
+fn unknown_maps_need_a_confirmation() {
+    let mut g = Game::with(&["boss"]);
+    let out = g.chat("boss", "/admin add 123");
+    assert!(out.contains(&Action::AddFromTmx { by: "boss".into(), id: 123, confirmed: false }));
+    let result = Ok(TmxResult::NeedsConfirmation { name: "New".into() });
+    let ask = g.input(Input::TmxMap { by: "boss".into(), id: 123, result });
+    let out = g.input(Input::Answer { login: "boss".into(), answer: button(&ask, "Add it") });
+    assert!(out.contains(&Action::AddFromTmx { by: "boss".into(), id: 123, confirmed: true }));
+    let out = g.input(Input::TmxMap { by: "boss".into(), id: 123, result: Ok(TmxResult::Added(map(9))) });
+    assert_eq!(calls(&out), ["SaveMatchSettings MatchSettings/warden.txt"]);
+    assert!(said(&out, "queued Map 9"));
+}
+
+#[test]
+fn play_time_is_counted_per_map_and_mode() {
+    let mut g = Game::with(&["ann"]);
+    g.now += 100;
+    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true });
+    g.now += 50;
+    let out = g.input(Input::Left { login: "ann".into() });
+    let time = out.iter().find_map(|a| match a {
+        Action::Save(Write::PlayTime { spectating, seconds, .. }) => Some((*spectating, *seconds)),
+        _ => None,
+    });
+    assert_eq!(time, Some((true, 50)));
+}
+
+#[test]
+fn panels_can_be_hidden_for_good() {
+    let mut g = Game::with(&["ann"]);
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::TOGGLE_PANELS });
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Records }));
+    g.input(Input::Left { login: "ann".into() });
+    let out = g.input(Input::Joined(person("ann")));
+    assert!(!out.iter().any(|a| matches!(a, Action::Show { view: View::Records(_), .. })));
+}
