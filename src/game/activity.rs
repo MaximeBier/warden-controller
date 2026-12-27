@@ -130,7 +130,9 @@ fn describe(
     let mut arguments = arguments;
     match name.as_str() {
         "close" => return None,
-        "help" | "menu" if matches!(split(arguments).0, "in" | "do" | "run" | "write" | "search") => return None,
+        "help" | "menu" if matches!(split(arguments).0, "in" | "all" | "do" | "run" | "write" | "search") => {
+            return None;
+        }
         "list" if arguments.starts_with("pick:") => return None,
         _ => {}
     }

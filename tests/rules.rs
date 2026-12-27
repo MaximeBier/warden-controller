@@ -1982,3 +1982,40 @@ fn settings_do_what_they_say_and_open_nothing() {
     assert!(!live(&g.input(Input::Joined(person("ann")))), "their choice is kept");
     assert!(live(&g.input(Input::Joined(person("bob")))));
 }
+
+#[test]
+fn the_help_shows_every_command_that_buttons_offer() {
+    let mut g = Game::with(&["ann", "boss", "mod", "pal"]);
+    g.chat("boss", "/mod mod");
+    g.chat("boss", "/friend pal");
+    // The whole list, page after page.
+    let names = |g: &mut Game, login: &str, mut out: Vec<Action>| -> Vec<String> {
+        let mut names = Vec::new();
+        loop {
+            let w = window(&out);
+            names.extend(w.rows.iter().map(|r| warden::game::text::plain(&r[0].text)));
+            if w.page + 1 == w.pages {
+                return names;
+            }
+            out = g.input(Input::Answer { login: login.into(), answer: action::NEXT_PAGE });
+        }
+    };
+    let mut lists = Vec::new();
+    for login in ["ann", "pal", "mod", "boss"] {
+        let home = g.chat(login, "/help");
+        let all = window(&home).tabs.iter().find(|t| t.text == "All commands").unwrap().action;
+        let out = g.input(Input::Answer { login: login.into(), answer: all });
+        let list = names(&mut g, login, out);
+        lists.push(list.iter().map(|n| n.split(['[', '<']).next().unwrap().trim().to_owned()).collect::<Vec<_>>());
+    }
+    let has = |i: usize, name: &str| lists[i].iter().any(|n| n == name);
+    for (name, from) in [("/skip", 0), ("/next", 1), ("/replay", 2), ("/kick", 2), ("/logs", 3), ("/restart", 3)] {
+        for i in 0..4 {
+            assert_eq!(has(i, name), i >= from, "{name} for {i}");
+        }
+    }
+    let out = g.chat("boss", "/buttons add");
+    let mut offered = names(&mut g, "boss", out);
+    assert_eq!(offered.remove(0), "Write it...");
+    assert_eq!(offered, lists[3]);
+}

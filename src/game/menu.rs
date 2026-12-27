@@ -110,6 +110,12 @@ pub(super) fn full_name(line: &str) -> Option<String> {
     Some(format!("admin {line}")).filter(|l| read(l).is_some())
 }
 
+/// Every command there is, in the words the menu takes. `/buttons` and `/help` show this very list.
+pub(super) fn every_command() -> impl Iterator<Item = (String, &'static Command)> {
+    let all = ADMIN_COMMANDS.iter().chain(PLAYER_COMMANDS).flat_map(|g| g.commands);
+    all.map(|c| (format!("{}{}", if c.right.is_some() { "admin " } else { "" }, c.names[0]), c))
+}
+
 impl Session {
     /// The command that the menu will not run for this player.
     pub(super) fn refused_by_help<'a>(&self, login: &str, line: &'a str) -> Option<&'a str> {
@@ -126,6 +132,7 @@ impl Session {
     pub(super) fn help(&mut self, login: &str, arguments: &str) {
         let (step, line) = split(arguments);
         match step {
+            "all" => self.help_all(login),
             "in" => self.help_group(login, line),
             "do" => self.help_do(login, line),
             "run" => self.help_run(login, line),
@@ -150,16 +157,33 @@ impl Session {
                 (!names.is_empty()).then_some(row)
             })
             .collect();
-        self.open(login, OpenWindow::new("Commands", ICON, &[0.3, 0.7], rows).wide());
+        let window = OpenWindow::new("Commands", ICON, &[0.3, 0.7], rows).wide();
+        self.open(login, window.tabs(Self::help_tabs(false)));
+    }
+
+    fn help_tabs(all: bool) -> Vec<Tab> {
+        let tab = |text: &str, command: &str, selected| Tab { text: text.into(), command: command.into(), selected };
+        vec![tab("By subject", "help", !all), tab("All commands", "help all", all)]
+    }
+
+    /// All those this player may use, in one list.
+    fn help_all(&mut self, login: &str) {
+        let allowed = every_command().filter(|(_, c)| self.allows(login, c));
+        let rows = allowed.map(|(line, c)| Self::help_row(&line, c)).collect();
+        let window = OpenWindow::new("Commands", ICON, &[0.45, 0.55], rows).wide();
+        self.open(login, window.tabs(Self::help_tabs(true)));
+    }
+
+    fn help_row(line: &str, command: &Command) -> Row {
+        let text = format!("{IN_WINDOW}/{} {}", command.title(), command.arguments);
+        vec![button(text, format!("help do {line}")), cell(command.help)]
     }
 
     fn help_rows(&self, login: &str, group: &'static Group) -> Vec<Row> {
         let allowed = group.commands.iter().filter(|c| self.allows(login, c));
         let row = |c: &Command| {
             let prefix = if c.right.is_some() { "admin " } else { "" };
-            let name = c.names[0];
-            let text = format!("{IN_WINDOW}/{} {}", c.title(), c.arguments);
-            vec![button(text, format!("help do {prefix}{name}")), cell(c.help)]
+            Self::help_row(&format!("{prefix}{}", c.names[0]), c)
         };
         allowed.map(row).collect()
     }

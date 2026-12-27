@@ -2,7 +2,7 @@
 //! their order, the command each one runs and who sees it.
 
 use super::{
-    commands::{ADMIN_COMMANDS, PLAYER_COMMANDS, split},
+    commands::split,
     menu,
     rank::{Rank, Right},
     session::Session,
@@ -388,14 +388,10 @@ impl Session {
     }
 
     fn pick_command(&mut self, login: &str, step: &str) {
-        let all = ADMIN_COMMANDS.iter().map(|g| ("admin ", g)).chain(PLAYER_COMMANDS.iter().map(|g| ("", g)));
         let mut rows: Vec<Row> = vec![vec![button("Write it...", format!("admin buttons write {step}")), cell("")]];
-        for (prefix, group) in all {
-            rows.extend(group.commands.iter().map(|c| {
-                let command = format!("admin buttons {step} {prefix}{}", c.names[0]);
-                vec![button(format!("{IN_WINDOW}/{}", c.title()), command), cell(c.help)]
-            }));
-        }
+        rows.extend(menu::every_command().map(|(line, c)| {
+            vec![button(format!("{IN_WINDOW}/{}", c.title()), format!("admin buttons {step} {line}")), cell(c.help)]
+        }));
         self.open(login, OpenWindow::new("Command of the button", WINDOW_ICON, &[0.35, 0.65], rows).passing());
     }
 
