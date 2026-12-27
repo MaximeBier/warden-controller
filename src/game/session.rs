@@ -1018,6 +1018,9 @@ impl Session {
             self.save(Write::RpgRanks { uid: uid.into(), logins });
         }
         self.complete_rpg_records();
+        if !self.is_loading(Remote::Rpg) && !self.is_loading(Remote::Dedimania) {
+            self.log_incomplete(uid);
+        }
         self.refresh_records_panels();
         self.tell_waiting();
     }

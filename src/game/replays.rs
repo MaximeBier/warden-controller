@@ -329,6 +329,11 @@ impl Session {
         }
         let after = self.board(Remote::Rpg).map_or(0, |b| count(b.all()));
         tracing::info!("RPG records of {uid} with checkpoints: {before} of {total}, now {after}");
+        self.log_incomplete(uid);
+    }
+
+    /// Written for whoever looks for the reason of a missing comparison.
+    pub(super) fn log_incomplete(&self, uid: &str) {
         let without = self.board(Remote::Rpg).map_or(&[][..], |b| b.all()).iter().zip(1..);
         let without: Vec<_> = without
             .filter(|(r, _)| r.checkpoints.is_empty())
