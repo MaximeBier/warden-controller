@@ -12,7 +12,7 @@ use warden::{
     },
     rpc::{Call, Value},
     services::karma::GlobalKarma,
-    store::{ActivityFilter, Store, WeeklyPlace, Write},
+    store::{self, ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
         VotePanel, action,
@@ -2741,6 +2741,17 @@ fn the_dashboard_finds_the_chat_and_who_is_here() {
     g.store.flush();
     assert!(read(&g, players).is_empty());
     assert_eq!(read(&g, "SELECT map_uid || ' ' || connected FROM live_servers"), ["uid1 0"]);
+}
+
+#[test]
+fn a_server_keeps_its_name_until_warden_has_met_it_again() {
+    let g = Game::new(settings());
+    for (name, shown) in [("", ""), ("Before", "Before"), ("", "Before"), ("Now", "Now")] {
+        let live = store::Live { name: name.into(), ..Default::default() };
+        g.store.write(Write::Live { server: "test".into(), live, at: g.now });
+        g.store.flush();
+        assert_eq!(g.store.reader().unwrap().server_names()["test"], shown);
+    }
 }
 
 #[test]
