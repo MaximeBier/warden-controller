@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Sections closer to the good runs than this are never suspicious.
-const CLOSE: u32 = 200;
+const CLOSE: u32 = 500;
 /// Runs on the same route have about the same share of time in most sections.
 const SAME_ROUTE: f64 = 0.35;
 
@@ -22,11 +22,14 @@ pub struct Limits {
     pub hide: u32,
     /// Good runs needed before anything is hidden.
     pub runs: usize,
+    /// How far apart, in percent, the best of these runs may be in a section.
+    /// Until they agree, players are still finding out how to drive it.
+    pub agree: u32,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { automatic: true, hide: 85, runs: 5 }
+        Self { automatic: true, hide: 85, runs: 5, agree: 5 }
     }
 }
 
@@ -79,8 +82,9 @@ fn split(checkpoints: &[u32]) -> Vec<u32> {
     checkpoints.iter().zip(before).map(|(time, before)| time.saturating_sub(*before)).collect()
 }
 
-/// The time to expect in each section, from whole runs. None without enough of them.
-pub fn expected(runs: &[&[u32]], limits: &Limits) -> Option<Vec<u32>> {
+/// The time to expect in each section, from whole runs. None without enough of
+/// them, or where they do not agree.
+pub fn expected(runs: &[&[u32]], limits: &Limits) -> Option<Vec<Option<u32>>> {
     let fastest = *runs.iter().min_by_key(|r| r.last())?;
     let route = split(fastest);
     let mut known = HashSet::new();
@@ -105,7 +109,11 @@ pub fn expected(runs: &[&[u32]], limits: &Limits) -> Option<Vec<u32>> {
         // Even a whole run may have taken another way here.
         let alone = |pair: &[u32]| pair[0] != route[i] && is_below(pair[0], pair[1], limits.hide);
         let first = times.windows(2).position(|pair| !alone(pair)).unwrap_or(times.len() - 1);
-        times[first].min(route[i])
+        let best = times[first].min(route[i]);
+        let last = *times.get(first + limits.runs.max(1) - 1)?;
+        let agree =
+            last <= best + CLOSE / 2 || u64::from(last) * 100 <= u64::from(best) * u64::from(100 + limits.agree);
+        agree.then_some(best)
     };
     Some((0..route.len()).map(of_section).collect())
 }
@@ -129,7 +137,7 @@ impl Drives {
     }
 
     /// `count` is the number of sections of the map, when it is known.
-    pub fn judge(&self, count: Option<usize>, expected: Option<&[u32]>, limits: &Limits) -> Judged {
+    pub fn judge(&self, count: Option<usize>, expected: Option<&[Option<u32>]>, limits: &Limits) -> Judged {
         let mut times: HashMap<(usize, usize, u32), (i64, bool)> = HashMap::new();
         // The same time may come from several runs: a good one is enough.
         let mut add = |key, at, too_fast| match times.entry(key) {
@@ -140,7 +148,7 @@ impl Drives {
             }
         };
         let too_fast =
-            |i: usize, time: u32| expected.and_then(|e| e.get(i)).is_some_and(|&e| is_below(time, e, limits.hide));
+            |i: usize, time: u32| expected.and_then(|e| *e.get(i)?).is_some_and(|e| is_below(time, e, limits.hide));
         for run in self.runs.iter().filter(|r| count.is_none_or(|n| r.checkpoints.len() <= n)) {
             for (i, time) in split(&run.checkpoints).into_iter().enumerate() {
                 add((run.who, i, time), run.at, too_fast(i, time));
@@ -185,10 +193,10 @@ mod tests {
 
     const GOOD: [[u32; 4]; 5] = [
         [10_000, 20_000, 40_000, 50_000],
-        [10_500, 21_000, 41_500, 52_000],
-        [11_000, 21_800, 42_500, 53_000],
-        [11_000, 22_000, 43_000, 54_000],
-        [12_000, 23_000, 44_000, 55_000],
+        [10_200, 20_400, 40_600, 50_700],
+        [10_300, 20_600, 41_000, 51_200],
+        [10_400, 20_700, 41_200, 51_500],
+        [10_500, 20_900, 41_500, 52_000],
     ];
 
     fn good() -> Vec<&'static [u32]> {
@@ -214,7 +222,8 @@ mod tests {
     #[test]
     fn good_runs_tell_what_to_expect() {
         let limits = Limits::default();
-        assert_eq!(expected(&good(), &limits).unwrap(), [10_000, 10_000, 20_000, 10_000]);
+        let all = [10_000, 10_000, 20_000, 10_000].map(Some);
+        assert_eq!(expected(&good(), &limits).unwrap(), all);
         assert_eq!(expected(&good()[..4], &limits), None, "too few");
         assert_eq!(expected(&[], &limits), None);
         assert_eq!(expected(&good(), &Limits { automatic: false, ..Limits::default() }), None);
@@ -226,10 +235,14 @@ mod tests {
         let mut others = good();
         others.push(&[40_000, 45_000, 48_000, 90_000]);
         others.push(&[14_000, 17_000, 44_000, 56_000]);
-        assert_eq!(expected(&others, &limits).unwrap(), [10_000, 10_000, 20_000, 10_000]);
-        // But the fastest run is always right.
+        assert_eq!(expected(&others, &limits).unwrap(), all);
+        // But the fastest run is always right: the others do not know this way yet.
         others.push(&[10_000, 15_000, 35_000, 45_000]);
-        assert_eq!(expected(&others, &limits).unwrap(), [10_000, 5_000, 20_000, 10_000]);
+        assert_eq!(expected(&others, &limits).unwrap(), [Some(10_000), None, Some(20_000), Some(10_000)]);
+        // At first, players find a better way each time.
+        let early: [&[u32]; 5] =
+            [&[14_000, 24_000], &[12_500, 22_600], &[11_800, 21_900], &[16_000, 26_300], &[13_000, 23_200]];
+        assert_eq!(expected(&early, &limits).unwrap(), [None, Some(10_000)]);
     }
 
     #[test]
@@ -240,6 +253,9 @@ mod tests {
         // Far too fast, then a little too fast: that is for a moderator to say.
         let (shown, hidden) = judge(&[&[10_100, 13_000, 31_000]]);
         assert_eq!((shown, hidden), (vec![(0, 10_100), (2, 18_000)], vec![(1, 2_900)]));
+        // Half a second less may just be well driven.
+        let (_, hidden) = judge(&[&[1_300, 11_300], &[9_600, 11_000]]);
+        assert_eq!(hidden, [(0, 1_300), (1, 1_400)]);
         // Slow ones are no proof.
         assert_eq!(judge(&[&[10_100, 50_000, 68_000]]).1, []);
         // Without enough good runs, everything counts.

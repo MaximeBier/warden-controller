@@ -447,7 +447,21 @@ impl Session {
 
     /// Asks before something that cannot be undone.
     pub(super) fn ask(&mut self, login: &str, question: &str, yes: &str, command: String) {
-        let rows = vec![vec![cell(question)], vec![], vec![button(yes, command), button("Cancel", "close"), cell("")]];
+        self.ask_warned(login, question, None, yes, command);
+    }
+
+    pub(super) fn ask_warned(
+        &mut self,
+        login: &str,
+        question: &str,
+        warning: Option<&str>,
+        yes: &str,
+        command: String,
+    ) {
+        let mut rows = vec![vec![cell(question)]];
+        rows.extend(warning.map(|text| vec![cell(format!("$f44{text}"))]));
+        rows.push(vec![]);
+        rows.push(vec![button(yes, command), button("Cancel", "close"), cell("")]);
         self.open(
             login,
             OpenWindow::new("Are you sure?", ("Icons64x64_1", "TrackInfo"), &[0.35, 0.25, 0.4], rows).passing(),

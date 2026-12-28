@@ -13,6 +13,7 @@ use super::{
     windows::{Cell, OpenWindow, Pager, RECORDS_ICON, Row, Tab, button, button_row, cell},
 };
 use crate::store::Write;
+use std::collections::BTreeMap;
 
 const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
 
@@ -268,7 +269,15 @@ impl Session {
     /// Section times that count, those that do not, and the players.
     fn judged(&mut self) -> (Judged, Vec<(String, String)>) {
         let whole = |s: Source| self.source(s).into_iter().flat_map(|b| b.all()).filter(|r| self.has_times(r));
-        let good: Vec<Vec<u32>> = ALL_SOURCES.into_iter().flat_map(whole).map(|r| r.checkpoints.clone()).collect();
+        // Several runs of the same player would only agree with themselves.
+        let mut best: BTreeMap<&str, &Record> = BTreeMap::new();
+        for record in ALL_SOURCES.into_iter().flat_map(whole) {
+            let known = best.entry(&record.login).or_insert(record);
+            if record.time < known.time {
+                *known = record;
+            }
+        }
+        let good: Vec<Vec<u32>> = best.into_values().map(|r| r.checkpoints.clone()).collect();
         let good: Vec<&[u32]> = good.iter().map(Vec::as_slice).collect();
         let limits = self.settings.section_limits.clone();
         let expected = expected(&good, &limits);

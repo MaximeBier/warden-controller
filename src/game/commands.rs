@@ -8,7 +8,7 @@ use super::{
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
-    windows::{OpenWindow, Question, RANKS, Row, button, cell},
+    windows::{OpenWindow, RANKS, Row, button, cell},
 };
 use crate::{store::Write, ui};
 
@@ -620,16 +620,11 @@ impl Session {
         if self.maps.len() <= 1 {
             return self.refuse(login, "This is the last track of the server!");
         }
-        // A track of tmrpg.com, or one that may be, takes more than a click.
-        let on_tmrpg = if self.settings.rpg { self.store.on_tmrpg(&map.uid) } else { Some(false) };
-        match (on_tmrpg, option) {
-            (Some(false), "confirm") => {}
-            (Some(false), _) => {
-                let question = format!("Remove {name}$z from the server");
-                return self.ask(login, &question, "Remove", format!("admin remove uid:{} confirm", map.uid));
-            }
-            (_, written) if written.eq_ignore_ascii_case("written remove") => {}
-            (known, _) => return self.ask_to_write_remove(login, &map, known.is_some()),
+        if option != "confirm" {
+            let on_tmrpg = self.settings.rpg && self.store.on_tmrpg(&map.uid) == Some(true);
+            let warning = on_tmrpg.then_some("This track is on tmrpg.com!");
+            let command = format!("admin remove uid:{} confirm", map.uid);
+            return self.ask_warned(login, &format!("Remove {name}$z from the server"), warning, "Remove", command);
         }
         self.close_window(login);
         self.maps.retain(|m| m.uid != map.uid);
@@ -640,23 +635,6 @@ impl Session {
         self.save_map_list();
         let who = self.signed(login);
         self.say(format!("{who} removes track: {HIGHLIGHT}{name}"));
-    }
-
-    fn ask_to_write_remove(&mut self, login: &str, map: &MapInfo, known: bool) {
-        let records = self.store.records(&map.uid).len();
-        let rows = vec![
-            vec![cell(text::colored(&map.name))],
-            vec![cell(format!("$f44This track {} on tmrpg.com!", if known { "is" } else { "may be" }))],
-            vec![cell(format!("Local records: {records}  (times are kept)"))],
-            vec![],
-            vec![cell("To remove it, write in the chat:")],
-            vec![cell("$o$ff0/ remove")],
-            vec![],
-            vec![button("Cancel", "close"), cell("")],
-        ];
-        let question = Question { prefix: format!("admin remove uid:{} written", map.uid), until: 0 };
-        let window = OpenWindow::new("Remove a track", ("Icons64x64_1", "TrackInfo"), &[0.3, 0.7], rows);
-        self.open(login, window.passing().question(question));
     }
 
     fn delete_record(&mut self, login: &str, arguments: &str) {

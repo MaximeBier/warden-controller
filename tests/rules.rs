@@ -2382,7 +2382,7 @@ fn records_with_other_checkpoints_do_not_break_the_table() {
 }
 
 #[test]
-fn a_map_of_tmrpg_is_harder_to_remove_and_nothing_is_lost() {
+fn removing_a_map_warns_when_it_is_on_tmrpg_and_loses_nothing() {
     let mut g = Game::with(&["ann", "mod", "boss"]);
     g.chat("boss", "/admin mod mod");
     g.arrive(2);
@@ -2409,25 +2409,14 @@ fn a_map_of_tmrpg_is_harder_to_remove_and_nothing_is_lost() {
     };
     let before = known(&g);
     assert_eq!((before.0.len(), before.1.len(), before.2.runs.len()), (1, 1, 2));
-    // A click, or a confirmation that was made up, is not enough.
-    for line in ["/remove 2", "/admin remove uid:uid2 confirm"] {
-        let ask = g.chat("mod", line);
-        assert!(calls(&ask).is_empty());
-        let rows = texts(&ask);
-        assert!(rows.contains(&"$f44This track is on tmrpg.com!".to_owned()), "{rows:?}");
-        assert!(rows.contains(&"Local records: 1  (times are kept)".to_owned()));
-        assert!(rows.iter().all(|r| !r.contains("Remove")));
-    }
-    assert!(calls(&g.chat("mod", "/ yes")).is_empty());
-    // Too late.
-    g.wait(61);
-    assert!(calls(&g.chat("mod", "/ remove")).is_empty());
-    g.chat("mod", "/remove 2");
-    let out = g.chat("mod", "/ remove");
+    let ask = g.chat("mod", "/remove 2");
+    assert!(calls(&ask).is_empty());
+    assert_eq!(texts(&ask)[1], "$f44This track is on tmrpg.com!");
+    let out = g.input(Input::Answer { login: "mod".into(), answer: button(&ask, "Remove") });
     assert_eq!(calls(&out)[0], "RemoveChallenge Challenges/2.Challenge.Gbx");
     assert_eq!(known(&g), before);
-    // One nobody asked tmrpg.com about may be there.
-    assert!(texts(&g.chat("mod", "/remove 2"))[1].contains("may be on tmrpg.com"));
+    // Another one is only asked about.
+    assert!(texts(&g.chat("mod", "/remove 2")).iter().all(|r| !r.contains("tmrpg.com")));
     // Everything is there again with the map.
     g.input(Input::TmxMap { by: "mod".into(), id: 5, result: Ok(TmxResult::Added(map(2))) });
     assert_eq!(known(&g), before);

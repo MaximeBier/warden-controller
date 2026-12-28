@@ -25,12 +25,13 @@ files = 10
 
 # Moderators hide the times of /secrecs that come from another route, or bring
 # them back. With `automatic`, those faster than `hide` percent of the best time
-# of the good runs are hidden at once, never deleted, when there are that many
-# good runs.
+# are hidden at once, never deleted. This needs the best times of `runs` players
+# in this section within `agree` percent: on a new track, everything is shown.
 [sections]
 automatic = true
 hide = 85
 runs = 5
+agree = 5
 
 [tmrpg]
 read = true

@@ -616,29 +616,27 @@ fn keys() -> String {
 
 const HEADER: f32 = 0.07;
 const LINE: f32 = 0.04;
-/// Between two groups of buttons, at least.
-const APART: f32 = 0.04;
+/// A line of buttons, whose text is larger than in the rows.
+const BAR: f32 = 0.056;
+const LARGER: f32 = 1.2;
+/// Between two groups of buttons.
+const APART: f32 = 0.07;
 /// Behind the button of what is chosen.
 const CHOSEN: (&str, &str) = ("Bgs1InRace", "BgButtonSmall");
 
 /// The room a button needs for its text.
 fn tab_width(tab: &Tab) -> f32 {
-    text::plain(&tab.text).chars().count() as f32 * 0.0145 + 0.035
+    text::plain(&tab.text).chars().count() as f32 * 0.0145 * LARGER + 0.045
 }
 
-/// One line of buttons: groups from the left, the last one on the right.
+/// One line of buttons, in groups from the left.
 fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
     let space = |g: &Group| if g.choice { 0.0 } else { 0.01 };
     let wide = |g: &Group| g.tabs.iter().map(|t| tab_width(t) + space(g)).sum::<f32>() - space(g);
-    let room = width - 0.03;
     let between = APART * groups.len().saturating_sub(1) as f32;
-    let shrink = ((room - between) / groups.iter().map(wide).sum::<f32>()).min(1.0);
+    let shrink = ((width - 0.03 - between) / groups.iter().map(wide).sum::<f32>()).min(1.0);
     let mut x = 0.015;
-    for (i, group) in groups.iter().enumerate() {
-        let group_width = wide(group) * shrink;
-        if i > 0 && i + 1 == groups.len() {
-            x = 0.015 + room - group_width;
-        }
+    for group in groups {
         for tab in &group.tabs {
             let tab_width = tab_width(tab) * shrink;
             let look = if tab.selected { CHOSEN } else { ("Bgs1InRace", "NavButton") };
@@ -646,7 +644,7 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
                 "quad",
                 &[
                     ("pos", &format!("-{x:.3} -{y:.3} -0.15")),
-                    ("size", &format!("{tab_width:.3} {:.3}", LINE - 0.003)),
+                    ("size", &format!("{tab_width:.3} {:.3}", BAR - 0.006)),
                     ("style", &look.0),
                     ("substyle", &look.1),
                     ("action", &tab.action),
@@ -655,8 +653,9 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
             .add(
                 "label",
                 &[
-                    ("pos", &format!("-{:.3} -{:.3} -0.2", x + tab_width / 2.0, y + 0.003)),
-                    ("size", &format!("{:.3} {:.3}", tab_width - 0.02, LINE + 0.02)),
+                    ("pos", &format!("-{:.3} -{:.3} -0.2", x + tab_width / 2.0, y + 0.006)),
+                    ("size", &format!("{:.3} {:.3}", (tab_width - 0.02) / LARGER, LINE + 0.02)),
+                    ("scale", &LARGER),
                     ("halign", &"center"),
                     ("style", &"TextTitle3"),
                     ("text", &format!("{}{}", if tab.selected { "$000" } else { "" }, tab.text)),
@@ -669,15 +668,18 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
 }
 
 fn arrows_around(page: &mut Page, pager: &Pager, middle: f32, y: f32) {
-    let icons = [(-0.24, "ArrowFirst"), (-0.18, "ArrowPrev"), (0.18, "ArrowNext"), (0.24, "ArrowLast")];
+    // They stay where they are from one page to the next.
+    let near = if pager.text.chars().count() <= 14 { 0.15 } else { 0.18 };
+    let far = near + 0.055;
+    let icons = [(-far, "ArrowFirst"), (-near, "ArrowPrev"), (near, "ArrowNext"), (far, "ArrowLast")];
     for ((x, icon), action) in icons.into_iter().zip(&pager.actions) {
         // A gap where an arrow leads nowhere.
         let Some(action) = action else { continue };
         page.add(
             "quad",
             &[
-                ("pos", &format!("-{:.3} -{:.3} -0.2", middle + x, y - 0.015)),
-                ("size", &"0.045 0.045"),
+                ("pos", &format!("-{:.3} -{:.3} -0.2", middle + x, y)),
+                ("size", &"0.052 0.052"),
                 ("halign", &"center"),
                 ("style", &"Icons64x64_1"),
                 ("substyle", &icon),
@@ -688,8 +690,9 @@ fn arrows_around(page: &mut Page, pager: &Pager, middle: f32, y: f32) {
     page.add(
         "label",
         &[
-            ("pos", &format!("-{middle:.3} -{:.3} -0.2", y - 0.008)),
-            ("size", &format!("0.3 {:.3}", LINE + 0.02)),
+            ("pos", &format!("-{middle:.3} -{:.3} -0.2", y + 0.007)),
+            ("size", &format!("{:.3} {:.3}", 2.0 * near / LARGER - 0.05, LINE + 0.02)),
+            ("scale", &LARGER),
             ("halign", &"center"),
             ("style", &"TextTitle3"),
             ("text", &pager.text),
@@ -700,9 +703,9 @@ fn arrows_around(page: &mut Page, pager: &Pager, middle: f32, y: f32) {
 /// Windows use the old relative units of the game, like XAseco, where x grows
 /// to the left.
 fn window(w: &Window) -> String {
-    let tabs = w.bars.len() + usize::from(w.pager.is_some());
-    let above = tabs + usize::from(!w.heading.is_empty());
-    let body = (w.rows.len().max(w.lines) + above) as f32 * LINE;
+    let tabs = (w.bars.len() + usize::from(w.pager.is_some())) as f32 * BAR;
+    let above = tabs + if w.heading.is_empty() { 0.0 } else { LINE };
+    let body = w.rows.len().max(w.lines) as f32 * LINE + above;
     let width = w.width;
     let half = width / 2.0;
     let mut page = Page::new(Slot::Window);
@@ -774,12 +777,16 @@ fn window(w: &Window) -> String {
     );
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
-    for (line, n) in w.bars.iter().zip(1..) {
-        bar(&mut page, line, width, HEADER + n as f32 * LINE - 0.013);
+    // The lines of the window start here.
+    let top = HEADER + LINE - 0.013;
+    for (n, line) in w.bars.iter().enumerate() {
+        bar(&mut page, line, width, top + n as f32 * BAR);
     }
     if let Some(pager) = &w.pager {
-        let left = w.columns.iter().take(pager.column).sum::<f32>() / total * width;
-        arrows_around(&mut page, pager, (left + width) / 2.0, HEADER + tabs as f32 * LINE);
+        // Above the middle of the times. The last column is only a margin.
+        let start = |column: usize| w.columns.iter().take(column).sum::<f32>() / total * width + 0.025;
+        let middle = (start(pager.column) + start(w.columns.len() - 2) + 0.095) / 2.0;
+        arrows_around(&mut page, pager, middle, top + w.bars.len() as f32 * BAR);
     }
     let mut x = 0.0;
     for (name, column) in w.heading.iter().zip(&w.columns) {
@@ -787,7 +794,7 @@ fn window(w: &Window) -> String {
         page.add(
             "label",
             &[
-                ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, HEADER + (tabs + 1) as f32 * LINE - 0.008)),
+                ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, HEADER + tabs + LINE - 0.008)),
                 ("size", &format!("{:.3} {:.3}", column_width - 0.01, LINE + 0.02)),
                 ("style", &text_style),
                 ("text", name),
@@ -796,7 +803,7 @@ fn window(w: &Window) -> String {
         x += column_width;
     }
     for (n, row) in w.rows.iter().enumerate() {
-        let y = HEADER + (above + n + 1) as f32 * LINE;
+        let y = HEADER + above + (n + 1) as f32 * LINE;
         let mut x = 0.0;
         for (i, cell) in row.iter().enumerate() {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
