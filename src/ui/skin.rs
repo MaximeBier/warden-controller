@@ -239,6 +239,11 @@ fn numbers(text: Option<&str>) -> Vec<f32> {
     text.unwrap_or("").split(' ').filter_map(|n| n.parse().ok()).collect()
 }
 
+/// A line of a list, which is no button to look at.
+fn in_a_list(place: &Area) -> bool {
+    place.width > place.height * 8.0 || place.old && place.height < 3.0
+}
+
 /// A place on the screen, in units from the left and the top. Windows use older
 /// ones: 64 times larger, and from the right.
 struct Area {
@@ -389,6 +394,7 @@ impl Skin {
     fn surface(&self, mut attributes: Attributes, colour: &str, picture: Option<&str>) -> Tags {
         attributes.retain(|(key, _)| !matches!(*key, "style" | "substyle"));
         let is_button = value(&attributes, "action").or(value(&attributes, "url")).is_some();
+        let on_a_line = is_button && picture == Some("button");
         let picture = picture.filter(|_| self.pictures);
         let mut out = match picture.and_then(|p| self.paper(&attributes, p)) {
             Some(quad) => {
@@ -396,6 +402,7 @@ impl Skin {
                 let plain = behind.then(|| ("quad", Self::behind(&attributes, colour)));
                 plain.into_iter().chain([("quad", quad)]).collect()
             }
+            None if on_a_line => self.underlined(&attributes),
             None if is_button => vec![],
             None => {
                 attributes.push(("bgcolor", colour.into()));
@@ -403,7 +410,7 @@ impl Skin {
             }
         };
         if is_button {
-            let plain = if out.is_empty() { colour } else { "0000" };
+            let plain = if out.is_empty() && !on_a_line { colour } else { "0000" };
             attributes.extend([
                 ("focusareacolor1", plain.to_owned()),
                 ("focusareacolor2", self.hover.into()),
@@ -412,6 +419,26 @@ impl Skin {
             out.push(("label", attributes));
         }
         out
+    }
+
+    /// A button of these themes: a line below its text, thinner in a list.
+    fn underlined(&self, attributes: &Attributes) -> Tags {
+        // The lines of the paper are enough.
+        if self.pictures {
+            return Vec::new();
+        }
+        let place = Area::of(attributes);
+        let part = |top: f32, height: f32, colour: &str| {
+            let mut quad = Area { top, height, depth: place.depth.clone(), ..place }.with(String::new());
+            quad.retain(|(key, _)| *key != "image");
+            quad.push(("bgcolor", colour.to_owned()));
+            ("quad", quad)
+        };
+        let line = |height: f32, colour: &str| part(place.top - place.height + height, height, colour);
+        match in_a_list(&place) {
+            true => vec![line(0.13, "fff4")],
+            false => vec![part(place.top, place.height, "0005"), line(0.2, &format!("{}9", &self.top[..3]))],
+        }
     }
 
     /// Text stays readable until the game has the picture. Torn edges hide this.
@@ -445,7 +472,7 @@ impl Skin {
     /// a line of a list, which is no button to look at.
     fn paper(&self, attributes: &Attributes, group: &str) -> Option<Attributes> {
         let place = Area::of(attributes);
-        if group == "button" && (place.width > place.height * 8.0 || place.old && place.height < 3.0) {
+        if group == "button" && in_a_list(&place) {
             return None;
         }
         if group == "ribbon" {
