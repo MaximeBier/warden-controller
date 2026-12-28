@@ -46,6 +46,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Live(l) => live(skin, l),
         View::Editor(e) => e.draw(),
         View::Grid => layout::grid(),
+        View::Pictures => super::skin::all_pictures(),
         View::Image(address) => image(address),
     }
 }
@@ -1070,6 +1071,7 @@ mod tests {
                 View::Map(MapPanel { width: 100, name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
                 View::Grid,
+                View::Pictures,
                 View::Image("http://a.b/c.png?d=1&e=\"2\"".into()),
                 View::Tiles(Tiles { visitors: 657, tracks: 921, players: (40, 40), spectators: (0, 16) }),
                 View::Clock(Clock { time: "21:21".into(), zone: "UTC+1".into(), beat: 7 }),

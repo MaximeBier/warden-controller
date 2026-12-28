@@ -85,6 +85,7 @@ pub enum Slot {
     Editor,
     Grid,
     Image,
+    Pictures,
 }
 
 impl Slot {
@@ -110,6 +111,7 @@ impl Slot {
             Slot::DediRecords => 18,
             Slot::TmxRecords => 19,
             Slot::Image => 20,
+            Slot::Pictures => 21,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -157,6 +159,8 @@ pub enum View {
     Grid,
     /// Whether the game shows the picture of this address.
     Image(String),
+    /// All pictures of the themes, out of sight: the game fetches them early.
+    Pictures,
 }
 
 impl View {
@@ -181,6 +185,7 @@ impl View {
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
             View::Image(_) => Slot::Image,
+            View::Pictures => Slot::Pictures,
         }
     }
 }
@@ -434,6 +439,10 @@ pub trait Theme: Sync {
     fn is_ready(&self) -> bool {
         true
     }
+    /// The game shows a picture that came late only once the page comes again.
+    fn has_pictures(&self) -> bool {
+        false
+    }
 }
 
 static THEMES: [&dyn Theme; 6] =
@@ -473,6 +482,11 @@ impl Screens {
 
     pub fn hide(&mut self, login: &str, slot: Slot) -> Option<String> {
         self.shown.remove(&(login.to_owned(), slot)).map(|_| manialink::empty(slot))
+    }
+
+    /// Everything this player sees, to send it again.
+    pub fn all(&self, login: &str) -> Vec<String> {
+        self.shown.iter().filter(|((l, _), _)| l == login).map(|(_, page)| page.clone()).collect()
     }
 
     /// The player left: their screen is gone.

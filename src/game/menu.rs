@@ -143,7 +143,13 @@ impl Session {
     }
 
     pub(super) fn allows(&self, login: &str, command: &Command) -> bool {
-        command.right.is_none_or(|r| self.can(login, r) || self.given_to_friends(login, command.names[0]))
+        self.is_here(command)
+            && command.right.is_none_or(|r| self.can(login, r) || self.given_to_friends(login, command.names[0]))
+    }
+
+    /// Whether this server has what the command is about.
+    pub(super) fn is_here(&self, command: &Command) -> bool {
+        self.settings.weekly_track || !matches!(command.names[0], "week" | "thisweek" | "nextweek")
     }
 
     fn help_home(&mut self, login: &str) {

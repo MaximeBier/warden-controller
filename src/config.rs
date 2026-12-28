@@ -98,7 +98,8 @@ pub struct Tmrpg {
     pub read: bool,
     /// Send the replays of personal bests.
     pub send: bool,
-    /// Read the ranks of the tracks nobody played here yet, one a minute.
+    /// Read the ranks of the tracks nobody played here yet, one a minute for each
+    /// server. A track on several servers is read once.
     pub fill_ranks: bool,
     /// Hosts a replay may be uploaded to. The site chooses the address, so a
     /// surprise there must not make Warden send files elsewhere.

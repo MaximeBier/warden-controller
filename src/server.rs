@@ -24,7 +24,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -52,12 +52,22 @@ pub struct Shared {
     pub tmx_url: String,
     pub desks: Desks,
     pub discord: Discord,
+    /// Tracks whose RPG ranks a server reads or has read, so that no other one does.
+    ranks_read: Mutex<HashSet<String>>,
 }
 
 impl Shared {
     pub fn new(config: Config, store: Store) -> Result<Self> {
         let discord = Discord::new(config.discord.is_some());
-        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into(), desks: Desks::default(), discord })
+        Ok(Self {
+            config,
+            store,
+            http: services::http()?,
+            tmx_url: tmx::URL.into(),
+            desks: Desks::default(),
+            discord,
+            ranks_read: Mutex::default(),
+        })
     }
 }
 
@@ -459,6 +469,9 @@ impl Runner {
                     calls.push(display(to, page));
                 }
             }
+            Action::Redraw { login } => {
+                calls.extend(self.screens.all(&login).into_iter().map(|page| display(login.clone(), page)));
+            }
             Action::ForgetScreen { login } => self.screens.forget(&login),
             Action::Call(call) => calls.push(call),
             Action::ReadMap => {
@@ -550,6 +563,21 @@ impl Runner {
                     .await
                     .map_err(|e| format!("{e:#}"));
                     Some(Input::RemoteRecords { remote, uid, result })
+                });
+            }
+            Action::ReadRanks(map) => {
+                if !self.shared.ranks_read.lock().unwrap().insert(map.uid.clone()) {
+                    tracing::debug!("the RPG ranks of {} are read for another server", map.uid);
+                    return;
+                }
+                let shared = self.shared.clone();
+                self.answer(async move {
+                    let reading = tmrpg::records(&shared.http, &shared.config.tmrpg, &map.uid);
+                    let result = timed("reading RPG ranks".into(), reading).await.map_err(|e| format!("{e:#}"));
+                    if result.is_err() {
+                        shared.ranks_read.lock().unwrap().remove(&map.uid);
+                    }
+                    Some(Input::RemoteRecords { remote: Remote::Rpg, uid: map.uid, result })
                 });
             }
             Action::ListReplays { uid } => {

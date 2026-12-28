@@ -1775,9 +1775,7 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     assert!(said(&g.chat("ann", "/buttons"), "required admin rights"));
 
     let list = g.chat("boss", "/buttons");
-    clicks(&mut g, "boss", list, &["Remove", "Add"]);
-    let next = g.click("boss", action::NEXT_PAGE);
-    let out = clicks(&mut g, "boss", next, &["/kick"]);
+    let out = clicks(&mut g, "boss", list, &["Remove", "Add", "/kick"]);
     assert_eq!(window(&out).title, "Admin buttons");
     let shown = bar(&out, "boss").unwrap();
     assert_eq!((shown.len(), shown[5]), (6, (("Icons64x64_1", "ClipRewind"), action::ADMIN_BUTTONS)));
@@ -2608,9 +2606,7 @@ fn the_table_of_tmx_reads_its_replays() {
 #[test]
 fn ranks_of_tracks_nobody_played_are_read_one_a_minute() {
     let mut g = Game::with(&["ann"]);
-    let asked = |out: &[Action]| {
-        out.iter().filter(|a| matches!(a, Action::LoadRemote { map, .. } if map.uid != "uid1")).count()
-    };
+    let asked = |out: &[Action]| out.iter().filter(|a| matches!(a, Action::ReadRanks(_))).count();
     assert_eq!(asked(&g.wait(120)), 0, "only when it is wanted");
     let mut g = Game::new(Settings { fill_ranks: true, ..settings() });
     g.start(&[]);
@@ -2629,6 +2625,31 @@ fn ranks_of_tracks_nobody_played_are_read_one_a_minute() {
     g.input(found(2));
     assert_eq!(asked(&g.wait(600)), 0, "each once");
     assert_eq!(g.store.reader().unwrap().rpg_ranks("ann").len(), 2);
+}
+
+#[test]
+fn ranks_read_for_another_server_are_not_read_again() {
+    let mut g = Game::new(Settings { fill_ranks: true, ..settings() });
+    g.start(&[]);
+    let asked = |out: Vec<Action>| -> Vec<String> {
+        let uid = |a| if let Action::ReadRanks(map) = a { Some(map.uid) } else { None };
+        out.into_iter().filter_map(uid).collect()
+    };
+    let first = asked(g.wait(1));
+    let other = if first == ["uid2"] { "uid3" } else { "uid2" };
+    g.store.write(Write::RpgRanks { uid: other.into(), logins: vec!["ann".into()] });
+    g.store.flush();
+    assert!(asked(g.wait(600)).is_empty());
+}
+
+#[test]
+fn a_server_without_a_track_of_the_week_does_not_speak_of_it() {
+    let mut g = Game::with(&["boss"]);
+    let out = g.chat("boss", "/week");
+    assert!(said(&out, "Unknown command!"));
+    for command in ["/nextweek 1", "/admin thisweek 1"] {
+        assert!(said(&g.chat("boss", command), "Unknown"), "{command}");
+    }
 }
 
 #[test]
@@ -3178,7 +3199,27 @@ fn a_removed_track_of_the_week_is_replaced() {
 fn a_server_may_do_without_a_track_of_the_week() {
     let mut g = Game::with(&["ann"]);
     assert!(!said(&g.wait(60), "Track of the Week"));
-    assert!(said(&g.chat("ann", "/week"), "no track of the week"));
+}
+
+#[test]
+fn pictures_that_come_late_are_shown_all_the_same() {
+    warden::ui::find_pictures_at("http://example.org/themes");
+    let mut g = Game::with(&["ann", "boss"]);
+    let fetches =
+        |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { to, view: View::Pictures, .. } if to == "boss"));
+    let again = |out: &[Action]| out.contains(&Action::Redraw { login: "boss".into() });
+    assert!(fetches(&g.chat("boss", "/w")), "before the look is chosen");
+    assert!(!again(&g.wait(60)));
+    g.chat("boss", "/w style parchment");
+    assert!(!again(&g.wait(9)) && again(&g.wait(1)));
+    assert!(!again(&g.wait(29)) && again(&g.wait(1)) && !again(&g.wait(60)));
+    // At the next visit too.
+    g.input(Input::Left { login: "boss".into() });
+    let out = g.input(Input::Joined(person("boss")));
+    assert!(fetches(&out) && again(&g.wait(10)));
+    g.input(Input::Left { login: "ann".into() });
+    g.input(Input::Joined(person("ann")));
+    assert!(!g.wait(10).contains(&Action::Redraw { login: "ann".into() }), "nothing to fetch");
 }
 
 #[test]

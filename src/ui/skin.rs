@@ -1,7 +1,7 @@
 //! Other materials for the classic look: the same panels at the same places, with
 //! plain colours or pictures instead of the backgrounds of the game.
 
-use super::{Theme, View, classic};
+use super::{Slot, Theme, View, classic, manialink::Page};
 use crate::game::text;
 use std::sync::OnceLock;
 
@@ -145,6 +145,10 @@ impl Theme for Skin {
     fn is_ready(&self) -> bool {
         !self.pictures || PICTURES.get().is_some()
     }
+
+    fn has_pictures(&self) -> bool {
+        self.pictures
+    }
 }
 
 /// The sheets of paper, lines and buttons which are drawn: the size each is made
@@ -280,6 +284,17 @@ impl Area {
             ("image", image),
         ]
     }
+}
+
+/// Too small to be seen, but on the screen: the game may not fetch what is beside it.
+pub(super) fn all_pictures() -> String {
+    let mut page = Page::new(Slot::Pictures);
+    let icons = ICONS.iter().copied().chain(["cup-won", "cup-left"]).map(|name| format!("icon-{name}"));
+    let papers = PICTURES_OF.iter().map(|(name, ..)| *name).chain(["ribbon"]).map(str::to_owned);
+    for name in papers.chain(icons) {
+        page.add("quad", &[("posn", &"-63.9 47.9 -40"), ("sizen", &"0.01 0.01"), ("image", &PARCHMENT.picture(&name))]);
+    }
+    page.finish()
 }
 
 impl Skin {

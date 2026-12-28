@@ -131,7 +131,7 @@ impl Session {
         }
         let known = find(ADMIN_COMMANDS, name).map(|c| (c.1, true));
         let known = known.or_else(|| find(PLAYER_COMMANDS, name).map(|c| (c.1, false)));
-        let Some((command, admin)) = known.filter(|_| origin.allows(name)) else {
+        let Some((command, admin)) = known.filter(|(c, _)| origin.allows(name) && self.is_here(c)) else {
             return self.refuse(by, format!("This is not possible from {}!", origin.place()));
         };
         // In the game, these would open a window to choose from.

@@ -418,7 +418,11 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 Right::ServerSettings,
                 |s, l, a| match a.trim() {
                     "" => s.hide(l, ui::Slot::Image),
-                    a if a.starts_with("http://") => s.show(l, ui::View::Image(a.to_owned())),
+                    a if a.starts_with("http://") => {
+                        // The same one again is sent again.
+                        s.hide(l, ui::Slot::Image);
+                        s.show(l, ui::View::Image(a.to_owned()));
+                    }
                     _ => s.refuse(l, "The address must start with http://, not https!"),
                 },
             )
@@ -459,7 +463,7 @@ impl Session {
         match name {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),
-            _ => match find(PLAYER_COMMANDS, name) {
+            _ => match find(PLAYER_COMMANDS, name).filter(|(_, c)| self.is_here(c)) {
                 Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
                 None if find(ADMIN_COMMANDS, name).is_some() => self.admin_command(login, line),
@@ -512,7 +516,7 @@ impl Session {
         if name.is_empty() || name == "help" {
             return self.admin_help(login);
         }
-        let Some((_, command)) = find(ADMIN_COMMANDS, &name) else {
+        let Some((_, command)) = find(ADMIN_COMMANDS, &name).filter(|(_, c)| self.is_here(c)) else {
             return self.refuse(login, "Unknown admin command!");
         };
         if !self.allows(login, command) {
@@ -1085,6 +1089,7 @@ impl Session {
                 if let Some(player) = self.players.get_mut(login) {
                     player.theme = theme.name().to_owned();
                 }
+                self.fetch_pictures(login);
                 self.show_panels(login);
                 self.refresh_warden_window(login);
             }
@@ -1146,6 +1151,10 @@ impl Session {
     }
 
     fn warden_window(&mut self, login: &str) {
+        // They are there when the player chooses that look.
+        if ui::themes(self.can(login, Right::ServerSettings)).any(|t| t.has_pictures()) {
+            self.show(login, ui::View::Pictures);
+        }
         let player = &self.players[login];
         let mut rows = vec![
             vec![cell(concat!("Warden Controller ", env!("CARGO_PKG_VERSION")))],

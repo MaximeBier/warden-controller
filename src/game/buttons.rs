@@ -389,7 +389,7 @@ impl Session {
 
     fn pick_command(&mut self, login: &str, step: &str) {
         let mut rows: Vec<Row> = vec![vec![button("Write it...", format!("admin buttons write {step}")), cell("")]];
-        rows.extend(menu::every_command().map(|(line, c)| {
+        rows.extend(menu::every_command().filter(|(_, c)| self.is_here(c)).map(|(line, c)| {
             vec![button(format!("{IN_WINDOW}/{}", c.title()), format!("admin buttons {step} {line}")), cell(c.help)]
         }));
         self.open(login, OpenWindow::new("Command of the button", WINDOW_ICON, &[0.35, 0.65], rows).passing());

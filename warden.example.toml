@@ -64,7 +64,8 @@ read = true
 # Send the replays of new personal bests to tmrpg.com.
 send = false
 # The RPG ranks of a track are known once somebody played it here. With this,
-# those of the other tracks are read too: each track once, one a minute.
+# those of the other tracks are read too: each track once for
+# all servers, one a minute for each server.
 # fill_ranks = true
 
 [[servers]]
@@ -93,7 +94,7 @@ vote_needs_finish = false
 match_settings = "MatchSettings/warden.txt"
 
 # A track of the week, with a winner on Sunday evening: see /week. A master
-# admin may choose it, or it is any track.
+# admin may choose it, or it is any track. Without it, its commands are gone.
 weekly_track = true
 
 # Coppers for the first, the second and the third of the week. The account of

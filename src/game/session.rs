@@ -42,6 +42,8 @@ use std::{
 
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
+/// Seconds until the pages are sent again, once the game had time to fetch the pictures.
+const REDRAWS: [i64; 2] = [10, 40];
 /// Without activity for this long, a player who is still at the start becomes
 /// a spectator.
 const IDLE_TO_SPECTATOR: i64 = 30 * 60;
@@ -332,6 +334,10 @@ pub enum Action {
         to: String,
         slot: Slot,
     },
+    /// Sends again what the player already sees.
+    Redraw {
+        login: String,
+    },
     ForgetScreen {
         login: String,
     },
@@ -367,6 +373,9 @@ pub enum Action {
         remote: Remote,
         map: MapInfo,
     },
+    /// The RPG records of a track that is not on, for the ranks they give. Read
+    /// once for all servers; the answer is `RemoteRecords`, or nothing.
+    ReadRanks(MapInfo),
     /// Asks the game server for its name and its number of places.
     ReadServer,
     /// Asks what TMX knows of this map, replays included.
@@ -415,6 +424,8 @@ pub(super) struct Player {
     pub gap_look: GapLook,
     /// Until when the gap at the last checkpoint is shown in large letters.
     pub flash: Option<i64>,
+    /// When to send everything again, for pictures that came late.
+    redraws: Vec<i64>,
     /// Without the reminder that a command has a shorter name.
     pub shortcuts_hidden: bool,
     /// Reads the statistics of all servers.
@@ -882,6 +893,7 @@ impl Session {
             self.hud.visitors += usize::from(self.store.player(&login).is_none());
             self.players.insert(login.clone(), player);
             self.show_panels(&login);
+            self.fetch_pictures(&login);
             self.settle(&login);
         }
         let what = if std::mem::replace(&mut self.begun, true) {
@@ -905,6 +917,7 @@ impl Session {
             rank: self.rank_of(&info.login),
             gap_look: preferences.get("gap").and_then(|v| GapLook::named(v)).unwrap_or_default(),
             flash: None,
+            redraws: Vec::new(),
             theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
             stack: Vec::new(),
             places: Panel::ALL
@@ -1004,6 +1017,7 @@ impl Session {
         self.pay_soon(&login);
         self.route_chat();
         self.show_panels(&login);
+        self.fetch_pictures(&login);
         self.load_remote();
         self.shared_karma.wanted |= self.settings.share_karma;
         self.refresh_vote();
@@ -1137,6 +1151,26 @@ impl Session {
         }
         self.refresh_compare(login);
         self.show_vote(login);
+    }
+
+    /// For a theme made of pictures.
+    pub(super) fn fetch_pictures(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        if crate::ui::theme(&player.theme).has_pictures() {
+            player.redraws = REDRAWS.map(|wait| self.now + wait).into();
+            self.show(login, View::Pictures);
+        }
+    }
+
+    fn end_redraws(&mut self) {
+        for login in self.logins() {
+            let player = self.players.get_mut(&login).unwrap();
+            let before = player.redraws.len();
+            player.redraws.retain(|&at| at > self.now);
+            if player.redraws.len() < before {
+                self.act(Action::Redraw { login });
+            }
+        }
     }
 
     pub(super) fn toggle_panels(&mut self, login: &str) {
@@ -1341,9 +1375,15 @@ impl Session {
             tracing::info!("RPG ranks to read: {} of {} tracks", there.len(), self.maps.len());
             self.unranked = Some(there);
         }
+        if self.unranked.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
+        // The other servers of this Warden read some of them too.
+        let known = self.store.maps_with_ranks();
         while let Some(uid) = self.unranked.as_mut().and_then(Vec::pop) {
-            if let Some(map) = self.find_map(&uid).filter(|_| uid != self.map.uid).cloned() {
-                return self.act(Action::LoadRemote { remote: Remote::Rpg, map });
+            let wanted = uid != self.map.uid && !known.contains(&uid);
+            if let Some(map) = self.find_map(&uid).filter(|_| wanted).cloned() {
+                return self.act(Action::ReadRanks(map));
             }
         }
     }
@@ -2026,6 +2066,7 @@ impl Session {
         self.search_replays();
         self.end_waits();
         self.end_flashes();
+        self.end_redraws();
         self.load_karma();
         if !self.players.is_empty() && self.now - self.facts_asked >= PLAY_TIME_PERIOD {
             self.read_facts();
