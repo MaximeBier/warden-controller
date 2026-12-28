@@ -11,7 +11,7 @@ mod manialink;
 
 use std::collections::HashMap;
 
-pub use layout::{Edit, Editor, Panel, Place};
+pub use layout::{Edit, Editor, Nudge, Panel, Place, Size};
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
 /// From [`action::DYNAMIC`] on, numbers belong to the open window.
@@ -62,7 +62,11 @@ pub enum Slot {
     Counter,
     Compare,
     Admin,
+    /// The local records. The other lists have their own.
     Records,
+    RpgRecords,
+    DediRecords,
+    TmxRecords,
     Map,
     Karma,
     Menu,
@@ -97,6 +101,9 @@ impl Slot {
             Slot::Times => 14,
             Slot::Editor => 15,
             Slot::Grid => 16,
+            Slot::RpgRecords => 17,
+            Slot::DediRecords => 18,
+            Slot::TmxRecords => 19,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -106,6 +113,7 @@ impl Slot {
 /// Style and name of an icon of the game.
 pub type Icon = (&'static str, &'static str);
 
+#[allow(clippy::large_enum_variant)] // Few of them live at the same time.
 #[derive(Debug, Clone, PartialEq)]
 pub enum View {
     Window(Window),
@@ -115,10 +123,10 @@ pub enum View {
     Compare(CompareLine),
     /// Buttons for those who have a rank.
     Admin(Vec<AdminButton>),
-    /// The lists of records.
+    /// One list of records, in the panel it belongs to.
     Records(RecordsPanel),
     /// The best time of each list, at the bottom right.
-    Times(RecordsPanel),
+    Times(BestTimes),
     /// The map being played.
     Map(MapPanel),
     /// The box of the game itself that shows the map at the top right.
@@ -150,7 +158,7 @@ impl View {
             View::Counter(_) => Slot::Counter,
             View::Compare(_) => Slot::Compare,
             View::Admin(_) => Slot::Admin,
-            View::Records(_) => Slot::Records,
+            View::Records(r) => r.panel.slots()[0],
             View::Map(_) => Slot::Map,
             View::Karma(_) => Slot::Karma,
             View::Game { .. } => Slot::Game,
@@ -212,14 +220,20 @@ pub struct Gap {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct RecordsPanel {
+pub struct BestTimes {
     pub personal: Option<u32>,
     pub dedimania: Option<u32>,
     pub tmx: Option<u32>,
     pub rpg: Option<u32>,
-    /// The first records and those around the player, on the main web site.
-    pub main: Option<RecordList>,
-    pub locals: RecordList,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordsPanel {
+    pub panel: Panel,
+    /// 100 is the usual width.
+    pub width: i32,
+    /// The first records and those around the player.
+    pub list: RecordList,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -245,6 +259,8 @@ pub struct RecordRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapPanel {
+    /// 100 is the usual width.
+    pub width: i32,
     pub name: String,
     pub author: String,
     pub author_time: Option<u32>,
@@ -324,6 +340,8 @@ pub struct Clock {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Live {
+    /// 100 is the usual width.
+    pub width: i32,
     pub open: bool,
     /// Checkpoints of the map, without the finish line.
     pub total: Option<usize>,

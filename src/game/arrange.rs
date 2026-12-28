@@ -25,6 +25,8 @@ impl Session {
         player.editing = Some(None);
         if player.panels_hidden {
             self.toggle_panels(login);
+        } else {
+            self.show_panels(login);
         }
         self.show_editor(login);
     }
@@ -36,7 +38,7 @@ impl Session {
             .into_iter()
             .filter(|&panel| panel != Panel::Admin || player.rank > Rank::Player)
             .map(|panel| {
-                let place = player.places.get(&panel).copied().unwrap_or_default();
+                let place = Place { hidden: player.place(panel).hidden, ..player.place_now(panel) };
                 let off = panel.extra().is_some_and(|extra| !player.extras.contains(&extra));
                 (panel, Place { hidden: place.hidden || off, ..place })
             })
@@ -54,6 +56,7 @@ impl Session {
         player.editing = None;
         self.hide(login, Slot::Editor);
         self.hide(login, Slot::Grid);
+        self.show_panels(login);
     }
 
     pub(super) fn arrange(&mut self, login: &str, answer: i64) {
@@ -84,10 +87,18 @@ impl Session {
                     None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
                 }
             }
-            (Edit::Drop(square), Some(panel)) => self.change_place(login, panel, |p| p.dropped(panel, square)),
-            (Edit::Nudge(right, up), Some(panel)) => self.change_place(login, panel, |p| p.nudged(panel, right, up)),
-            (Edit::Resize(steps), Some(panel)) => self.change_place(login, panel, |p| p.resized(panel, steps)),
-            (Edit::Reset, Some(panel)) => self.change_place(login, panel, |_| Place::default()),
+            (Edit::Drop(square), Some(panel)) => {
+                let now = player.place_now(panel);
+                self.change_place(login, panel, |_| now.dropped(panel, square));
+            }
+            (Edit::Nudge(nudge), Some(panel)) => {
+                let now = player.place_now(panel);
+                self.change_place(login, panel, |_| now.nudged(panel, nudge));
+            }
+            (Edit::Resize(what, steps), Some(panel)) => {
+                self.change_place(login, panel, |p| p.resized(panel, what, steps));
+            }
+            (Edit::Reset, Some(panel)) => self.change_place(login, panel, |_| panel.usual()),
             _ => {}
         }
         self.show_editor(login);
@@ -95,14 +106,14 @@ impl Session {
 
     fn change_place(&mut self, login: &str, panel: Panel, change: impl Fn(Place) -> Place) {
         let Some(player) = self.players.get_mut(login) else { return };
-        let place = player.places.entry(panel).or_default();
+        let place = player.places.entry(panel).or_insert(panel.usual());
         *place = change(*place);
         self.keep_place(login, panel);
         self.show_panels(login);
     }
 
     fn keep_place(&mut self, login: &str, panel: Panel) {
-        let place = self.players[login].places.get(&panel).copied().unwrap_or_default();
+        let place = self.players[login].place(panel);
         self.save(Write::Preference { login: login.into(), name: panel.preference(), value: place.save() });
     }
 }

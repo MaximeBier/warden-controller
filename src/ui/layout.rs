@@ -14,7 +14,10 @@ use std::fmt::Display;
 pub enum Panel {
     Map,
     Karma,
-    Records,
+    Local,
+    Rpg,
+    Dedi,
+    Tmx,
     Times,
     Counter,
     Menu,
@@ -35,14 +38,24 @@ const COLUMNS: i64 = 16;
 const LINES: i64 = 16;
 const SCALES: std::ops::RangeInclusive<i32> = 60..=150;
 const SCALE_STEP: i32 = 10;
-/// Of the arrows, in tenths.
-const NUDGE: i32 = 5;
+const WIDTHS: std::ops::RangeInclusive<i32> = 70..=200;
+const LINES_SHOWN: std::ops::RangeInclusive<i32> = 4..=24;
+/// Of the small and the large arrows, in tenths: 3 and 30 dots on a screen of 1920.
+const STEPS: [i32; 2] = [2, 20];
+/// Between two lists, in tenths, and from one column of lists to the next.
+const GAP: i32 = 4;
+const NEXT_COLUMN: i32 = 180;
+/// Lists end here: the best times are below.
+const LISTS_END: i32 = -280;
 
 impl Panel {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::Map,
         Self::Karma,
-        Self::Records,
+        Self::Local,
+        Self::Rpg,
+        Self::Dedi,
+        Self::Tmx,
         Self::Times,
         Self::Counter,
         Self::Menu,
@@ -53,11 +66,17 @@ impl Panel {
         Self::Admin,
     ];
 
+    /// The lists of records. They stand below each other until they are moved.
+    pub const LISTS: [Self; 4] = [Self::Local, Self::Rpg, Self::Dedi, Self::Tmx];
+
     pub fn of(slot: Slot) -> Option<Self> {
         Some(match slot {
             Slot::Map => Self::Map,
             Slot::Karma => Self::Karma,
-            Slot::Records => Self::Records,
+            Slot::Records => Self::Local,
+            Slot::RpgRecords => Self::Rpg,
+            Slot::DediRecords => Self::Dedi,
+            Slot::TmxRecords => Self::Tmx,
             Slot::Times => Self::Times,
             Slot::Counter | Slot::Compare => Self::Counter,
             Slot::Menu => Self::Menu,
@@ -78,7 +97,10 @@ impl Panel {
         match self {
             Self::Map => &[Slot::Map],
             Self::Karma => &[Slot::Karma],
-            Self::Records => &[Slot::Records],
+            Self::Local => &[Slot::Records],
+            Self::Rpg => &[Slot::RpgRecords],
+            Self::Dedi => &[Slot::DediRecords],
+            Self::Tmx => &[Slot::TmxRecords],
             Self::Times => &[Slot::Times],
             Self::Counter => &[Slot::Counter, Slot::Compare],
             Self::Menu => &[Slot::Menu],
@@ -94,7 +116,10 @@ impl Panel {
         match self {
             Self::Map => "Current Track",
             Self::Karma => "ManiaKarma",
-            Self::Records => "Records",
+            Self::Local => "Local Records",
+            Self::Rpg => "RPG Records",
+            Self::Dedi => "Dedi Records",
+            Self::Tmx => "TMX Records",
             Self::Times => "Best times",
             Self::Counter => "Checkpoint",
             Self::Menu => "Menu",
@@ -116,12 +141,30 @@ impl Panel {
         self != Self::Vote
     }
 
+    pub fn is_list(self) -> bool {
+        Self::LISTS.contains(&self)
+    }
+
+    pub fn may_widen(self) -> bool {
+        self.is_list() || matches!(self, Self::Map | Self::Live)
+    }
+
+    pub fn has_lines(self) -> bool {
+        self.is_list() || self == Self::Live
+    }
+
+    /// Before the player changes anything.
+    pub fn usual(self) -> Place {
+        let lines = if self == Self::Live { 12 } else { 10 };
+        Place { hidden: matches!(self, Self::Dedi | Self::Tmx), lines, ..Place::default() }
+    }
+
     /// Where the classic look draws it, when it is full.
     fn area(self) -> Area {
         match self {
             Self::Map => (48.9, 48.0, 15.1, 8.65),
             Self::Karma => (48.9, 32.5, 15.1, 10.75),
-            Self::Records => (48.9, 21.35, 15.1, 43.0),
+            Self::Local | Self::Rpg | Self::Dedi | Self::Tmx => (48.9, 21.35, 15.1, 21.3),
             Self::Times => (53.5, -28.75, 9.9, 12.0),
             Self::Counter => (-8.0, -34.1, 16.0, 8.0),
             Self::Menu => (-64.2, 47.8, 14.2, 2.1),
@@ -141,12 +184,18 @@ pub struct Place {
     pub up: i32,
     /// 100 is the usual size.
     pub scale: i32,
+    /// 100 is the usual width.
+    pub width: i32,
+    /// How many lines a list has.
+    pub lines: i32,
+    /// A list that was moved no longer follows the others.
+    pub moved: bool,
     pub hidden: bool,
 }
 
 impl Default for Place {
     fn default() -> Self {
-        Self { right: 0, up: 0, scale: 100, hidden: false }
+        Self { right: 0, up: 0, scale: 100, width: 100, lines: 10, moved: false, hidden: false }
     }
 }
 
@@ -158,18 +207,29 @@ impl Place {
     /// As it is saved.
     pub fn parse(text: &str) -> Option<Self> {
         let numbers: Vec<i32> = text.split(' ').map(|n| n.parse().ok()).collect::<Option<_>>()?;
-        let [right, up, scale, hidden] = numbers[..] else { return None };
-        let fits = right.abs() <= 1300 && up.abs() <= 1000 && SCALES.contains(&scale);
-        fits.then_some(Self { right, up, scale, hidden: hidden != 0 })
+        let [right, up, scale, width, lines, moved, hidden] = numbers[..] else { return None };
+        let fits = right.abs() <= 1300
+            && up.abs() <= 1000
+            && SCALES.contains(&scale)
+            && WIDTHS.contains(&width)
+            && LINES_SHOWN.contains(&lines);
+        fits.then_some(Self { right, up, scale, width, lines, moved: moved != 0, hidden: hidden != 0 })
     }
 
     pub fn save(self) -> String {
-        format!("{} {} {} {}", self.right, self.up, self.scale, i32::from(self.hidden))
+        let Self { right, up, scale, width, lines, moved, hidden } = self;
+        format!("{right} {up} {scale} {width} {lines} {} {}", i32::from(moved), i32::from(hidden))
     }
 
     fn area(self, panel: Panel) -> Area {
         let (x, y, width, height) = panel.area();
         let scale = self.scale as f32 / 100.0;
+        let width = width * if panel.may_widen() { self.width as f32 / 100.0 } else { 1.0 };
+        let height = match panel {
+            Panel::Live => 2.0 + 1.8 * self.lines as f32,
+            _ if panel.is_list() => list_height(self.lines as usize),
+            _ => height,
+        };
         (x + self.right as f32 / 10.0, y + self.up as f32 / 10.0, width * scale, height * scale)
     }
 
@@ -187,27 +247,62 @@ impl Place {
         let (.., width, height) = self.area(panel);
         let (x, y) = square_corner(square);
         let (w, h) = square_size();
-        self.at(panel, x + (w - width) / 2.0, y - (h - height) / 2.0)
+        Self { moved: true, ..self.at(panel, x + (w - width) / 2.0, y - (h - height) / 2.0) }
     }
 
-    pub fn nudged(self, panel: Panel, right: i32, up: i32) -> Self {
+    pub fn nudged(self, panel: Panel, nudge: Nudge) -> Self {
         let (x, y, ..) = self.area(panel);
-        self.at(panel, x + (right * NUDGE) as f32 / 10.0, y + (up * NUDGE) as f32 / 10.0)
+        let step = STEPS[usize::from(nudge.far)] as f32 / 10.0;
+        let new = self.at(panel, x + nudge.right as f32 * step, y + nudge.up as f32 * step);
+        Self { moved: true, ..new }
     }
 
     /// The side of the screen it is on stays where it is.
-    pub fn resized(self, panel: Panel, steps: i32) -> Self {
+    pub fn resized(self, panel: Panel, what: Size, steps: i32) -> Self {
+        let within = |value: i32, range: std::ops::RangeInclusive<i32>| value.clamp(*range.start(), *range.end());
+        let new = match what {
+            Size::All => Self { scale: within(self.scale + steps * SCALE_STEP, SCALES), ..self },
+            Size::Width if panel.may_widen() => Self { width: within(self.width + steps * SCALE_STEP, WIDTHS), ..self },
+            Size::Lines if panel.has_lines() => Self { lines: within(self.lines + steps, LINES_SHOWN), ..self },
+            _ => self,
+        };
         let (x, y, width, height) = self.area(panel);
-        let new = Self { scale: (self.scale + steps * SCALE_STEP).clamp(*SCALES.start(), *SCALES.end()), ..self };
         let (.., new_width, new_height) = new.area(panel);
+        // More of a list, or none lost: it cannot be higher than the screen.
+        if new_height > 2.0 * TOP {
+            return self;
+        }
         let part = |middle: f32, half: f32| match middle / half {
             m if m < -0.4 => 0.0,
             m if m > 0.4 => 1.0,
             _ => 0.5,
         };
         let left = x + (width - new_width) * part(x + width / 2.0, SIDE);
-        let top = y - (height - new_height) * part(height / 2.0 - y, TOP);
-        new.at(panel, left, top)
+        // Lists grow downwards.
+        let below = if panel.has_lines() { 0.0 } else { part(height / 2.0 - y, TOP) };
+        new.at(panel, left, y - (height - new_height) * below)
+    }
+
+    /// The lists nobody moved, one below the other, then in a column beside.
+    /// `rows` is how many lines each one has now, when it is shown.
+    pub fn stacked(lists: impl IntoIterator<Item = (Panel, Self, usize)>) -> Vec<(Panel, Self)> {
+        let (_, start, ..) = Panel::Local.area();
+        let start = tenths(start);
+        let (mut top, mut column) = (start, 0);
+        let mut stack = Vec::new();
+        for (panel, place, rows) in lists {
+            if place.moved || place.hidden {
+                stack.push((panel, place));
+                continue;
+            }
+            let height = tenths(list_height(rows) * place.scale as f32 / 100.0);
+            if top != start && top - height < LISTS_END {
+                (top, column) = (start, column + 1);
+            }
+            stack.push((panel, Self { up: top - start, right: place.right - column * NEXT_COLUMN, ..place }));
+            top -= height + GAP;
+        }
+        stack
     }
 
     /// Moves a finished page there.
@@ -227,6 +322,26 @@ impl Place {
     }
 }
 
+/// The first three lines are always there.
+pub fn list_height(rows: usize) -> f32 {
+    3.3 + rows.max(3) as f32 * 1.8
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Nudge {
+    pub right: i32,
+    pub up: i32,
+    pub far: bool,
+}
+
+/// What a player can make larger or smaller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Size {
+    All,
+    Width,
+    Lines,
+}
+
 fn square_size() -> (f32, f32) {
     (2.0 * SIDE / COLUMNS as f32, 2.0 * TOP / LINES as f32)
 }
@@ -244,13 +359,17 @@ pub struct Editor {
     pub picked: Option<Panel>,
 }
 
+const fn nudge(right: i32, up: i32, far: bool) -> Edit {
+    Edit::Nudge(Nudge { right, up, far })
+}
+
 /// What a click means.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Edit {
     Pick(Panel),
     Drop(i64),
-    Nudge(i32, i32),
-    Resize(i32),
+    Nudge(Nudge),
+    Resize(Size, i32),
     /// Adds or removes it.
     Toggle(Panel),
     Reset,
@@ -262,13 +381,21 @@ pub enum Edit {
 }
 
 impl Edit {
-    const BUTTONS: [Self; 11] = [
-        Self::Nudge(-1, 0),
-        Self::Nudge(0, 1),
-        Self::Nudge(0, -1),
-        Self::Nudge(1, 0),
-        Self::Resize(-1),
-        Self::Resize(1),
+    const BUTTONS: [Self; 19] = [
+        nudge(-1, 0, false),
+        nudge(0, 1, false),
+        nudge(0, -1, false),
+        nudge(1, 0, false),
+        nudge(-1, 0, true),
+        nudge(0, 1, true),
+        nudge(0, -1, true),
+        nudge(1, 0, true),
+        Self::Resize(Size::All, -1),
+        Self::Resize(Size::All, 1),
+        Self::Resize(Size::Width, -1),
+        Self::Resize(Size::Width, 1),
+        Self::Resize(Size::Lines, -1),
+        Self::Resize(Size::Lines, 1),
         Self::Reset,
         Self::Back,
         Self::ResetAll,
@@ -400,12 +527,15 @@ impl Editor {
     fn list_box(&self, page: &mut Page) {
         const COLUMNS: usize = 3;
         const LINE: f32 = 3.0;
+        const TOP: f32 = -6.4;
         let panels: Vec<_> = self.panels.iter().filter(|(panel, _)| panel.may_hide()).collect();
-        let bottom = -4.4 - panels.len().div_ceil(COLUMNS) as f32 * LINE;
-        Self::open_box(page, 5.4 - bottom, "Click a panel to move it, a name to add or remove it.");
+        let bottom = TOP - 0.2 - panels.len().div_ceil(COLUMNS) as f32 * LINE;
+        Self::open_box(page, 5.4 - bottom, "Click a panel, then anywhere on the screen to place it.");
+        let look = Label { colour: "cccf", ..Label::default() };
+        label(page, (1.6, -5.0, BOX + 0.2), WIDTH - 3.0, "Click a name to add or remove it.", look);
         for (i, (panel, place)) in panels.into_iter().enumerate() {
             let width = (WIDTH - 2.0) / COLUMNS as f32;
-            let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, -4.2 - (i / COLUMNS) as f32 * LINE);
+            let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, TOP - (i / COLUMNS) as f32 * LINE);
             let action = Some(Edit::Toggle(*panel).action());
             quad(page, (x, y, BOX + 0.1), (width - 0.3, LINE - 0.1), ("Bgs1InRace", "NavButton"), action);
             let (light, colour) = if place.hidden { ("a00f", "999f") } else { ("0c0f", "ffff") };
@@ -419,23 +549,46 @@ impl Editor {
     }
 
     fn change_box(page: &mut Page, panel: Panel, place: Place) {
-        Self::open_box(page, 9.4, &format!("$fd0{}$fff: click its new place.", panel.title()));
-        let y = -4.6;
-        for (i, (icon, right, up)) in
-            [("ArrowPrev", -1, 0), ("ArrowUp", 0, 1), ("ArrowDown", 0, -1), ("ArrowNext", 1, 0)].into_iter().enumerate()
-        {
-            let action = Some(Edit::Nudge(right, up).action());
-            quad(page, (1.4 + 3.0 * i as f32, y - 0.2, BOX + 0.1), (3.0, 3.2), ("Icons64x64_1", icon), action);
+        const MIDDLE: Label = Label { align: "center", scale: 1.0, size: 1, colour: "ffff", action: None };
+        Self::open_box(page, 17.6, &format!("$fd0{}", panel.title()));
+        // Nobody expects this from the game.
+        let look = Label { size: 2, colour: "ff0f", ..MIDDLE };
+        label(
+            page,
+            (WIDTH / 2.0, -5.2, BOX + 0.2),
+            WIDTH - 3.0,
+            "$sClick anywhere on the screen to place it there.",
+            look,
+        );
+        let small = || Label { colour: "cccf", ..Label::default() };
+        for (x, name, far) in [(1.4, "Small step", false), (22.6, "Large step", true)] {
+            label(page, (x, -8.9, BOX + 0.2), 6.6, name, small());
+            for (i, (icon, right, up)) in
+                [("ArrowPrev", -1, 0), ("ArrowUp", 0, 1), ("ArrowDown", 0, -1), ("ArrowNext", 1, 0)]
+                    .into_iter()
+                    .enumerate()
+            {
+                let (x, action) = (x + 6.8 + 3.2 * i as f32, Some(nudge(right, up, far).action()));
+                quad(page, (x, -7.3, BOX + 0.1), (3.0, 3.2), ("Icons64x64_1", icon), action);
+            }
         }
-        Self::button(page, (14.2, y, 2.6), "$o-", Edit::Resize(-1));
-        let look = Label { align: "center", ..Label::default() };
-        label(page, (18.9, y - 1.8, BOX + 0.2), 4.0, &format!("{}%", place.scale), look);
-        Self::button(page, (21.0, y, 2.6), "$o+", Edit::Resize(1));
+        let sizes = [
+            (Size::All, "Size", format!("{}%", place.scale), true),
+            (Size::Width, "Width", format!("{}%", place.width), panel.may_widen()),
+            (Size::Lines, "Lines", place.lines.to_string(), panel.has_lines()),
+        ];
+        for (i, (size, name, value, _)) in sizes.into_iter().filter(|s| s.3).enumerate() {
+            let x = 1.4 + 14.1 * i as f32;
+            label(page, (x, -12.0, BOX + 0.2), 3.6, name, small());
+            Self::button(page, (x + 3.7, -10.2, 2.6), "$o-", Edit::Resize(size, -1));
+            label(page, (x + 8.3, -12.0, BOX + 0.2), 4.0, &value, MIDDLE);
+            Self::button(page, (x + 10.3, -10.2, 2.6), "$o+", Edit::Resize(size, 1));
+        }
         if panel.may_hide() {
-            Self::button(page, (24.0, y, 7.0), "Remove", Edit::Toggle(panel));
+            Self::button(page, (1.0, -13.5, 10.0), "Remove", Edit::Toggle(panel));
         }
-        Self::button(page, (31.2, y, 5.8), "Reset", Edit::Reset);
-        Self::button(page, (37.2, y, 5.8), "Back", Edit::Back);
+        Self::button(page, (17.0, -13.5, 10.0), "Reset", Edit::Reset);
+        Self::button(page, (WIDTH - 11.0, -13.5, 10.0), "Back", Edit::Back);
         page.close("frame");
     }
 }
@@ -448,8 +601,9 @@ mod tests {
     fn a_panel_stays_on_the_screen() {
         for panel in Panel::ALL {
             for square in 0..COLUMNS * LINES {
-                for steps in [-9, 0, 9] {
-                    let place = Place::default().resized(panel, steps).dropped(panel, square).nudged(panel, 1, 1);
+                for (what, steps) in [Size::All, Size::Width, Size::Lines].into_iter().zip([-9, 0, 9]) {
+                    let place = panel.usual().resized(panel, what, steps).dropped(panel, square);
+                    let place = place.nudged(panel, Nudge { right: 1, up: 1, far: true });
                     let (x, y, width, height) = place.area(panel);
                     assert!(x >= -64.1 && x + width <= 64.1 && y <= 48.1 && y - height >= -48.1, "{panel:?} {square}");
                     assert_eq!(Place::parse(&place.save()), Some(place));
@@ -460,10 +614,30 @@ mod tests {
 
     #[test]
     fn a_larger_panel_keeps_its_side_of_the_screen() {
-        let place = Place::default().resized(Panel::Times, 2);
+        let place = Place::default().resized(Panel::Times, Size::All, 2);
         let (x, y, width, height) = place.area(Panel::Times);
         assert_eq!(place.scale, 120);
         assert!((x + width - 63.4).abs() < 0.1 && (y - height + 40.75).abs() < 0.1);
+        // Wider only grows one way, and more lines only the other.
+        let (.., usual_width, usual_height) = Panel::Local.usual().area(Panel::Local);
+        let (x, _, width, height) = Panel::Local.usual().resized(Panel::Local, Size::Width, 3).area(Panel::Local);
+        assert!((x + width - 64.0).abs() < 0.1 && width > usual_width && height == usual_height);
+        let (_, y, width, height) = Panel::Local.usual().resized(Panel::Local, Size::Lines, 3).area(Panel::Local);
+        assert!((y - 21.35).abs() < 0.1 && width == usual_width && height > usual_height);
+        let karma = Panel::Karma.usual();
+        assert_eq!(karma.resized(Panel::Karma, Size::Width, 1), karma);
+    }
+
+    #[test]
+    fn lists_follow_each_other_until_they_are_moved() {
+        let shown = |panel: Panel| (panel, Place { hidden: false, ..panel.usual() }, 10);
+        let ups = |lists: Vec<_>| -> Vec<(i32, i32)> {
+            Place::stacked(lists).into_iter().map(|(_, p)| (p.right, p.up)).collect()
+        };
+        assert_eq!(ups(Panel::LISTS.map(shown).into()), [(0, 0), (0, -217), (-180, 0), (-180, -217)]);
+        let (panel, place, _) = shown(Panel::Local);
+        assert_eq!(ups(vec![(panel, place, 2), shown(Panel::Rpg)]), [(0, 0), (0, -91)]);
+        assert_eq!(ups(vec![(panel, place.dropped(panel, 0), 10), shown(Panel::Rpg)])[1], (0, 0));
     }
 
     #[test]

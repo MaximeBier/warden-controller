@@ -10,10 +10,10 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{Clock, Live, LiveRow, Slot, Tiles, View, action},
+    ui::{Clock, Live, LiveRow, Panel, Slot, Tiles, View, action},
 };
 
-const LIVE_ROWS: usize = 24;
+const LIVE_ROWS: usize = 250;
 
 /// Panels each player may add or take away, with `/w`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -232,12 +232,21 @@ impl Session {
             return;
         }
         let player = &self.players[login];
+        let place = player.place(Panel::Live);
+        let mut rows = if player.live_closed { Vec::new() } else { self.hud.live.1.clone() };
+        // The player stays in it, last when there is not enough room.
+        let last = place.lines as usize - 1;
+        if let Some(own) = rows.iter().position(|r| r.id == player.id).filter(|&i| i > last) {
+            rows.swap(last, own);
+        }
+        rows.truncate(last + 1);
         let live = Live {
+            width: place.width,
             open: !player.live_closed,
             // Players do not count the finish line.
             total: self.map.checkpoints.map(|n| n as usize - 1),
             clickable: player.spectator,
-            rows: if player.live_closed { Vec::new() } else { self.hud.live.1.clone() },
+            rows,
         };
         self.show(login, View::Live(live));
     }

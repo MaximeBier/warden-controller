@@ -25,7 +25,9 @@ use crate::{
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
     store::{Facts, Live, LivePlayer, Reader, Spent, Write},
-    ui::{MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
+    ui::{
+        BestTimes, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes,
+    },
 };
 use std::{
     cell::RefCell,
@@ -342,6 +344,8 @@ pub(super) struct Player {
     pub panels_hidden: bool,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
+    /// Where the lists of records are now: those not moved follow each other.
+    pub stack: Vec<(Panel, Place)>,
     /// Arranging the panels, and the one that was clicked.
     pub editing: Option<Option<Panel>>,
     /// The list of checkpoints is reduced to its title.
@@ -375,6 +379,17 @@ pub(super) struct Player {
 }
 
 impl Player {
+    /// As the player chose it.
+    pub fn place(&self, panel: Panel) -> Place {
+        self.places.get(&panel).copied().unwrap_or(panel.usual())
+    }
+
+    /// Where it is on the screen now.
+    pub fn place_now(&self, panel: Panel) -> Place {
+        let stacked = self.stack.iter().find(|(p, _)| *p == panel).map(|(_, place)| *place);
+        stacked.unwrap_or_else(|| self.place(panel))
+    }
+
     pub fn name(&self) -> String {
         text::colored(&self.nickname)
     }
@@ -667,7 +682,7 @@ impl Session {
     pub(super) fn show(&mut self, login: &str, view: View) {
         if let Some(player) = self.players.get(login) {
             let slot = view.slot();
-            let place = Panel::of(slot).and_then(|p| player.places.get(&p)).copied().unwrap_or_default();
+            let place = Panel::of(slot).map_or_else(Place::default, |p| player.place_now(p));
             if place.hidden {
                 return self.hide(login, slot);
             }
@@ -774,6 +789,7 @@ impl Session {
         Player {
             rank: self.rank_of(&info.login),
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
+            stack: Vec::new(),
             places: Panel::ALL
                 .into_iter()
                 .filter_map(|p| Some((p, Place::parse(preferences.get(&p.preference())?)?)))
@@ -980,14 +996,16 @@ impl Session {
         // Warden shows the same things at the same place.
         self.show(login, View::Game { map_box: hidden });
         if hidden {
-            for slot in [Slot::Records, Slot::Times, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
+            for slot in [Slot::Times, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
+            self.hide_lists(login);
             self.hide_hud(login);
         } else {
             self.show_hud(login);
             self.show_records_panel(login);
             let map = MapPanel {
+                width: self.players[login].place(Panel::Map).width,
                 name: text::colored(&self.map.name),
                 author: self.map.author.clone(),
                 author_time: self.map.author_time,
@@ -1031,32 +1049,78 @@ impl Session {
     pub(super) fn show_records_panel(&mut self, login: &str) {
         let Some(player) = self.players.get(login).filter(|p| !p.panels_hidden) else { return };
         let best = |board: Option<&Leaderboard>| board.and_then(|b| b.best()).map(|r| r.time);
-        let panel = RecordsPanel {
+        let times = BestTimes {
             personal: self.personal_best(login),
             dedimania: best(self.board(Remote::Dedimania)),
             tmx: self.replays.best,
             rpg: best(self.board(Remote::Rpg)),
-            main: self.main_list(player),
-            locals: self.record_list("Local Records", action::LOCAL_RECORDS, Source::Local, &self.local, player),
         };
-        self.show(login, View::Times(panel.clone()));
-        self.show(login, View::Records(panel));
+        let lists = Panel::LISTS.map(|panel| {
+            let place = player.place(panel);
+            let list = (!place.hidden).then(|| self.list_of(player, panel, place.lines as usize)).flatten();
+            (panel, place, list)
+        });
+        // While they are arranged, each one has the room it may need.
+        let rows = |place: Place, list: &RecordList| match player.editing {
+            Some(_) => place.lines as usize,
+            None => list.rows.len(),
+        };
+        let shown = |(panel, place, list): &(Panel, Place, Option<RecordList>)| match list {
+            Some(list) => (*panel, *place, rows(*place, list)),
+            None if player.editing.is_some() => (*panel, *place, place.lines as usize),
+            None => (*panel, Place { hidden: true, ..*place }, 0),
+        };
+        let stack = Place::stacked(lists.iter().map(shown));
+        if let Some(player) = self.players.get_mut(login) {
+            player.stack = stack;
+        }
+        self.show(login, View::Times(times));
+        for (panel, place, list) in lists {
+            match list {
+                Some(list) => self.show(login, View::Records(RecordsPanel { panel, width: place.width, list })),
+                None => self.hide(login, panel.slots()[0]),
+            }
+        }
     }
 
-    /// tmrpg.com when it has records of this map, else Dedimania.
-    fn main_list(&self, player: &Player) -> Option<RecordList> {
-        let filled = |remote| self.board(remote).filter(|b| !b.all().is_empty());
-        if let Some(board) = filled(Remote::Rpg) {
-            let stars = match self.remote.get(&Remote::Rpg) {
-                Some(RemoteState::Ready { stars: Some(stars @ 1..), .. }) => format!(" ({stars})"),
-                _ => String::new(),
-            };
-            let title = format!("RPG Records{stars}");
-            return Some(self.record_list(title, action::RPG_RECORDS, Source::Remote(Remote::Rpg), board, player));
+    fn hide_lists(&mut self, login: &str) {
+        for panel in Panel::LISTS {
+            self.hide(login, panel.slots()[0]);
         }
-        let source = Source::Remote(Remote::Dedimania);
-        filled(Remote::Dedimania)
-            .map(|b| self.record_list("Dedimania Records", action::DEDIMANIA_RECORDS, source, b, player))
+    }
+
+    /// Without any record, only the local list is there. The one of tmrpg.com
+    /// gives its place to Dedimania on a map it does not have.
+    fn list_of(&self, player: &Player, panel: Panel, lines: usize) -> Option<RecordList> {
+        let filled = |board: Option<&'_ Leaderboard>| board.is_some_and(|b| !b.all().is_empty());
+        let remote = |remote| self.board(remote).filter(|b| filled(Some(b)));
+        let dedimania = || {
+            let (board, source) = (remote(Remote::Dedimania)?, Source::Remote(Remote::Dedimania));
+            Some(self.record_list("Dedimania Records", action::DEDIMANIA_RECORDS, source, board, player, lines))
+        };
+        match panel {
+            Panel::Local => {
+                let (title, action) = ("Local Records", action::LOCAL_RECORDS);
+                Some(self.record_list(title, action, Source::Local, &self.local, player, lines))
+            }
+            Panel::Rpg => {
+                let Some(board) = remote(Remote::Rpg) else {
+                    return dedimania().filter(|_| player.place(Panel::Dedi).hidden);
+                };
+                let stars = match self.remote.get(&Remote::Rpg) {
+                    Some(RemoteState::Ready { stars: Some(stars @ 1..), .. }) => format!(" ({stars})"),
+                    _ => String::new(),
+                };
+                let (title, source) = (format!("RPG Records{stars}"), Source::Remote(Remote::Rpg));
+                Some(self.record_list(title, action::RPG_RECORDS, source, board, player, lines))
+            }
+            Panel::Dedi => dedimania(),
+            Panel::Tmx => {
+                let board = self.replays.board().filter(|b| filled(Some(b)))?;
+                Some(self.record_list("TMX Records", action::TMX_RECORDS, Source::Tmx, board, player, lines))
+            }
+            _ => None,
+        }
     }
 
     fn record_list(
@@ -1066,12 +1130,13 @@ impl Session {
         source: Source,
         board: &Leaderboard,
         player: &Player,
+        lines: usize,
     ) -> RecordList {
         const TOP: usize = 3;
-        const LINES: usize = 10;
         let login = &*player.login;
-        let missing = board.of(login).is_none();
-        let around = LINES - TOP - usize::from(missing);
+        // The replays of TMX have no login.
+        let missing = board.of(login).is_none() && source != Source::Tmx;
+        let around = lines - TOP - usize::from(missing);
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
         let last_start = board.all().len().saturating_sub(around).max(TOP);
         let start = own.saturating_sub(around / 2).clamp(TOP, last_start);
@@ -1248,9 +1313,10 @@ impl Session {
             self.count_play_time(&login);
             self.close_window(&login);
             // The scoreboard comes now.
-            for slot in [Slot::Records, Slot::Times, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
+            for slot in [Slot::Times, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
                 self.hide(&login, slot);
             }
+            self.hide_lists(&login);
         }
         self.end_vote();
     }

@@ -11,7 +11,10 @@ use warden::{
     },
     services::karma::GlobalKarma,
     store::{ActivityFilter, Store, Write},
-    ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Slot, Tiles, View, VotePanel, action},
+    ui::{
+        CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
+        action,
+    },
 };
 
 const START: i64 = 1_800_000_000;
@@ -564,7 +567,9 @@ fn a_click_on_a_record_compares_with_it() {
     let out = g.input(loaded(Remote::Dedimania, records().collect()));
     let panel = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { to, view: View::Records(p), .. } if to == "ann" => Some(p.main.clone().unwrap().rows),
+            Action::Show { to, view: View::Records(p), .. } if to == "ann" && p.panel == Panel::Rpg => {
+                Some(p.list.rows.clone())
+            }
             _ => None,
         })
     };
@@ -589,8 +594,8 @@ fn a_click_on_a_record_compares_with_it() {
     // The line of the player: their own time, once there is one.
     let own = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { to, view: View::Records(p), .. } if to == "ann" => {
-                p.locals.rows.iter().find(|r| r.own).map(|r| r.action)
+            Action::Show { to, view: View::Records(p), .. } if to == "ann" && p.panel == Panel::Local => {
+                p.list.rows.iter().find(|r| r.own).map(|r| r.action)
             }
             _ => None,
         })
@@ -1038,7 +1043,7 @@ fn the_best_time_of_tmx_is_read_once_per_map() {
     let mut g = Game::with(&["ann"]);
     let best = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { view: View::Records(p), .. } => Some(p.tmx),
+            Action::Show { view: View::Times(p), .. } => Some(p.tmx),
             _ => None,
         })
     };
@@ -1361,10 +1366,10 @@ fn a_player_without_a_record_comes_last_in_the_panel() {
     let records = (1..=20).map(|i| remote_record(&format!("p{i}"), 20_000 + i, &[])).collect();
     let out = g.input(loaded(Remote::Rpg, records));
     let panel = out.iter().rev().find_map(|a| match a {
-        Action::Show { view: View::Records(p), .. } => Some(p.clone()),
+        Action::Show { view: View::Records(p), .. } if p.panel == Panel::Rpg => Some(p.clone()),
         _ => None,
     });
-    let rows = panel.unwrap().main.unwrap().rows;
+    let rows = panel.unwrap().list.rows;
     let ranks: Vec<_> = rows.iter().map(|r| r.rank).collect();
     assert_eq!((ranks.len(), ranks[3], ranks[8], ranks[9]), (10, Some(4), Some(9), None));
     assert_eq!((rows[9].own, rows[9].time), (true, None));
@@ -2531,7 +2536,7 @@ fn removing_a_map_warns_when_it_is_on_tmrpg_and_loses_nothing() {
 
 #[test]
 fn each_player_arranges_their_own_panels() {
-    use warden::ui::{Edit, Editor, Panel, Place, action};
+    use warden::ui::{Edit, Editor, Place, Size, action};
     let mut g = Game::with(&["ann", "bob"]);
     let editor = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
@@ -2557,7 +2562,7 @@ fn each_player_arranges_their_own_panels() {
     let moved = map_of(&out, "ann").unwrap();
     assert!(moved.right < -1000 && map_of(&out, "bob").is_none());
     assert_eq!(place(&editor(&out).unwrap(), Panel::Map), moved);
-    let larger = map_of(&g.click("ann", find(Edit::Resize(1))), "ann").unwrap();
+    let larger = map_of(&g.click("ann", find(Edit::Resize(Size::All, 1))), "ann").unwrap();
     assert_eq!(larger.scale, 110);
     let out = g.click("ann", find(Edit::Toggle(Panel::Map)));
     assert!(editor(&out).unwrap().picked.is_none(), "back to the list");
@@ -2845,4 +2850,45 @@ fn the_dashboard_waits_for_a_track_of_tmx() {
     g.chat("boss", "/add 14");
     let out = g.input(Input::TmxMap { by: "boss".into(), id: 14, result: Err("No such track on TMX!".into()) });
     assert!(said(&out, "No such track on TMX!") && reply(out).is_none());
+}
+
+#[test]
+fn each_list_of_records_is_a_panel_of_its_own() {
+    use warden::ui::{Edit, Place, Size, action};
+    let mut g = Game::with(&["ann"]);
+    let find = |wanted: Edit| action::EDIT.clone().find(|&n| Edit::read(n) == Some(wanted)).unwrap();
+    let list = |out: &[Action], panel| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { place, view: View::Records(p), .. } if p.panel == panel => Some((*place, p.clone())),
+            _ => None,
+        })
+    };
+    let records = |n: u32| (1..=n).map(|i| remote_record(&format!("p{i}"), 20_000 + i, &[])).collect::<Vec<_>>();
+    // Dedimania takes the place of tmrpg.com on a map it does not have.
+    let out = g.input(loaded(Remote::Dedimania, records(30)));
+    assert_eq!(list(&out, Panel::Rpg).unwrap().1.list.title, "Dedimania Records");
+    let out = g.input(loaded(Remote::Rpg, records(30)));
+    let (below, rpg) = list(&out, Panel::Rpg).unwrap();
+    assert_eq!((rpg.list.title.as_str(), rpg.list.rows.len()), ("RPG Records", 10));
+    assert!(below.up < 0 && list(&out, Panel::Dedi).is_none());
+
+    g.chat("ann", "/w edit");
+    let out = g.click("ann", find(Edit::Toggle(Panel::Dedi)));
+    assert_eq!(list(&out, Panel::Dedi).unwrap().1.list.rows.len(), 10);
+    g.click("ann", find(Edit::Pick(Panel::Rpg)));
+    let out = g.click("ann", find(Edit::Resize(Size::Lines, 1)));
+    assert_eq!(list(&out, Panel::Rpg).unwrap().1.list.rows.len(), 11);
+    assert_eq!(list(&out, Panel::Local).unwrap().1.list.rows.len(), 1, "the others keep theirs");
+    let wide = |out: &[Action]| list(out, Panel::Rpg).unwrap();
+    let (place, view) = wide(&g.click("ann", find(Edit::Resize(Size::Width, 1))));
+    assert_eq!((view.width, place.scale), (110, 100));
+    // The same again gives the same step, wherever the list stands.
+    let (twice, _) = wide(&g.click("ann", find(Edit::Resize(Size::Width, 1))));
+    assert_eq!(twice.right - place.right, place.right - below.right);
+    let out = g.click("ann", find(Edit::Toggle(Panel::Rpg)));
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::RpgRecords }));
+    g.click("ann", find(Edit::ResetAll));
+    let out = g.click("ann", find(Edit::Done));
+    assert_eq!(wide(&out).0, Place { up: below.up, ..Panel::Rpg.usual() });
+    assert!(list(&out, Panel::Dedi).is_none());
 }

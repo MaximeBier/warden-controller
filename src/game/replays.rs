@@ -300,10 +300,8 @@ impl Session {
                 self.replays.track = track;
                 self.replays.board = Some(self.replays.records(&list));
                 self.replays.list = Some(list);
-                if self.replays.best != best {
-                    self.replays.best = best;
-                    self.refresh_records_panels();
-                }
+                self.replays.best = best;
+                self.refresh_records_panels();
             }
             self.tell_waiting();
         }

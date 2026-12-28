@@ -2,7 +2,7 @@
 //! units of the game: the screen goes from -64 to 64 and from -48 to 48.
 
 use super::{
-    CompareLine, Comparison, Counter, RecordList, RecordsPanel, Slot, Theme, View, Window, action,
+    CompareLine, Comparison, Counter, RecordsPanel, Slot, Theme, View, Window, action,
     classic::Classic,
     manialink::{Label, Page, label, quad},
 };
@@ -94,15 +94,13 @@ const WIDTH: f32 = 15.5;
 const ROW: f32 = 1.8;
 
 fn records(panel: &RecordsPanel) -> String {
-    let lists: Vec<&RecordList> =
-        panel.main.iter().chain([&panel.locals]).filter(|list| !list.rows.is_empty()).collect();
-    let mut page = Page::new(Slot::Records);
-    if lists.is_empty() {
+    let mut page = Page::new(panel.panel.slots()[0]);
+    if panel.list.rows.is_empty() {
         return page.finish();
     }
     let mut body = Page::part();
     let mut y = 0.0;
-    for list in &lists {
+    for list in [&panel.list] {
         quad(&mut body, (0.4, y - 0.36, 0.1), (WIDTH - 0.4, 2.0), TITLE, Some(list.action));
         label(&mut body, (1.1, y - 1.36, 0.2), 13.5, &list.title, Label::default());
         y -= 3.6;

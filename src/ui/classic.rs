@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, Cell, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager,
-    RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, layout,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live,
+    MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
 };
@@ -114,16 +114,12 @@ fn compare(line: &CompareLine) -> String {
 }
 
 fn records(panel: &RecordsPanel) -> String {
-    let mut page = Page::new(Slot::Records);
-    record_list(&mut page, LOCALS_Y, &panel.locals);
-    if let Some(list) = &panel.main {
-        // Right below, however short the first one is.
-        record_list(&mut page, LOCALS_Y - list_height(&panel.locals) - GAP, list);
-    }
+    let mut page = Page::new(panel.panel.slots()[0]);
+    record_list(&mut page, PANEL_WIDTH * panel.width as f32 / 100.0, &panel.list);
     page.finish()
 }
 
-fn best_times(panel: &RecordsPanel) -> String {
+fn best_times(panel: &BestTimes) -> String {
     let rows = [
         ("PB:", panel.personal, Some(action::OWN_BEST)),
         ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
@@ -180,21 +176,20 @@ const LOCALS_Y: f32 = 21.35;
 const KARMA_HEIGHT: f32 = 10.75;
 const PANEL_X: f32 = 48.9;
 const PANEL_WIDTH: f32 = 15.8;
-const GAP: f32 = 0.4;
-/// Where a text must end: the panels go a little beyond the screen.
-const EDGE: f32 = 63.7;
+/// The panels go a little beyond the screen, where no text can be.
+const BEYOND: f32 = 1.0;
 
 /// A panel on the right side of the screen, with its title bar.
-fn side_panel(page: &mut Page, y: f32, height: f32, icon: (&str, &str), title: &str, action: i64) {
+fn side_panel(page: &mut Page, y: f32, (width, height): (f32, f32), icon: (&str, &str), title: &str, action: i64) {
     page.open("frame", &[("posn", &format!("{PANEL_X} {y} 0"))]);
-    quad(page, (0.0, 0.0, 0.01), (PANEL_WIDTH, height), PANEL, None);
-    quad(page, (0.4, -0.36, 0.1), (PANEL_WIDTH - 0.8, 2.0), TITLE, None);
+    quad(page, (0.0, 0.0, 0.01), (width, height), PANEL, None);
+    quad(page, (0.4, -0.36, 0.1), (width - 0.8, 2.0), TITLE, None);
     // Not the bar itself: the game lights it up, but may keep the click.
-    click_area(page, (0.4, -0.36), (PANEL_WIDTH - 0.8, 2.0), action, HOVER);
+    click_area(page, (0.4, -0.36), (width - 0.8, 2.0), action, HOVER);
     // The globe of ManiaKarma fills its picture, the others have a border.
     let (y, size) = if icon.1 == "ToolLeague1" { (-0.15, 2.3) } else { (0.0, 2.5) };
     quad(page, (0.6, y, 0.2), (size, size), icon, None);
-    top_label(page, (3.2, -0.55, 0.2), 10.2, title, Label::default());
+    top_label(page, (3.2, -0.55, 0.2), width - 5.6, title, Label::default());
 }
 
 const HOVER: &str = "fff4";
@@ -215,31 +210,27 @@ fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), 
     );
 }
 
-/// The first three lines are always there.
-fn list_height(list: &RecordList) -> f32 {
-    3.3 + list.rows.len().max(3) as f32 * 1.8
-}
-
-/// Ten lines: the first three records, then those around the player.
-fn record_list(page: &mut Page, y: f32, list: &RecordList) {
-    side_panel(page, y, list_height(list), ("Icons128x128_1", "Rankings"), &list.title, list.action);
+/// The first three records, then those around the player.
+fn record_list(page: &mut Page, width: f32, list: &RecordList) {
+    let size = (width, layout::list_height(list.rows.len()));
+    side_panel(page, LOCALS_Y, size, ("Icons128x128_1", "Rankings"), &list.title, list.action);
     // The columns end with the last line: the rest of the panel stays dark.
     let filled = list.rows.len() as f32 * 1.8 + 0.2;
-    for (x, width, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, PANEL_WIDTH - 6.45, "aaa1")] {
+    for (x, wide, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, width - 6.45, "aaa1")] {
         page.add(
             "quad",
             &[
                 ("posn", &format!("{x:.2} -2.6 0.02")),
-                ("sizen", &format!("{width:.2} {filled:.1}")),
+                ("sizen", &format!("{wide:.2} {filled:.1}")),
                 ("bgcolor", &colour),
             ],
         );
     }
-    quad(page, (0.4, -2.6, 0.05), (PANEL_WIDTH - 0.8, 5.7), PANEL, None);
+    quad(page, (0.4, -2.6, 0.05), (width - 0.8, 5.7), PANEL, None);
     if let Some(i) = list.rows.iter().position(|r| r.own) {
         let y = -2.7 - i as f32 * 1.8;
         if i >= 3 {
-            quad(page, (0.4, y, 0.05), (PANEL_WIDTH - 0.8, 2.0), PANEL, None);
+            quad(page, (0.4, y, 0.05), (width - 0.8, 2.0), PANEL, None);
         }
     }
     // Pointers beside the panel: white for the player, red for the record they
@@ -270,9 +261,9 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
         let time = row.time.map_or_else(|| "--".to_owned(), text::time);
         top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", "ffff"));
         top_label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
-        top_label(page, (6.1, y, 0.2), (EDGE - PANEL_X - 6.1) / 0.9, &row.name, look("left", "ffff"));
+        top_label(page, (6.1, y, 0.2), (width - BEYOND - 6.1) / 0.9, &row.name, look("left", "ffff"));
         if let Some(action) = &row.action {
-            click_area(page, (0.4, y + 0.3), (PANEL_WIDTH - 0.8, 1.8), *action, HOVER);
+            click_area(page, (0.4, y + 0.3), (width - 0.8, 1.8), *action, HOVER);
         }
     }
     page.close("frame");
@@ -280,11 +271,12 @@ fn record_list(page: &mut Page, y: f32, list: &RecordList) {
 
 fn current_map(map: &MapPanel) -> String {
     let mut page = Page::new(Slot::Map);
-    side_panel(&mut page, MAP_Y, 8.65, ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
-    click_area(&mut page, (0.4, -2.5), (PANEL_WIDTH - 0.8, 5.6), action::MAP, HOVER);
-    top_label(&mut page, (1.0, -2.7, 0.2), 13.55, &map.name, Label::default());
+    let width = PANEL_WIDTH * map.width as f32 / 100.0;
+    side_panel(&mut page, MAP_Y, (width, 8.65), ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
+    click_area(&mut page, (0.4, -2.5), (width - 0.8, 5.6), action::MAP, HOVER);
+    top_label(&mut page, (1.0, -2.7, 0.2), width - 2.25, &map.name, Label::default());
     let author = format!("by {}", map.author);
-    top_label(&mut page, (1.0, -4.5, 0.2), 14.85, &author, Label { scale: 0.9, ..Label::default() });
+    top_label(&mut page, (1.0, -4.5, 0.2), width - 0.95, &author, Label { scale: 0.9, ..Label::default() });
     if let Some(time) = map.author_time {
         quad(&mut page, (0.7, -6.25, 0.2), (1.7, 1.7), ("BgRaceScore2", "ScoreReplay"), None);
         top_label(&mut page, (2.7, -6.55, 0.2), 6.2, &text::time(time), Label { scale: 0.8, ..Label::default() });
@@ -322,7 +314,14 @@ const CUP_OFFSETS: [f32; 10] = [0.8, 0.85, 0.85, 0.875, 0.9, 0.925, 0.95, 0.975,
 /// The widget of ManiaKarma: ten cups, the karma and six buttons.
 fn karma(panel: KarmaPanel) -> String {
     let mut page = Page::new(Slot::Karma);
-    side_panel(&mut page, KARMA_Y, KARMA_HEIGHT, ("Icons64x64_1", "ToolLeague1"), "ManiaKarma", action::KARMA);
+    side_panel(
+        &mut page,
+        KARMA_Y,
+        (PANEL_WIDTH, KARMA_HEIGHT),
+        ("Icons64x64_1", "ToolLeague1"),
+        "ManiaKarma",
+        action::KARMA,
+    );
     // The bar follows all servers together, when this one shares its ratings.
     let global = match panel.global {
         Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),
@@ -449,7 +448,7 @@ fn server_name(name: &str) -> String {
 
 /// `Checkpoints Live`, or a small button when it is closed.
 fn live(live: &Live) -> String {
-    const WIDTH: f32 = 21.0;
+    let wide = 21.0 * live.width as f32 / 100.0;
     // The letters of the plugin this list comes from.
     let write = |page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, text: &str| {
         let (position, size) = (format!("{x:.2} {y:.2} 0.2"), format!("{width:.1} 2"));
@@ -478,17 +477,17 @@ fn live(live: &Live) -> String {
         page.close("frame");
         return page.finish();
     }
-    quad(&mut page, (0.0, 0.0, 0.0), (WIDTH, 2.0), ("BgsPlayerCard", "BgCard"), None);
+    quad(&mut page, (0.0, 0.0, 0.0), (wide, 2.0), ("BgsPlayerCard", "BgCard"), None);
     write(&mut page, 0.4, -0.9, 0.45, "left", 22.0, "$ffeCheckpoints Live");
     if let Some(total) = live.total {
         write(&mut page, 10.5, -0.9, 0.45, "left", 18.0, &format!("$abcTrack CPs: $9b1{total}"));
     }
-    button(&mut page, 19.0, "Close");
+    button(&mut page, wide - 2.0, "Close");
     for (i, row) in live.rows.iter().enumerate() {
         let y = -2.9 - 1.8 * i as f32;
         if live.clickable && !row.spectator {
             let watch = action::WATCH.start() + row.id;
-            quad(&mut page, (0.0, y + 0.9, 0.0), (WIDTH, 1.8), FRAME, Some(watch));
+            quad(&mut page, (0.0, y + 0.9, 0.0), (wide, 1.8), FRAME, Some(watch));
         }
         if row.finished {
             quad(&mut page, (1.4, y + 0.8, 0.1), (1.6, 1.6), ("BgRaceScore2", "Warmup"), None);
@@ -505,7 +504,7 @@ fn live(live: &Live) -> String {
                 write(&mut page, 8.5, y + 0.1, 0.48, "right", 10.9, &format!("$ffc{time}"));
             }
         }
-        write(&mut page, 8.8, y + 0.1, 0.48, "left", 24.6, &row.name);
+        write(&mut page, 8.8, y + 0.1, 0.48, "left", (wide - 9.2) / 0.48, &row.name);
     }
     page.close("frame");
     page.finish()
@@ -963,14 +962,15 @@ mod tests {
                     own: None,
                     locked: true,
                 }),
-                View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
+                View::Map(MapPanel { width: 100, name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
                 View::Grid,
                 View::Tiles(Tiles { visitors: 657, tracks: 921, players: (40, 40), spectators: (0, 16) }),
                 View::Clock(Clock { time: "21:21".into(), zone: "UTC+1".into(), beat: 7 }),
                 View::ServerName("$f00A & <b>".into()),
-                View::Live(Live { open: false, total: None, clickable: false, rows: vec![] }),
+                View::Live(Live { width: 100, open: false, total: None, clickable: false, rows: vec![] }),
                 View::Live(Live {
+                    width: 150,
                     open: true,
                     total: Some(6),
                     clickable: true,
@@ -989,14 +989,10 @@ mod tests {
                 View::Game { map_box: false },
                 View::Editor(Editor {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),
-                    picked: (page == 1).then_some(Panel::Records),
+                    picked: (page == 1).then_some(Panel::Local),
                 }),
-                View::Times(RecordsPanel { personal: Some(61_230), ..Default::default() }),
-                View::Records(RecordsPanel {
-                    main: Some(list("RPG & co")),
-                    locals: list("Local"),
-                    ..Default::default()
-                }),
+                View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),
+                View::Records(RecordsPanel { panel: Panel::Rpg, width: 130, list: list("RPG & co") }),
                 View::Counter(Counter { passed: 0, total: None, raised: false }),
                 View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
                 run(Comparison::Unavailable),
@@ -1041,7 +1037,7 @@ mod tests {
     #[test]
     fn panels_are_sent_once() {
         let mut screens = Screens::default();
-        let panel = |time| View::Times(RecordsPanel { tmx: Some(time), ..Default::default() });
+        let panel = |time| View::Times(BestTimes { tmx: Some(time), ..Default::default() });
         assert!(screens.show("a", "classic", Place::default(), &panel(1000)).is_some());
         assert!(screens.show("a", "classic", Place::default(), &panel(1000)).is_none());
         assert!(screens.show("b", "classic", Place::default(), &panel(1000)).is_some());
