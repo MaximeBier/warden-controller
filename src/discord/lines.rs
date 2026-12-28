@@ -31,15 +31,13 @@ pub fn safe(words: &str) -> String {
     out
 }
 
-/// Which server it is about, and whether the lines need its name.
+/// Which server it is about.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Tag {
     /// Its place in the configuration.
     pub server: usize,
-    /// Where everybody reads.
-    pub open: bool,
-    /// Where only the owner does.
-    pub hidden: bool,
+    /// Whether the logs, which are the same for all servers, have to name it.
+    pub named: bool,
 }
 
 fn bold(name: &str) -> String {
@@ -66,23 +64,21 @@ fn cut(line: String) -> String {
     short.trim_end_matches('\\').to_owned() + "…"
 }
 
-/// `server` is the name to show, and `tag` whether others are told of in the same place.
+/// `server` is the name to show in the logs.
 pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Option<(Room, String)> {
     let hidden = shown == Shown::Hidden || matches!(news, News::Log { .. });
-    let server_place = tag.server;
-    let tag = if hidden { tag.hidden } else { tag.open };
-    let of = if tag && !server.is_empty() { format!("\\[{}\\] ", safe(server)) } else { String::new() };
+    let of = if hidden && tag.named && !server.is_empty() { format!("\\[{}\\] ", safe(server)) } else { String::new() };
     let (room, line) = match news {
         News::Joined { name, first_visit } if shown == Shown::All => {
             let first = if *first_visit { " for the first time" } else { "" };
-            (Room::Joins, format!("{} joined {}{first}.", bold(name), bold(server)))
+            (Room::Joins(tag.server), format!("{} joined{first}.", bold(name)))
         }
         News::Chat { name, text } if shown == Shown::All => {
-            (Room::Chat(server_place), format!("{}: {}", bold(name), safe(text)))
+            (Room::Chat(tag.server), format!("{}: {}", bold(name), safe(text)))
         }
         News::Joined { .. } | News::Chat { .. } => return None,
         News::Record { name, map, time, gain, ranks } => {
-            let room = if shown == Shown::Hidden { Room::Logs } else { Room::Records };
+            let room = if shown == Shown::Hidden { Room::Logs } else { Room::Records(tag.server) };
             let gain = gain.map_or_else(String::new, |g| format!(" (-{})", text::time(g)));
             let ranks = if ranks.is_empty() { String::new() } else { format!(": {}", safe(ranks)) };
             (room, format!("{of}{} finished {} in **{}**{gain}{ranks}", bold(name), bold(map), text::time(*time)))
@@ -148,19 +144,22 @@ mod tests {
             text: "Joined from 10.0.0.1".into(),
             failure: "Not allowed".into(),
         };
-        let both = Tag { server: 3, open: true, hidden: true };
+        let both = Tag { server: 3, named: true };
         let room = |shown, news| line(shown, "RPG", both, 5, news).map(|(room, _)| room);
         let rooms = |shown| [&joined, &chat, &record, &log].map(|n| room(shown, n));
-        assert_eq!(rooms(Shown::All), [Some(Room::Joins), Some(Room::Chat(3)), Some(Room::Records), Some(Room::Logs)]);
-        assert_eq!(rooms(Shown::Records), [None, None, Some(Room::Records), Some(Room::Logs)]);
+        assert_eq!(
+            rooms(Shown::All),
+            [Some(Room::Joins(3)), Some(Room::Chat(3)), Some(Room::Records(3)), Some(Room::Logs)]
+        );
+        assert_eq!(rooms(Shown::Records), [None, None, Some(Room::Records(3)), Some(Room::Logs)]);
         assert_eq!(rooms(Shown::Hidden), [None, None, Some(Room::Logs), Some(Room::Logs)]);
 
         let text = |news| line(Shown::All, "RPG", both, 5, news).unwrap().1;
-        assert_eq!(text(&joined), "**ann** joined **RPG** for the first time.");
-        assert_eq!(text(&record), "\\[RPG\\] **ann** finished **A** in **29.00** (-1.00): 1. Local");
+        assert_eq!(text(&joined), "**ann** joined for the first time.");
+        assert_eq!(text(&record), "**ann** finished **A** in **29.00** (-1.00): 1. Local");
         assert_eq!(text(&log), "<t:5:T> \\[RPG\\] **ann** (ann\\_l) Joined from \\*\\*\\* - *Not allowed*");
-        // Each chat has its own channel.
-        let line = line(Shown::All, "RPG", Tag { server: 0, hidden: true, open: true }, 5, &chat).unwrap().1;
-        assert_eq!(line, "**ann**: hi");
+        assert_eq!(text(&chat), "**ann**: hi");
+        let hidden = line(Shown::Hidden, "RPG", both, 5, &record).unwrap().1;
+        assert!(hidden.starts_with("\\[RPG\\] **ann** finished"));
     }
 }

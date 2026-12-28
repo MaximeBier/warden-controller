@@ -24,7 +24,7 @@ Status: first version under development. It is tested against a stand-in for the
 - Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.
 - Several game servers in one process, with the same players and records.
 - A private web page with the logs, the chat and the players of every server, which can also add a track or lift a ban from afar: see `dashboard/`.
-- A Discord bot, off by default: arrivals, personal bests and the chat in channels of their own, everything else in a hidden one, and `/thisweek` and `/nextweek` for its owner, who also writes in the game from the channel of its chat. The game never waits for it.
+- A Discord bot, off by default: arrivals, personal bests and the chat in channels of their own for each server, everything else in a hidden one, and `/thisweek` and `/nextweek` for its owner, who also writes in the game from the channel of its chat. The game never waits for it.
 - Import of an existing XAseco or PyXaseco database.
 - A copy of the database every day, and a script that brings it to a Windows computer: see `deploy/`.
 
@@ -64,9 +64,9 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 2. Add `[discord]` to the configuration, see `warden.example.toml`, and restart Warden.
 3. Run `deploy/warden-discord-token FILE` with the `token_file` of the configuration, then open the page it shows to add the bot to a server you own. Within a minute, Warden makes its channels there. It may see, write in and make channels, nothing more.
 
-Each server that shows its chat has its own channel, `chat-` and its key. What the owner writes there goes to the game after `[Discord]` and their name, always as words and never as a command. Nobody else can write there, and messages of others are not looked at.
+Each server that shows its chat has its own category, with channels for the arrivals, the personal bests and the chat, named after its key. They may be renamed and moved. What the owner writes in the one of the chat goes to the game after `[Discord]` and their name, always as words and never as a command. Nobody else can write there, and messages of others are not looked at.
 
-Members-only servers stay hidden from everybody but the owner of the bot. A channel that was deleted comes back at the next start of Warden.
+Who sees the channels is up to the Discord server: without "View Channels" for @everyone there, only the roles that have it do, and Warden goes on. Members-only servers stay hidden from everybody but the owner of the bot. A channel that was deleted comes back at the next start of Warden.
 
 ## Logs
 

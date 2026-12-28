@@ -46,12 +46,11 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(120);
 /// At the end of Warden.
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
-/// The channels.
+/// The channels. Each server has its own, by its place in the configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Room {
-    Joins,
-    Records,
-    /// One for each server that shows its chat, by its place in the configuration.
+    Joins(usize),
+    Records(usize),
     Chat(usize),
     /// Only the owner sees it.
     Logs,
@@ -59,32 +58,45 @@ pub enum Room {
 
 impl Room {
     fn all(servers: &[config::Server]) -> Vec<Self> {
-        let chats = servers.iter().enumerate().filter(|(_, s)| s.shown_on_discord() == Shown::All);
-        let chats = chats.map(|(i, _)| Self::Chat(i));
-        [Self::Joins, Self::Records].into_iter().chain(chats).chain([Self::Logs]).collect()
+        let of = |(i, server): (usize, &config::Server)| match server.shown_on_discord() {
+            Shown::All => vec![Self::Joins(i), Self::Records(i), Self::Chat(i)],
+            Shown::Records => vec![Self::Records(i)],
+            Shown::Hidden => vec![],
+        };
+        servers.iter().enumerate().flat_map(of).chain([Self::Logs]).collect()
+    }
+
+    /// The one it belongs to.
+    fn server(self, servers: &[config::Server]) -> Option<&config::Server> {
+        match self {
+            Room::Joins(i) | Room::Records(i) | Room::Chat(i) => servers.get(i),
+            Room::Logs => None,
+        }
     }
 
     /// Of the channel when it is made. Its number is kept under this name.
     fn name(self, servers: &[config::Server]) -> String {
-        match self {
-            Room::Joins => "joins".into(),
-            Room::Records => "records".into(),
-            Room::Chat(i) => {
-                let key = servers.get(i).map_or("", |s| &s.key).to_lowercase();
-                format!("chat-{}", key.replace(|c: char| !c.is_alphanumeric(), "-"))
-            }
-            Room::Logs => "logs".into(),
-        }
+        let kind = match self {
+            Room::Joins(_) => "joins",
+            Room::Records(_) => "records",
+            Room::Chat(_) => "chat",
+            Room::Logs => "logs",
+        };
+        self.server(servers).map_or_else(|| kind.to_owned(), |s| named(kind, s))
     }
 
     fn topic(self) -> &'static str {
         match self {
-            Room::Joins => "Who joins the servers.",
-            Room::Records => "New personal bests.",
+            Room::Joins(_) => "Who joins the server.",
+            Room::Records(_) => "New personal bests.",
             Room::Chat(_) => "The chat of the game. What the owner writes here goes there too.",
             Room::Logs => "Everything that happens. Nobody else sees this channel.",
         }
     }
+}
+
+fn named(kind: &str, server: &config::Server) -> String {
+    format!("{kind}-{}", server.key.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-"))
 }
 
 enum Told {
@@ -345,8 +357,7 @@ impl Post<'_> {
             self.names = self.shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
             self.names_at = Some(Instant::now());
         }
-        let open = servers.iter().filter(|s| s.shown_on_discord() != Shown::Hidden).count();
-        let tag = lines::Tag { server: place.unwrap_or(0), open: open > 1, hidden: servers.len() > 1 };
+        let tag = lines::Tag { server: place.unwrap_or(0), named: servers.len() > 1 };
         let name = server.map_or_else(String::new, |key| name_of(&self.names, key));
         if let Some((room, line)) = lines::line(shown, &name, tag, at, news)
             && let Some(queue) = self.queues.get_mut(&room)

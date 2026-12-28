@@ -69,7 +69,7 @@ impl FakeDiscord {
                 "GET /guilds/11" => json!({ "id": "11", "owner_id": "42" }),
                 "GET /guilds/11/channels" => {
                     let made = made.load(Ordering::SeqCst);
-                    (100..made).map(|id| json!({ "id": id.to_string() })).collect()
+                    (90..made).map(|id| json!({ "id": id.to_string() })).collect()
                 }
                 "POST /guilds/11/channels" => json!({ "id": made.fetch_add(1, Ordering::SeqCst).to_string() }),
                 "GET /gateway/bot" => json!({ "url": gateway }),
@@ -142,7 +142,8 @@ impl FakeDiscord {
         of.map(|(_, body)| serde_json::from_slice(body).unwrap_or(Value::Null)).collect()
     }
 
-    /// Everything said in a channel: 100 is the category, then joins, records, chat and logs.
+    /// Everything said in a channel: joins, records and chat are 101 to 103, after
+    /// their category, and logs 105. Those before 100 were made long ago.
     fn lines(&self, channel: u32) -> String {
         let all = self.asked(&format!("POST /channels/{channel}/"));
         all.iter().map(|b| b["content"].as_str().unwrap().to_owned() + "\n").collect()
@@ -249,13 +250,14 @@ async fn an_evening_on_discord() {
     // It made its channels, the last one hidden, in the server of its owner.
     let made = fake.asked("POST /guilds/11/channels");
     let names: Vec<_> = made.iter().map(|c| c["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Warden", "joins", "records", "chat-s0", "logs"]);
-    assert!(made[1..].iter().all(|c| c["parent_id"] == "100"));
+    assert!(["s0", "My server"].contains(&names[0]), "{}", names[0]);
+    assert_eq!(names[1..], ["joins-s0", "records-s0", "chat-s0", "Warden", "logs"]);
+    assert!(made[1..4].iter().all(|c| c["parent_id"] == "100") && made[5]["parent_id"] == "104");
     let denied = |c: &Value| {
         let rights = c["permission_overwrites"].as_array().unwrap();
         rights.iter().find(|o| o["id"] == "11").unwrap()["deny"].clone()
     };
-    assert_eq!([denied(&made[1]), denied(&made[4])], ["2048", "1024"], "nobody writes, nobody sees");
+    assert_eq!([denied(&made[1]), denied(&made[5])], ["2048", "1024"], "nobody writes, nobody sees");
     let owner = |c: &Value| {
         let rights = c["permission_overwrites"].as_array().unwrap();
         rights.iter().find(|o| o["id"] == "42").map(|o| o["allow"].clone())
@@ -273,7 +275,7 @@ async fn an_evening_on_discord() {
     private.join("boss");
     private.expect("ChatSendServerMessage", "boss joined").await;
     private.join("bob");
-    until("arrival", || fake.lines(101).contains("**ann** joined **My server** for the first time.")).await;
+    until("arrival", || fake.lines(101).contains("**ann** joined for the first time.")).await;
     open.chat("ann", "@everyone *hi*");
     open.chat("ann", "/pm bob s3cret");
     private.chat("bob", "between us");
@@ -286,12 +288,12 @@ async fn an_evening_on_discord() {
     }
     until("chat", || !fake.lines(103).is_empty()).await;
     until("record", || !fake.lines(102).is_empty()).await;
-    until("logs", || fake.lines(104).contains("**bob** finished **Map 1 & co**")).await;
+    until("logs", || fake.lines(105).contains("**bob** finished **Map 1 & co**")).await;
     assert_eq!(fake.lines(103), "**ann**: @\u{200b}everyone \\*hi\\*\n");
     assert_eq!(fake.lines(102), "**ann** finished **Map 1 & co** in **30.00**: 1. Local\n");
     assert!([101, 102, 103].iter().all(|c| !fake.lines(*c).contains("bob")), "the private server stays private");
-    assert!(fake.lines(104).contains("/pm") && !fake.lines(104).contains("s3cret"));
-    assert!(!fake.lines(104).contains("between us"));
+    assert!(fake.lines(105).contains("/pm") && !fake.lines(105).contains("s3cret"));
+    assert!(!fake.lines(105).contains("between us"));
     for message in fake.asked("POST /channels/") {
         assert_eq!(message["allowed_mentions"], json!({ "parse": [] }));
         assert_eq!(message["flags"], 4);
@@ -307,7 +309,7 @@ async fn an_evening_on_discord() {
     open.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
     until("answer", || fake.asked("PATCH /webhooks/1/").len() == 1).await;
     assert!(fake.asked("PATCH /webhooks/1/")[0]["content"].as_str().unwrap().contains("Map 2 & co"));
-    until("in the logs", || fake.lines(104).contains("/admin thisweek Map 2 & co (Discord)")).await;
+    until("in the logs", || fake.lines(105).contains("/admin thisweek Map 2 & co (Discord)")).await;
     // Several tracks, and somebody else.
     fake.command("i3", "42", 2, "nextweek", words("map"));
     until("answer", || fake.asked("PATCH /webhooks/1/").len() == 2).await;
@@ -355,10 +357,10 @@ async fn an_evening_on_discord() {
 
     // The last words leave before Warden does, and the channels are found again.
     warden.stop().await;
-    assert!(fake.lines(104).contains("Warden stops"));
+    assert!(fake.lines(105).contains("Warden stops"));
     let warden = Running::start(&text);
     until("second start", || fake.count(2) == 2).await;
-    assert_eq!(fake.asked("POST /guilds/11/channels").len(), 5);
+    assert_eq!(fake.asked("POST /guilds/11/channels").len(), 6);
     warden.stop().await;
 }
 
@@ -399,6 +401,32 @@ async fn the_game_goes_on_when_discord_does_not() {
     let start = std::time::Instant::now();
     warden.stop().await;
     assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[tokio::test]
+async fn channels_that_were_shared_go_to_the_first_server() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let before = json!({ "guild": "11", "channels": { "category": "90", "joins": "91", "records": "92",
+        "chat-s0": "93", "chat-s1": "94", "logs": "95" } });
+    std::fs::write(dir.path().join("discord.json"), before.to_string()).unwrap();
+    let (one, two) = (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let text = config(dir.path(), &fake.api, &[(&one, ""), (&two, "weekly_track = false")]);
+    for start in 1..=2 {
+        let warden = Running::start(&text);
+        until("ready", || fake.count(2) == start).await;
+        let made = fake.asked("POST /guilds/11/channels");
+        let names: Vec<_> = made[1..].iter().map(|c| (c["name"].as_str().unwrap(), &c["parent_id"])).collect();
+        assert_eq!(names, [("joins-s1", &json!("100")), ("records-s1", &json!("100"))]);
+        one.join("ann");
+        two.join("bob");
+        until("arrivals", || fake.lines(91).contains("**ann**") && fake.lines(101).contains("**bob**")).await;
+        assert!(!fake.lines(91).contains("bob") && !fake.lines(101).contains("ann"));
+        one.chat("ann", "/juke 2");
+        until("logs", || fake.lines(95).contains("\\[My server\\] **ann** /juke")).await;
+        warden.stop().await;
+    }
 }
 
 #[tokio::test]

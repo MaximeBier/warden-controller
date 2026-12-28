@@ -1,10 +1,13 @@
 //! Finds the Discord server of the owner, and makes the channels there.
 
 use super::{
-    Room, commands,
+    Room, commands, name_of, named,
     rest::{Problem, Rest},
 };
-use crate::{config, server::Shared};
+use crate::{
+    config::{self, Shown},
+    server::Shared,
+};
 use anyhow::{Context, Result};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -18,6 +21,8 @@ const VIEW: u64 = 1 << 10;
 const SEND: u64 = 1 << 11;
 const MANAGE_CHANNELS: u64 = 1 << 4;
 const CATEGORY: &str = "category";
+/// Of a channel, for Discord.
+const LONGEST_NAME: usize = 100;
 /// Whether the bot may read messages, given by the page of the bot. The second
 /// one is for small bots, which may take it by themselves.
 const READS: [u64; 2] = [1 << 18, 1 << 19];
@@ -48,6 +53,20 @@ pub enum Trouble {
 impl From<Problem> for Trouble {
     fn from(problem: Problem) -> Self {
         Trouble::Problem(problem)
+    }
+}
+
+/// Before each server had its own channels, one of each kind stood for all.
+/// They now belong to the first server that shows something.
+fn share_out(known: &mut Known, servers: &[config::Server]) {
+    let first = servers.iter().find(|s| s.shown_on_discord() != Shown::Hidden);
+    let Some(first) = first.filter(|_| ["joins", "records"].iter().any(|k| known.channels.contains_key(*k))) else {
+        return;
+    };
+    for kind in [CATEGORY, "joins", "records"] {
+        if let Some(channel) = known.channels.remove(kind) {
+            known.channels.entry(named(kind, first)).or_insert(channel);
+        }
     }
 }
 
@@ -100,7 +119,8 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
         (None, Value::Null) => id(&application["owner"]["id"])?,
         (None, team) => id(&team["owner_user_id"])?,
     };
-    let rooms = Room::all(&shared.config.servers);
+    let servers = &shared.config.servers;
+    let rooms = Room::all(servers);
     let reads = rooms.iter().any(|r| matches!(r, Room::Chat(_))) && may_read(&rest, &application).await?;
     let application = id(&application["id"])?;
 
@@ -112,27 +132,32 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     if known.guild != guild {
         known = Known { guild: guild.clone(), channels: BTreeMap::new() };
     }
+    share_out(&mut known, servers);
     // Otherwise each start would make them again.
     known.save(&path).map_err(setup)?;
 
     let there = rest.get(&format!("/guilds/{guild}/channels")).await?;
     let there: HashSet<&str> = there.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
     known.channels.retain(|_, channel| there.contains(channel.as_str()));
-    let name = |room: Room| room.name(&shared.config.servers);
-    if rooms.iter().any(|r| !known.channels.contains_key(&name(*r))) && !known.channels.contains_key(CATEGORY) {
-        let category = json!({ "name": "Warden", "type": 4 });
-        make(&rest, &guild, CATEGORY, &category, &mut known, &path).await?;
-    }
+    let names = shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
+    let name = |room: Room| room.name(servers);
     for &room in &rooms {
         let key = name(room);
         if known.channels.contains_key(&key) {
             continue;
         }
+        let server = room.server(servers);
+        let category = server.map_or_else(|| CATEGORY.to_owned(), |s| named(CATEGORY, s));
+        if !known.channels.contains_key(&category) {
+            let shown = server.map_or_else(|| "Warden".to_owned(), |s| name_of(&names, &s.key));
+            let shown: String = shown.chars().take(LONGEST_NAME).collect();
+            make(&rest, &guild, &category, &json!({ "name": shown, "type": 4 }), &mut known, &path).await?;
+        }
         let channel = json!({
             "name": key,
             "type": 0,
             "topic": room.topic(),
-            "parent_id": known.channels.get(CATEGORY),
+            "parent_id": known.channels.get(&category),
             "permission_overwrites": permissions(room, &guild, &bot, &owner),
         });
         make(&rest, &guild, &key, &channel, &mut known, &path).await?;
