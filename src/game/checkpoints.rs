@@ -1,7 +1,7 @@
 //! All the checkpoint times of a record, and the best time of each section.
 
 use super::{
-    Session,
+    Remote, Session,
     compare::{HALF_PAGE, Reference, SOURCES, Source, Target, compare_command},
     rank::Right,
     records::Record,
@@ -24,7 +24,7 @@ pub(super) fn times_command(source: Source, who: &str) -> String {
 
 /// What the cells of the table hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Shown {
+pub(super) enum Shown {
     Times,
     Sections,
     /// Behind the first record.
@@ -37,7 +37,7 @@ const TABLE_ROWS: usize = 14;
 
 /// All records with all their checkpoints: `/cptms rpg sections 11`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Table {
+pub(super) struct Table {
     source: Source,
     shown: Shown,
     /// The first checkpoint to see, from 0.
@@ -46,8 +46,8 @@ struct Table {
 
 impl Table {
     /// None for a single record, such as `rpg 3`.
-    fn read(arguments: &str) -> Option<Self> {
-        let mut table = Self { source: Source::Local, shown: Shown::Times, from: 0 };
+    fn read(arguments: &str, first: Source) -> Option<Self> {
+        let mut table = Self { source: first, shown: Shown::Times, from: 0 };
         let mut has_view = false;
         for word in arguments.to_lowercase().split_whitespace() {
             if let Some(source) = ALL_SOURCES.into_iter().find(|s| s.key() == word) {
@@ -74,13 +74,54 @@ fn gap(ms: i64) -> Cell {
 
 impl Session {
     fn times_table(&mut self, login: &str, table: Table) {
-        let Some(board) = self.board_or_reason(login, table.source) else { return };
-        let label = table.source.label();
+        if self.board_or_reason(login, table.source).is_none() {
+            return;
+        }
+        if table.source == Source::Tmx {
+            self.replays.tables.insert(login.to_owned(), table);
+        }
+        match self.table_window(login, table) {
+            Some(window) => self.open(login, window),
+            None => self.tell(login, format!("No checkpoint times for the {} records.", table.source.label())),
+        }
+    }
+
+    /// The replays of TMX are read one after the other: the open tables fill up.
+    pub(super) fn refresh_tables(&mut self) {
+        let tables: Vec<(String, Table)> = self.replays.tables.iter().map(|(l, t)| (l.clone(), *t)).collect();
+        for (login, table) in tables {
+            let title = self.table_title(table);
+            let open = self.players.get(&login).and_then(|p| p.window.as_ref()).is_some_and(|w| w.title == title);
+            if let Some(window) = self.table_window(&login, table).filter(|_| open) {
+                self.put(&login, window);
+            }
+        }
+    }
+
+    /// Where there is something to see, the local records first.
+    fn first_with_times(&self) -> Option<Source> {
+        let order = [Source::Local, Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Tmx];
+        let mut there = order.into_iter().filter(|&s| s != Source::Tmx || self.settings.tmx_replays);
+        there.clone().find(|&s| self.source(s).is_some_and(|b| b.all().iter().any(|r| self.has_times(r)))).or_else(
+            || there.find(|&s| s == Source::Tmx && self.map.checkpoints.is_some() && self.next_of_table().is_some()),
+        )
+    }
+
+    fn table_title(&self, table: Table) -> String {
+        format!("{} Checkpoint Times on {}", table.source.label(), text::plain(&self.map.name))
+    }
+
+    fn table_window(&self, login: &str, table: Table) -> Option<OpenWindow> {
+        let board = self.source(table.source)?;
         let records = board.all();
-        let Some(first) = records.iter().find(|r| self.has_times(r)) else {
-            return self.tell(login, format!("No checkpoint times for the {label} records."));
+        let tmx = table.source == Source::Tmx;
+        let first = records.iter().find(|r| self.has_times(r));
+        let count = match first {
+            Some(first) => first.checkpoints.len(),
+            // They are on their way.
+            None if tmx && self.next_of_table().is_some() => self.map.checkpoints.filter(|&n| n > 0)? as usize,
+            None => return None,
         };
-        let count = first.checkpoints.len();
         // The number of checkpoints of the map may not be known yet.
         let whole = |r: &&Record| self.has_times(r) && r.checkpoints.len() == count;
         // Times over ten minutes need more room.
@@ -111,14 +152,16 @@ impl Session {
                 if known { button(time, times_command(table.source, &r.login)) } else { cell(time) },
             ];
             if !known {
-                row.push(cell("--"));
+                row.push(cell(if tmx && self.is_coming(i, r) { "..." } else { "--" }));
                 return row;
             }
             row.extend((from..to).map(|i| {
                 let v = value(r, i);
                 match table.shown {
-                    Shown::Gaps if r.login == first.login => cell(text::time(v)),
-                    Shown::Gaps => gap(i64::from(v) - i64::from(first.checkpoints[i])),
+                    Shown::Gaps => match first {
+                        Some(first) if r.login != first.login => gap(i64::from(v) - i64::from(first.checkpoints[i])),
+                        _ => cell(text::time(v)),
+                    },
                     _ if best[i - from] == Some(v) => cell(format!("{RECORD}{}", text::time(v))),
                     _ => cell(format!("{mark}{}", text::time(v))),
                 }
@@ -161,7 +204,7 @@ impl Session {
         columns.extend(vec![1.1 / step as f32; step]);
         // The text of the last one stays inside the window.
         columns.push(0.03);
-        let title = format!("{label} Checkpoint Times on {}", text::plain(&self.map.name));
+        let title = self.table_title(table);
         // Another view of the same records stays on the same page.
         let open = self.players.get(login).and_then(|p| p.window.as_ref()).filter(|w| w.title == title);
         let place = open.map_or_else(|| board.of(login).map_or(0, |(rank, _)| rank - 1), |w| w.page() * TABLE_ROWS);
@@ -174,7 +217,7 @@ impl Session {
             .pager(pager)
             .last_row(own)
             .at_row(place);
-        self.open(login, window);
+        Some(window)
     }
 
     pub(super) fn has_times(&self, record: &Record) -> bool {
@@ -183,7 +226,16 @@ impl Session {
 
     /// `/cptms`, for a rank, or for a player when it comes from a list.
     pub(super) fn times(&mut self, login: &str, arguments: &str) {
-        if let Some(table) = Table::read(arguments) {
+        // Without a name, a place that has some.
+        let named = arguments.split_whitespace().any(|w| ALL_SOURCES.iter().any(|s| w.eq_ignore_ascii_case(s.key())));
+        let first = self.first_with_times();
+        if let Some(table) = Table::read(arguments, first.unwrap_or(Source::Local)) {
+            if first.is_none() && !named {
+                let loading = [Remote::Rpg, Remote::Dedimania].iter().any(|&r| self.is_loading(r));
+                let line =
+                    if loading { "Checkpoint times are loading..." } else { "No checkpoint times on this track." };
+                return self.tell(login, line);
+            }
             return self.times_table(login, table);
         }
         let found = if let Some((key, who)) = arguments.strip_prefix("with ").and_then(|a| a.split_once(' ')) {

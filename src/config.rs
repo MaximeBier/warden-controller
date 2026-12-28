@@ -98,6 +98,8 @@ pub struct Tmrpg {
     pub read: bool,
     /// Send the replays of personal bests.
     pub send: bool,
+    /// Read the ranks of the tracks nobody played here yet, one a minute.
+    pub fill_ranks: bool,
     /// Hosts a replay may be uploaded to. The site chooses the address, so a
     /// surprise there must not make Warden send files elsewhere.
     pub upload_hosts: Vec<String>,
@@ -109,6 +111,7 @@ impl Default for Tmrpg {
             url: "https://www.tmrpg.com".into(),
             read: true,
             send: false,
+            fill_ranks: false,
             upload_hosts: vec!["tmrpg-replays.s3.eu-north-1.amazonaws.com".into()],
         }
     }

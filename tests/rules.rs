@@ -1689,18 +1689,25 @@ fn admin_commands_work_without_the_word_admin() {
 #[test]
 fn a_shorter_name_is_told_once() {
     let mut g = Game::with(&["ann", "boss"]);
-    assert!(said(&g.chat("ann", "/juke"), "Shortcut: /j."));
-    assert!(said(&g.chat("ann", "/juke"), "Turn off: /w shortcuts."), "every time");
-    g.chat("ann", "/w shortcuts");
+    assert!(said(&g.chat("ann", "/juke"), "Shortcut for /juke: /j."));
+    assert!(said(&g.chat("ann", "/juke"), "Turn off shortcut reminders: /w reminders."), "every time");
+    let list = g.chat("ann", "/w shortcuts");
+    let lines = texts(&list);
+    assert_eq!(lines[0], "Shortcut reminders|$0f0On");
+    assert!(lines.contains(&"/secrecs|/s".into()) && !lines.iter().any(|l| l.contains("/admin")), "{lines:?}");
+    let click = Input::Answer { login: "ann".into(), answer: button(&list, "Shortcut reminders") };
+    assert_eq!(texts(&g.input(click))[0], "Shortcut reminders|Off");
+    let all: String = texts(&g.chat("boss", "/w shortcuts")).join(" ");
+    assert!(!all.contains("Off"), "{all}");
     assert!(!said(&g.chat("ann", "/juke"), "Shortcut"));
     // Kept for the next visit.
     g.input(Input::Left { login: "ann".into() });
     g.input(Input::Joined(person("ann")));
     assert!(!said(&g.chat("ann", "/juke"), "Shortcut"));
     assert!(!said(&g.chat("ann", "/l"), "Shortcut"));
-    assert!(said(&g.chat("boss", "/admin bans"), "Shortcut: /bans."));
+    assert!(said(&g.chat("boss", "/admin bans"), "Shortcut for /admin bans: /bans."));
     assert!(!said(&g.chat("ann", "/admin mute boss"), "Shortcut"));
-    assert!(said(&g.chat("boss", "/admin relaunch"), "Shortcut: /w relaunch."));
+    assert!(said(&g.chat("boss", "/admin relaunch"), "Shortcut for /admin relaunch: /w relaunch."));
 }
 
 #[test]
@@ -2098,7 +2105,7 @@ fn settings_do_what_they_say_and_open_nothing() {
     let mut g = Game::with(&["ann"]);
     let opens = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Window(_), .. }));
     let live = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
-    for line in ["/w live", "/w live", "/w tiles", "/w shortcuts"] {
+    for line in ["/w live", "/w live", "/w tiles", "/w reminders"] {
         assert!(!opens(&g.chat("ann", line)), "{line}");
     }
     let menu = g.chat("ann", "/w");
@@ -2369,13 +2376,17 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     let mut g = Game::new(settings());
     let long = MapInfo { checkpoints: Some(24), ..map(1) };
     g.input(Input::Started { map: long, maps: vec![], players: vec![person("ann")], ranking: vec![] });
-    assert!(said(&g.chat("ann", "/cptms"), "No checkpoint times for the Local records."));
+    assert!(said(&g.chat("ann", "/cptms"), "Checkpoint times are loading..."));
     let run = |step: u32| (1..=24).map(|i| i * step).collect::<Vec<u32>>();
     let mut records: Vec<_> =
         (0..20).map(|n| remote_record(&format!("p{n}"), 24 * (1_000 + n), &run(1_000 + n))).collect();
     records[1].checkpoints.clear();
     g.input(loaded(Remote::Dedimania, records));
+    assert!(said(&g.chat("ann", "/cptms local"), "No checkpoint times for the Local records."));
+    // Without a name, the records that have some.
+    assert!(window(&g.chat("ann", "/cptms")).title.starts_with("Dedi Checkpoint Times"));
     g.drive("ann", &run(1_500));
+    assert!(window(&g.chat("ann", "/cptms")).title.starts_with("Local Checkpoint Times"));
     let click = |g: &mut Game, out: &[Action], label: &str| {
         let answer = button(out, label);
         g.input(Input::Answer { login: "ann".into(), answer })
@@ -2512,7 +2523,7 @@ fn every_page_of_the_statistics_leads_back_to_the_menu() {
     for (name, answer) in pages {
         // The menu closes and opens again, with new buttons.
         let menu = g.chat("ann", "/stats");
-        let place = window(&menu).rows.iter().flatten().filter_map(|c| c.action).nth(answer as usize % 200);
+        let place = window(&menu).rows.iter().flatten().filter_map(|c| c.action).nth(answer as usize % 200 - 2);
         let out = g.input(Input::Answer { login: "ann".into(), answer: place.unwrap() });
         let w = window(&out);
         assert!(w.back && !w.rows.is_empty() && w.title != "Statistics", "{name}: {}", w.title);
@@ -2531,6 +2542,93 @@ fn every_page_of_the_statistics_leads_back_to_the_menu() {
     assert_eq!(page(&mut g, "unfinished"), ["1.|$f00Map 2|1h 00min|0"]);
     assert_eq!(page(&mut g, "taken in:7"), ["$ffc1.|$0f0ann|$ffc2", "2.|$0f0bob|1"]);
     assert!(page(&mut g, "visits")[0].contains("2h 00min"));
+}
+
+#[test]
+fn statistics_count_the_tracks_of_this_server_or_all() {
+    let mut g = Game::with(&["ann"]);
+    g.wait(3_600);
+    g.arrive(2);
+    g.drive("ann", &[9_000, 19_000, 32_000]);
+    g.wait(7_200);
+    g.arrive(1);
+    // Map 2 is on another server only.
+    g.input(Input::MapList(vec![map(1), map(3)]));
+    g.wait(61);
+    g.chat("ann", "/stats");
+    let page = |g: &mut Game, line: &str| texts(&g.chat("ann", line));
+    assert_eq!(page(&mut g, "/topplayed").len(), 1);
+    assert!(said(&g.chat("ann", "/stats page:finishes"), "No statistics here yet"));
+    assert!(page(&mut g, "/stats ann").iter().any(|l| l.starts_with("Tracks finished|0")));
+    let active = page(&mut g, "/active");
+    let menu = g.chat("ann", "/stats");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&menu, "All servers") });
+    assert_eq!(window(&out).title, "Statistics");
+    assert_eq!(page(&mut g, "/topplayed").len(), 2);
+    assert_eq!(page(&mut g, "/stats page:finishes"), ["$ffc1.|$0f0ann|$ffc1"]);
+    assert!(page(&mut g, "/stats ann").iter().any(|l| l.starts_with("Tracks finished|1")));
+    assert_ne!(page(&mut g, "/active"), active);
+}
+
+#[test]
+fn the_table_of_tmx_reads_its_replays() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("hugo", 29_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    let list = on_tmx(vec![on(7, 28_000), on(8, 29_000), on(9, 30_000)]);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(list) });
+    // Nothing else has times: straight to them, while they come.
+    let out = g.chat("ann", "/cptms");
+    assert!(window(&out).title.starts_with("TMX Checkpoint Times"));
+    assert_eq!(texts(&out), ["1.|driver7|28.00|...", "2.|driver8|29.00|...", "3.|driver9|30.00|..."]);
+    let mut asked = Vec::new();
+    let mut rows = Vec::new();
+    for _ in 0..20 {
+        for a in asked_tmx(&g.wait(1)) {
+            let Action::ReadReplay { uid, login, time, ids } = a else { continue };
+            asked.push(login.clone());
+            let who = if ids == [8] { "hugo" } else { "x" };
+            let runs = if ids == [9] {
+                vec![]
+            } else {
+                vec![TmxRun { id: ids[0], login: who.into(), checkpoints: vec![9_000, 19_000, time] }]
+            };
+            rows = texts(&g.input(Input::ReplayTimes { uid, login, time, result: Ok(runs) }));
+        }
+    }
+    assert_eq!(asked, ["hugo", "#7", "#9"], "one of them was compared with already");
+    assert!(rows[0].ends_with("|$0f328.00") && rows[1].ends_with("|$0f319.00|29.00"), "{rows:?}");
+    assert_eq!(rows[2], "3.|driver9|30.00|--");
+    // The same replay is the RPG record of its driver.
+    assert!(window(&g.chat("ann", "/cptms rpg 1")).title.contains("hugo"));
+    // A closed window stays closed.
+    assert!(!g.wait(10).iter().any(|a| matches!(a, Action::Show { view: View::Window(_), .. })));
+}
+
+#[test]
+fn ranks_of_tracks_nobody_played_are_read_one_a_minute() {
+    let mut g = Game::with(&["ann"]);
+    let asked = |out: &[Action]| {
+        out.iter().filter(|a| matches!(a, Action::LoadRemote { map, .. } if map.uid != "uid1")).count()
+    };
+    assert_eq!(asked(&g.wait(120)), 0, "only when it is wanted");
+    let mut g = Game::new(Settings { fill_ranks: true, ..settings() });
+    g.start(&[]);
+    assert_eq!(asked(&g.wait(1)), 1);
+    assert_eq!(asked(&g.wait(59)), 0);
+    let found = |n: u32| Input::RemoteRecords {
+        remote: Remote::Rpg,
+        uid: format!("uid{n}"),
+        result: Ok(Some(RemoteRecords { records: vec![remote_record("ann", 30_000, &[])], stars: Some(2) })),
+    };
+    g.input(found(3));
+    assert_eq!(asked(&g.wait(1)), 1);
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid2".into(), result: Err("busy".into()) });
+    assert_eq!(asked(&g.wait(1799)), 0, "left alone after a failure");
+    assert_eq!(asked(&g.wait(1)), 1);
+    g.input(found(2));
+    assert_eq!(asked(&g.wait(600)), 0, "each once");
+    assert_eq!(g.store.reader().unwrap().rpg_ranks("ann").len(), 2);
 }
 
 #[test]

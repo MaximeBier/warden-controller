@@ -23,11 +23,11 @@ pub(super) struct Average {
 }
 
 impl Session {
-    /// The best first, then those with too few tracks to be ranked, on the tracks of this server.
-    fn averages(&self, rpg: bool) -> Vec<Average> {
+    /// The best first, then those with too few tracks to be ranked, on the tracks of this server or on all.
+    fn averages(&self, rpg: bool, all: bool) -> Vec<Average> {
         let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
         let mut players: HashMap<String, (String, usize, usize)> = HashMap::new();
-        for p in self.store.placings(rpg).into_iter().filter(|p| here.contains(p.uid.as_str())) {
+        for p in self.store.placings(rpg).into_iter().filter(|p| all || here.contains(p.uid.as_str())) {
             let sum = players.entry(p.login).or_insert((p.nickname, 0, 0));
             sum.1 += 1;
             sum.2 += p.rank;
@@ -51,7 +51,7 @@ impl Session {
 
     /// `RPG rank: 5/60  Average: 4.2  Tracks: 128`
     fn average_line(&self, login: &str, rpg: bool) -> Option<String> {
-        let mut all = self.averages(rpg);
+        let mut all = self.averages(rpg, false);
         let own = all.iter().find(|a| a.login == login)?.clone();
         all.retain(|a| a.tracks >= ENOUGH_TRACKS);
         let rank = match all.iter().position(|a| a.login == login) {
@@ -88,7 +88,7 @@ impl Session {
     /// `/top100 [rpg|local]`
     pub(super) fn top_100(&mut self, login: &str, arguments: &str) {
         let rpg = self.settings.rpg && !arguments.eq_ignore_ascii_case("local");
-        let all = self.averages(rpg);
+        let all = self.averages(rpg, self.wants_all(login));
         let rows = all.iter().enumerate().map(|(i, a)| {
             let m = if a.login == login { IN_WINDOW } else { "" };
             let rank = if a.tracks < ENOUGH_TRACKS { "-".into() } else { format!("{}.", i + 1) };

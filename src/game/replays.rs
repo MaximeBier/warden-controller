@@ -11,6 +11,7 @@
 
 use super::{
     Remote,
+    checkpoints::Table,
     compare::{Source, Target},
     records::{Leaderboard, Record},
     run::is_complete,
@@ -33,6 +34,8 @@ const UNASKED_PAUSE: i64 = 10;
 pub(super) const WAIT: i64 = 30;
 /// Replays with exactly the time of the record, at most.
 const MAX_READS: usize = 3;
+/// Replays read for the table of the TMX records, the best first.
+const TABLE_READS: usize = 10;
 
 /// A replay published on TMX.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +89,8 @@ pub(super) struct ReplaySearch {
     /// Who drove the replays read so far: two players may have the same time.
     drivers: HashMap<i64, String>,
     busy: bool,
+    /// Who opened the table of the TMX records on this map.
+    pub tables: HashMap<String, Table>,
 }
 
 /// Stands for the login of a record of TMX, which gives none.
@@ -240,12 +245,15 @@ impl Session {
         if self.replays.list.is_none()
             && (wanted.is_some()
                 || self.replays.best_is_old
+                || !self.replays.tables.is_empty()
                 || self.players.values().any(|p| self.wants_list(p.target)))
         {
             self.replays.busy = true;
             return self.act(Action::ListReplays { uid });
         }
-        let (Some((login, time)), Some(list)) = (wanted.or_else(|| self.unread_replay()), &self.replays.list) else {
+        let (Some((login, time)), Some(list)) =
+            (wanted.or_else(|| self.wanted_by_table()).or_else(|| self.unread_replay()), &self.replays.list)
+        else {
             return;
         };
         let this_one = |r: &&TmxReplay| login == login_of(r.id);
@@ -268,6 +276,23 @@ impl Session {
         self.replays.read += 1;
         self.replays.next_unasked = self.now + UNASKED_PAUSE;
         self.act(Action::ReadReplay { uid, login, time, ids });
+    }
+
+    /// Whether the checkpoints of a TMX record are still to be read for the table.
+    pub(super) fn is_coming(&self, place: usize, record: &Record) -> bool {
+        place < TABLE_READS
+            && record.checkpoints.is_empty()
+            && !self.tmx_failed()
+            && !self.replays.known.contains_key(&(record.login.clone(), record.time))
+    }
+
+    pub(super) fn next_of_table(&self) -> Option<(String, u32)> {
+        let mut records = self.replays.board()?.all().iter().enumerate();
+        records.find(|(i, r)| self.is_coming(*i, r)).map(|(_, r)| (r.login.clone(), r.time))
+    }
+
+    fn wanted_by_table(&self) -> Option<(String, u32)> {
+        if self.replays.tables.is_empty() { None } else { self.next_of_table() }
     }
 
     /// An RPG record that lacks checkpoints while TMX has a replay in this very
@@ -303,6 +328,7 @@ impl Session {
                 self.replays.best = best;
                 self.refresh_records_panels();
             }
+            self.refresh_tables();
             self.tell_waiting();
         }
     }
@@ -358,16 +384,43 @@ impl Session {
                 if uid == self.map.uid {
                     self.replays.drivers.extend(runs.iter().map(|r| (r.id, r.login.clone())));
                 }
+                let also = self.same_runs(&uid, &login, time, &runs);
                 let checkpoints = self.choose_run(&uid, &login, time, runs);
                 self.no_replay_before = self.now + PAUSE;
-                self.replay_found(uid, login, time, checkpoints);
+                self.replay_found(uid.clone(), login, time, checkpoints);
+                for (login, checkpoints) in also {
+                    self.replay_found(uid.clone(), login, time, checkpoints);
+                }
             }
             Err(e) => {
                 tracing::warn!("TMX replay unavailable: {e}");
                 self.no_replay_before = self.now + LONG_PAUSE;
+                self.refresh_tables();
                 self.tell_waiting();
             }
         }
+    }
+
+    /// What these replays tell of other records: each is a record of TMX, and
+    /// perhaps the one of its driver on tmrpg.com. No need to read them again.
+    fn same_runs(&self, uid: &str, login: &str, time: u32, runs: &[TmxRun]) -> Vec<(String, Vec<u32>)> {
+        if uid != self.map.uid {
+            return Vec::new();
+        }
+        let is_on = |board: Option<&Leaderboard>, who: &str| {
+            board.and_then(|b| b.of(who)).is_some_and(|(_, r)| r.time == time && r.checkpoints.is_empty())
+        };
+        let mut found = Vec::new();
+        for run in runs {
+            let number = login_of(run.id);
+            if number != login && is_on(self.replays.board(), &number) {
+                found.push((number, run.checkpoints.clone()));
+            }
+            if run.login != login && is_on(self.board(Remote::Rpg), &run.login) {
+                found.push((run.login.clone(), run.checkpoints.clone()));
+            }
+        }
+        found
     }
 
     /// Whether somebody else than `login` drove for this record.
@@ -434,6 +487,7 @@ impl Session {
             }
             self.replays.known.insert((login, time), checkpoints);
             self.complete_rpg_records();
+            self.refresh_tables();
             self.tell_waiting();
         }
     }

@@ -396,8 +396,8 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
     game.join("ann");
     until("replay read", || requests.lock().unwrap().iter().any(|(r, _)| r == "GET /recordgbx/2")).await;
     let reader = warden.store.reader().unwrap();
-    let saved = [(("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000])];
-    until("times saved", || reader.replay_times("uid1", 0) == saved).await;
+    let saved = (("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000]);
+    until("times saved", || reader.replay_times("uid1", 0).contains(&saved)).await;
     let (track, best, _) = reader.tmx("uid1").unwrap();
     assert_eq!((track, best), (Some(TmxTrack { id: 5, awards: 3 }), Some(28_000)));
     game.chat("ann", "/c 1");

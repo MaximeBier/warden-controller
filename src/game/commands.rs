@@ -31,6 +31,13 @@ pub(super) struct Command {
     pub run: fn(&mut Session, &str, &str),
 }
 
+impl Command {
+    /// What to type instead of its name.
+    fn shortest(&self) -> Option<&'static str> {
+        self.shown.or_else(|| self.names.iter().copied().min_by_key(|n| n.len()))
+    }
+}
+
 /// A sub-menu of `/help`.
 pub(super) struct Group {
     pub title: &'static str,
@@ -155,9 +162,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 Session::times,
             )
             .asks(&[choose("Records", BOARDS).or("Local").or_write("rpg 3")]),
-            player(&["sectms"], "", "Displays all section times of the local records", |s, l, _| {
-                s.times(l, "local sections")
-            }),
+            player(&["sectms"], "", "Displays all section times of the records", |s, l, _| s.times(l, "sections")),
             player(&["dedicptms"], "", "Displays all checkpoint times of the Dedimania records", |s, l, _| {
                 s.times(l, "dedi")
             }),
@@ -168,8 +173,13 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["rpgsectms"], "", "Displays all section times of the RPG records", |s, l, _| {
                 s.times(l, "rpg sections")
             }),
-            player(&["secrecs", "mysecrecs"], "[section]", "Displays the best time of each section", Session::sections)
-                .asks(&[write("Section", "5").or("All sections")]),
+            player(
+                &["secrecs", "s", "mysecrecs"],
+                "[section]",
+                "Displays the best time of each section",
+                Session::sections,
+            )
+            .asks(&[write("Section", "5").or("All sections")]),
         ],
     },
     Group {
@@ -260,7 +270,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(
                 &["warden", "w"],
-                "[edit|live|tiles|server|shortcuts]",
+                "[edit|live|tiles|server|shortcuts|reminders]",
                 "Changes your Warden settings",
                 Session::warden,
             ),
@@ -480,15 +490,17 @@ impl Session {
         let Some((_, command)) = player_command.filter(|_| !admin).or_else(|| find(ADMIN_COMMANDS, &name)) else {
             return;
         };
-        let shortest = || command.names.iter().copied().min_by_key(|n| n.len());
-        let Some(short) = command.shown.or_else(shortest) else { return };
+        let Some(short) = command.shortest() else { return };
         if !admin && short.len() >= name.len() || command.right.is_some_and(|r| !self.can(login, r)) {
             return;
         }
         if self.players.get(login).is_some_and(|p| !p.shortcuts_hidden) {
             self.tell(
                 login,
-                format!("Shortcut: {HIGHLIGHT}/{short}{MESSAGE}. Turn off: {HIGHLIGHT}/w shortcuts{MESSAGE}."),
+                format!(
+                    "Shortcut for {HIGHLIGHT}/{}{name}{MESSAGE}: {HIGHLIGHT}/{short}{MESSAGE}. Turn off shortcut reminders: {HIGHLIGHT}/w reminders{MESSAGE}.",
+                    if admin { "admin " } else { "" }
+                ),
             );
         }
     }
@@ -1052,13 +1064,14 @@ impl Session {
             // The button that does the same as the key.
             "f7" => self.toggle_panels(login),
             "edit" => self.start_arranging(login),
-            "shortcuts" => {
+            "shortcuts" => self.shortcuts_window(login),
+            "reminders" => {
                 let Some(player) = self.players.get_mut(login) else { return };
                 player.shortcuts_hidden = !player.shortcuts_hidden;
                 let value = if player.shortcuts_hidden { "off" } else { "on" };
                 self.save(Write::Preference { login: login.into(), name: "shortcuts".into(), value: value.into() });
                 if self.click.is_some() {
-                    self.warden_window(login);
+                    self.shortcuts_window(login);
                 } else {
                     self.tell(login, format!("Shortcut reminders are {HIGHLIGHT}{value}{MESSAGE}."));
                 }
@@ -1103,6 +1116,24 @@ impl Session {
         }
     }
 
+    /// Every command with a shorter name.
+    fn shortcuts_window(&mut self, login: &str) {
+        let state = if self.players[login].shortcuts_hidden { "Off" } else { "$0f0On" };
+        let mut rows = vec![vec![button("Shortcut reminders", "warden reminders"), cell(state)], vec![]];
+        let groups = PLAYER_COMMANDS.iter().map(|g| (g, "")).chain(ADMIN_COMMANDS.iter().map(|g| (g, "admin ")));
+        for (group, admin) in groups {
+            for command in group.commands.iter().filter(|c| c.right.is_none_or(|r| self.can(login, r))) {
+                let Some(short) = command.shortest() else { continue };
+                let name = command.names[0];
+                if !admin.is_empty() || short.len() < name.len() {
+                    rows.push(vec![cell(format!("/{admin}{name}")), cell(format!("/{short}"))]);
+                }
+            }
+        }
+        let window = OpenWindow::new("Shortcuts", ("Icons128x128_1", "Options"), &[0.6, 0.4], rows);
+        self.open(login, window.heading(&["Command", "Shortcut"]));
+    }
+
     fn gap_window(&mut self, login: &str) {
         let now = self.players[login].gap_look;
         let row = |look: GapLook| {
@@ -1127,8 +1158,7 @@ impl Session {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };
             rows.push(vec![button(extra.title(), format!("warden {}", extra.word())), cell(state)]);
         }
-        let state = if player.shortcuts_hidden { "Off" } else { "$0f0On" };
-        rows.push(vec![button("Shortcut reminders", "warden shortcuts"), cell(state)]);
+        rows.push(vec![button("Shortcuts", "warden shortcuts"), cell("")]);
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }

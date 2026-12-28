@@ -58,6 +58,9 @@ const HOLD_PAUSE: i64 = 5 * 60;
 /// The game server leaves a map by itself after 4 hours of race, whatever its
 /// limits. An empty one starts the map again before that.
 const LONGEST_RACE: i64 = 4 * 3600 - 10 * 60;
+/// Between two tracks whose RPG ranks are read, and after a failure.
+const RANKS_PAUSE: i64 = 60;
+const RANKS_AFTER_FAILURE: i64 = 30 * 60;
 /// Where the start of the race is saved.
 const RACE_BEGAN: &str = "race began";
 /// Section times are read again after this long.
@@ -93,6 +96,8 @@ pub struct Settings {
     /// Players may give coppers to the game server.
     pub donations: bool,
     pub rpg: bool,
+    /// Read the RPG ranks of the tracks nobody played here yet.
+    pub fill_ranks: bool,
     pub dedimania: bool,
     /// Times that are not sent take no place in the records of the service.
     pub send_rpg: bool,
@@ -412,6 +417,8 @@ pub(super) struct Player {
     pub flash: Option<i64>,
     /// Without the reminder that a command has a shorter name.
     pub shortcuts_hidden: bool,
+    /// Reads the statistics of all servers.
+    pub all_stats: bool,
     /// Used `/w` once, so the welcome window stays away.
     pub knows_settings: bool,
     pub panels_hidden: bool,
@@ -537,6 +544,9 @@ pub struct Session {
     waiting: Vec<Call>,
     held_at: i64,
     race_since: i64,
+    /// Tracks whose RPG ranks are still to be read, and when the next one may be.
+    unranked: Option<Vec<String>>,
+    next_ranks: i64,
     pub(super) replays: ReplaySearch,
     /// Read when somebody asks for the sections of this map, and when that was.
     drives: Option<(String, i64, Drives)>,
@@ -557,6 +567,8 @@ pub struct Session {
     /// What the statistics are made of, and when it was last asked for.
     pub(super) facts: Option<Arc<Facts>>,
     pub(super) facts_asked: i64,
+    /// Only the tracks and the visits of this server.
+    pub(super) facts_here: Option<Arc<Facts>>,
     /// What the dashboard knows, and since when.
     live: Option<(i64, Live)>,
     pub(super) hud: Hud,
@@ -620,6 +632,7 @@ impl Session {
             routed: None,
             facts: None,
             facts_asked: 0,
+            facts_here: None,
             live: None,
             hud: Hud::new(visitors),
             no_replay_before: 0,
@@ -634,6 +647,8 @@ impl Session {
             waiting: Vec::new(),
             held_at: i64::MIN / 2,
             race_since: 0,
+            unranked: None,
+            next_ranks: 0,
             release: Vec::new(),
             out: Vec::new(),
         }
@@ -705,7 +720,7 @@ impl Session {
                 }
             }
             Input::Ranking(ranking) => self.confirm(ranking, false),
-            Input::Facts(facts) => self.facts = Some(facts),
+            Input::Facts(facts) => self.facts_read(facts),
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::VoteSent { uid } => {
                 if uid == self.map.uid {
@@ -902,6 +917,7 @@ impl Session {
                 .filter(|e| preferences.get(e.preference()).map_or(e.by_default(), |v| v == "on"))
                 .collect(),
             live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
+            all_stats: false,
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
             knows_settings: preferences.contains_key(welcome::KNOWS),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
@@ -1312,15 +1328,48 @@ impl Session {
         }
     }
 
-    fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<Option<RemoteRecords>, String>) {
-        if uid != self.map.uid {
+    /// The ranks of one more track, for `/list`.
+    fn fill_ranks(&mut self) {
+        if !self.settings.fill_ranks || self.now < self.next_ranks {
             return;
         }
+        self.next_ranks = self.now + RANKS_PAUSE;
+        if self.unranked.is_none() {
+            let known = self.store.maps_with_ranks();
+            let there = self.maps.iter().map(|m| m.uid.clone()).filter(|uid| !known.contains(uid));
+            let there: Vec<String> = there.collect();
+            tracing::info!("RPG ranks to read: {} of {} tracks", there.len(), self.maps.len());
+            self.unranked = Some(there);
+        }
+        while let Some(uid) = self.unranked.as_mut().and_then(Vec::pop) {
+            if let Some(map) = self.find_map(&uid).filter(|_| uid != self.map.uid).cloned() {
+                return self.act(Action::LoadRemote { remote: Remote::Rpg, map });
+            }
+        }
+    }
+
+    fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<Option<RemoteRecords>, String>) {
         if let (Remote::Rpg, Ok(found)) = (remote, &result) {
             self.save(Write::MapOnRpg { uid: uid.into(), known: found.is_some() });
         }
         if let Ok(Some(RemoteRecords { stars: Some(stars @ 1..), .. })) = &result {
             self.save(Write::MapStars { uid: uid.into(), stars: *stars });
+        }
+        if uid != self.map.uid {
+            match result {
+                // Another track, but its ranks are worth keeping.
+                Ok(Some(found)) if remote == Remote::Rpg => {
+                    let logins = Leaderboard::new(found.records).all().iter().map(|r| r.login.clone()).collect();
+                    self.save(Write::RpgRanks { uid: uid.into(), logins });
+                }
+                Err(e) if remote == Remote::Rpg => {
+                    tracing::warn!("{} ranks of {uid} unavailable: {e}", remote.name());
+                    self.next_ranks = self.now + RANKS_AFTER_FAILURE;
+                    self.unranked.get_or_insert_default().push(uid.into());
+                }
+                _ => {}
+            }
+            return;
         }
         let Some(state) = self.remote.get_mut(&remote) else { return };
         *state = match result {
@@ -1967,6 +2016,7 @@ impl Session {
             self.send_waiting();
         }
         self.stay_on_map();
+        self.fill_ranks();
         for login in std::mem::take(&mut self.release) {
             // Lets the player come back to the track whenever they want.
             self.call("ForceSpectator", vec![login.into(), 0.into()]);

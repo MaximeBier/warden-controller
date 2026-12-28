@@ -5,7 +5,7 @@
 
 use super::Reader;
 use crate::game::sections::{Limits, expected};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Person {
@@ -54,6 +54,7 @@ pub struct TimeOn {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Visit {
+    pub server: usize,
     pub player: usize,
     pub joined_at: i64,
     pub left_at: i64,
@@ -78,10 +79,45 @@ pub struct Facts {
     pub ratings: Vec<(usize, usize, i64)>,
     /// Map, player and rank on tmrpg.com.
     pub rpg: Vec<(usize, usize, usize)>,
-    /// How many section records each player holds.
-    pub sections: BTreeMap<usize, usize>,
+    /// Map and player of each section record.
+    pub sections: Vec<(usize, usize)>,
+    /// Their short names.
+    pub servers: Vec<String>,
     /// Oldest first.
     pub visits: Vec<Visit>,
+}
+
+impl Facts {
+    /// What concerns these tracks, and the visits of one server. Everybody keeps
+    /// their place, but those who were never there lose their dates.
+    pub fn only(&self, uids: &HashSet<&str>, server: &str) -> Facts {
+        let on: Vec<bool> = self.tracks.iter().map(|t| uids.contains(t.uid.as_str())).collect();
+        let place = self.servers.iter().position(|s| s == server);
+        fn keep<T: Clone>(all: &[T], there: impl Fn(&T) -> bool) -> Vec<T> {
+            all.iter().filter(|x| there(x)).cloned().collect()
+        }
+        let mut facts = Facts {
+            read_at: self.read_at,
+            offset: self.offset,
+            people: self.people.clone(),
+            tracks: self.tracks.clone(),
+            finishes: keep(&self.finishes, |f| on[f.map]),
+            gave_up: keep(&self.gave_up, |g| on[g.map]),
+            time: keep(&self.time, |t| on[t.map]),
+            ratings: keep(&self.ratings, |r| on[r.0]),
+            rpg: keep(&self.rpg, |r| on[r.0]),
+            sections: keep(&self.sections, |s| on[s.0]),
+            servers: self.servers.clone(),
+            visits: keep(&self.visits, |v| Some(v.server) == place),
+        };
+        let mut came = vec![false; facts.people.len()];
+        let players = facts.finishes.iter().map(|f| f.player).chain(facts.time.iter().map(|t| t.player));
+        players.chain(facts.visits.iter().map(|v| v.player)).for_each(|p| came[p] = true);
+        for (person, _) in facts.people.iter_mut().zip(came).filter(|(_, came)| !came) {
+            (person.first_seen, person.last_seen) = (0, 0);
+        }
+        facts
+    }
 }
 
 impl Reader {
@@ -159,13 +195,18 @@ impl Reader {
             .into_iter()
             .filter_map(|(map, player, rank)| Some((map, player?, rank)))
             .collect();
+        let servers = self.list("SELECT id, key FROM servers", [], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)));
+        let (numbers, names): (Vec<i64>, Vec<String>) = servers.into_iter().unzip();
+        facts.servers = names;
         facts.visits = self.list(
             "SELECT player_id, joined_at, left_at, CAST(strftime('%s', joined_at, 'unixepoch', 'localtime') AS INTEGER),
-                    driving, watching
+                    driving, watching, server_id
              FROM visits ORDER BY joined_at, id",
             [],
             |r| {
+                let server: i64 = r.get(6)?;
                 Ok(Visit {
+                    server: numbers.iter().position(|&n| n == server).unwrap_or_default(),
                     player: who(r.get(0)?),
                     joined_at: r.get(1)?,
                     left_at: r.get(2)?,
@@ -175,10 +216,10 @@ impl Reader {
                 })
             },
         );
-        for track in &facts.tracks {
+        for (map, track) in facts.tracks.iter().enumerate() {
             for login in self.section_holders(&track.uid, limits) {
                 if let Some(&who) = logins.get(&login) {
-                    *facts.sections.entry(who).or_default() += 1;
+                    facts.sections.push((map, who));
                 }
             }
         }

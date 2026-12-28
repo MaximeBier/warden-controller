@@ -63,6 +63,9 @@ agree = 5
 read = true
 # Send the replays of new personal bests to tmrpg.com.
 send = false
+# The RPG ranks of a track are known once somebody played it here. With this,
+# those of the other tracks are read too: each track once, one a minute.
+# fill_ranks = true
 
 [[servers]]
 # Short name of this server in the database. Never change it afterwards.

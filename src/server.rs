@@ -80,6 +80,7 @@ pub async fn run(
         weekly_prizes: server.weekly_prizes.clone().unwrap_or_default(),
         donations: server.donations,
         rpg: shared.config.tmrpg.read,
+        fill_ranks: shared.config.tmrpg.read && shared.config.tmrpg.fill_ranks,
         dedimania: server.dedimania.is_some(),
         send_rpg: server.sends_rpg(&shared.config.tmrpg),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),

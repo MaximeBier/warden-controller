@@ -86,6 +86,12 @@ impl Session {
     pub(super) fn stats(&mut self, login: &str, arguments: &str) {
         match arguments {
             "" => self.stats_menu(login),
+            "here" | "all" => {
+                if let Some(player) = self.players.get_mut(login) {
+                    player.all_stats = arguments == "all";
+                }
+                self.stats_menu(login);
+            }
             page if page.starts_with("page:") => self.stats_page(login, &Query::read(page)),
             who => self.player_stats(login, who),
         }
@@ -96,7 +102,27 @@ impl Session {
         if self.facts.is_none() {
             self.tell(login, "The statistics are not ready yet!");
         }
-        self.facts.clone()
+        self.scoped_facts(login)
+    }
+
+    /// Only the tracks of this server, unless the player wants all of them.
+    fn scoped_facts(&self, login: &str) -> Option<Arc<Facts>> {
+        if self.wants_all(login) { self.facts.clone() } else { self.facts_here.clone() }
+    }
+
+    pub(super) fn facts_read(&mut self, facts: Arc<Facts>) {
+        let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
+        self.facts_here = Some(Arc::new(facts.only(&here, &self.settings.key)));
+        self.facts = Some(facts);
+    }
+
+    pub(super) fn wants_all(&self, login: &str) -> bool {
+        self.players.get(login).is_some_and(|p| p.all_stats)
+    }
+
+    /// Whose tracks the statistics count, for the database.
+    fn stats_server(&self, login: &str) -> Option<&str> {
+        (!self.wants_all(login)).then_some(self.settings.key.as_str())
     }
 
     fn page_command(page: &Page, reader: &str, who: &str) -> String {
@@ -138,7 +164,11 @@ impl Session {
         let window = OpenWindow::new("Statistics", ICON, &vec![1.0; columns.len()], rows)
             .width(MENU_WIDTH)
             .rows_per_page(height.max(1))
-            .heading(&heading);
+            .heading(&heading)
+            .tabs(vec![
+                Tab { text: "This server".into(), command: "stats here".into(), selected: !self.wants_all(login) },
+                Tab { text: "All servers".into(), command: "stats all".into(), selected: self.wants_all(login) },
+            ]);
         self.open(login, window);
     }
 
@@ -208,7 +238,7 @@ impl Session {
 
     /// `/active`
     pub(super) fn most_active(&mut self, login: &str) {
-        let mut all = self.store.active_players();
+        let mut all = self.store.active_players(self.stats_server(login));
         for p in &mut all {
             p.spent += self.players.get(&p.login).map_or(Spent::default(), |here| self.time_lately(here));
         }
@@ -232,12 +262,12 @@ impl Session {
         self.open(login, window);
     }
 
-    /// On the tracks of the server now.
-    fn placings(&self, rpg: bool) -> Vec<Placings> {
+    /// On the tracks of the server now, or on all.
+    fn placings(&self, rpg: bool, all: bool) -> Vec<Placings> {
         let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
         let mut players: HashMap<String, Placings> = HashMap::new();
         for Placing { uid, login, nickname, rank } in self.store.placings(rpg) {
-            if !here.contains(uid.as_str()) || !rpg && rank > LOCAL_TOP {
+            if !all && !here.contains(uid.as_str()) || !rpg && rank > LOCAL_TOP {
                 continue;
             }
             let p = players.entry(login).or_insert_with_key(|login| Placings {
@@ -265,7 +295,7 @@ impl Session {
     /// `/topsums`
     pub(super) fn top_sums(&mut self, login: &str, arguments: &str) {
         let rpg = arguments.eq_ignore_ascii_case("rpg") && self.settings.rpg;
-        let mut all = self.placings(rpg);
+        let mut all = self.placings(rpg, self.wants_all(login));
         all.retain(|p| p.medals != [0; 3]);
         all.sort_by(|a, b| b.medals.cmp(&a.medals).then_with(|| a.login.cmp(&b.login)));
         let rows = all.iter().enumerate().map(|(i, p)| {
@@ -286,7 +316,7 @@ impl Session {
     /// `/toprecs`
     pub(super) fn top_records(&mut self, login: &str, arguments: &str) {
         let rpg = arguments.eq_ignore_ascii_case("rpg") && self.settings.rpg;
-        let mut all = self.placings(rpg);
+        let mut all = self.placings(rpg, self.wants_all(login));
         all.sort_by(|a, b| b.ranked.cmp(&a.ranked).then_with(|| b.medals.cmp(&a.medals)).then(a.login.cmp(&b.login)));
         let rows = all.iter().enumerate().map(|(i, p)| {
             let m = if p.login == login { IN_WINDOW } else { "" };
@@ -324,7 +354,8 @@ impl Session {
                 cell(m.players.to_string()),
             ]
         };
-        let rows = self.store.maps_played(None, TOP).into_iter().enumerate().map(row).collect();
+        let rows =
+            self.store.maps_played(None, self.stats_server(login), TOP).into_iter().enumerate().map(row).collect();
         let heading = ["Rank", "Track", "Driving", "Spectating", "Players"];
         let window = self.statistics(login, "Most Played Tracks", &[0.1, 0.5, 0.23, 0.22, 0.17], &heading, rows);
         self.open(login, window);
@@ -361,7 +392,13 @@ impl Session {
                 cell(text::ago(self.now - m.last_at)),
             ]
         };
-        let rows = self.store.maps_played(Some(&who), TOP).into_iter().enumerate().map(row).collect();
+        let rows = self
+            .store
+            .maps_played(Some(&who), self.stats_server(login), TOP)
+            .into_iter()
+            .enumerate()
+            .map(row)
+            .collect();
         let name = format!("Tracks of {}", text::plain(&self.name_of(&who)));
         let heading = ["Rank", "Track", "Driving", "Spectating", "Last played"];
         let window = self.statistics(login, &name, &[0.1, 0.47, 0.2, 0.2, 0.25], &heading, rows);
@@ -374,11 +411,12 @@ impl Session {
         let here = self.players.get(&who);
         let known = self.store.player(&who);
         let mut spent = Spent::default();
-        let tracks = self.store.maps_played(Some(&who), usize::MAX);
+        let tracks = self.store.maps_played(Some(&who), self.stats_server(login), usize::MAX);
         tracks.iter().for_each(|m| spent += m.spent);
         spent += here.map_or(Spent::default(), |p| self.time_lately(p));
-        let (records, runs) = self.store.finishes(&who);
-        let own = |rpg| self.placings(rpg).into_iter().find(|p| p.login == who).unwrap_or_default();
+        let (records, runs) = self.store.finishes(&who, self.stats_server(login));
+        let own =
+            |rpg| self.placings(rpg, self.wants_all(login)).into_iter().find(|p| p.login == who).unwrap_or_default();
         let medals = |p: &Placings| p.medals.map(|n| n.to_string()).join(" / ");
         let local = own(false);
         let mut rows = vec![
@@ -407,7 +445,7 @@ impl Session {
         }
         let mut rows: Vec<Row> = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
         // The other pages about this player, beside.
-        if let Some(facts) = self.facts.clone() {
+        if let Some(facts) = self.scoped_facts(login) {
             let look = Look::new(self, &facts, login, &who);
             let pages = PAGES.iter().flat_map(|(_, pages)| *pages).filter(|p| p.personal || p.key == "played");
             let there: Vec<&Page> = pages.filter(|p| !(p.make)(&look).rows.is_empty()).collect();

@@ -167,7 +167,7 @@ pub(super) struct Look<'a> {
     pub who: Option<usize>,
     /// The current track.
     pub map: Option<usize>,
-    /// Tracks that are on the server.
+    /// Tracks that count: those on the server, or all.
     pub here: Vec<bool>,
     /// Only what happened after this.
     pub since: i64,
@@ -237,6 +237,7 @@ fn peaks(visits: &[Visit]) -> BTreeMap<i64, usize> {
 impl<'a> Look<'a> {
     pub fn new(session: &'a Session, facts: &'a Facts, reader: &'a str, who: &str) -> Self {
         let place = |login: &str| facts.people.iter().position(|p| p.login == login);
+        let all = session.wants_all(reader);
         let on_server: HashSet<&str> = session.maps.iter().map(|m| m.uid.as_str()).collect();
         let mut best: HashMap<usize, u32> = HashMap::new();
         let mut firsts = Vec::new();
@@ -253,7 +254,7 @@ impl<'a> Look<'a> {
             reader,
             who: place(who),
             map: facts.tracks.iter().position(|t| t.uid == session.map.uid),
-            here: facts.tracks.iter().map(|t| on_server.contains(t.uid.as_str())).collect(),
+            here: facts.tracks.iter().map(|t| all || on_server.contains(t.uid.as_str())).collect(),
             since: 0,
             second_side: false,
             firsts,
@@ -549,7 +550,9 @@ impl<'a> Look<'a> {
     // ---- players ----------------------------------------------------------
 
     fn section_records(&self) -> Table {
-        self.counted("Sections", self.facts.sections.iter().map(|(player, n)| (*player, *n)))
+        let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+        self.facts.sections.iter().for_each(|&(_, player)| *counts.entry(player).or_default() += 1);
+        self.counted("Sections", counts)
     }
 
     fn most_finishes(&self) -> Table {
@@ -879,8 +882,10 @@ impl<'a> Look<'a> {
         let records: HashSet<_> = f.finishes.iter().map(|f| (f.map, f.player)).collect();
         let finished: HashSet<_> = records.iter().map(|r| r.0).filter(|&map| self.here[map]).collect();
         let tracks = self.here.iter().filter(|h| **h).count();
+        let all = self.session.wants_all(self.reader);
+        let players = f.people.iter().filter(|p| all || p.last_seen > 0).count();
         let mut rows = vec![
-            ("Players", f.people.len().to_string()),
+            ("Players", players.to_string()),
             ("Tracks", tracks.to_string()),
             ("Tracks finished", format!("{}  ({})", finished.len(), percent(finished.len(), tracks))),
             ("Finishes", f.finishes.len().to_string()),
@@ -982,8 +987,15 @@ mod tests {
 
     #[test]
     fn how_many_at_once() {
-        let visit =
-            |joined_at, left_at| Visit { player: 0, joined_at, left_at, local: joined_at, driving: 0, watching: 0 };
+        let visit = |joined_at, left_at| Visit {
+            server: 0,
+            player: 0,
+            joined_at,
+            left_at,
+            local: joined_at,
+            driving: 0,
+            watching: 0,
+        };
         let peaks = peaks(&[visit(0, 100), visit(50, 200), visit(100, 300), visit(DAY, DAY + 5)]);
         assert_eq!(peaks.into_iter().collect::<Vec<_>>(), [(0, 2), (1, 1)]);
     }

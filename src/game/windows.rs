@@ -328,7 +328,7 @@ impl Session {
         self.put(login, window);
     }
 
-    fn put(&mut self, login: &str, mut window: OpenWindow) {
+    pub(super) fn put(&mut self, login: &str, mut window: OpenWindow) {
         let Some(player) = self.players.get_mut(login) else { return };
         window.block = player.next_block(BLOCKS);
         window.back = !player.windows_before.is_empty();
