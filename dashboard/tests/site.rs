@@ -97,7 +97,7 @@ fn part<'a>(page: &'a str, id: &str) -> &'a str {
 
 #[test]
 fn nothing_shows_without_the_password() {
-    let site = Site::start(|path| support::fill(&support::with_live(path)));
+    let site = Site::start(|path| support::fill(&support::newest(path)));
     for path in ["/", "/?view=logs", "/?player=boss"] {
         let answer = site.send("GET", path, &[("Cookie", "__Host-session=guess")], "");
         assert_eq!(answer.status, 401);
@@ -122,7 +122,7 @@ fn nothing_shows_without_the_password() {
 
 #[test]
 fn signing_out_ends_the_session() {
-    let site = Site::start(|path| support::fill(&support::with_live(path)));
+    let site = Site::start(|path| support::fill(&support::newest(path)));
     let cookie = site.cookie();
     let page = site.page(&cookie, "/");
     let key = page.split("name=\"key\" value=\"").nth(1).unwrap().split('"').next().unwrap();
@@ -135,7 +135,7 @@ fn signing_out_ends_the_session() {
 
 #[test]
 fn the_page_shows_what_happens() {
-    let site = Site::start(|path| support::fill(&support::with_live(path)));
+    let site = Site::start(|path| support::fill(&support::newest(path)));
     let cookie = site.cookie();
     let page = site.page(&cookie, "/");
     let servers = part(&page, "servers");
@@ -172,7 +172,7 @@ fn the_page_shows_what_happens() {
 #[test]
 fn names_and_messages_stay_text() {
     let site = Site::start(|path| {
-        let db = support::with_live(path);
+        let db = support::newest(path);
         support::fill(&db);
         let evil = "$f00<img src=x onerror=alert(1)>\"'";
         db.execute("UPDATE players SET nickname = ?1", [evil]).unwrap();
@@ -191,7 +191,7 @@ fn names_and_messages_stay_text() {
 
 #[test]
 fn each_server_has_its_chat() {
-    let site = Site::start(|path| support::fill(&support::with_live(path)));
+    let site = Site::start(|path| support::fill(&support::newest(path)));
     let cookie = site.cookie();
     let answer = site.send("GET", "/?view=chat&room=2", &[("Cookie", &cookie)], "");
     let chat = part(&answer.body, "chat");
@@ -213,7 +213,7 @@ fn each_server_has_its_chat() {
 #[test]
 fn older_lines_are_one_click_away() {
     let site = Site::start(|path| {
-        let db = support::with_live(path);
+        let db = support::newest(path);
         support::fill(&db);
         for i in 0..250 {
             db.execute(
@@ -236,11 +236,11 @@ fn older_lines_are_one_click_away() {
     assert_eq!(seen, 250);
 }
 
-/// The databases of today, before Warden keeps the chat and the live state.
+/// The databases from before Warden kept the chat and the live state.
 #[test]
 fn an_older_warden_is_enough() {
     let site = Site::start(|path| {
-        support::empty(path).execute_batch("INSERT INTO servers(key) VALUES ('rpg'); INSERT INTO activity VALUES (1, 1, 5, 'admin', 'a', '/kick b', '')").unwrap();
+        support::older(path, 13).execute_batch("INSERT INTO servers(key) VALUES ('rpg'); INSERT INTO activity VALUES (1, 1, 5, 'admin', 'a', '/kick b', '')").unwrap();
     });
     let page = site.page(&site.cookie(), "/");
     assert!(
@@ -252,7 +252,7 @@ fn an_older_warden_is_enough() {
 
 #[test]
 fn the_database_is_only_read() {
-    let site = Site::start(|path| support::fill(&support::with_live(path)));
+    let site = Site::start(|path| support::fill(&support::newest(path)));
     let cookie = site.cookie();
     let files = || {
         let mut names: Vec<_> = std::fs::read_dir(site.dir.path()).unwrap().map(|f| f.unwrap().file_name()).collect();
@@ -277,7 +277,7 @@ fn the_database_is_only_read() {
 
 #[test]
 fn secrets_are_for_this_user_only() {
-    let site = Site::start(|path| support::fill(&support::with_live(path)));
+    let site = Site::start(|path| support::fill(&support::newest(path)));
     site.cookie();
     let mode = |name: &str| std::fs::metadata(site.dir.path().join(name)).unwrap().permissions().mode() & 0o777;
     assert_eq!([mode("data"), mode("data/password"), mode("data/sessions.json")], [0o700, 0o600, 0o600]);

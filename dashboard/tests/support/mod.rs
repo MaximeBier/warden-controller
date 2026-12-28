@@ -3,25 +3,20 @@
 use rusqlite::{Connection, params};
 use std::path::Path;
 
-/// What Warden is expected to add for the dashboard.
-const LIVE: &str = include_str!("live.sql");
-
-pub fn empty(path: &Path) -> Connection {
+/// With the upgrades of Warden up to this version.
+pub fn older(path: &Path, version: usize) -> Connection {
     let store = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/store");
     let db = Connection::open(path).unwrap();
     db.pragma_update(None, "journal_mode", "WAL").unwrap();
-    let mut files = vec![store.join("schema.sql")];
-    files.extend((2..).map(|n| store.join(format!("upgrade-{n}.sql"))).take_while(|f| f.exists()));
-    for file in files {
+    let upgrades = (2..=version).map(|n| store.join(format!("upgrade-{n}.sql"))).take_while(|f| f.exists());
+    for file in std::iter::once(store.join("schema.sql")).chain(upgrades) {
         db.execute_batch(&std::fs::read_to_string(file).unwrap()).unwrap();
     }
     db
 }
 
-pub fn with_live(path: &Path) -> Connection {
-    let db = empty(path);
-    db.execute_batch(LIVE).unwrap();
-    db
+pub fn newest(path: &Path) -> Connection {
+    older(path, usize::MAX)
 }
 
 type Event = (i64, i64, &'static str, &'static str, &'static str, &'static str);

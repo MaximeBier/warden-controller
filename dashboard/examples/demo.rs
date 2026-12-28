@@ -7,5 +7,5 @@ mod support;
 
 fn main() {
     let file = std::env::args().nth(1).expect("the file to create");
-    support::fill(&support::with_live(std::path::Path::new(&file)));
+    support::fill(&support::newest(std::path::Path::new(&file)));
 }

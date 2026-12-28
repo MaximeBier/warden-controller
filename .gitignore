@@ -10,4 +10,3 @@
 .env
 /dashboard/target
 /dashboard/dashboard.toml
-!/dashboard/tests/support/*.sql

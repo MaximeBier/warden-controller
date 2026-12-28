@@ -2,7 +2,7 @@
 
 A private web page for one person: the logs and the chat of every server of Warden, who is there, on which track, and what comes next.
 
-It is a program of its own. It reads the database of Warden and never writes there, so it can neither slow down nor stop the game. It works when Warden is stopped too, and with a Warden that does not keep the chat or the live state yet: these parts then say so.
+It is a program of its own. It reads the database of Warden and never writes there, so it can neither slow down nor stop the game. It works when Warden is stopped too, and with an older database without the chat and the live state: these parts then say so.
 
 ## Try it
 
