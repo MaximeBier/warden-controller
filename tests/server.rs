@@ -562,3 +562,27 @@ async fn a_weekly_prize_is_paid_once() {
     assert_eq!((state(&warden.store).as_deref(), game.count("Pay", "")), (Some("paid"), 1));
     warden.stop().await;
 }
+
+#[tokio::test]
+async fn the_chat_goes_back_to_the_game_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let text = config(dir.path(), &site, &[&game], "chat_prefix = true\n");
+    let warden = Running::start(&text, "http://127.0.0.1:1");
+    until("start", || game.count("ChatEnableManualRouting", "") > 0).await;
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "ann joined").await;
+    let routing = |on: bool| {
+        let calls = game.calls("ChatEnableManualRouting");
+        calls.last().is_some_and(|c| c[0] == on.into())
+    };
+    assert!(routing(true));
+    game.chat("ann", "hello");
+    game.expect("ChatSendServerMessageToLogin", "hello").await;
+    // As after a crash, by the service manager.
+    server::free_chat(&Config::parse(&text).unwrap().servers[0]).await.unwrap();
+    assert!(routing(false));
+    warden.stop().await;
+    assert!(routing(false));
+}

@@ -18,7 +18,10 @@ use anyhow::{Context, Result, bail};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -65,6 +68,7 @@ pub async fn run(
         members_only: server.access == Access::Members,
         other_servers: server.other_servers.clone(),
         hold_map: server.hold_map,
+        chat_prefix: server.chat_prefix,
         weekly_track: server.weekly_track,
         weekly_prizes: server.weekly_prizes.clone().unwrap_or_default(),
         rpg: shared.config.tmrpg.read,
@@ -83,6 +87,7 @@ pub async fn run(
     let (inputs, mut answers) = mpsc::unbounded_channel();
     let karma = server.karma.clone().map(|config| Arc::new(karma::Link::new(config)));
     let mut runner = Runner {
+        step_started: watch_steps(server.key.clone()),
         session: Session::new(settings, shared.store.reader()?),
         screens: Screens::default(),
         joining: HashSet::new(),
@@ -124,17 +129,10 @@ pub async fn run(
     }
     sender.abort();
     // Otherwise the chat stays silent until Warden is back.
-    if runner.session.chat_is_routed() {
-        let free = async {
-            let (client, _callbacks) = Client::connect(&server.address).await?;
-            let login = vec![server.user.as_str().into(), server.password.0.as_str().into()];
-            client.call("Authenticate", login).await?;
-            client.call("ChatEnableManualRouting", vec![false.into(), true.into()]).await?;
-            Ok::<_, anyhow::Error>(())
-        };
-        if !matches!(timeout(Duration::from_secs(3), free).await, Ok(Ok(()))) {
-            tracing::warn!(server = server.key, "the chat was not given back to the game server");
-        }
+    if runner.session.chat_is_routed()
+        && let Err(e) = free_chat(&server).await
+    {
+        tracing::warn!(server = server.key, "the chat was not given back to the game server: {e:#}");
     }
     runner.session.handle(now(), Input::Stopping).into_iter().for_each(|action| {
         if let Action::Save(write) = action {
@@ -145,7 +143,43 @@ pub async fn run(
     Ok(())
 }
 
+/// The game server delivers the chat by itself again.
+pub async fn free_chat(server: &config::Server) -> Result<()> {
+    let free = async {
+        let (client, _callbacks) = Client::connect(&server.address).await?;
+        let login = vec![server.user.as_str().into(), server.password.0.as_str().into()];
+        client.call("Authenticate", login).await?;
+        client.call("ChatEnableManualRouting", vec![false.into(), true.into()]).await?;
+        Ok(())
+    };
+    timeout(Duration::from_secs(3), free).await.context("no answer")?
+}
+
+/// Ends the program when one step takes this long: it would never end, and the
+/// service manager starts Warden again.
+const STUCK: u64 = 30;
+
+/// Watches the steps from outside, on a thread that nothing else can hold up.
+fn watch_steps(server: String) -> Arc<AtomicU64> {
+    let started = Arc::new(AtomicU64::new(0));
+    let watched = Arc::downgrade(&started);
+    std::thread::spawn(move || {
+        while let Some(started) = watched.upgrade() {
+            let start = started.load(Ordering::Relaxed);
+            if start > 0 && (now() as u64).saturating_sub(start) > STUCK && started.load(Ordering::Relaxed) == start {
+                eprintln!("{server}: one step takes more than {STUCK} s, Warden ends");
+                std::process::abort();
+            }
+            drop(started);
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+    started
+}
+
 struct Runner {
+    /// When the step being done began, or 0.
+    step_started: Arc<AtomicU64>,
     session: Session,
     screens: Screens,
     /// Players whose details are being read.
@@ -367,9 +401,11 @@ impl Runner {
         }
         let (start, tick, what) = (Instant::now(), matches!(input, Input::Tick), input.describe());
         let mut calls = Vec::new();
+        self.step_started.store(now() as u64, Ordering::Relaxed);
         for action in self.session.handle(now(), input) {
             self.carry_out(client, action, &mut calls);
         }
+        self.step_started.store(0, Ordering::Relaxed);
         let (step, count) = (start.elapsed(), calls.len());
         self.minute.inputs += usize::from(!tick);
         self.minute.calls += count;

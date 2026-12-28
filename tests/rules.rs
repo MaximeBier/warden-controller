@@ -3099,3 +3099,27 @@ fn a_reset_keeps_what_was_added_and_reset_all_does_not() {
     assert_eq!(all, [false, false, true, true]);
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Tiles, .. })), "gone from the screen");
 }
+
+#[test]
+fn names_have_a_symbol_in_the_chat_when_configured() {
+    let mut g = Game::new(Settings { chat_prefix: true, ..settings() });
+    let start = g.start(&["ann", "bob", "boss"]);
+    let full = |out: &[Action]| -> Vec<String> {
+        let texts = out.iter().filter_map(|a| if let Action::Call(c) = a { Some(c) } else { None });
+        let words =
+            |c: &warden::rpc::Call| c.params.iter().map(|p| warden::game::text::plain(p.str())).collect::<Vec<_>>();
+        texts.filter(|c| c.method.starts_with("Chat")).map(|c| format!("{} {}", c.method, words(c).join("|"))).collect()
+    };
+    assert_eq!(calls(&start).iter().filter(|c| c.starts_with("ChatEnableManualRouting")).count(), 1);
+    assert!(g.session.chat_is_routed());
+    g.chat("boss", "/friend ann");
+    let line = |who: &str| format!("ChatSendServerMessageToLogin {who} hello|ann,bob,boss");
+    assert_eq!(full(&g.chat("ann", "hello")), [line("Φ [ann]")]);
+    assert_eq!(full(&g.chat("bob", "hello")), [line("[bob]")]);
+    assert_eq!(full(&g.chat("boss", "hello")), [line("Ω [boss]")]);
+    assert!(full(&g.chat("ann", "/pb")).is_empty(), "commands stay private");
+    g.chat("ann", "/ignore bob");
+    assert_eq!(full(&g.chat("bob", "hello")), ["ChatSendServerMessageToLogin [bob] hello|bob,boss"]);
+    g.chat("boss", "/mute bob");
+    assert!(full(&g.chat("bob", "hello")).is_empty());
+}

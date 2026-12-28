@@ -116,6 +116,9 @@ pub struct Server {
     pub weekly_track: bool,
     /// Coppers for the first of each week. Without it, nobody gets any.
     pub weekly_prizes: Option<WeeklyPrizes>,
+    /// A symbol for the rank of players before their name in the chat.
+    #[serde(default)]
+    pub chat_prefix: bool,
     /// Only players who finished the map once may rate it.
     #[serde(default)]
     pub vote_needs_finish: bool,

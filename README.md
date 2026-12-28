@@ -37,7 +37,7 @@ target/release/warden import backup.sql   # optional, MySQL dump of XAseco; a ne
 target/release/warden
 ```
 
-Run it under a service manager that starts it again when it ends (`Restart=always` with systemd): `/w relaunch` relies on it. Only one controller at a time should look after a game server.
+Run it under a service manager that starts it again when it ends: `/w relaunch` relies on it. `deploy/warden.service` is an example for systemd; it also gives the chat back to the game server after a crash. Only one controller at a time should look after a game server.
 
 To send replays to tmrpg.com, Warden must run on the machine of the game server and be able to read its `Tracks` folder. Sending is off by default. Dedimania is off too. Reading its records needs an account; sending times is a separate setting, because a new controller needs the consent of Dedimania first.
 

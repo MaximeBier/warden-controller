@@ -1,0 +1,17 @@
+# Copy it to /etc/systemd/system/, then change the user and the folders.
+[Unit]
+Description=Warden Controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=trackmania
+WorkingDirectory=/opt/warden
+ExecStart=/opt/warden/warden --config /opt/warden/warden.toml
+# Also after a crash: the game server delivers the chat by itself again.
+ExecStopPost=/opt/warden/warden --config /opt/warden/warden.toml free-chat
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

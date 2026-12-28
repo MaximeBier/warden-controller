@@ -179,8 +179,12 @@ impl Session {
         self.save(Write::WeeklyPlaces { server: self.settings.key.clone(), week: over.week, places });
     }
 
+    pub(super) fn is_weekly_winner(&self, login: &str) -> bool {
+        self.week.winner.as_deref() == Some(login)
+    }
+
     pub(super) fn with_weekly_title(&self, login: &str, title: &str) -> String {
-        match self.week.winner.as_deref() == Some(login) {
+        match self.is_weekly_winner(login) {
             false => title.to_owned(),
             true if self.rank_of(login) == Rank::Player => "Weekly Winner".to_owned(),
             true => format!("{title}, Weekly Winner"),

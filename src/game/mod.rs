@@ -15,6 +15,7 @@ mod ignore;
 pub mod karma;
 mod menu;
 pub mod mode;
+mod prefix;
 pub mod rank;
 pub mod records;
 pub mod replays;

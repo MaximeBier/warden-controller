@@ -79,6 +79,8 @@ pub struct Settings {
     pub hold_map: bool,
     /// Choose a track of the week.
     pub weekly_track: bool,
+    /// A symbol for the rank before each name in the chat.
+    pub chat_prefix: bool,
     pub weekly_prizes: WeeklyPrizes,
     pub rpg: bool,
     pub dedimania: bool,

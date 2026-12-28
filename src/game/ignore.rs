@@ -1,8 +1,9 @@
 //! `/ignore`: a player no longer reads what another one writes.
 //!
 //! The game server cannot do this by itself. While somebody here ignores
-//! somebody else here, it hands every message to Warden, which sends it to the
-//! others. The rest of the time it delivers the chat alone, as usual.
+//! somebody else here, or if names have a prefix, it hands every message to
+//! Warden, which sends it to the others. The rest of the time it delivers the
+//! chat alone, as usual.
 
 use super::{
     commands::{not_a_player, split},
@@ -66,7 +67,8 @@ impl Session {
 
     /// Whether the chat must pass through Warden.
     fn chat_needs_care(&self) -> bool {
-        self.players.values().any(|p| p.ignored.iter().any(|l| self.players.contains_key(l)))
+        self.settings.chat_prefix
+            || self.players.values().any(|p| p.ignored.iter().any(|l| self.players.contains_key(l)))
     }
 
     /// Called whenever somebody comes, leaves or changes their list.
@@ -90,8 +92,15 @@ impl Session {
         }
         let readers: Vec<&str> = self.players.keys().map(|l| &**l).filter(|l| !self.ignores(l, login)).collect();
         // An empty list would mean everybody.
-        if !readers.is_empty() {
-            self.call("ChatForwardToLogin", vec![text.into(), login.into(), readers.join(",").into()]);
+        if readers.is_empty() {
+            return;
+        }
+        let readers = readers.join(",");
+        if self.settings.chat_prefix {
+            let line = self.with_prefix(login, text);
+            self.call("ChatSendServerMessageToLogin", vec![line.into(), readers.into()]);
+        } else {
+            self.call("ChatForwardToLogin", vec![text.into(), login.into(), readers.into()]);
         }
     }
 }

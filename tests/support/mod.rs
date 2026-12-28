@@ -258,6 +258,11 @@ impl FakeServer {
         self.emit("PlayerFinish", vec![7.into(), login.into(), time.into()]);
     }
 
+    pub fn calls(&self, method: &str) -> Vec<Vec<Value>> {
+        let s = self.state.lock().unwrap();
+        s.calls.iter().filter(|(m, _)| m == method).map(|(_, p)| p.clone()).collect()
+    }
+
     pub fn count(&self, method: &str, words: &str) -> usize {
         let s = self.state.lock().unwrap();
         s.calls

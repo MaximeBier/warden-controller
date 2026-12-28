@@ -25,6 +25,7 @@ Usage: warden [--config FILE] [COMMAND]
 Commands:
   run               Look after the game servers (default)
   check             Check the configuration file
+  free-chat         Give the chat back to the game servers, after Warden ended in any way
   import FILE       Import an XAseco or PyXaseco database (MySQL dump), or what is new in it. Stop Warden first
   blacklist FILE    Import a shared TrackMania blacklist
   stars FILE        Import the stars of the maps, one \"uid;stars\" per line";
@@ -55,6 +56,15 @@ fn main() -> Result<()> {
             println!("{} is valid, {} server(s)", path.display(), config.servers.len());
             Ok(())
         }
+        ["free-chat"] => tokio::runtime::Runtime::new()?.block_on(async {
+            for server in &config.servers {
+                match server::free_chat(server).await {
+                    Ok(()) => println!("{}: the game server delivers the chat", server.key),
+                    Err(e) => eprintln!("{}: {e:#}", server.key),
+                }
+            }
+            Ok(())
+        }),
         ["import", file] => {
             let sql = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
             let mut db = store::open(&config.database)?;
