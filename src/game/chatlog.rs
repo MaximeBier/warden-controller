@@ -2,6 +2,7 @@
 //! Kept in memory only.
 
 use super::{
+    dashboard::Origin,
     news::{News, words},
     session::Session,
     text,
@@ -67,7 +68,10 @@ impl Session {
                 at: self.now,
             });
         }
-        self.tell_outside(|_| News::Chat { name: words(&nickname), text: words(written) });
+        // What comes from Discord is there already.
+        if self.asked.as_ref().is_none_or(|a| a.origin != Origin::Discord) {
+            self.tell_outside(|_| News::Chat { name: words(&nickname), text: words(written) });
+        }
         let line = ChatLine { at: self.now, nickname, text: text::plain(written) };
         if self.chat_history.len() == LINES {
             self.chat_history.pop_front();

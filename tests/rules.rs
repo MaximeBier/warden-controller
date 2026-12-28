@@ -3277,6 +3277,19 @@ fn nothing_leaves_the_game_when_nobody_asked() {
 }
 
 #[test]
+fn words_from_discord_are_only_words() {
+    let mut g = Game::new(Settings { news: true, keep_chat: true, ..settings() });
+    g.start(&["ann"]);
+    let out = g.input(Input::Discord { id: 7, by: "boss".into(), command: "say hi $f00all, 5$.".into() });
+    let sent = out.iter().find_map(|a| if let Action::Chat { text, .. } = a { Some(text.as_str()) } else { None });
+    assert_eq!(sent, Some("$z$s[Discord] [boss$z$s] hi $$f00all, 5$$."));
+    assert!(news(&out).is_empty(), "Discord has it already");
+    assert!(texts(&g.chat("ann", "/chatlog")).iter().any(|r| r.contains("boss|hi $$f00all")));
+    let out = g.input(Input::Dashboard { id: 8, by: "boss".into(), command: "say hello.".into() });
+    assert_eq!(news(&out), [News::Chat { name: "boss".into(), text: "hello.".into() }]);
+}
+
+#[test]
 fn discord_only_chooses_the_track_of_the_week() {
     let mut g = weekly(&["ann"]);
     g.wait(60);
@@ -3296,7 +3309,9 @@ fn discord_only_chooses_the_track_of_the_week() {
         ("boss", "thisweek 1"),
         ("boss", "kick ann"),
         ("boss", "next"),
-        ("boss", "say hello"),
+        ("ann", "say hello"),
+        ("boss", "say /kick ann"),
+        ("boss", "say"),
     ] {
         let (out, reply) = ask(by, command);
         assert!(!reply.ok && chat(&out).is_empty() && calls(&out).is_empty(), "{command}");

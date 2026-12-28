@@ -1,7 +1,12 @@
 //! The connection on which Discord says that somebody used a command. Warden
 //! opens it: nothing has to be reachable from outside.
 
-use super::{commands, home::Home, rest::Problem};
+use super::{
+    commands,
+    home::{CANNOT_READ, Home},
+    rest::Problem,
+    speak,
+};
 use crate::server::Shared;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -10,7 +15,10 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, sleep, sleep_until, timeout},
+};
 use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{Message, protocol::WebSocketConfig},
@@ -20,6 +28,9 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const LONGEST_PAUSE: Duration = Duration::from_secs(300);
 /// Nothing Discord sends here is longer.
 const LARGEST: usize = 4 << 20;
+
+/// The messages of the channels, and what they say. Commands come without any.
+const MESSAGES: u64 = 1 << 9 | 1 << 15;
 
 /// To go on where the last connection ended.
 #[derive(Clone)]
@@ -33,6 +44,8 @@ enum End {
     Lost(String),
     /// A new one has to begin.
     Over(String),
+    /// The bot may not read messages.
+    Deaf,
     /// Discord will never accept this token.
     Refused(String),
 }
@@ -46,6 +59,9 @@ fn part_of(time: Duration) -> Duration {
 pub async fn run(shared: &Arc<Shared>, home: &Arc<Home>) -> String {
     let mut sitting: Option<Sitting> = None;
     let mut seen = Value::Null;
+    let mut reads = home.reads;
+    let (written, messages) = mpsc::unbounded_channel();
+    tokio::spawn(speak::run(shared.clone(), home.clone(), messages));
     let mut pause = Duration::from_secs(1);
     loop {
         let started = Instant::now();
@@ -54,7 +70,7 @@ pub async fn run(shared: &Arc<Shared>, home: &Arc<Home>) -> String {
             None => home.rest.get("/gateway/bot").await.map(|v| v["url"].as_str().unwrap_or_default().to_owned()),
         };
         let end = match url {
-            Ok(url) => connection(shared, home, &url, &mut sitting, &mut seen).await,
+            Ok(url) => connection(shared, home, &url, reads, &written, &mut sitting, &mut seen).await,
             Err(Problem::Token) => End::Refused(Problem::Token.to_string()),
             Err(Problem::Wait(time)) => {
                 sleep(time).await;
@@ -68,6 +84,13 @@ pub async fn run(shared: &Arc<Shared>, home: &Arc<Home>) -> String {
         let why = match end {
             End::Refused(why) => return why,
             End::Lost(why) => why,
+            End::Deaf => {
+                tracing::warn!("Discord: {CANNOT_READ}");
+                reads = false;
+                sitting = None;
+                seen = Value::Null;
+                "without messages".into()
+            }
             End::Over(why) => {
                 sitting = None;
                 seen = Value::Null;
@@ -88,6 +111,8 @@ async fn connection(
     shared: &Arc<Shared>,
     home: &Arc<Home>,
     url: &str,
+    reads: bool,
+    written: &mpsc::UnboundedSender<Value>,
     sitting: &mut Option<Sitting>,
     seen: &mut Value,
 ) -> End {
@@ -122,6 +147,7 @@ async fn connection(
                 let (code, why) = frame.map_or((0, String::new()), |f| (u16::from(f.code), f.reason.to_string()));
                 let why = format!("closed with {code} {why}");
                 return match code {
+                    4014 if reads => End::Deaf,
                     4004 | 4010..=4014 => End::Refused(why),
                     4003 | 4007 | 4009 => End::Over(why),
                     _ => End::Lost(why),
@@ -140,9 +166,8 @@ async fn connection(
                 match &sitting {
                     Some(s) => json!({ "op": 6, "d": { "token": token, "session_id": s.id, "seq": seen } }),
                     None => {
-                        // Commands come without any intent.
                         let me = json!({ "os": "linux", "browser": "warden", "device": "warden" });
-                        json!({ "op": 2, "d": { "token": token, "intents": 0, "properties": me } })
+                        json!({ "op": 2, "d": { "token": token, "intents": if reads { MESSAGES } else { 0 }, "properties": me } })
                     }
                 }
             }
@@ -161,6 +186,10 @@ async fn connection(
                         let text = |key: &str| event["d"][key].as_str().unwrap_or_default().to_owned();
                         *sitting = Some(Sitting { id: text("session_id"), url: text("resume_gateway_url") });
                         tracing::info!("connected to Discord");
+                    }
+                    Some("MESSAGE_CREATE") => {
+                        let mut event = event;
+                        let _ = written.send(event["d"].take());
                     }
                     Some("INTERACTION_CREATE") => {
                         let mut event = event;

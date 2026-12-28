@@ -31,9 +31,11 @@ pub fn safe(words: &str) -> String {
     out
 }
 
-/// Whether the lines need the name of their server.
+/// Which server it is about, and whether the lines need its name.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Tag {
+    /// Its place in the configuration.
+    pub server: usize,
     /// Where everybody reads.
     pub open: bool,
     /// Where only the owner does.
@@ -67,6 +69,7 @@ fn cut(line: String) -> String {
 /// `server` is the name to show, and `tag` whether others are told of in the same place.
 pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Option<(Room, String)> {
     let hidden = shown == Shown::Hidden || matches!(news, News::Log { .. });
+    let server_place = tag.server;
     let tag = if hidden { tag.hidden } else { tag.open };
     let of = if tag && !server.is_empty() { format!("\\[{}\\] ", safe(server)) } else { String::new() };
     let (room, line) = match news {
@@ -74,7 +77,9 @@ pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Optio
             let first = if *first_visit { " for the first time" } else { "" };
             (Room::Joins, format!("{} joined {}{first}.", bold(name), bold(server)))
         }
-        News::Chat { name, text } if shown == Shown::All => (Room::Chat, format!("{of}{}: {}", bold(name), safe(text))),
+        News::Chat { name, text } if shown == Shown::All => {
+            (Room::Chat(server_place), format!("{}: {}", bold(name), safe(text)))
+        }
         News::Joined { .. } | News::Chat { .. } => return None,
         News::Record { name, map, time, gain, ranks } => {
             let room = if shown == Shown::Hidden { Room::Logs } else { Room::Records };
@@ -143,10 +148,10 @@ mod tests {
             text: "Joined from 10.0.0.1".into(),
             failure: "Not allowed".into(),
         };
-        let both = Tag { open: true, hidden: true };
+        let both = Tag { server: 3, open: true, hidden: true };
         let room = |shown, news| line(shown, "RPG", both, 5, news).map(|(room, _)| room);
         let rooms = |shown| [&joined, &chat, &record, &log].map(|n| room(shown, n));
-        assert_eq!(rooms(Shown::All), [Some(Room::Joins), Some(Room::Chat), Some(Room::Records), Some(Room::Logs)]);
+        assert_eq!(rooms(Shown::All), [Some(Room::Joins), Some(Room::Chat(3)), Some(Room::Records), Some(Room::Logs)]);
         assert_eq!(rooms(Shown::Records), [None, None, Some(Room::Records), Some(Room::Logs)]);
         assert_eq!(rooms(Shown::Hidden), [None, None, Some(Room::Logs), Some(Room::Logs)]);
 
@@ -154,8 +159,8 @@ mod tests {
         assert_eq!(text(&joined), "**ann** joined **RPG** for the first time.");
         assert_eq!(text(&record), "\\[RPG\\] **ann** finished **A** in **29.00** (-1.00): 1. Local");
         assert_eq!(text(&log), "<t:5:T> \\[RPG\\] **ann** (ann\\_l) Joined from \\*\\*\\* - *Not allowed*");
-        // The name of a private server says nothing to the others.
-        let line = line(Shown::All, "RPG", Tag { hidden: true, open: false }, 5, &chat).unwrap().1;
+        // Each chat has its own channel.
+        let line = line(Shown::All, "RPG", Tag { server: 0, hidden: true, open: true }, 5, &chat).unwrap().1;
         assert_eq!(line, "**ann**: hi");
     }
 }

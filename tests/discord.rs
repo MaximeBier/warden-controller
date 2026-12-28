@@ -28,26 +28,40 @@ use warden::{
 
 const TOKEN: &str = "very.secret.token";
 
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    /// It only has to ask.
+    Asked,
+    /// Its page has to be changed by hand.
+    Refused,
+    /// Its page says so, but not the open connection.
+    Closed,
+}
+
 #[derive(Clone)]
 struct FakeDiscord {
     api: String,
     requests: support::Requests,
     /// Answers of the messages: 0 when they are taken.
     status: Arc<AtomicU32>,
+    /// Whether the bot may read messages.
+    reading: Reading,
     /// What bots say on the open connection.
     heard: Arc<Mutex<Vec<Value>>>,
     say: broadcast::Sender<Message>,
 }
 
 impl FakeDiscord {
-    async fn start() -> Self {
+    async fn start(reading: Reading) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let gateway = format!("ws://{}", listener.local_addr().unwrap());
         let status = Arc::new(AtomicU32::new(0));
         let (made, failing, resume) = (AtomicUsize::new(100), status.clone(), gateway.clone());
         let (api, requests) = web(move |request, _| {
             let answer = match request {
-                "GET /applications/@me" => json!({ "id": "1", "owner": { "id": "42" }, "team": null }),
+                "GET /applications/@me" => json!({ "id": "1", "owner": { "id": "42" }, "team": null,
+                    "flags": if reading == Reading::Closed { 1 << 18 } else { 1 << 23 } }),
+                "PATCH /applications/@me" if reading == Reading::Asked => json!({ "flags": 1 << 23 | 1 << 19 }),
                 "GET /users/@me" => json!({ "id": "2" }),
                 // The first one belongs to somebody else, who added the bot too.
                 "GET /users/@me/guilds" => json!([{ "id": "10" }, { "id": "11" }]),
@@ -74,7 +88,7 @@ impl FakeDiscord {
         .await;
         let heard = Arc::new(Mutex::new(Vec::new()));
         let say = broadcast::channel(100).0;
-        let fake = Self { api, requests, status, heard, say };
+        let fake = Self { api, requests, status, reading, heard, say };
         let accept = fake.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -99,6 +113,11 @@ impl FakeDiscord {
                     let answer = match message["op"].as_i64().unwrap() {
                         2 if message["d"]["token"] != TOKEN => {
                             let frame = CloseFrame { code: CloseCode::from(4004), reason: "Authentication failed.".into() };
+                            let _ = socket.close(Some(frame)).await;
+                            return;
+                        }
+                        2 if message["d"]["intents"] != 0 && self.reading != Reading::Asked => {
+                            let frame = CloseFrame { code: CloseCode::from(4014), reason: "Disallowed intent(s).".into() };
                             let _ = socket.close(Some(frame)).await;
                             return;
                         }
@@ -131,6 +150,20 @@ impl FakeDiscord {
 
     fn count(&self, op: i64) -> usize {
         self.heard.lock().unwrap().iter().filter(|m| m["op"] == op).count()
+    }
+
+    /// Somebody writes in a channel.
+    fn writes(&self, channel: &str, user: &str, content: &str, more: Value) {
+        let mut message = json!({ "id": "5", "type": 0, "guild_id": "11", "channel_id": channel,
+            "author": { "id": user }, "content": content, "mentions": [] });
+        message.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let event = json!({ "op": 0, "s": 7, "t": "MESSAGE_CREATE", "d": message });
+        self.say.send(Message::text(event.to_string())).unwrap();
+    }
+
+    fn intents(&self) -> Vec<Value> {
+        let heard = self.heard.lock().unwrap();
+        heard.iter().filter(|m| m["op"] == 2).map(|m| m["d"]["intents"].clone()).collect()
     }
 
     fn command(&self, id: &str, user: &str, kind: i64, name: &str, options: Value) {
@@ -208,7 +241,7 @@ async fn an_evening_on_discord() {
     std::fs::write(dir.path().join("token"), format!("{TOKEN}\n")).unwrap();
     let (open, private) =
         (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
-    let fake = FakeDiscord::start().await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
     let text = config(dir.path(), &fake.api, &[(&open, ""), (&private, "access = \"members\"\nweekly_track = false")]);
     let warden = Running::start(&text);
     until("ready", || fake.count(2) == 1).await;
@@ -216,13 +249,20 @@ async fn an_evening_on_discord() {
     // It made its channels, the last one hidden, in the server of its owner.
     let made = fake.asked("POST /guilds/11/channels");
     let names: Vec<_> = made.iter().map(|c| c["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Warden", "joins", "records", "chat", "logs"]);
+    assert_eq!(names, ["Warden", "joins", "records", "chat-s0", "logs"]);
     assert!(made[1..].iter().all(|c| c["parent_id"] == "100"));
     let denied = |c: &Value| {
         let rights = c["permission_overwrites"].as_array().unwrap();
         rights.iter().find(|o| o["id"] == "11").unwrap()["deny"].clone()
     };
     assert_eq!([denied(&made[1]), denied(&made[4])], ["2048", "1024"], "nobody writes, nobody sees");
+    let owner = |c: &Value| {
+        let rights = c["permission_overwrites"].as_array().unwrap();
+        rights.iter().find(|o| o["id"] == "42").map(|o| o["allow"].clone())
+    };
+    assert_eq!([1, 2, 3].map(|i| owner(&made[i])), [None, None, Some(json!("3072"))], "the owner writes in the chat");
+    assert_eq!(fake.asked("PATCH /applications/@me"), [json!({ "flags": 1 << 23 | 1 << 19 })]);
+    assert_eq!(fake.intents(), [1 << 9 | 1 << 15]);
     let commands = &fake.asked("PUT /applications/1/guilds/11/commands")[0];
     assert_eq!(commands[0]["name"], "thisweek");
     assert_eq!(commands[0]["options"].as_array().unwrap().len(), 1, "only one server has a track of the week");
@@ -279,6 +319,33 @@ async fn an_evening_on_discord() {
     until("no choices", || !fake.asked("POST /interactions/i5/").is_empty()).await;
     assert_eq!(fake.asked("POST /interactions/i5/")[0]["data"]["choices"], json!([]));
 
+    // The owner writes in the game, and nobody else does.
+    let before = fake.lines(103);
+    let none = json!({});
+    fake.writes("103", "666", "not the owner", none.clone());
+    fake.writes("103", "2", "the bot itself", none.clone());
+    fake.writes("103", "42", "a webhook", json!({ "webhook_id": "8" }));
+    fake.writes("103", "42", "a pin", json!({ "type": 6 }));
+    fake.writes("103", "42", "elsewhere", json!({ "guild_id": "10" }));
+    fake.writes("102", "42", "in the records", none.clone());
+    fake.writes("103", "42", "hi $f00all <:gg:12>", none.clone());
+    open.expect("ChatSendServerMessage", "[Discord] [boss] hi $$f00all :gg:").await;
+    fake.writes("103", "42", "/admin next", none.clone());
+    fake.writes("103", "42", "😀", none.clone());
+    fake.writes("103", "42", &"a".repeat(301), none.clone());
+    until("answers", || fake.lines(103).matches("Not sent: ").count() == 3).await;
+    let said = fake.lines(103).replace(&before, "");
+    let refusals = [
+        "Not sent: Commands are not possible in the chat of Discord!",
+        "Not sent: only text goes to the game.",
+        "Not sent: 300 characters at most.",
+    ];
+    assert_eq!(said.lines().collect::<Vec<_>>(), refusals, "what was sent does not come back");
+    for wrong in ["not the owner", "the bot itself", "a webhook", "a pin", "elsewhere", "in the records", "[Discord]"] {
+        assert!(private.count("ChatSendServerMessage", wrong) == 0, "{wrong}");
+        assert!(wrong == "[Discord]" || open.count("ChatSendServerMessage", wrong) == 0, "{wrong}");
+    }
+
     // Discord closes the connection: the same sitting goes on.
     fake.say.send(Message::text(r#"{"op":7,"d":null}"#)).unwrap();
     until("resumed", || fake.count(6) == 1).await;
@@ -300,7 +367,7 @@ async fn the_game_goes_on_when_discord_does_not() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("token"), TOKEN).unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;
-    let fake = FakeDiscord::start().await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
     let warden = Running::start(&config(dir.path(), &fake.api, &[(&game, "")]));
     until("ready", || fake.count(2) == 1).await;
     game.join("ann");
@@ -335,11 +402,29 @@ async fn the_game_goes_on_when_discord_does_not() {
 }
 
 #[tokio::test]
+async fn without_the_right_to_read_the_rest_works() {
+    for (reading, intents) in [(Reading::Refused, vec![0]), (Reading::Closed, vec![1 << 9 | 1 << 15, 0])] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+        let game = FakeServer::start(dir.path().to_owned()).await;
+        let fake = FakeDiscord::start(reading).await;
+        let warden = Running::start(&config(dir.path(), &fake.api, &[(&game, "")]));
+        until("ready", || fake.count(1) > 1).await;
+        assert_eq!(fake.intents(), intents);
+        game.join("ann");
+        until("arrival", || !fake.lines(101).is_empty()).await;
+        fake.command("i1", "42", 2, "thisweek", json!([{ "name": "track", "value": "uid:uid2" }]));
+        game.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
+        warden.stop().await;
+    }
+}
+
+#[tokio::test]
 async fn a_token_may_come_late_and_a_wrong_one_is_tried_once() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("token"), "wrong.token").unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;
-    let fake = FakeDiscord::start().await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
     let warden = Running::start(&config(dir.path(), &fake.api, &[(&game, "")]));
     until("refused", || fake.count(2) == 1).await;
     tokio::time::sleep(Duration::from_secs(3)).await;

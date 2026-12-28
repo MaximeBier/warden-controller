@@ -1,5 +1,5 @@
 //! Tells a Discord server what happens in the game, and lets the owner of the
-//! bot choose the track of the week from there.
+//! bot choose the track of the week and write in the game from there.
 //!
 //! The game never waits for it: news are dropped rather than kept too long.
 //! Warden makes the channels itself, and finds them again by their numbers.
@@ -9,6 +9,7 @@ mod gateway;
 mod home;
 mod lines;
 mod rest;
+mod speak;
 
 use crate::{
     config::{self, Secret, Shown},
@@ -50,20 +51,29 @@ const LAST_WORDS: Duration = Duration::from_secs(2);
 pub enum Room {
     Joins,
     Records,
-    Chat,
+    /// One for each server that shows its chat, by its place in the configuration.
+    Chat(usize),
     /// Only the owner sees it.
     Logs,
 }
 
 impl Room {
-    const ALL: [Self; 4] = [Self::Joins, Self::Records, Self::Chat, Self::Logs];
+    fn all(servers: &[config::Server]) -> Vec<Self> {
+        let chats = servers.iter().enumerate().filter(|(_, s)| s.shown_on_discord() == Shown::All);
+        let chats = chats.map(|(i, _)| Self::Chat(i));
+        [Self::Joins, Self::Records].into_iter().chain(chats).chain([Self::Logs]).collect()
+    }
 
-    fn key(self) -> &'static str {
+    /// Of the channel when it is made. Its number is kept under this name.
+    fn name(self, servers: &[config::Server]) -> String {
         match self {
-            Room::Joins => "joins",
-            Room::Records => "records",
-            Room::Chat => "chat",
-            Room::Logs => "logs",
+            Room::Joins => "joins".into(),
+            Room::Records => "records".into(),
+            Room::Chat(i) => {
+                let key = servers.get(i).map_or("", |s| &s.key).to_lowercase();
+                format!("chat-{}", key.replace(|c: char| !c.is_alphanumeric(), "-"))
+            }
+            Room::Logs => "logs".into(),
         }
     }
 
@@ -71,7 +81,7 @@ impl Room {
         match self {
             Room::Joins => "Who joins the servers.",
             Room::Records => "New personal bests.",
-            Room::Chat => "What players say in the game.",
+            Room::Chat(_) => "The chat of the game. What the owner writes here goes there too.",
             Room::Logs => "Everything that happens. Nobody else sees this channel.",
         }
     }
@@ -291,7 +301,7 @@ struct Post<'a> {
 async fn post(shared: &Shared, mut inbox: mpsc::Receiver<Told>, at_home: watch::Receiver<Option<Arc<Home>>>) {
     let mut post = Post {
         shared,
-        queues: Room::ALL.into_iter().map(|r| (r, Queue::new())).collect(),
+        queues: Room::all(&shared.config.servers).into_iter().map(|r| (r, Queue::new())).collect(),
         names: HashMap::new(),
         names_at: None,
         pause: PERIOD,
@@ -327,8 +337,8 @@ async fn post(shared: &Shared, mut inbox: mpsc::Receiver<Told>, at_home: watch::
 impl Post<'_> {
     fn sort(&mut self, server: Option<&str>, at: i64, news: &News) {
         let servers = &self.shared.config.servers;
-        let shown =
-            servers.iter().find(|s| Some(s.key.as_str()) == server).map_or(Shown::Hidden, |s| s.shown_on_discord());
+        let place = servers.iter().position(|s| Some(s.key.as_str()) == server);
+        let shown = place.map_or(Shown::Hidden, |i| servers[i].shown_on_discord());
         // They change rarely, and are not known before the first connection.
         let unknown = server.is_some_and(|s| self.names.get(s).is_none_or(String::is_empty));
         if unknown || self.names_at.is_none_or(|at| at.elapsed() > LOOK_AGAIN) {
@@ -336,7 +346,7 @@ impl Post<'_> {
             self.names_at = Some(Instant::now());
         }
         let open = servers.iter().filter(|s| s.shown_on_discord() != Shown::Hidden).count();
-        let tag = lines::Tag { open: open > 1, hidden: servers.len() > 1 };
+        let tag = lines::Tag { server: place.unwrap_or(0), open: open > 1, hidden: servers.len() > 1 };
         let name = server.map_or_else(String::new, |key| name_of(&self.names, key));
         if let Some((room, line)) = lines::line(shown, &name, tag, at, news)
             && let Some(queue) = self.queues.get_mut(&room)
@@ -345,13 +355,17 @@ impl Post<'_> {
         }
     }
 
+    fn rooms(&self) -> Vec<Room> {
+        self.queues.keys().copied().collect()
+    }
+
     /// One message for each channel that has something to say.
     async fn send_some(&mut self, home: &Home) {
         let lost = self.shared.discord.lost.swap(0, Ordering::Relaxed);
         if let Some(logs) = self.queues.get_mut(&Room::Logs) {
             logs.dropped += lost;
         }
-        for room in Room::ALL {
+        for room in self.rooms() {
             if self.queues[&room].not_before <= Instant::now() && !self.send(home, room).await {
                 return;
             }
@@ -361,7 +375,7 @@ impl Post<'_> {
     /// Whatever the pauses: Warden stops, and somebody else counts the time.
     async fn send_all(&mut self, home: &Home) {
         // The hidden one tells most about the end.
-        for room in Room::ALL.into_iter().rev() {
+        for room in self.rooms().into_iter().rev() {
             while !self.queues[&room].is_empty() && self.queues[&room].not_before <= Instant::now() {
                 if !self.send(home, room).await {
                     return;
@@ -401,7 +415,8 @@ impl Post<'_> {
                 true
             }
             Err(Problem::Refused(status, why)) => {
-                tracing::warn!("Discord: #{} refused a message ({status}): {why}", room.key());
+                let name = room.name(&self.shared.config.servers);
+                tracing::warn!("Discord: #{name} refused a message ({status}): {why}");
                 // Not allowed there, or no such channel. Otherwise, the message itself is wrong.
                 if matches!(status, 403 | 404) {
                     queue.not_before = now + LOOK_AGAIN * 60;
