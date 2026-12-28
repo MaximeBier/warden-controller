@@ -8,6 +8,7 @@ mod classic;
 mod compact;
 mod layout;
 mod manialink;
+mod skin;
 
 use std::collections::HashMap;
 
@@ -194,13 +195,22 @@ pub struct Counter {
     pub total: Option<usize>,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
+    /// The comparison is there as well.
+    pub compared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
+    /// Whose time it is.
+    pub name: String,
     pub comparison: Comparison,
+    /// Like the counter.
+    pub passed: usize,
+    pub total: Option<usize>,
+    /// For each section so far, whether it was faster than the reference.
+    pub faster: Vec<bool>,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }
@@ -411,15 +421,20 @@ pub struct Cell {
 
 pub trait Theme: Sync {
     fn name(&self) -> &'static str;
-    fn draw(&self, view: &View) -> String;
+    fn draw(&'static self, view: &View) -> String;
+    /// How far this theme has a panel from where the classic look has it, in tenths.
+    fn home(&self, _panel: Panel) -> (i32, i32) {
+        (0, 0)
+    }
 }
 
-static THEMES: [&dyn Theme; 2] = [&classic::Classic, &compact::Compact];
+static THEMES: [&dyn Theme; 6] =
+    [&classic::Classic, &skin::PARCHMENT, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &compact::Compact];
 
 /// Themes a player can choose. The first one is the default. The compact one
 /// is not finished, so it is not offered yet.
 pub fn themes() -> &'static [&'static dyn Theme] {
-    &THEMES[..1]
+    &THEMES[..5]
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {

@@ -419,7 +419,12 @@ impl Player {
     /// Where it is on the screen now.
     pub fn place_now(&self, panel: Panel) -> Place {
         let stacked = self.stack.iter().find(|(p, _)| *p == panel).map(|(_, place)| *place);
-        stacked.unwrap_or_else(|| self.place(panel))
+        let place = stacked.unwrap_or_else(|| self.place(panel));
+        if place.moved {
+            return place;
+        }
+        let (right, up) = crate::ui::theme(&self.theme).home(panel);
+        Place { right: place.right + right, up: place.up + up, ..place }
     }
 
     pub fn name(&self) -> String {

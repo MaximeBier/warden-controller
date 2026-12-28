@@ -1,6 +1,6 @@
 //! Small manialink writer.
 
-use super::Slot;
+use super::{Slot, skin::Skin};
 use crate::rpc::xml::escape;
 use std::fmt::{Display, Write};
 
@@ -10,11 +10,23 @@ pub fn empty(slot: Slot) -> String {
 
 pub struct Page {
     out: String,
+    skin: Option<&'static Skin>,
+    /// The next texts already have the colours of the skin.
+    pub raw: bool,
 }
 
 impl Page {
     pub fn new(slot: Slot) -> Self {
-        Self { out: format!("<manialink id=\"{}\">", slot.id()) }
+        Self::dressed(slot, None)
+    }
+
+    /// Every background and text of the classic look becomes that of the skin.
+    pub fn dressed(slot: Slot, skin: Option<&'static Skin>) -> Self {
+        Self { out: format!("<manialink id=\"{}\">", slot.id()), skin, raw: false }
+    }
+
+    pub fn skin(&self) -> Option<&'static Skin> {
+        self.skin
     }
 
     fn tag(&mut self, name: &str, attributes: &[(&str, &dyn Display)], end: &str) -> &mut Self {
@@ -26,12 +38,26 @@ impl Page {
         self
     }
 
+    fn dressed_tag(&mut self, skin: &Skin, name: &str, attributes: &[(&'static str, &dyn Display)], end: &str) {
+        let attributes = attributes.iter().map(|(key, value)| (*key, value.to_string())).collect();
+        for (name, attributes) in skin.dress(name, attributes, self.raw) {
+            let shown: Vec<(&str, &dyn Display)> = attributes.iter().map(|(k, v)| (*k, v as &dyn Display)).collect();
+            self.tag(name, &shown, end);
+        }
+    }
+
     pub fn open(&mut self, name: &str, attributes: &[(&str, &dyn Display)]) -> &mut Self {
         self.tag(name, attributes, ">")
     }
 
-    pub fn add(&mut self, name: &str, attributes: &[(&str, &dyn Display)]) -> &mut Self {
-        self.tag(name, attributes, "/>")
+    pub fn add(&mut self, name: &str, attributes: &[(&'static str, &dyn Display)]) -> &mut Self {
+        match self.skin {
+            Some(skin) => self.dressed_tag(skin, name, attributes, "/>"),
+            None => {
+                self.tag(name, attributes, "/>");
+            }
+        }
+        self
     }
 
     pub fn close(&mut self, name: &str) -> &mut Self {
@@ -41,7 +67,7 @@ impl Page {
 
     /// A piece to put into another page.
     pub fn part() -> Self {
-        Self { out: String::new() }
+        Self { out: String::new(), skin: None, raw: false }
     }
 
     pub fn append(&mut self, part: Page) -> &mut Self {
@@ -73,7 +99,7 @@ impl Default for Label {
 /// `width` is the room for the text, which the game squeezes when needed.
 pub fn label(page: &mut Page, (x, y, z): (f32, f32, f32), width: f32, text: &str, look: Label) {
     let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} 2"));
-    let mut attributes: Vec<(&str, &dyn Display)> = vec![
+    let mut attributes: Vec<(&'static str, &dyn Display)> = vec![
         ("posn", &position),
         ("sizen", &size),
         ("halign", &look.align),
@@ -92,7 +118,7 @@ pub fn label(page: &mut Page, (x, y, z): (f32, f32, f32), width: f32, text: &str
 /// Like `label`, from its top as in the widgets players know from other servers.
 pub fn top_label(page: &mut Page, (x, y, z): (f32, f32, f32), width: f32, text: &str, look: Label) {
     let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} 1.7"));
-    let attributes: Vec<(&str, &dyn Display)> = vec![
+    let attributes: Vec<(&'static str, &dyn Display)> = vec![
         ("posn", &position),
         ("sizen", &size),
         ("halign", &look.align),
@@ -113,7 +139,7 @@ pub fn quad(
     action: Option<i64>,
 ) {
     let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} {height:.2}"));
-    let mut attributes: Vec<(&str, &dyn Display)> =
+    let mut attributes: Vec<(&'static str, &dyn Display)> =
         vec![("posn", &position), ("sizen", &size), ("style", &style), ("substyle", &substyle)];
     if let Some(action) = &action {
         attributes.push(("action", action));

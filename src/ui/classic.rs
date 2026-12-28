@@ -5,6 +5,7 @@ use super::{
     MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
+    skin::Skin,
 };
 use crate::game::{karma::STEPS, text};
 use std::fmt::Display;
@@ -16,28 +17,37 @@ impl Theme for Classic {
         "classic"
     }
 
-    fn draw(&self, view: &View) -> String {
-        match view {
-            View::Window(w) => window(w),
-            View::Counter(c) => counter(*c),
-            View::Compare(line) => compare(line),
-            View::Map(map) => current_map(map),
-            View::Karma(k) => karma(*k),
-            View::Game { map_box } => game(*map_box),
-            View::Menu => menu(),
-            View::Admin(buttons) => admin(buttons),
-            View::Records(r) => records(r),
-            View::Times(r) => best_times(r),
-            View::Vote(v) => vote(v),
-            View::Keys => keys(),
-            View::Tiles(t) => tiles(t),
-            View::Clock(c) => clock(c),
-            View::ServerName(name) => server_name(name),
-            View::Live(l) => live(l),
-            View::Editor(e) => e.draw(),
-            View::Grid => layout::grid(),
-            View::Image(address) => image(address),
-        }
+    fn draw(&'static self, view: &View) -> String {
+        draw(None, view)
+    }
+}
+
+type Dress = Option<&'static Skin>;
+
+pub(super) fn draw(skin: Dress, view: &View) -> String {
+    match view {
+        View::Window(w) => window(skin, w),
+        View::Counter(c) => counter(skin, *c),
+        View::Compare(line) => match skin.and_then(|s| Some((s, s.card?))) {
+            Some((skin, colour)) => card(skin, colour, line),
+            None => compare(line),
+        },
+        View::Map(map) => current_map(skin, map),
+        View::Karma(k) => karma(skin, *k),
+        View::Game { map_box } => game(*map_box),
+        View::Menu => menu(skin),
+        View::Admin(buttons) => admin(skin, buttons),
+        View::Records(r) => records(skin, r),
+        View::Times(r) => best_times(skin, r),
+        View::Vote(v) => vote(skin, v),
+        View::Keys => keys(),
+        View::Tiles(t) => tiles(skin, t),
+        View::Clock(c) => clock(skin, c),
+        View::ServerName(name) => server_name(skin, name),
+        View::Live(l) => live(skin, l),
+        View::Editor(e) => e.draw(),
+        View::Grid => layout::grid(),
+        View::Image(address) => image(address),
     }
 }
 
@@ -52,13 +62,23 @@ fn centred(scale: f32, colour: &'static str) -> Label {
 /// Lighter than the panels, with a border.
 const FRAME: (&str, &str) = ("Bgs1InRace", "NavButton");
 
+/// What stands on the scenery has the background of a panel in a skin, where
+/// buttons are only a little lighter than what is behind them.
+fn outside(skin: Dress) -> (&'static str, &'static str) {
+    if skin.is_some() { PANEL } else { FRAME }
+}
+
 /// The counter as PyXaseco draws it: 16 wide, with the comparison below it.
-fn counter(counter: Counter) -> String {
+fn counter(skin: Dress, counter: Counter) -> String {
     let total = counter.total.map(|n| format!(" $oof$o {n}")).unwrap_or_default();
     let count = format!("$o{}{total}", counter.passed);
-    let mut page = Page::new(Slot::Counter);
-    page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised)))]);
-    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), FRAME, None);
+    let mut page = Page::dressed(Slot::Counter, skin);
+    let card = skin.is_some_and(|s| s.card.is_some());
+    if card && counter.compared {
+        return page.finish();
+    }
+    page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised && !card)))]);
+    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), outside(skin), None);
     let lines = [("-0.65", 0.6, "fc0f", "CHECKPOINT"), ("-1.8", 0.9, "ddef", &*count)];
     for (y, scale, colour, text) in lines {
         page.add(
@@ -114,24 +134,84 @@ fn compare(line: &CompareLine) -> String {
     page.finish()
 }
 
-fn records(panel: &RecordsPanel) -> String {
-    let mut page = Page::new(panel.panel.slots()[0]);
+/// The run against another one, on one card with the counter.
+fn card(skin: &'static Skin, colour: &str, line: &CompareLine) -> String {
+    const FASTER: &str = "5bff";
+    const SLOWER: &str = "f65f";
+    let mut page = Page::dressed(Slot::Compare, Some(skin));
+    page.raw = true;
+    page.open("frame", &[("posn", &format!("0 {:.1} 1", counter_top(false)))]);
+    page.add("quad", &[("posn", &"-24 0 0"), ("sizen", &"48 10.9"), ("bgcolor", &colour)]);
+    let small = |align| Label { align, scale: 0.95, colour: skin.dim, ..Label::default() };
+    let large = |align, colour| Label { align, size: 2, colour, ..Label::default() };
+    label(&mut page, (-22.0, -2.9, 0.2), 14.0, &format!("Chasing {}", line.reference), small("left"));
+    let name = text::recoloured(&line.name, &skin.ink[..3], |c| skin.readable(c));
+    label(&mut page, (-22.0, -5.5, 0.2), 13.0, &name, large("left", skin.ink));
+    let total = line.total.map(|n| format!(" / {n}")).unwrap_or_default();
+    let count = format!("Checkpoint ${}{}$g{total}", &skin.ink[..3], line.passed);
+    label(&mut page, (22.0, -2.9, 0.2), 12.0, &count, small("right"));
+    let middle = match line.comparison {
+        Comparison::Loading => ("loading...".to_owned(), 2, skin.dim),
+        Comparison::Unavailable => ("no checkpoint times".to_owned(), 2, skin.dim),
+        Comparison::ToBeat(time) => (text::time(time), 4, skin.ink),
+        Comparison::Gap(gap) => {
+            let colour = |gap: i64| if gap > 0 { SLOWER } else { FASTER };
+            label(&mut page, (22.0, -5.5, 0.2), 6.0, &text::gap(gap.section), large("right", colour(gap.section)));
+            label(&mut page, (15.7, -5.5, 0.2), 6.0, "Last split", small("right"));
+            (format!("$o{}", text::gap(gap.total)), 5, colour(gap.total))
+        }
+    };
+    let (text, size, colour) = middle;
+    label(&mut page, (0.0, -4.35, 0.2), 16.0, &text, Label { align: "center", size, colour, ..Label::default() });
+    if let Some(total) = line.total.filter(|n| *n > 0) {
+        // The finish line is not a checkpoint. One piece for each, or for those
+        // in a row on long tracks, where they would be too many.
+        let step = 44.0 / total as f32;
+        let gap = if total > 40 { 0.0 } else { 0.28 };
+        let mut parts: Vec<(usize, usize, &str)> = Vec::new();
+        for i in 0..total {
+            let colour = match line.faster.get(i) {
+                Some(true) => FASTER,
+                Some(false) => SLOWER,
+                None => "fff4",
+            };
+            match parts.last_mut() {
+                Some((_, count, last)) if total > 40 && *last == colour => *count += 1,
+                _ => parts.push((i, 1, colour)),
+            }
+        }
+        for (start, count, colour) in parts {
+            let position = format!("{:.2} -8.9 0.2", -22.0 + start as f32 * step);
+            let size = format!("{:.2} 0.62", count as f32 * step - gap);
+            page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
+        }
+    }
+    click_area(&mut page, (-24.0, 0.0), (48.0, 10.9), action::COMPARE, "0000");
+    page.close("frame");
+    page.finish()
+}
+
+fn records(skin: Dress, panel: &RecordsPanel) -> String {
+    let mut page = Page::dressed(panel.panel.slots()[0], skin);
     record_list(&mut page, PANEL_WIDTH * panel.width as f32 / 100.0, &panel.list);
     page.finish()
 }
 
-fn best_times(panel: &BestTimes) -> String {
+fn best_times(skin: Dress, panel: &BestTimes) -> String {
     let rows = [
         ("PB:", panel.personal, Some(action::OWN_BEST)),
         ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
         ("TMX:", panel.tmx, Some(action::TMX_RECORDS)),
         ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
     ];
-    let mut page = Page::new(Slot::Times);
+    let mut page = Page::dressed(Slot::Times, skin);
     page.open("frame", &[("posn", &"53.5 -32.7 0")]);
+    if skin.is_some() {
+        quad(&mut page, (0.0, 0.6, 0.0), (11.5, 8.0), PANEL, None);
+    }
     let label = |page: &mut Page, x: f32, y: f32, align: &str, text: &str, action: Option<i64>| {
         let (pos, size) = (format!("{x} {y} 2"), format!("{} 2", if align == "right" { 4.5 } else { 4.9 }));
-        let mut attributes: Vec<(&str, &dyn Display)> =
+        let mut attributes: Vec<(&'static str, &dyn Display)> =
             vec![("posn", &pos), ("sizen", &size), ("halign", &align), ("valign", &"center"), ("text", &text)];
         if let Some(action) = &action {
             attributes.push(("action", action));
@@ -156,7 +236,7 @@ fn best_times(panel: &BestTimes) -> String {
             ("sizen", &"9 2"),
             ("halign", &"center"),
             ("valign", &"center"),
-            ("text", &"$i$sSecrecs"),
+            ("text", &if skin.is_some() { "Secrecs" } else { "$i$sSecrecs" }),
         ],
     );
     page.close("frame");
@@ -186,11 +266,25 @@ fn side_panel(page: &mut Page, y: f32, (width, height): (f32, f32), icon: (&str,
     quad(page, (0.0, 0.0, 0.01), (width, height), PANEL, None);
     quad(page, (0.4, -0.36, 0.1), (width - 0.8, 2.0), TITLE, None);
     // Not the bar itself: the game lights it up, but may keep the click.
-    click_area(page, (0.4, -0.36), (width - 0.8, 2.0), action, HOVER);
+    click_area(page, (0.4, -0.36), (width - 0.8, 2.0), action, hover(page.skin()));
     // The globe of ManiaKarma fills its picture, the others have a border.
     let (y, size) = if icon.1 == "ToolLeague1" { (-0.15, 2.3) } else { (0.0, 2.5) };
     quad(page, (0.6, y, 0.2), (size, size), icon, None);
-    top_label(page, (3.2, -0.55, 0.2), width - 5.6, title, Label::default());
+    panel_title(page, width - 5.6, title);
+}
+
+fn panel_title(page: &mut Page, width: f32, title: &str) {
+    let (text, colour) = match page.skin() {
+        Some(skin) => (format!("$o{title}"), skin.title),
+        None => (title.to_owned(), "ffff"),
+    };
+    page.raw = true;
+    top_label(page, (3.2, -0.55, 0.2), width, &text, Label { colour, ..Label::default() });
+    page.raw = false;
+}
+
+fn hover(skin: Dress) -> &'static str {
+    skin.map_or(HOVER, |s| s.hover)
 }
 
 const HOVER: &str = "fff4";
@@ -215,24 +309,13 @@ fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), 
 fn record_list(page: &mut Page, width: f32, list: &RecordList) {
     let size = (width, layout::list_height(list.rows.len()));
     side_panel(page, LOCALS_Y, size, ("Icons128x128_1", "Rankings"), &list.title, list.action);
-    // The columns end with the last line: the rest of the panel stays dark.
-    let filled = list.rows.len() as f32 * 1.8 + 0.2;
-    for (x, wide, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, width - 6.45, "aaa1")] {
-        page.add(
-            "quad",
-            &[
-                ("posn", &format!("{x:.2} -2.6 0.02")),
-                ("sizen", &format!("{wide:.2} {filled:.1}")),
-                ("bgcolor", &colour),
-            ],
-        );
-    }
-    quad(page, (0.4, -2.6, 0.05), (width - 0.8, 5.7), PANEL, None);
-    if let Some(i) = list.rows.iter().position(|r| r.own) {
-        let y = -2.7 - i as f32 * 1.8;
-        if i >= 3 {
-            quad(page, (0.4, y, 0.05), (width - 0.8, 2.0), PANEL, None);
+    if let Some(skin) = page.skin() {
+        if let Some(i) = list.rows.iter().position(|r| r.own) {
+            let (place, size) = (format!("0.4 {:.2} 0.05", -2.7 - i as f32 * 1.8), format!("{:.2} 1.9", width - 0.8));
+            page.add("quad", &[("posn", &place), ("sizen", &size), ("bgcolor", &skin.own)]);
         }
+    } else {
+        shades(page, width, list);
     }
     // Pointers beside the panel: white for the player, red for the record they
     // compare with, which wins when both are the same.
@@ -252,29 +335,59 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
         let y = -3.0 - i as f32 * 1.8;
         let look = |align, colour| Label { align, colour, scale: 0.9, ..Label::default() };
         let colour = match row.rank {
-            _ if row.own => "3f5f",
+            _ if row.own => page.skin().map_or("3f5f", |s| s.own_ink),
             Some(1..=3) => "ff0f",
+            _ if page.skin().is_some() => "ffff",
             // Better than the player, then worse.
             Some(rank) if own.is_none_or(|own| rank < own) => "f00f",
             _ => "cccf",
         };
         let rank = row.rank.map_or_else(|| "--.".to_owned(), |rank| format!("{rank}."));
         let time = row.time.map_or_else(|| "--".to_owned(), text::time);
-        top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", "ffff"));
+        let (mut plain, mut name) = ("ffff", row.name.clone());
+        if let Some(skin) = page.skin().filter(|_| row.own) {
+            (plain, name) = (skin.own_ink, text::plain(&row.name));
+            page.raw = true;
+        }
+        top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", plain));
         top_label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
-        top_label(page, (6.1, y, 0.2), (width - BEYOND - 6.1) / 0.9, &row.name, look("left", "ffff"));
+        top_label(page, (6.1, y, 0.2), (width - BEYOND - 6.1) / 0.9, &name, look("left", plain));
+        page.raw = false;
         if let Some(action) = &row.action {
-            click_area(page, (0.4, y + 0.3), (width - 0.8, 1.8), *action, HOVER);
+            click_area(page, (0.4, y + 0.3), (width - 0.8, 1.8), *action, hover(page.skin()));
         }
     }
     page.close("frame");
 }
 
-fn current_map(map: &MapPanel) -> String {
-    let mut page = Page::new(Slot::Map);
+/// Columns and darker lines, for the first three and the player.
+fn shades(page: &mut Page, width: f32, list: &RecordList) {
+    // The columns end with the last line: the rest of the panel stays dark.
+    let filled = list.rows.len() as f32 * 1.8 + 0.2;
+    for (x, wide, colour) in [(0.4, 2.0, "aaa5"), (2.4, 3.65, "aaa3"), (6.05, width - 6.45, "aaa1")] {
+        page.add(
+            "quad",
+            &[
+                ("posn", &format!("{x:.2} -2.6 0.02")),
+                ("sizen", &format!("{wide:.2} {filled:.1}")),
+                ("bgcolor", &colour),
+            ],
+        );
+    }
+    quad(page, (0.4, -2.6, 0.05), (width - 0.8, 5.7), PANEL, None);
+    if let Some(i) = list.rows.iter().position(|r| r.own) {
+        let y = -2.7 - i as f32 * 1.8;
+        if i >= 3 {
+            quad(page, (0.4, y, 0.05), (width - 0.8, 2.0), PANEL, None);
+        }
+    }
+}
+
+fn current_map(skin: Dress, map: &MapPanel) -> String {
+    let mut page = Page::dressed(Slot::Map, skin);
     let width = PANEL_WIDTH * map.width as f32 / 100.0;
     side_panel(&mut page, MAP_Y, (width, 8.65), ("Icons128x128_1", "Challenge"), "Current Track", action::MAP);
-    click_area(&mut page, (0.4, -2.5), (width - 0.8, 5.6), action::MAP, HOVER);
+    click_area(&mut page, (0.4, -2.5), (width - 0.8, 5.6), action::MAP, hover(skin));
     top_label(&mut page, (1.0, -2.7, 0.2), width - 2.25, &map.name, Label::default());
     let author = format!("by {}", map.author);
     top_label(&mut page, (1.0, -4.5, 0.2), width - 0.95, &author, Label { scale: 0.9, ..Label::default() });
@@ -313,8 +426,8 @@ const CUPS: &str = "http://maniacdn.net/undef.de/xaseco1/mania-karma/cup_";
 const CUP_OFFSETS: [f32; 10] = [0.8, 0.85, 0.85, 0.875, 0.9, 0.925, 0.95, 0.975, 1.0, 1.025];
 
 /// The widget of ManiaKarma: ten cups, the karma and six buttons.
-fn karma(panel: KarmaPanel) -> String {
-    let mut page = Page::new(Slot::Karma);
+fn karma(skin: Dress, panel: KarmaPanel) -> String {
+    let mut page = Page::dressed(Slot::Karma, skin);
     side_panel(
         &mut page,
         KARMA_Y,
@@ -351,8 +464,12 @@ fn karma(panel: KarmaPanel) -> String {
     }
     for (i, (value, text, ..)) in STEPS.into_iter().enumerate() {
         let x = 1.83 + 2.0 * i as f32;
-        let (free, text_colour) = if value > 0 { ("dfdf", "070f") } else { ("fddf", "700f") };
+        let (mut free, mut text_colour) = if value > 0 { ("dfdf", "070f") } else { ("fddf", "700f") };
         let own = panel.own == Some(value);
+        if let Some(skin) = skin.filter(|_| !own && !panel.locked) {
+            let [plus, minus, ink] = skin.votes;
+            (free, text_colour) = (if value > 0 { plus } else { minus }, ink);
+        }
         let background = match (own, panel.locked) {
             (true, _) => "9cff",
             (_, true) => "f70f",
@@ -373,7 +490,9 @@ fn karma(panel: KarmaPanel) -> String {
         );
         let (y, scale) = if value > 0 { (-8.75, 0.8) } else { (-8.5, 0.9) };
         let look = Label { align: "center", scale, colour: text_colour, ..Label::default() };
+        page.raw = true;
         top_label(&mut page, (x + 1.12, y, 0.4), 1.8, text, look);
+        page.raw = false;
     }
     page.close("frame");
     page.finish()
@@ -394,14 +513,14 @@ fn image(address: &str) -> String {
     page.finish()
 }
 
-fn menu() -> String {
-    let mut page = Page::new(Slot::Menu);
+fn menu(skin: Dress) -> String {
+    let mut page = Page::dressed(Slot::Menu, skin);
     page.open("frame", &[("posn", &"-64.2 47.8 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), ("Bgs1InRace", "NavButton"), Some(action::MENU));
+    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), outside(skin), Some(action::MENU));
     quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "Manialink"), None);
     label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
     let edit = Some(layout::Edit::Open.action());
-    quad(&mut page, (7.9, 0.0, 0.0), (6.3, 2.1), ("Bgs1InRace", "NavButton"), edit);
+    quad(&mut page, (7.9, 0.0, 0.0), (6.3, 2.1), outside(skin), edit);
     quad(&mut page, (8.6, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "NewTrack"), None);
     label(&mut page, (10.6, -1.05, 0.1), 3.2, "$sEdit", Label::default());
     page.close("frame");
@@ -423,8 +542,8 @@ fn tile_value(page: &mut Page, y: f32, value: &str, colour: &'static str, name: 
 const UPPER: f32 = -0.6;
 const LOWER: f32 = -3.4;
 
-fn tiles(tiles: &Tiles) -> String {
-    let mut page = Page::new(Slot::Tiles);
+fn tiles(skin: Dress, tiles: &Tiles) -> String {
+    let mut page = Page::dressed(Slot::Tiles, skin);
     let numbers =
         [("Buddies", tiles.visitors, "VISITORS", None), ("LoadTrack", tiles.tracks, "TRACKS", Some(action::TRACKS))];
     for (i, (icon, number, name, action)) in numbers.into_iter().enumerate() {
@@ -443,8 +562,8 @@ fn tiles(tiles: &Tiles) -> String {
     page.finish()
 }
 
-fn clock(clock: &Clock) -> String {
-    let mut page = Page::new(Slot::Clock);
+fn clock(skin: Dress, clock: &Clock) -> String {
+    let mut page = Page::dressed(Slot::Clock, skin);
     tile(&mut page, 2, None);
     tile_value(&mut page, UPPER, &clock.time, "ffff", &clock.zone);
     tile_value(&mut page, LOWER, &format!("{:03}", clock.beat), "ffff", "BEAT");
@@ -452,8 +571,8 @@ fn clock(clock: &Clock) -> String {
     page.finish()
 }
 
-fn server_name(name: &str) -> String {
-    let mut page = Page::new(Slot::ServerName);
+fn server_name(skin: Dress, name: &str) -> String {
+    let mut page = Page::dressed(Slot::ServerName, skin);
     let width = (text::plain(name).chars().count() as f32 * 0.82 + 1.2).clamp(7.0, 21.0);
     page.open("frame", &[("posn", &"-64.4 22.7 0")]);
     quad(&mut page, (0.0, 0.0, 0.0), (width, 2.2), PANEL, None);
@@ -463,7 +582,7 @@ fn server_name(name: &str) -> String {
 }
 
 /// `Checkpoints Live`, or a small button when it is closed.
-fn live(live: &Live) -> String {
+fn live(skin: Dress, live: &Live) -> String {
     let wide = 21.0 * live.width as f32 / 100.0;
     // The letters of the plugin this list comes from.
     let write = |page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, text: &str| {
@@ -481,7 +600,7 @@ fn live(live: &Live) -> String {
             ],
         );
     };
-    let mut page = Page::new(Slot::Live);
+    let mut page = Page::dressed(Slot::Live, skin);
     page.open("frame", &[("posn", &"-64.4 20 0")]);
     let button = |page: &mut Page, x: f32, icon: &str| {
         quad(page, (x, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", icon), Some(action::LIVE));
@@ -493,7 +612,8 @@ fn live(live: &Live) -> String {
         page.close("frame");
         return page.finish();
     }
-    quad(&mut page, (0.0, 0.0, 0.0), (wide, 2.0), ("BgsPlayerCard", "BgCard"), None);
+    let height = if skin.is_some() { 2.3 + 1.8 * live.rows.len() as f32 } else { 2.0 };
+    quad(&mut page, (0.0, 0.0, 0.0), (wide, height), ("BgsPlayerCard", "BgCard"), None);
     write(&mut page, 0.4, -0.9, 0.45, "left", 22.0, "$ffeCheckpoints Live");
     if let Some(total) = live.total {
         write(&mut page, 10.5, -0.9, 0.45, "left", 18.0, &format!("$abcTrack CPs: $9b1{total}"));
@@ -503,7 +623,7 @@ fn live(live: &Live) -> String {
         let y = -2.9 - 1.8 * i as f32;
         if live.clickable && !row.spectator {
             let watch = action::WATCH.start() + row.id;
-            quad(&mut page, (0.0, y + 0.9, 0.0), (wide, 1.8), FRAME, Some(watch));
+            quad(&mut page, (0.0, y + 0.9, 0.05), (wide, 1.8), FRAME, Some(watch));
         }
         if row.finished {
             quad(&mut page, (1.4, y + 0.8, 0.1), (1.6, 1.6), ("BgRaceScore2", "Warmup"), None);
@@ -533,13 +653,13 @@ fn row_y(i: usize) -> f32 {
 
 /// On the left, between the rank drawn by the game and the name of the server:
 /// away from the chat.
-fn vote(panel: &VotePanel) -> String {
-    let mut page = Page::new(Slot::Vote);
+fn vote(skin: Dress, panel: &VotePanel) -> String {
+    let mut page = Page::dressed(Slot::Vote, skin);
     page.open("frame", &[("posn", &"-64.4 28.6 0")]);
     quad(&mut page, (0.0, 0.0, 0.0), (19.2, 5.7), PANEL, None);
     quad(&mut page, (0.4, -0.36, 0.1), (18.4, 2.0), TITLE, None);
     quad(&mut page, (0.7, -0.4, 0.2), (1.9, 1.9), ("Icons64x64_1", "ClipPlay"), None);
-    top_label(&mut page, (3.2, -0.55, 0.2), 7.8, "Skip this track?", Label::default());
+    panel_title(&mut page, 7.8, "Skip this track?");
     let count = format!("{}/{}  {} s", panel.yes, panel.needed, panel.left);
     top_label(&mut page, (18.3, -0.55, 0.2), 5.2, &count, Label { align: "right", ..Label::default() });
     if !panel.may_vote {
@@ -567,6 +687,7 @@ fn vote(panel: &VotePanel) -> String {
                 ("actionkey", &key),
             ],
         );
+        page.raw = true;
         page.add(
             "label",
             &[
@@ -577,17 +698,19 @@ fn vote(panel: &VotePanel) -> String {
                 ("text", &text),
             ],
         );
+        page.raw = false;
     }
     page.close("frame");
     page.finish()
 }
 
 /// Below the chat, its left edge under the text. It grows to the right.
-fn admin(buttons: &[AdminButton]) -> String {
-    let mut page = Page::new(Slot::Admin);
+fn admin(skin: Dress, buttons: &[AdminButton]) -> String {
+    let mut page = Page::dressed(Slot::Admin, skin);
     page.open("frame", &[("posn", &"-62 -45.6 0")]);
     let width = format!("{:.1} 2.5", 3.0 * buttons.len() as f32 + 0.8);
-    page.add("quad", &[("sizen", &width), ("style", &"Bgs1InRace"), ("substyle", &"NavButton")]);
+    let (style, substyle) = outside(skin);
+    page.add("quad", &[("sizen", &width), ("style", &style), ("substyle", &substyle)]);
     for (i, button) in buttons.iter().enumerate() {
         // Some icons have wide borders.
         let (x, y, size) = match button.icon.1 {
@@ -676,8 +799,11 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
                     ("substyle", &look.1),
                     ("action", &tab.action),
                 ],
-            )
-            .add(
+            );
+            let ink = page.skin().map_or("000", |s| &s.chosen_ink[..3]);
+            let text = if tab.selected { format!("${ink}{}", tab.text) } else { tab.text.clone() };
+            page.raw = tab.selected;
+            page.add(
                 "label",
                 &[
                     ("pos", &format!("-{:.3} -{:.3} -0.2", x + tab_width / 2.0, y + 0.006)),
@@ -685,9 +811,10 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
                     ("scale", &LARGER),
                     ("halign", &"center"),
                     ("style", &"TextTitle3"),
-                    ("text", &format!("{}{}", if tab.selected { "$000" } else { "" }, tab.text)),
+                    ("text", &text),
                 ],
             );
+            page.raw = false;
             x += tab_width + space(group) * shrink;
         }
         x += APART - space(group) * shrink;
@@ -729,13 +856,13 @@ fn arrows_around(page: &mut Page, pager: &Pager, middle: f32, y: f32) {
 
 /// Windows use the old relative units of the game, like XAseco, where x grows
 /// to the left.
-fn window(w: &Window) -> String {
+fn window(skin: Dress, w: &Window) -> String {
     let tabs = (w.bars.len() + usize::from(w.pager.is_some())) as f32 * BAR;
     let above = tabs + if w.heading.is_empty() { 0.0 } else { LINE };
     let body = w.rows.len().max(w.lines) as f32 * LINE + above;
     let width = w.width;
     let half = width / 2.0;
-    let mut page = Page::new(Slot::Window);
+    let mut page = Page::dressed(Slot::Window, skin);
     let text_style = "TextTitle3";
 
     page.open("frame", &[("pos", &format!("{half} 0.47 0"))])
@@ -759,7 +886,7 @@ fn window(w: &Window) -> String {
         );
     let size = format!("{HEADER} {HEADER}");
     let icon = if w.back { BACK } else { w.icon };
-    let mut attributes: Vec<(&str, &dyn Display)> = vec![
+    let mut attributes: Vec<(&'static str, &dyn Display)> = vec![
         ("pos", &"-0.055 -0.045 -0.2"),
         ("size", &size),
         ("halign", &"center"),
@@ -770,16 +897,20 @@ fn window(w: &Window) -> String {
     if w.back {
         attributes.push(("action", &action::BACK));
     }
-    page.add("quad", &attributes).add(
+    page.add("quad", &attributes);
+    let title = skin.map_or_else(|| w.title.clone(), |s| format!("${}{}", &s.title[..3], text::plain(&w.title)));
+    page.raw = true;
+    page.add(
         "label",
         &[
             ("pos", &"-0.10 -0.025 -0.2"),
             ("size", &format!("{:.3} {HEADER}", width - 0.27)),
             ("halign", &"left"),
             ("style", &"TextTitle2"),
-            ("text", &w.title),
+            ("text", &title),
         ],
     );
+    page.raw = false;
     if w.pages > 1 {
         page.add(
             "label",
@@ -834,7 +965,7 @@ fn window(w: &Window) -> String {
         let mut x = 0.0;
         for (i, cell) in row.iter().enumerate() {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
-            let target: Option<(&str, &dyn Display)> = match (&cell.action, &cell.url) {
+            let target: Option<(&'static str, &dyn Display)> = match (&cell.action, &cell.url) {
                 (Some(action), _) => Some(("action", action)),
                 (None, Some(url)) => Some(("url", url)),
                 (None, None) => None,
@@ -894,7 +1025,7 @@ fn window(w: &Window) -> String {
     let y = 0.04 + HEADER + body;
     let mut button = |x: f32, y: f32, size: f32, icon: &str, action: Option<i64>| {
         let (pos, size) = (format!("-{x:.3} -{y:.3} -0.2"), format!("{size} {size}"));
-        let mut attributes: Vec<(&str, &dyn Display)> = vec![
+        let mut attributes: Vec<(&'static str, &dyn Display)> = vec![
             ("pos", &pos),
             ("size", &size),
             ("halign", &"center"),
@@ -965,7 +1096,17 @@ mod tests {
                 })
                 .into(),
         };
-        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
+        let run = |comparison| {
+            View::Compare(CompareLine {
+                reference: "RPG 51".into(),
+                name: "$f00<a>".into(),
+                comparison,
+                passed: 2,
+                total: Some(9),
+                faster: vec![true, false],
+                raised: true,
+            })
+        };
         for page in [0, 1, 2] {
             let views = [
                 View::Admin(vec![AdminButton { icon: ("Icons64x64_1", "Refresh"), action: 50 }]),
@@ -1010,8 +1151,8 @@ mod tests {
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel { panel: Panel::Rpg, width: 130, list: list("RPG & co") }),
-                View::Counter(Counter { passed: 0, total: None, raised: false }),
-                View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
+                View::Counter(Counter { passed: 0, total: None, raised: false, compared: false }),
+                View::Counter(Counter { passed: 2, total: Some(9), raised: true, compared: true }),
                 run(Comparison::Unavailable),
                 run(Comparison::ToBeat(1)),
                 run(Comparison::Gap(Gap { total: 61_000, section: -10 })),

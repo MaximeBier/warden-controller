@@ -840,7 +840,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     let line = compared(&out, "ann").unwrap();
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::ToBeat(30_000));
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false, compared: true }));
 
     let line = compared(&g.pass("ann", 0, 9_500), "ann").unwrap();
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -500, section: -500 }));
@@ -850,7 +850,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     g.pass("ann", 2, 29_900);
     let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
     let line = compared(&out, "ann").unwrap();
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false, compared: true }));
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
     assert!(!line.raised, "the lines never move while somebody drives");
@@ -1523,6 +1523,36 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
     assert!(said(&g.chat("ann", "/j 9"), "Track not found"));
     assert!(said(&g.chat("ann", "/remove 2"), "required admin rights"));
     assert!(texts(&g.chat("boss", "/remove 2"))[0].contains("Map 3"), "asks with the name");
+}
+
+#[test]
+fn a_dark_theme_has_the_comparison_at_the_top() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.drive("bob", &[10_000, 20_000, 30_000]);
+    g.chat("ann", "/c local 1");
+    let at = |out: &[Action]| {
+        let up = |a: &Action| match a {
+            Action::Show { to, theme, place, view: View::Compare(line), .. } if to == "ann" => {
+                Some((theme.clone(), place.up, line.name.clone()))
+            }
+            _ => None,
+        };
+        out.iter().filter_map(up).next_back().unwrap()
+    };
+    assert_eq!(at(&g.chat("ann", "/w style smoke")), ("smoke".into(), 810, "$0f0bob".into()));
+    assert_eq!(at(&g.chat("ann", "/w style parchment")), ("parchment".into(), 0, "$0f0bob".into()));
+    g.chat("ann", "/w style smoke");
+    let faster = |out: &[Action]| {
+        let line = |a: &Action| match a {
+            Action::Show { to, view: View::Compare(line), .. } if to == "ann" => Some(line.faster.clone()),
+            _ => None,
+        };
+        out.iter().filter_map(line).next_back().unwrap()
+    };
+    g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
+    // Still ahead, but this section was slower.
+    let out = g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 });
+    assert_eq!(faster(&out), [true, false]);
 }
 
 #[test]

@@ -123,6 +123,25 @@ pub fn colored(s: &str) -> String {
     out
 }
 
+/// With other colours. `ink` is the one of the text without any.
+pub fn recoloured(s: &str, ink: &str, change: impl Fn(&str) -> String) -> String {
+    let mut out = String::with_capacity(s.len());
+    for code in codes(s) {
+        match code {
+            Code::Text('$') => out.push_str("$$"),
+            Code::Text(c) => out.push(c),
+            Code::Format(f) if f.len() == 4 && f[1..].chars().all(|c| c.is_ascii_hexdigit()) => {
+                out.push('$');
+                out.push_str(&change(&f[1..]));
+            }
+            Code::Format(f @ ("$z" | "$Z")) => out.extend([f, "$", ink]),
+            Code::Format("$g" | "$G") => out.extend(["$", ink]),
+            Code::Format(f) => out.push_str(f),
+        }
+    }
+    out
+}
+
 /// With a full stop at the end, unless it has its own or ends with a value,
 /// such as a time, that a point would change.
 pub fn sentence(s: &str) -> String {

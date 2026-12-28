@@ -286,7 +286,7 @@ impl Session {
         let raised = viewer.spectator;
         // Players do not count the finish line.
         let total = self.map.checkpoints.map(|n| n as usize - 1);
-        let counter = Counter { passed: run.len().min(total.unwrap_or(usize::MAX)), total, raised };
+        let passed = run.len().min(total.unwrap_or(usize::MAX));
         let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
             let comparison = match run.len().checked_sub(1) {
                 _ if r.checkpoints.is_empty() && self.may_come(&driver.login, driver.target) => Comparison::Loading,
@@ -294,8 +294,11 @@ impl Session {
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
             };
-            CompareLine { reference: r.label.clone(), comparison, raised }
+            let faster = (0..run.len()).map_while(|i| r.gap(run, i)).map(|g| g.section <= 0).collect();
+            let (reference, name) = (r.label.clone(), text::colored(&r.nickname));
+            CompareLine { reference, name, comparison, passed, total, faster, raised }
         });
+        let counter = Counter { passed, total, raised, compared: line.is_some() };
         self.show(login, View::Counter(counter));
         match line {
             Some(line) => self.show(login, View::Compare(line)),

@@ -15,7 +15,7 @@ impl Theme for Compact {
         "compact"
     }
 
-    fn draw(&self, view: &View) -> String {
+    fn draw(&'static self, view: &View) -> String {
         match view {
             View::Window(w) => window(w),
             View::Counter(c) => counter(*c),
