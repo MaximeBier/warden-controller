@@ -1,7 +1,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use std::path::PathBuf;
 use tokio::signal::unix::{SignalKind, signal};
-use warden_dashboard::{auth::Auth, config::Config, web};
+use warden_dashboard::{
+    auth::{Auth, SHORTEST},
+    config::Config,
+    web,
+};
 
 const USAGE: &str = "\
 Usage: warden-dashboard [--config FILE] [COMMAND]
@@ -34,14 +38,20 @@ fn main() -> Result<()> {
         }
         ["password"] => {
             let auth = Auth::open(&config.data)?;
-            let password = rpassword::prompt_password("New password (nothing shows while you type): ")?;
-            ensure!(
-                password == rpassword::prompt_password("The same again: ")?,
-                "the two are different, nothing changed"
-            );
-            auth.set_password(&password)?;
-            println!("Done.");
-            Ok(())
+            println!("Choose the password of the dashboard, at least {SHORTEST} characters.");
+            println!("Nothing shows while you type. Press Enter at the end.");
+            loop {
+                let password = rpassword::prompt_password("Password: ")?;
+                if password.chars().count() < SHORTEST {
+                    println!("Too short, at least {SHORTEST} characters.\n");
+                } else if password != rpassword::prompt_password("The same again: ")? {
+                    println!("The two are different.\n");
+                } else {
+                    auth.set_password(&password)?;
+                    println!("Saved.");
+                    return Ok(());
+                }
+            }
         }
         _ => bail!("unknown command\n\n{USAGE}"),
     }
@@ -49,9 +59,8 @@ fn main() -> Result<()> {
 
 async fn run(config: Config) -> Result<()> {
     let auth = Auth::open(&config.data)?;
-    if !auth.has_password() {
-        println!("No password is set yet: run \"warden-dashboard password\"");
-    }
+    // The page never opens before its owner has chosen the password.
+    ensure!(auth.has_password(), "no password is set yet: run \"warden-dashboard password\"");
     let listener = tokio::net::TcpListener::bind(config.listen).await.context("cannot listen")?;
     println!("The dashboard listens on {}", config.listen);
     let mut terminate = signal(SignalKind::terminate())?;

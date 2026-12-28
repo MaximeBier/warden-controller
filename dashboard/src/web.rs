@@ -170,8 +170,7 @@ impl Asked {
 async fn home(State(site): State<Arc<Site>>, headers: HeaderMap, Query(asked): Query<Asked>) -> Response {
     let token = token(&headers);
     if token.is_empty() || !site.auth.signed_in(token, now()) {
-        let problem = (!site.auth.has_password()).then_some("No password is set yet.");
-        return (StatusCode::UNAUTHORIZED, page::sign_in(problem)).into_response();
+        return (StatusCode::UNAUTHORIZED, page::sign_in(None)).into_response();
     }
     let choice = asked.choice(&headers);
     let _turn = site.reads.acquire().await.expect("never closed");
