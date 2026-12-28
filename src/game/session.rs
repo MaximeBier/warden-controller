@@ -21,11 +21,14 @@ use super::{
 use crate::{
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
-    store::{Reader, Spent, Write},
+    store::{Facts, Live, LivePlayer, Reader, Spent, Write},
     ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
+    sync::Arc,
+};
 
 /// Without activity for this long, a player who is still at the start becomes
 /// a spectator.
@@ -44,6 +47,10 @@ const HOLD_PAUSE: i64 = 5 * 60;
 const SECTIONS_AGE: i64 = 5 * 60;
 const VOTE_PAUSE: i64 = 60;
 const PLAY_TIME_PERIOD: i64 = 5 * 60;
+/// The dashboard hears from Warden at least this often.
+const LIVE_PERIOD: i64 = 30;
+/// A visit goes on when Warden was away for less than this.
+const RELAUNCH_TIME: i64 = 2 * PLAY_TIME_PERIOD;
 /// Better local ranks than this are announced to everybody.
 pub(super) const LOCAL_TOP: usize = 100;
 /// Dedimania refuses shorter runs, and maps with a shorter author time.
@@ -76,6 +83,8 @@ pub struct Settings {
     pub section_limits: Limits,
     /// How long `/logs` goes back. 0 keeps nothing.
     pub activity_days: u32,
+    /// Keep what players say to everybody.
+    pub keep_chat: bool,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
 }
@@ -129,6 +138,8 @@ pub enum Input {
     /// Answer to [`Action::ReadMaps`].
     Maps(Vec<MapInfo>),
     Ranking(Vec<ServerTime>),
+    /// Answer to [`Action::ReadFacts`].
+    Facts(Arc<Facts>),
     GlobalKarma {
         uid: String,
         result: Result<GlobalKarma, String>,
@@ -193,6 +204,9 @@ impl Input {
             Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
             Input::MapList(maps) => format!("list of {} maps", maps.len()),
             Input::Maps(maps) => format!("details of {} maps", maps.len()),
+            Input::Facts(facts) => {
+                format!("statistics of {} finishes, {} visits", facts.finishes.len(), facts.visits.len())
+            }
             Input::Ranking(list) => format!("ranking of {} players", list.len()),
             Input::GlobalKarma { uid, result } => {
                 format!("ratings of all servers for {uid}: {}", outcome(result.is_ok()))
@@ -254,6 +268,8 @@ pub enum Action {
         files: Vec<String>,
     },
     ReadRanking,
+    /// Reads what the statistics are made of.
+    ReadFacts(Limits),
     /// Reads the ratings of all servers, and the votes of these players there.
     LoadKarma {
         map: MapInfo,
@@ -406,6 +422,11 @@ pub struct Session {
     /// When somebody last drove on the map, before it was loaded.
     pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
+    /// What the statistics are made of, and when it was last asked for.
+    pub(super) facts: Option<Arc<Facts>>,
+    pub(super) facts_asked: i64,
+    /// What the dashboard knows, and since when.
+    live: Option<(i64, Live)>,
     pub(super) hud: Hud,
     pub(super) no_replay_before: i64,
     /// Forced to spectate, to be set free at the next tick.
@@ -456,6 +477,9 @@ impl Session {
             drives: None,
             last_driven: None,
             chat_history: VecDeque::new(),
+            facts: None,
+            facts_asked: 0,
+            live: None,
             hud: Hud::new(visitors),
             no_replay_before: 0,
             maps: Vec::new(),
@@ -528,6 +552,7 @@ impl Session {
                 }
             }
             Input::Ranking(ranking) => self.confirm(ranking, false),
+            Input::Facts(facts) => self.facts = Some(facts),
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::VoteSent { uid } => {
                 if uid == self.map.uid {
@@ -628,6 +653,7 @@ impl Session {
 
     fn started(&mut self, map: MapInfo, maps: Vec<MapInfo>, players: Vec<PlayerInfo>, ranking: Vec<ServerTime>) {
         let mut before = std::mem::take(&mut self.players);
+        self.live = None;
         let same_map = self.map.uid == map.uid;
         self.maps_listed(maps);
         self.load_buttons();
@@ -652,6 +678,12 @@ impl Session {
                 player.live_closed = old.live_closed;
                 player.extras = old.extras.clone();
             }
+            // Warden was relaunched during a visit.
+            if known.is_none()
+                && let Some(at) = self.store.visit(&self.settings.key, &player.login, self.now - RELAUNCH_TIME)
+            {
+                player.joined_at = at;
+            }
             let checkpoints = match known {
                 Some(old) if same_map => Some(old.run.checkpoints().to_vec()),
                 _ => self.store.live_run(&self.settings.key, &player.login, &self.map.uid),
@@ -671,6 +703,7 @@ impl Session {
         self.keep(Kind::Warden, "", &format!("{what}, {} players", self.players.len()), "");
         self.load_remote();
         self.read_server();
+        self.read_facts();
         // Times driven while Warden was away.
         self.confirm(ranking, true);
     }
@@ -1097,6 +1130,7 @@ impl Session {
 
     fn map_ended(&mut self) {
         self.keep_attempts();
+        self.read_facts();
         self.racing = false;
         self.ending = true;
         for login in self.logins() {
@@ -1461,6 +1495,15 @@ impl Session {
         let seconds = now - player.counted_from.max(self.map_since);
         player.counted_from = now;
         let spectating = player.spectator;
+        let joined_at = player.joined_at;
+        self.save(Write::Visit {
+            server: self.settings.key.clone(),
+            login: login.to_owned(),
+            joined_at,
+            spectating,
+            seconds: seconds.max(0),
+            at: now,
+        });
         if seconds > 0 && !self.map.uid.is_empty() {
             self.save(Write::PlayTime {
                 uid: self.map.uid.clone(),
@@ -1561,7 +1604,31 @@ impl Session {
 
     // ---- time passing -----------------------------------------------------
 
+    /// What the dashboard shows. Saved when it changes, and sometimes to tell
+    /// that Warden is there.
+    fn save_live(&mut self) {
+        let player = |p: &Player| LivePlayer {
+            login: p.login.clone(),
+            nickname: p.nickname.clone(),
+            joined_at: p.joined_at,
+            spectator: p.spectator,
+        };
+        let live = Live {
+            name: self.hud.server.name.clone(),
+            map: self.map.uid.clone(),
+            map_since: self.map_since,
+            max_players: self.hud.server.max_players,
+            players: self.players.values().map(player).collect(),
+        };
+        if self.live.as_ref().is_some_and(|(at, before)| self.now - at < LIVE_PERIOD && *before == live) {
+            return;
+        }
+        self.live = Some((self.now, live.clone()));
+        self.save(Write::Live { server: self.settings.key.clone(), live, at: self.now });
+    }
+
     fn tick(&mut self) {
+        self.save_live();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
             self.racing = true;
             self.send_waiting();
@@ -1575,6 +1642,9 @@ impl Session {
         self.search_replays();
         self.end_waits();
         self.load_karma();
+        if !self.players.is_empty() && self.now - self.facts_asked >= PLAY_TIME_PERIOD {
+            self.read_facts();
+        }
         for login in self.logins() {
             let player = &self.players[&login];
             if self.now - player.counted_from >= PLAY_TIME_PERIOD {

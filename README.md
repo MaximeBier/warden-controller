@@ -12,7 +12,7 @@ Status: first version under development. It is tested against a stand-in for the
 - `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay, also when the player drove it with another account. By default, the record just ahead of the player's own.
 - `/cptms`: all records with all their checkpoints in one table, as times, sections or gaps.
 - `/secrecs`: the best time of each section, unfinished runs included. Only the route of the fastest run counts: sections far too fast for it are hidden once enough players agree on what is fast, never deleted, and moderators decide the rest.
-- `/stats`, `/active`, `/topsums`, `/toprecs`, `/topplayed` and `/played`: who plays, what, and who holds the records.
+- `/stats`: a menu of more than 40 statistics about you, the players, the tracks and the server. `/stats bob`, `/active`, `/topsums`, `/toprecs`, `/topplayed` and `/played` go straight to one of them.
 - `/chatlog`: the last lines of the public chat.
 - `/logs`, for the master admin: commands, votes, arrivals, changes of map and problems of the last 30 days, with filters. Private messages and passwords are never kept.
 - `/help` lists every command in sub-menus. A click runs it, after asking for the player, the track or the text it needs.

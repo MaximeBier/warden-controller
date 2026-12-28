@@ -3,12 +3,14 @@
 //! Writes go through one background thread, so a slow disk never delays the
 //! game. Reads use their own connection (WAL mode) and are short.
 
+pub mod facts;
 pub mod import;
 mod read;
 mod write;
 
+pub use facts::Facts;
 pub use read::{ActivityFilter, Ban, KnownPlayer, MapFacts, OutboxItem, Placing, Played, Reader, Spent};
-pub use write::{Write, apply};
+pub use write::{Live, LivePlayer, Write, apply};
 
 use crate::{game::rank::Rank, log::SLOW_SAVE};
 use anyhow::{Context, Result};
@@ -21,7 +23,7 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 13] = [
+const UPGRADES: [&str; 14] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -35,6 +37,7 @@ const UPGRADES: [&str; 13] = [
     include_str!("upgrade-11.sql"),
     include_str!("upgrade-12.sql"),
     include_str!("upgrade-13.sql"),
+    include_str!("upgrade-14.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {

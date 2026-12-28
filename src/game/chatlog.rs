@@ -6,6 +6,7 @@ use super::{
     text,
     windows::{OpenWindow, cell},
 };
+use crate::store::Write;
 
 const LINES: usize = 50;
 /// Characters on one row of the window.
@@ -43,7 +44,7 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
 impl Session {
     /// Commands never come here.
     pub(super) fn remember_chat(&mut self, login: &str, text: &str) {
-        let text = text::plain(text);
+        let (written, text) = (text, text::plain(text));
         if text.trim().is_empty() {
             return;
         }
@@ -52,7 +53,16 @@ impl Session {
             return self.refuse(login, "You are muted!");
         }
         let Some(player) = self.players.get(login) else { return };
-        let line = ChatLine { at: self.now, nickname: player.name(), text };
+        let nickname = player.name();
+        if self.settings.keep_chat {
+            self.save(Write::Chat {
+                server: self.settings.key.clone(),
+                login: login.to_owned(),
+                text: written.trim().to_owned(),
+                at: self.now,
+            });
+        }
+        let line = ChatLine { at: self.now, nickname, text };
         if self.chat_history.len() == LINES {
             self.chat_history.pop_front();
         }

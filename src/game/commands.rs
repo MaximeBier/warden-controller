@@ -207,8 +207,8 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Statistics",
         commands: &[
-            player(&["stats", "laston"], "[player]", "Displays statistics of a player", Session::player_stats)
-                .asks(&[choose("Player", Pick::Players).or("Me").or_write("login")]),
+            player(&["stats", "laston"], "[player]", "Displays all statistics, or those of a player", Session::stats)
+                .asks(&[choose("Player", Pick::Players).or("All statistics").or_write("login")]),
             player(&["active"], "", "Displays the most active players", |s, l, _| s.most_active(l)),
             player(&["topsums"], "[rpg]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
             player(&["toprecs"], "[rpg]", "Displays the ranked record holders", Session::top_records).asks(&[HOLDERS]),

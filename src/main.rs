@@ -98,8 +98,10 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     for server in shared.config.servers.clone() {
         servers.spawn(server::run(shared.clone(), server, stopped.clone(), restart.clone()));
     }
-    if shared.config.activity_days > 0 {
-        tokio::spawn(keep_problems(shared.store.clone(), i64::from(shared.config.activity_days)));
+    let config = &shared.config;
+    tokio::spawn(forget_old(shared.store.clone(), i64::from(config.activity_days), i64::from(config.chat_days)));
+    if config.activity_days > 0 {
+        tokio::spawn(keep_problems(shared.store.clone()));
     }
     if let Some(folder) = shared.config.backups.clone() {
         tokio::spawn(daily_backup(shared.clone(), folder));
@@ -132,17 +134,23 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     Ok(())
 }
 
-/// Shows the problems of Warden in `/logs`, and forgets what is too old there.
-async fn keep_problems(store: Store, days: i64) {
-    const AGAIN: i64 = 600;
-    let mut told: HashMap<String, i64> = HashMap::new();
-    let mut forget_at = 0;
+/// Events and messages are kept for some days only.
+async fn forget_old(store: Store, activity_days: i64, chat_days: i64) {
+    const DAY: i64 = 24 * 3600;
     loop {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        if now >= forget_at {
-            forget_at = now + 24 * 3600;
-            store.write(Write::ForgetActivity { before: now - days * 24 * 3600 });
-        }
+        store.write(Write::ForgetActivity { before: now - activity_days * DAY });
+        store.write(Write::ForgetChat { before: now - chat_days * DAY });
+        tokio::time::sleep(std::time::Duration::from_secs(DAY as u64)).await;
+    }
+}
+
+/// Shows the problems of Warden in `/logs`.
+async fn keep_problems(store: Store) {
+    const AGAIN: i64 = 600;
+    let mut told: HashMap<String, i64> = HashMap::new();
+    loop {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         told.retain(|_, at| now - *at < AGAIN);
         for (error, text) in take_problems() {
             // The same problem with other numbers comes once in a while only.

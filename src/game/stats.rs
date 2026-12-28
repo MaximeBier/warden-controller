@@ -2,29 +2,66 @@
 
 use super::{
     Session,
-    session::LOCAL_TOP,
+    session::{Action, LOCAL_TOP},
+    stat_pages::{self, Look, PAGES, Page},
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::{Placing, Played, Spent};
+use crate::store::{Facts, Placing, Played, Spent};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
+    sync::Arc,
 };
 
-/// The name of all these windows, which take each other's place.
-const TITLE: &str = "Statistics: ";
 const ICON: crate::ui::Icon = ("Icons128x128_1", "Statistics");
 /// Lines of a list, as in XAseco.
-const TOP: usize = 100;
+pub(super) const TOP: usize = 100;
+/// The menu is wide enough for all its pages at once.
+const MENU_WIDTH: f32 = 1.5;
+/// What the statistics are made of is read again after this long, when somebody looks at them.
+const FACTS_AGE: i64 = 60;
+const PERIODS: [(&str, i64); 3] = [("7 days", 7), ("30 days", 30), ("All", 0)];
 
-const TABS: [(&str, &str); 5] = [
-    ("Most Active", "active"),
-    ("Top 3", "topsums"),
-    ("Records", "toprecs"),
-    ("Tracks", "topplayed"),
-    ("My stats", "stats"),
-];
+/// `/stats page:finishes in:7 for:bob second`
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Query {
+    page: String,
+    /// Only the last days, or everything.
+    days: i64,
+    /// Another player than the one who reads.
+    who: String,
+    second: bool,
+}
+
+impl Query {
+    fn read(text: &str) -> Self {
+        let mut query = Self::default();
+        for word in text.split_whitespace() {
+            match word.split_once(':') {
+                Some(("page", v)) => query.page = v.into(),
+                Some(("in", v)) => query.days = v.parse().unwrap_or(0),
+                Some(("for", v)) => query.who = v.into(),
+                _ => query.second |= word == "second",
+            }
+        }
+        query
+    }
+
+    fn command(&self) -> String {
+        let mut line = format!("stats page:{}", self.page);
+        if self.days > 0 {
+            line += &format!(" in:{}", self.days);
+        }
+        if !self.who.is_empty() {
+            line += &format!(" for:{}", self.who);
+        }
+        if self.second {
+            line += " second";
+        }
+        line
+    }
+}
 
 /// Records of one player on the tracks of the server.
 #[derive(Default)]
@@ -37,18 +74,117 @@ struct Placings {
 }
 
 impl Session {
-    fn statistics(
-        &mut self,
-        login: &str,
-        name: &str,
-        command: &str,
-        columns: &[f32],
-        heading: &[&str],
-        rows: Vec<Row>,
-    ) -> OpenWindow {
-        tracing::debug!("{login} reads the statistics: {command}, {} rows", rows.len());
-        let tabs = TABS.map(|(text, c)| Tab { text: text.into(), command: c.into(), selected: c == command });
-        OpenWindow::new(format!("{TITLE}{name}"), ICON, columns, rows).wide().heading(heading).tabs(tabs.to_vec())
+    /// Asks for what the statistics are made of, unless that was just done.
+    pub(super) fn read_facts(&mut self) {
+        if self.now - self.facts_asked >= FACTS_AGE {
+            self.facts_asked = self.now;
+            self.act(Action::ReadFacts(self.settings.section_limits.clone()));
+        }
+    }
+
+    /// `/stats`: every page, or one of them, or a player.
+    pub(super) fn stats(&mut self, login: &str, arguments: &str) {
+        match arguments {
+            "" => self.stats_menu(login),
+            page if page.starts_with("page:") => self.stats_page(login, &Query::read(page)),
+            who => self.player_stats(login, who),
+        }
+    }
+
+    fn known_facts(&mut self, login: &str) -> Option<Arc<Facts>> {
+        self.read_facts();
+        if self.facts.is_none() {
+            self.tell(login, "The statistics are not ready yet!");
+        }
+        self.facts.clone()
+    }
+
+    fn page_command(page: &Page, reader: &str, who: &str) -> String {
+        match page.command {
+            Some("stats me") => format!("stats {who}"),
+            Some("played") if who != reader => format!("played {who}"),
+            Some(command) => command.into(),
+            None => {
+                let who = if who == reader { "" } else { who };
+                Query { page: page.key.into(), who: who.into(), ..Query::default() }.command()
+            }
+        }
+    }
+
+    fn stats_menu(&mut self, login: &str) {
+        let Some(facts) = self.known_facts(login) else { return };
+        let look = Look::new(self, &facts, login, login);
+        let mut columns: Vec<(&str, Vec<Cell>)> = Vec::new();
+        for (group, pages) in &PAGES {
+            let there = pages.iter().filter(|p| !(p.make)(&look).rows.is_empty());
+            let buttons: Vec<Cell> = there.map(|p| button(p.name, Self::page_command(p, login, login))).collect();
+            match columns.last_mut().filter(|_| *group == "Server") {
+                _ if buttons.is_empty() => {}
+                // Two short groups share a column.
+                Some((_, cells)) => {
+                    cells.extend([cell(""), cell(format!("$ff0{group}"))]);
+                    cells.extend(buttons);
+                }
+                None => columns.push((group, buttons)),
+            }
+        }
+        let height = columns.iter().map(|(_, cells)| cells.len()).max().unwrap_or_default();
+        let row = |i: usize| -> Row {
+            columns.iter().map(|(_, cells)| cells.get(i).cloned().unwrap_or_else(|| cell(""))).collect()
+        };
+        let rows: Vec<Row> = (0..height).map(row).collect();
+        let heading: Vec<String> = columns.iter().map(|(group, _)| format!("$ff0{group}")).collect();
+        let heading: Vec<&str> = heading.iter().map(String::as_str).collect();
+        let window = OpenWindow::new("Statistics", ICON, &vec![1.0; columns.len()], rows)
+            .width(MENU_WIDTH)
+            .rows_per_page(height.max(1))
+            .heading(&heading);
+        self.open(login, window);
+    }
+
+    fn stats_page(&mut self, login: &str, query: &Query) {
+        let Some(page) = stat_pages::find(&query.page).filter(|p| p.command.is_none()) else {
+            return self.stats_menu(login);
+        };
+        let Some(facts) = self.known_facts(login) else { return };
+        let who = if query.who.is_empty() { login } else { &query.who };
+        let mut look = Look::new(self, &facts, login, who);
+        look.since = if query.days > 0 { self.now - query.days * 86_400 } else { 0 };
+        look.second_side = query.second;
+        let table = (page.make)(&look);
+        tracing::debug!("{login} reads the statistics: {query:?}, {} rows", table.rows.len());
+        if table.rows.is_empty() && query.days == 0 && !query.second {
+            return self.tell(login, "No statistics here yet!");
+        }
+        let tab = |text: &str, query: Query, selected| Tab { text: text.into(), command: query.command(), selected };
+        let sides = page.sides.filter(|_| self.settings.rpg || page.key != "records");
+        let sides = sides.into_iter().flat_map(|names| names.into_iter().zip([false, true]));
+        let sides = sides.map(|(name, second)| tab(name, Query { second, ..query.clone() }, second == query.second));
+        let periods = PERIODS.iter().filter(|_| page.periods);
+        let periods = periods.map(|&(name, days)| tab(name, Query { days, ..query.clone() }, days == query.days));
+        let title =
+            if page.personal { format!("{} of {}", page.title, self.plain_name(who)) } else { page.title.into() };
+        let mut rows = table.rows;
+        if rows.is_empty() {
+            rows.push(vec![cell("Nothing in this time.")]);
+        }
+        let window = OpenWindow::new(title, ICON, &table.columns, rows)
+            .wide()
+            .heading(&table.heading)
+            .tabs(sides.collect())
+            .tabs(periods.collect())
+            .last_row(table.own);
+        self.open(login, window);
+    }
+
+    fn plain_name(&self, login: &str) -> String {
+        text::plain(&self.name_of(login))
+    }
+
+    fn statistics(&mut self, login: &str, name: &str, columns: &[f32], heading: &[&str], rows: Vec<Row>) -> OpenWindow {
+        tracing::debug!("{login} reads the statistics: {name}, {} rows", rows.len());
+        self.read_facts();
+        OpenWindow::new(name, ICON, columns, rows).wide().heading(heading)
     }
 
     /// The first ones, with the player below when they are further down.
@@ -84,9 +220,8 @@ impl Session {
         });
         let (rows, own) = Self::top(login, rows.collect());
         let heading = ["Rank", "Player", "Total", "Driving", "Spectating"];
-        let window = self
-            .statistics(login, "Most Active Players", "active", &[0.1, 0.45, 0.23, 0.22, 0.22], &heading, rows)
-            .last_row(own);
+        let window =
+            self.statistics(login, "Most Active Players", &[0.1, 0.45, 0.23, 0.22, 0.22], &heading, rows).last_row(own);
         self.open(login, window);
     }
 
@@ -135,7 +270,7 @@ impl Session {
         let (rows, own) = Self::top(login, rows.collect());
         let heading = ["Rank", "Player", "1st", "2nd", "3rd"];
         let window = self
-            .statistics(login, "Top 3 Record Holders", "topsums", &[0.1, 0.55, 0.19, 0.19, 0.19], &heading, rows)
+            .statistics(login, "Top 3 Record Holders", &[0.1, 0.55, 0.19, 0.19, 0.19], &heading, rows)
             .tabs(self.sources("topsums", rpg))
             .last_row(own);
         self.open(login, window);
@@ -157,21 +292,14 @@ impl Session {
         });
         let (rows, own) = Self::top(login, rows.collect());
         let window = self
-            .statistics(
-                login,
-                "Ranked Record Holders",
-                "toprecs",
-                &[0.1, 0.8, 0.32],
-                &["Rank", "Player", "Records"],
-                rows,
-            )
+            .statistics(login, "Ranked Record Holders", &[0.1, 0.8, 0.32], &["Rank", "Player", "Records"], rows)
             .tabs(self.sources("toprecs", rpg))
             .last_row(own);
         self.open(login, window);
     }
 
     /// The name of a track. A click queues it when it is on the server.
-    fn track_cell(&self, uid: &str, name: &str) -> Cell {
+    pub(super) fn track_cell(&self, uid: &str, name: &str) -> Cell {
         match self.find_map(uid) {
             Some(map) => button(text::colored(&map.name), format!("juke uid:{uid}")),
             None => cell(text::colored(name)),
@@ -191,8 +319,7 @@ impl Session {
         };
         let rows = self.store.maps_played(None, TOP).into_iter().enumerate().map(row).collect();
         let heading = ["Rank", "Track", "Driving", "Spectating", "Players"];
-        let window =
-            self.statistics(login, "Most Played Tracks", "topplayed", &[0.1, 0.5, 0.23, 0.22, 0.17], &heading, rows);
+        let window = self.statistics(login, "Most Played Tracks", &[0.1, 0.5, 0.23, 0.22, 0.17], &heading, rows);
         self.open(login, window);
     }
 
@@ -230,13 +357,12 @@ impl Session {
         let rows = self.store.maps_played(Some(&who), TOP).into_iter().enumerate().map(row).collect();
         let name = format!("Tracks of {}", text::plain(&self.name_of(&who)));
         let heading = ["Rank", "Track", "Driving", "Spectating", "Last played"];
-        let command = if who == login { "stats" } else { "" };
-        let window = self.statistics(login, &name, command, &[0.1, 0.47, 0.2, 0.2, 0.25], &heading, rows);
+        let window = self.statistics(login, &name, &[0.1, 0.47, 0.2, 0.2, 0.25], &heading, rows);
         self.open(login, window);
     }
 
-    /// `/stats`
-    pub(super) fn player_stats(&mut self, login: &str, who: &str) {
+    /// `/stats bob`
+    fn player_stats(&mut self, login: &str, who: &str) {
         let Some(who) = self.somebody(login, who) else { return };
         let here = self.players.get(&who);
         let known = self.store.player(&who);
@@ -273,10 +399,17 @@ impl Session {
             rows.push(("RPG 1st / 2nd / 3rd", medals(&rpg)));
         }
         let mut rows: Vec<Row> = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
-        rows.push(vec![button("Tracks", format!("played {who}")), cell("")]);
-        let name = text::plain(&self.name_of(&who));
-        let command = if who == login { "stats" } else { "" };
-        let window = self.statistics(login, &name, command, &[0.5, 0.72], &[], rows);
+        // The other pages about this player, beside.
+        if let Some(facts) = self.facts.clone() {
+            let look = Look::new(self, &facts, login, &who);
+            let pages = PAGES.iter().flat_map(|(_, pages)| *pages).filter(|p| p.personal || p.key == "played");
+            let there: Vec<&Page> = pages.filter(|p| !(p.make)(&look).rows.is_empty()).collect();
+            for (row, page) in rows.iter_mut().zip(there) {
+                row.push(button(page.name, Self::page_command(page, login, &who)));
+            }
+        }
+        let name = format!("Statistics of {}", self.plain_name(&who));
+        let window = self.statistics(login, &name, &[0.42, 0.46, 0.34], &[], rows);
         self.open(login, window);
     }
 }

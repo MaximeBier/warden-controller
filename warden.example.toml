@@ -16,6 +16,10 @@ tmx_replays = true
 # 0 keeps nothing.
 activity_days = 30
 
+# What players say to everybody is kept that long, for the dashboard.
+# 0 keeps nothing.
+chat_days = 30
+
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.
 [log]

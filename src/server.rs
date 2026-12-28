@@ -71,6 +71,7 @@ pub async fn run(
         vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
         activity_days: shared.config.activity_days,
+        keep_chat: shared.config.chat_days > 0,
         section_limits: shared.config.sections.clone(),
         match_settings: server.match_settings.clone(),
     };
@@ -92,6 +93,8 @@ pub async fn run(
     };
     let sender = tokio::spawn(deliver(shared, server.clone(), map_seen, karma, inputs));
 
+    let not_live = |store: &Store| store.write(Write::NotLive { server: server.key.clone(), at: now() });
+    not_live(&runner.shared.store);
     let mut pause = Duration::from_secs(1);
     while !*stop.borrow() {
         let started = Instant::now();
@@ -99,6 +102,7 @@ pub async fn run(
             end = runner.connection(&mut answers) => end,
             _ = stop.wait_for(|&s| s) => break,
         };
+        not_live(&runner.shared.store);
         if let Err(e) = end {
             tracing::warn!(server = server.key, "{e:#}; trying again in {} s", pause.as_secs());
         }
@@ -117,6 +121,7 @@ pub async fn run(
             runner.shared.store.write(write);
         }
     });
+    not_live(&runner.shared.store);
     Ok(())
 }
 
@@ -414,6 +419,27 @@ impl Runner {
             Action::ReadRanking => {
                 let reply = client.send(&Call::new("GetCurrentRanking", vec![300.into(), 0.into()]));
                 self.answer(async move { Some(Input::Ranking(ServerTime::list(&reply.await.ok()?.ok()?))) });
+            }
+            Action::ReadFacts(limits) => {
+                let shared = self.shared.clone();
+                self.answer(async move {
+                    let read = move || Ok::<_, anyhow::Error>(shared.store.reader()?.facts(now(), &limits));
+                    let start = Instant::now();
+                    match tokio::task::spawn_blocking(read).await {
+                        Ok(Ok(facts)) => {
+                            tracing::debug!("read the statistics in {} ms", start.elapsed().as_millis());
+                            Some(Input::Facts(Arc::new(facts)))
+                        }
+                        Ok(Err(e)) => {
+                            tracing::error!("could not read the statistics: {e:#}");
+                            None
+                        }
+                        Err(e) => {
+                            tracing::error!("could not read the statistics: {e}");
+                            None
+                        }
+                    }
+                });
             }
             Action::LoadKarma { map, players } => {
                 let Some(link) = self.karma.clone() else { return };
