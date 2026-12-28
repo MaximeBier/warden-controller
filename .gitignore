@@ -8,3 +8,6 @@
 !src/store/*.sql
 *.Gbx
 .env
+/dashboard/target
+/dashboard/dashboard.toml
+!/dashboard/tests/support/*.sql

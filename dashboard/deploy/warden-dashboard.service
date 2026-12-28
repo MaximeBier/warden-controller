@@ -1,0 +1,56 @@
+[Unit]
+Description=Dashboard of Warden Controller
+After=network.target
+
+[Service]
+ExecStart=/opt/warden-dashboard/warden-dashboard --config /etc/warden-dashboard/dashboard.toml
+User=warden-dashboard
+Group=warden-dashboard
+# The group that may read the database of Warden.
+SupplementaryGroups=warden-read
+StateDirectory=warden-dashboard
+StateDirectoryMode=0700
+# The times on the page.
+Environment=TZ=Europe/Paris
+Restart=always
+RestartSec=5
+
+# The game always comes first.
+Nice=10
+CPUWeight=20
+CPUQuota=100%
+IOWeight=20
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+
+# It may read, listen on this machine, and nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# AF_UNIX is only for the signals of the program itself.
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

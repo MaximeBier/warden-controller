@@ -1,0 +1,26 @@
+# The web server of the machine. It gets and renews the certificates by itself.
+# Other sites are added below, each with its own block.
+{
+	# Browsers do not say which site they want when the address is a number.
+	default_sni 192.0.2.10
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Replace 192.0.2.10, here and above, by the address of the machine. With a
+# domain name later: put it here instead, and remove the tls block.
+https://192.0.2.10 {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			# The only kind given to addresses. It lasts six days.
+			profile shortlived
+		}
+	}
+	request_body {
+		max_size 8KB
+	}
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}
