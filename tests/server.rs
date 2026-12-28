@@ -195,6 +195,23 @@ async fn servers_do_not_mix() {
     let reader = warden.store.reader().unwrap();
     until("queue", || reader.queue("s0").len() == 1).await;
     assert!(reader.queue("s1").is_empty());
+
+    // A rank holds on both, without a relaunch.
+    a.join("boss");
+    a.expect("ChatSendServerMessage", "boss joined").await;
+    a.chat("boss", "/friend bob");
+    until("rank", || !reader.ranks().is_empty()).await;
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    let skips = b.count("NextChallenge", "");
+    b.chat("bob", "/next");
+    until("bob is a friend on the other server", || b.count("NextChallenge", "") > skips).await;
+
+    // One loses its game server: the other goes on, and the first comes back.
+    a.cut();
+    b.chat("bob", "/juke 3");
+    b.expect("ChatSendServerMessage", "added to the jukebox by").await;
+    let starts = a.count("GetCurrentRanking", "");
+    until("back", || a.count("GetCurrentRanking", "") > starts || a.count("Authenticate", "") > 1).await;
     warden.stop().await;
 }
 

@@ -32,7 +32,7 @@ You need a recent stable [Rust](https://rustup.rs) to build it.
 cargo build --release
 cp warden.example.toml warden.toml   # then edit it
 target/release/warden check
-target/release/warden import backup.sql   # optional, MySQL dump of XAseco, into a new database
+target/release/warden import backup.sql   # optional, MySQL dump of XAseco; a newer one can follow
 target/release/warden
 ```
 

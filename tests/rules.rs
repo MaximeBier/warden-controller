@@ -429,6 +429,14 @@ fn a_private_server_filters_only_arrivals() {
     assert!(calls(&g.input(Input::Joined(person("friend")))).is_empty());
     assert!(calls(&g.input(Input::Joined(person("stranger")))).is_empty());
     assert!(calls(&g.input(Input::Left { login: "friend".into() })).is_empty(), "strangers stay");
+    // Warden is relaunched while only strangers are there.
+    g.session = Session::new(
+        Settings { members_only: true, other_servers: "Other".into(), ..settings() },
+        g.store.reader().unwrap(),
+    );
+    assert!(!calls(&g.start(&["stranger"])).iter().any(|c| c.starts_with("Kick")), "strangers stay");
+    assert_eq!(calls(&g.input(Input::Joined(person("late")))), ["Kick late"]);
+    assert!(calls(&g.input(Input::Joined(person("friend")))).is_empty());
 }
 
 #[test]

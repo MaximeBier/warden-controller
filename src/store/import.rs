@@ -1,4 +1,7 @@
-//! One-time import of an XAseco or PyXaseco database, from a MySQL dump.
+//! Import of an XAseco or PyXaseco database, from a MySQL dump.
+//!
+//! It can be done again with a newer dump of the same database: only what is
+//! missing is added, and nothing that was driven under Warden is lost.
 
 use super::write::save_run;
 use anyhow::{Context, Result, bail, ensure};
@@ -9,7 +12,11 @@ use std::collections::HashMap;
 pub struct Summary {
     pub players: usize,
     pub maps: usize,
+    /// New here. The others are left as they are.
     pub runs: usize,
+    pub known_runs: usize,
+    /// Runs whose record an admin deleted under Warden.
+    pub deleted_runs: usize,
     pub records: usize,
     pub sections: usize,
     pub ratings: usize,
@@ -164,9 +171,6 @@ fn checkpoints(list: &str, time: u32) -> Vec<u32> {
 }
 
 pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
-    let used: i64 =
-        db.query_row("SELECT (SELECT count(*) FROM runs) + (SELECT count(*) FROM players)", [], |r| r.get(0))?;
-    ensure!(used == 0, "the database already holds players or runs; import into a new one");
     let dump = Dump::parse(sql)?;
     ensure!(
         dump.rows.contains_key("players") && dump.rows.contains_key("challenges"),
@@ -180,7 +184,10 @@ pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
     for row in dump.table("players") {
         let seen = datetime(row.text("UpdatedAt"));
         tx.prepare_cached(
-            "INSERT INTO players(login, nickname, zone, last_seen, past_time) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO players(login, nickname, zone, last_seen, past_time) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(login) DO UPDATE SET
+                 nickname = CASE WHEN excluded.last_seen > last_seen THEN excluded.nickname ELSE nickname END,
+                 last_seen = max(last_seen, excluded.last_seen), past_time = max(past_time, excluded.past_time)",
         )?
         .execute(params![
             row.text("Login"),
@@ -189,26 +196,47 @@ pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
             seen,
             row.int("TimePlayed")
         ])?;
-        players.insert(row.int("Id"), tx.last_insert_rowid());
+        let id = tx.query_row("SELECT id FROM players WHERE login = ?1", [row.text("Login")], |r| r.get(0))?;
+        players.insert(row.int("Id"), id);
         sum.players += 1;
     }
     for row in dump.table("challenges") {
-        tx.prepare_cached("INSERT INTO maps(uid, name, author, environment) VALUES (?1, ?2, ?3, ?4)")?.execute([
-            row.text("Uid"),
-            row.text("Name"),
-            row.text("Author"),
-            row.text("Environment"),
-        ])?;
-        maps.insert(row.int("Id"), tx.last_insert_rowid());
+        tx.prepare_cached("INSERT OR IGNORE INTO maps(uid, name, author, environment) VALUES (?1, ?2, ?3, ?4)")?
+            .execute([row.text("Uid"), row.text("Name"), row.text("Author"), row.text("Environment")])?;
+        let id = tx.query_row("SELECT id FROM maps WHERE uid = ?1", [row.text("Uid")], |r| r.get(0))?;
+        maps.insert(row.int("Id"), id);
         sum.maps += 1;
     }
     let ids = |row: &RowView| Some((*maps.get(&row.int("ChallengeId"))?, *players.get(&row.int("PlayerId"))?));
+
+    // The best time an admin deleted under Warden: slower ones went with it.
+    let deleted: HashMap<(i64, i64), u32> = tx
+        .prepare(
+            "SELECT m.id, p.id, CAST(f.value AS INTEGER) FROM preferences f JOIN players p ON p.login = f.login
+             JOIN maps m ON f.name = 'deleted:' || m.uid",
+        )?
+        .query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let is_deleted = |map, player, time| deleted.get(&(map, player)).is_some_and(|&t| time >= t);
 
     for row in dump.table("rs_times") {
         let (Some((map, player)), Ok(time @ 1..)) = (ids(&row), u32::try_from(row.int("score"))) else {
             sum.skipped += 1;
             continue;
         };
+        if is_deleted(map, player, time) {
+            sum.deleted_runs += 1;
+            continue;
+        }
+        let known: bool = tx
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM runs WHERE map_id = ?1 AND player_id = ?2 AND time = ?3 AND finished_at = ?4)",
+            )?
+            .query_row(params![map, player, time, row.int("date")], |r| r.get(0))?;
+        if known {
+            sum.known_runs += 1;
+            continue;
+        }
         let cps = checkpoints(row.text("checkpoints"), time);
         save_run(&tx, map, player, None, time, &cps, row.int("date"))?;
         sum.runs += 1;
@@ -223,7 +251,7 @@ pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
                 "SELECT EXISTS (SELECT 1 FROM records WHERE map_id = ?1 AND player_id = ?2 AND time <= ?3)",
             )?
             .query_row(params![map, player, time], |r| r.get(0))?;
-        if !known {
+        if !known && !is_deleted(map, player, time) {
             let cps = checkpoints(row.text("Checkpoints"), time);
             save_run(&tx, map, player, None, time, &cps, datetime(row.text("Date")))?;
         }
@@ -245,20 +273,26 @@ pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
             sum.skipped += 1;
             continue;
         };
-        tx.execute("INSERT OR REPLACE INTO ratings VALUES (?1, ?2, ?3)", params![map, player, score])?;
+        tx.execute("INSERT OR IGNORE INTO ratings VALUES (?1, ?2, ?3)", params![map, player, score])?;
         sum.ratings += 1;
     }
+    let mut times: HashMap<(i64, i64, i64), (i64, i64)> = HashMap::new();
     for row in dump.table("challenges_playtime") {
         let (Some((map, player)), mode @ 1..=2) = (ids(&row), row.int("Mode")) else {
             sum.skipped += 1;
             continue;
         };
-        tx.execute(
-            "INSERT INTO play_time VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
-             SET seconds = seconds + excluded.seconds, last_at = max(last_at, excluded.last_at)",
-            params![map, player, mode, row.int("TimePlayed"), row.int("Date")],
-        )?;
+        let time = times.entry((map, player, mode)).or_default();
+        *time = (time.0 + row.int("TimePlayed"), time.1.max(row.int("Date")));
         sum.play_time += 1;
+    }
+    // The dump holds totals, which may be here already: the longest one is kept.
+    for ((map, player, mode), (seconds, last_at)) in times {
+        tx.prepare_cached(
+            "INSERT INTO play_time VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
+             SET seconds = max(seconds, excluded.seconds), last_at = max(last_at, excluded.last_at)",
+        )?
+        .execute(params![map, player, mode, seconds, last_at])?;
     }
     sum.records = tx.query_row("SELECT count(*) FROM records", [], |r| r.get(0))?;
     sum.sections = tx.query_row("SELECT count(*) FROM sections", [], |r| r.get(0))?;
@@ -402,9 +436,17 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
         let sum = import_dump(&mut db, DUMP).unwrap();
         assert_eq!(
             sum,
-            Summary { players: 2, maps: 2, runs: 2, records: 2, sections: 2, ratings: 0, play_time: 1, skipped: 2 }
+            Summary {
+                players: 2,
+                maps: 2,
+                runs: 2,
+                records: 2,
+                sections: 2,
+                play_time: 1,
+                skipped: 2,
+                ..Summary::default()
+            }
         );
-        assert!(import_dump(&mut db, DUMP).is_err(), "a second import must be refused");
 
         let (store, _) = super::super::Store::start(&dir.path().join("w.db")).unwrap();
         let reader = store.reader().unwrap();
@@ -423,6 +465,60 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
             .map(Result::unwrap)
             .collect();
         assert_eq!(sections, [3800, 5100], "as they were");
+    }
+
+    #[test]
+    fn a_newer_dump_only_adds_what_is_missing() {
+        let mut db = crate::store::open(Path::new(":memory:")).unwrap();
+        let everything = |db: &Connection| -> Vec<String> {
+            let all = "SELECT 'run ' || map_id || player_id || time || finished_at || hex(checkpoints) FROM runs
+                 UNION ALL SELECT 'record ' || map_id || player_id || time || set_at FROM records
+                 UNION ALL SELECT 'section ' || map_id || section || player_id || time FROM sections
+                 UNION ALL SELECT 'time ' || map_id || player_id || mode || seconds || last_at FROM play_time
+                 UNION ALL SELECT 'player ' || id || login || nickname || last_seen || past_time FROM players
+                 UNION ALL SELECT 'map ' || id || uid FROM maps ORDER BY 1";
+            db.prepare(all).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        import_dump(&mut db, DUMP).unwrap();
+        let before = everything(&db);
+        let again = import_dump(&mut db, DUMP).unwrap();
+        assert_eq!((again.runs, again.known_runs, again.records), (0, 2, 2));
+        assert_eq!(everything(&db), before);
+
+        // A faster and a slower run under Warden, another server, then a newer dump.
+        let id = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let (map, ann) =
+            (id("SELECT id FROM maps WHERE uid = 'uid_a'"), id("SELECT id FROM players WHERE login = 'ann'"));
+        save_run(&db, map, ann, None, 8_900, &[3_950, 8_900], 5_000).unwrap();
+        let newer = DUMP
+            .replace("(3,99,3,1,1,'1')", "(3,7,3,8800,6000,'3800,8800'),(4,7,4,9100,6100,'4000,9100')")
+            .replace("(1,3,7,100,5,1)", "(1,3,7,160,9,1)")
+            .replace("'$0f0Änn','FRA','2025-07-29", "'$00fAnn','FRA','2026-07-29");
+        let sum = import_dump(&mut db, &newer).unwrap();
+        assert_eq!((sum.runs, sum.known_runs, sum.records), (2, 2, 3));
+        let one = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(
+            one("SELECT group_concat(time) FROM (SELECT time FROM runs WHERE map_id = 1 ORDER BY time)"),
+            "8800,8900,9000,9100,9500"
+        );
+        assert_eq!(one("SELECT time || ' ' || set_at FROM records WHERE map_id = 1 AND player_id = 1"), "8800 6000");
+        assert_eq!(one("SELECT seconds || ' ' || last_at FROM play_time"), "160 9");
+        assert_eq!(one("SELECT nickname FROM players WHERE login = 'ann'"), "$00fAnn");
+        let good: i64 = db
+            .query_row("SELECT count(*) FROM records r JOIN runs u ON u.id = r.run_id AND u.time = r.time", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(good, 3);
+
+        // What an admin deleted does not come back.
+        db.execute_batch(
+            "DELETE FROM records WHERE player_id = 1; DELETE FROM runs WHERE player_id = 1;
+             INSERT INTO preferences VALUES ('ann', 'deleted:uid_a', '8800');",
+        )
+        .unwrap();
+        let sum = import_dump(&mut db, &newer).unwrap();
+        assert_eq!((sum.runs, sum.deleted_runs, sum.records), (0, 3, 2));
     }
 
     #[test]

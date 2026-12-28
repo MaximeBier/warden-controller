@@ -32,6 +32,8 @@ use std::{
 
 /// Without activity for this long, a player who is still at the start becomes
 /// a spectator.
+/// Seconds between two readings of the ranks and mutes.
+const RANKS_PERIOD: i64 = 5;
 const IDLE_TO_SPECTATOR: i64 = 30 * 60;
 /// Without activity for this long, a player at the start no longer counts in votes.
 const IDLE_IN_VOTES: i64 = 10 * 60;
@@ -384,6 +386,8 @@ pub struct Session {
     pub(super) ranks: HashMap<String, Rank>,
     /// Who is muted, and by whom.
     pub(super) muted: HashMap<String, String>,
+    /// When the ranks and mutes were last read or changed here.
+    pub(super) ranks_at: i64,
     pub(super) click: Option<Click>,
     /// The command being run, for `/logs`.
     pub(super) running: Option<Running>,
@@ -456,6 +460,7 @@ impl Session {
         Self {
             ranks: store.ranks(),
             muted: store.mutes().into_iter().collect(),
+            ranks_at: 0,
             click: None,
             running: None,
             change_reason: None,
@@ -854,7 +859,35 @@ impl Session {
         }
     }
 
+    /// Ranks and mutes hold on every server of the program: takes the changes
+    /// made from another one. Not right after a change made here, which may
+    /// still be on its way to the database.
+    fn share_ranks(&mut self) {
+        if (0..RANKS_PERIOD).contains(&(self.now - self.ranks_at)) {
+            return;
+        }
+        self.ranks_at = self.now;
+        self.ranks = self.store.ranks();
+        let before = std::mem::replace(&mut self.muted, self.store.mutes().into_iter().collect());
+        for login in self.logins() {
+            match (before.contains_key(&login), self.muted.contains_key(&login)) {
+                (false, true) => self.call("Ignore", vec![login.as_str().into()]),
+                (true, false) => self.call("UnIgnore", vec![login.as_str().into()]),
+                _ => {}
+            }
+        }
+        for login in self.logins() {
+            let rank = self.rank_of(&login);
+            let player = self.players.get_mut(&login).unwrap();
+            if player.rank != rank {
+                player.rank = rank;
+                self.show_panels(&login);
+            }
+        }
+    }
+
     pub(super) fn set_rank(&mut self, login: &str, rank: Rank, by: &str) {
+        self.ranks_at = self.now;
         if rank == Rank::Player {
             self.ranks.remove(login);
         } else {
@@ -1628,6 +1661,7 @@ impl Session {
     }
 
     fn tick(&mut self) {
+        self.share_ranks();
         self.save_live();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
             self.racing = true;

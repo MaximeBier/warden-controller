@@ -24,7 +24,7 @@ Usage: warden [--config FILE] [COMMAND]
 Commands:
   run               Look after the game servers (default)
   check             Check the configuration file
-  import FILE       Import an XAseco or PyXaseco database (MySQL dump) into a new database
+  import FILE       Import an XAseco or PyXaseco database (MySQL dump), or what is new in it. Stop Warden first
   blacklist FILE    Import a shared TrackMania blacklist
   stars FILE        Import the stars of the maps, one \"uid;stars\" per line";
 

@@ -766,6 +766,7 @@ impl Session {
         if !self.outranks(login, target) || self.muted.contains_key(target) {
             return;
         }
+        self.ranks_at = self.now;
         self.muted.insert(target.to_owned(), login.to_owned());
         self.save(Write::Mute { login: target.into(), by: login.into(), at: self.now });
         self.call("Ignore", vec![target.into()]);
@@ -787,6 +788,7 @@ impl Session {
         if !self.may_undo(login, &by) {
             return self.refuse_undo(login, &by);
         }
+        self.ranks_at = self.now;
         self.muted.remove(target);
         self.save(Write::Unmute { login: target.into() });
         self.call("UnIgnore", vec![target.into()]);
