@@ -1,7 +1,7 @@
 //! Finds the Discord server of the owner, and makes the channels there.
 
 use super::{
-    Room, commands, name_of, named,
+    Room, commands, name_of, named, names,
     rest::{Problem, Rest},
 };
 use crate::{
@@ -139,7 +139,7 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     let there = rest.get(&format!("/guilds/{guild}/channels")).await?;
     let there: HashSet<&str> = there.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
     known.channels.retain(|_, channel| there.contains(channel.as_str()));
-    let names = shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
+    let names = names(shared);
     let name = |room: Room| room.name(servers);
     for &room in &rooms {
         let key = name(room);
@@ -164,9 +164,9 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     }
     let rooms = rooms.into_iter().filter_map(|r| Some((r, known.channels.get(&name(r))?.clone()))).collect();
 
-    let commands = commands::list(shared);
-    rest.call(Method::PUT, &format!("/applications/{application}/guilds/{guild}/commands"), Some(&commands)).await?;
-    Ok(Home { rest, application, guild, owner, rooms, reads })
+    let home = Home { rest, application, guild, owner, rooms, reads };
+    commands::offer(&home, &commands::list(shared)).await?;
+    Ok(home)
 }
 
 /// Asks for the right to read messages when the bot does not have it yet.

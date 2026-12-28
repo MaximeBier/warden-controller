@@ -1,27 +1,30 @@
 //! `/thisweek` and `/nextweek` in Discord: the same as in the game, with the
 //! same checks, for the owner of the bot alone.
 
-use super::{home::Home, lines::safe};
+use super::{LOOK_AGAIN, home::Home, lines::safe, rest::Problem};
 use crate::{
     game::{dashboard::Origin, text},
     server::Shared,
 };
 use reqwest::Method;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc, time::Duration};
+use tokio::time::sleep;
 
 const COMMANDS: [(&str, &str); 2] =
     [("thisweek", "Changes the track of this week"), ("nextweek", "Chooses the next track of the week")];
 /// Discord shows no more choices than that, with no longer names.
 const CHOICES: usize = 25;
 const LONGEST_CHOICE: usize = 100;
+/// By then, Warden has met the game servers that run.
+const SOON: Duration = Duration::from_secs(5);
 /// Only the one who asked reads the answer.
 const PRIVATE: u64 = 1 << 6;
 const NOT_FOUND: &str = "Track not found!";
 
 /// Key and name of the servers with a track of the week.
 fn servers(shared: &Shared) -> Vec<(String, String)> {
-    let names = shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
+    let names = super::names(shared);
     let weekly = shared.config.servers.iter().filter(|s| s.weekly_track);
     weekly.map(|s| (s.key.clone(), super::name_of(&names, &s.key))).collect()
 }
@@ -48,6 +51,29 @@ pub fn list(shared: &Shared) -> Value {
         })
     };
     if servers.is_empty() { json!([]) } else { COMMANDS.into_iter().map(command).collect() }
+}
+
+pub async fn offer(home: &Home, commands: &Value) -> Result<(), Problem> {
+    let path = format!("/applications/{}/guilds/{}/commands", home.application, home.guild);
+    home.rest.call(Method::PUT, &path, Some(commands)).await.map(|_| ())
+}
+
+/// The names of the servers are only known once Warden has met them, and may change.
+pub async fn keep(shared: &Shared, home: &Home) -> Infallible {
+    // What was offered at the start may already be old: once more does no harm.
+    let mut offered = Value::Null;
+    let mut wait = SOON;
+    loop {
+        sleep(wait).await;
+        wait = LOOK_AGAIN;
+        let commands = list(shared);
+        if commands != offered {
+            match offer(home, &commands).await {
+                Ok(()) => offered = commands,
+                Err(e) => tracing::warn!("Discord did not take the commands: {e}"),
+            }
+        }
+    }
 }
 
 fn short(name: &str) -> String {
