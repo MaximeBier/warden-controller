@@ -62,9 +62,13 @@ enum Order {
     Hardest,
     Recent,
     Forgotten,
+    WorstRpg,
+    BestRpg,
+    WorstLocal,
+    BestLocal,
 }
 
-const ORDERS: [(Order, &str, &str); 10] = [
+const ORDERS: [(Order, &str, &str); 14] = [
     (Order::Number, "number", "Number"),
     (Order::Name, "name", "Name"),
     (Order::Author, "author", "Author"),
@@ -75,10 +79,20 @@ const ORDERS: [(Order, &str, &str); 10] = [
     (Order::Hardest, "hardest", "Most stars first"),
     (Order::Recent, "recent", "Last played first"),
     (Order::Forgotten, "oldest", "Not played for long"),
+    (Order::WorstRpg, "worst", "Worst RPG rank first"),
+    (Order::BestRpg, "best", "Best RPG rank first"),
+    (Order::WorstLocal, "worstlocal", "Worst local rank first"),
+    (Order::BestLocal, "bestlocal", "Best local rank first"),
 ];
 
 /// Its number in the list, the map, and what the database knows of it.
 type Track<'a> = (usize, &'a MapInfo, MapFacts);
+
+/// The player's ranks, by map UID.
+struct Ranks {
+    rpg: HashMap<String, usize>,
+    local: HashMap<String, usize>,
+}
 
 /// What the player asked for. Empty texts let everything through.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -95,6 +109,12 @@ struct Query {
 impl Query {
     fn read(text: &str) -> Self {
         let mut query = Self::default();
+        // As in XAseco: `/list worst`.
+        if let Some((order, ..)) =
+            ORDERS.iter().find(|(_, key, _)| ["best", "worst"].contains(key) && text.trim().eq_ignore_ascii_case(key))
+        {
+            return Self { order: *order, ..query };
+        }
         for word in text.split_whitespace() {
             let word = word.to_lowercase();
             match word.split_once(':') {
@@ -199,7 +219,7 @@ impl Order {
     }
 
     /// Maps without the value come last, and equal ones stay by number.
-    fn sort(self, maps: &mut [Track]) {
+    fn sort(self, maps: &mut [Track], ranks: &Ranks) {
         fn known<T: Ord>(value: Option<T>) -> (bool, Option<T>) {
             (value.is_none(), value)
         }
@@ -216,6 +236,11 @@ impl Order {
             Order::Recent => maps.sort_by_key(|(_, _, f)| known(f.last_at.map(Reverse))),
             // Never played is the longest time of all.
             Order::Forgotten => maps.sort_by_key(|(_, _, f)| f.last_at),
+            // Those tmrpg.com was not asked about come after those without a record.
+            Order::WorstRpg => maps.sort_by_key(|(_, m, f)| (known(ranks.rpg.get(&m.uid).map(Reverse)), !f.rpg_read)),
+            Order::BestRpg => maps.sort_by_key(|(_, m, f)| (known(ranks.rpg.get(&m.uid)), !f.rpg_read)),
+            Order::WorstLocal => maps.sort_by_key(|(_, m, _)| known(ranks.local.get(&m.uid).map(Reverse))),
+            Order::BestLocal => maps.sort_by_key(|(_, m, _)| known(ranks.local.get(&m.uid))),
         }
     }
 }
@@ -296,15 +321,18 @@ impl Session {
         if self.players.get(login).is_some_and(|p| !p.spectator) {
             driven.insert(self.map.uid.clone());
         }
-        let mut ranks = self.store.rpg_ranks(login);
+        let mut rpg = self.store.rpg_ranks(login);
+        let mut facts = self.store.map_facts();
         // The map being played may have changed since it was saved.
         if let Some(board) = self.board(Remote::Rpg) {
             match board.of(login) {
-                Some((rank, _)) => ranks.insert(self.map.uid.clone(), rank),
-                None => ranks.remove(&self.map.uid),
+                Some((rank, _)) => rpg.insert(self.map.uid.clone(), rank),
+                None => rpg.remove(&self.map.uid),
             };
+            facts.entry(self.map.uid.clone()).or_default().rpg_read = true;
         }
-        let facts = self.store.map_facts();
+        let local = finished.iter().map(|(uid, &(_, rank))| (uid.clone(), rank as usize)).collect();
+        let ranks = Ranks { rpg, local };
         let mut found: Vec<Track> = self
             .maps
             .iter()
@@ -312,7 +340,16 @@ impl Session {
             .map(|(m, number)| (number, m, facts.get(&m.uid).cloned().unwrap_or_default()))
             .filter(|(_, m, f)| query.accepts(m, f, finished.contains_key(&m.uid), driven.contains(&m.uid)))
             .collect();
-        query.order.sort(&mut found);
+        query.order.sort(&mut found, &ranks);
+        let of_local = matches!(query.order, Order::WorstLocal | Order::BestLocal);
+        let place = |map: &MapInfo, facts: &MapFacts| {
+            let ranks = if of_local { &ranks.local } else { &ranks.rpg };
+            match ranks.get(&map.uid) {
+                Some(rank) => rank.to_string(),
+                None if of_local || facts.rpg_read => "--".into(),
+                None => "Not loaded".into(),
+            }
+        };
 
         let remover = self.can(login, Right::ManageMaps);
         let row = |(number, m, facts): &Track| {
@@ -325,7 +362,7 @@ impl Session {
                     cell(&*m.author)
                 },
                 cell(facts.stars.map_or_else(|| "--".to_owned(), |n| n.to_string())),
-                cell(ranks.get(&m.uid).map_or_else(|| "--".to_owned(), usize::to_string)),
+                cell(place(m, facts)),
             ];
             if remover {
                 row.push(button("Remove", format!("admin remove uid:{}", m.uid)));
@@ -356,9 +393,10 @@ impl Session {
         let columns: &[f32] =
             if remover { &[0.07, 0.45, 0.28, 0.1, 0.17, 0.2] } else { &[0.07, 0.56, 0.34, 0.1, 0.19] };
         let title = format!("Tracks: {}", found.len());
+        let rank = if of_local { "Local rank" } else { "RPG rank" };
         let window = OpenWindow::new(title, ICON, columns, rows)
             .wide()
-            .heading(&["", "Track", "Author", "Stars", "RPG rank"])
+            .heading(&["", "Track", "Author", "Stars", rank])
             .tabs(shown)
             .actions(narrow)
             .below(chosen)
@@ -436,6 +474,8 @@ mod tests {
         ] {
             assert_eq!(Query::read(line.trim_start_matches("list")).command(), line);
         }
+        assert_eq!(Query::read("worst").order, Order::WorstRpg);
+        assert_eq!(Query::read("worst day").words, "worst day");
         assert_eq!(Query::read("BY:what").order, Order::Number);
     }
 
@@ -445,9 +485,10 @@ mod tests {
         let with = |number, author_time| (number, &map, MapFacts { author_time, ..MapFacts::default() });
         let mut maps = [with(1, None), with(2, Some(5)), with(3, Some(9))];
         let numbers = |maps: &[Track]| maps.iter().map(|(number, ..)| *number).collect::<Vec<_>>();
-        Order::Longest.sort(&mut maps);
+        let ranks = Ranks { rpg: HashMap::new(), local: HashMap::new() };
+        Order::Longest.sort(&mut maps, &ranks);
         assert_eq!(numbers(&maps), [3, 2, 1]);
-        Order::Shortest.sort(&mut maps);
+        Order::Shortest.sort(&mut maps, &ranks);
         assert_eq!(numbers(&maps), [2, 3, 1]);
     }
 }

@@ -85,6 +85,8 @@ pub struct MapFacts {
     pub karma: Option<i64>,
     /// When somebody last drove on it.
     pub last_at: Option<i64>,
+    /// tmrpg.com was asked for its records.
+    pub rpg_read: bool,
 }
 
 /// Something `/logs` shows.
@@ -440,12 +442,13 @@ impl Reader {
             "SELECT m.uid, m.author_time, m.stars,
                     (SELECT CAST(round(avg(50 + 20 * r.score - 10 * sign(r.score))) AS INTEGER) FROM ratings r
                      WHERE r.map_id = m.id),
-                    (SELECT max(t.last_at) FROM play_time t WHERE t.map_id = m.id AND t.mode = 1)
+                    (SELECT max(t.last_at) FROM play_time t WHERE t.map_id = m.id AND t.mode = 1),
+                    m.on_tmrpg IS 0 OR EXISTS (SELECT 1 FROM rpg_ranks g WHERE g.map_id = m.id)
              FROM maps m",
             [],
             |r| {
                 let (author_time, stars, karma, last_at) = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-                Ok((r.get(0)?, MapFacts { author_time, stars, karma, last_at }))
+                Ok((r.get(0)?, MapFacts { author_time, stars, karma, last_at, rpg_read: r.get(5)? }))
             },
         )
         .into_iter()

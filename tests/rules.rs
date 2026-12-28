@@ -1526,6 +1526,36 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
 }
 
 #[test]
+fn a_list_is_sorted_by_rank() {
+    let mut g = Game::with(&["bob"]);
+    let ranks = |n: u32, logins: &[&str]| Write::RpgRanks {
+        uid: map(n).uid,
+        logins: logins.iter().map(|l| (*l).to_owned()).collect(),
+    };
+    // Bob is second here, third on map 2, and nobody asked about map 3.
+    let records = vec![remote_record("x", 1, &[]), remote_record("bob", 2, &[])];
+    let result = Ok(Some(RemoteRecords { records, stars: None }));
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result });
+    g.store.write(ranks(2, &["x", "y", "bob"]));
+    g.store.flush();
+    let rows = |out: &[Action]| {
+        texts(out).iter().map(|r| format!("{}{}", &r[..1], &r[r.rfind('|').unwrap()..])).collect::<Vec<_>>()
+    };
+    let list = g.chat("bob", "/list");
+    let worst = clicks(&mut g, "bob", list, &["Sort", "Worst RPG rank first"]);
+    assert_eq!(rows(&worst), ["2|3", "1|2", "3|Not loaded"]);
+    assert_eq!(rows(&g.chat("bob", "/list worst")), rows(&worst));
+    assert_eq!(rows(&g.chat("bob", "/list best")), ["1|2", "2|3", "3|Not loaded"]);
+    // Read without a record of the player: before those not read.
+    g.store.write(ranks(3, &["x"]));
+    g.store.write(ranks(2, &[]));
+    g.store.flush();
+    assert_eq!(rows(&g.chat("bob", "/list worst")), ["1|2", "3|--", "2|Not loaded"]);
+    g.drive("bob", &[9_000, 19_000, 30_000]);
+    assert_eq!(rows(&g.chat("bob", "/list by:worstlocal")), ["1|1", "2|--", "3|--"]);
+}
+
+#[test]
 fn a_list_is_filtered_and_sorted_with_clicks() {
     let mut g = Game::new(settings());
     let long = MapInfo { author_time: Some(20 * 60_000), author: "Eve".into(), ..map(2) };
@@ -1564,7 +1594,10 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
     let taken = window(&out).bars[1][0].tabs[0].action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
-    assert_eq!(texts(&out), ["1|$f00Map 1|author|4|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
+    assert_eq!(
+        texts(&out),
+        ["1|$f00Map 1|author|4|2", "3|$f00Map 3|author|--|Not loaded", "2|$f00Map 2|Eve|--|Not loaded"]
+    );
     // The author of a map gives all the others.
     let out = clicks(&mut g, "ann", out, &["Eve"]);
     assert_eq!(names(&out), ["$f00Map 2"]);
