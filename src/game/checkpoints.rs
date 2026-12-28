@@ -78,11 +78,12 @@ impl Session {
         let Some(board) = self.board_or_reason(login, table.source) else { return };
         let label = table.source.label();
         let records = board.all();
-        let whole = |r: &&Record| self.has_times(r);
-        let Some(first) = records.iter().find(whole) else {
+        let Some(first) = records.iter().find(|r| self.has_times(r)) else {
             return self.tell(login, format!("No checkpoint times for the {label} records."));
         };
         let count = first.checkpoints.len();
+        // The number of checkpoints of the map may not be known yet.
+        let whole = |r: &&Record| self.has_times(r) && r.checkpoints.len() == count;
         // Times over ten minutes need more room.
         let long = records.iter().filter(whole).any(|r| r.time >= 600_000);
         let step = if long { 8 } else { 10 };
@@ -103,7 +104,7 @@ impl Session {
             } else {
                 ""
             };
-            let known = self.has_times(r);
+            let known = whole(&r);
             let time = format!("{mark}{}", text::time(r.time));
             let mut row = vec![
                 cell(format!("{mark}{}.", i + 1)),

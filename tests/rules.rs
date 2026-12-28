@@ -2349,3 +2349,16 @@ fn statistics_show_who_plays_and_who_wins() {
     assert!(said(&g.chat("ann", "/stats nobody"), "nobody"));
     assert_eq!(texts(&g.chat("ann", "/topsums rpg")).len(), 2);
 }
+
+#[test]
+fn records_with_other_checkpoints_do_not_break_the_table() {
+    let mut g = Game::new(settings());
+    let unknown = MapInfo { checkpoints: None, ..map(1) };
+    g.input(Input::Started { map: unknown, maps: vec![], players: vec![person("ann")], ranking: vec![] });
+    g.input(loaded(
+        Remote::Rpg,
+        vec![remote_record("x", 28_000, &[8_000, 18_000, 28_000]), remote_record("y", 29_000, &[9_000, 29_000])],
+    ));
+    assert_eq!(texts(&g.chat("ann", "/rpgcptms"))[1], "2.|y|29.00|--");
+    g.chat("ann", "/secrecs");
+}
