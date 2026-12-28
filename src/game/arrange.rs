@@ -75,9 +75,12 @@ impl Session {
             (Edit::Back, _) => player.editing = Some(None),
             (Edit::Done, _) => return self.stop_arranging(login),
             (Edit::ResetAll, _) => {
+                let changed = |e: &Extra| player.extras.contains(e) != e.by_default();
+                let changed: Vec<_> = Extra::ALL.into_iter().filter(changed).collect();
                 for panel in std::mem::take(&mut player.places).into_keys() {
                     self.keep_place(login, panel);
                 }
+                changed.into_iter().for_each(|extra| self.toggle_extra(login, extra));
                 self.show_panels(login);
             }
             (Edit::Toggle(panel), _) if panel.may_hide() => {
@@ -98,7 +101,10 @@ impl Session {
             (Edit::Resize(what, steps), Some(panel)) => {
                 self.change_place(login, panel, |p| p.resized(panel, what, steps));
             }
-            (Edit::Reset, Some(panel)) => self.change_place(login, panel, |_| panel.usual()),
+            // It was picked, so it is there, even if it usually is not.
+            (Edit::Reset, Some(panel)) => {
+                self.change_place(login, panel, |p| Place { hidden: p.hidden, ..panel.usual() });
+            }
             _ => {}
         }
         self.show_editor(login);

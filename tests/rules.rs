@@ -3073,3 +3073,29 @@ fn a_prize_above_the_limit_stays() {
     assert!(!out.iter().any(|a| matches!(a, Action::Pay { .. })));
     assert!(said(&out, "was not paid: above weekly_limit."));
 }
+
+#[test]
+fn a_reset_keeps_what_was_added_and_reset_all_does_not() {
+    use warden::ui::{Edit, Editor};
+    let mut g = Game::with(&["ann"]);
+    let shown = |out: &[Action], panel: Panel| {
+        let editor: &Editor = out
+            .iter()
+            .rev()
+            .find_map(|a| if let Action::Show { view: View::Editor(e), .. } = a { Some(e) } else { None })
+            .unwrap();
+        !editor.panels.iter().find(|(p, _)| *p == panel).unwrap().1.hidden
+    };
+    g.click("ann", Edit::Open.action());
+    for panel in [Panel::Dedi, Panel::Tiles, Panel::Live] {
+        g.click("ann", Edit::Toggle(panel).action());
+    }
+    g.click("ann", Edit::Pick(Panel::Dedi).action());
+    let out = g.click("ann", Edit::Reset.action());
+    assert!(shown(&out, Panel::Dedi));
+    g.click("ann", Edit::Back.action());
+    let out = g.click("ann", Edit::ResetAll.action());
+    let all = [Panel::Dedi, Panel::Tiles, Panel::Live, Panel::Local].map(|p| shown(&out, p));
+    assert_eq!(all, [false, false, true, true]);
+    assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Tiles, .. })), "gone from the screen");
+}

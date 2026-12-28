@@ -551,6 +551,8 @@ impl Editor {
     fn change_box(page: &mut Page, panel: Panel, place: Place) {
         const MIDDLE: Label = Label { align: "center", scale: 1.0, size: 1, colour: "ffff", action: None };
         Self::open_box(page, 17.6, &format!("$fd0{}", panel.title()));
+        // Between the buttons, a click changes nothing: it must not reach the grid.
+        target(page, (0.0, 0.0, BOX + 0.05), (WIDTH, 17.6), Edit::Pick(panel).action(), ["0000", "0000"]);
         // Nobody expects this from the game.
         let look = Label { size: 2, colour: "ff0f", ..MIDDLE };
         label(
