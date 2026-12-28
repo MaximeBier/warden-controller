@@ -30,7 +30,16 @@ pub struct Config {
     pub sections: Limits,
     #[serde(default)]
     pub log: Log,
+    /// Without it, the dashboard only shows things.
+    pub dashboard: Option<Dashboard>,
     pub servers: Vec<Server>,
+}
+
+/// Lets the dashboard ask for things, through a file of this machine.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dashboard {
+    pub socket: PathBuf,
 }
 
 /// The detailed log, in a file. The main events also go to the standard output.

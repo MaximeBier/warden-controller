@@ -1,11 +1,21 @@
 //! Makes a database with invented players, to look at the page:
-//! `cargo run --example demo -- FILE`
+//! `cargo run --example demo -- FILE [SOCKET]`. With a socket, it stays there
+//! and answers in place of Warden, without doing anything.
 
 #[allow(dead_code)]
 #[path = "../tests/support/mod.rs"]
 mod support;
 
+use std::path::Path;
+
 fn main() {
-    let file = std::env::args().nth(1).expect("the file to create");
-    support::fill(&support::newest(std::path::Path::new(&file)));
+    let mut args = std::env::args().skip(1);
+    let file = args.next().expect("the file to create");
+    support::fill(&support::newest(Path::new(&file)));
+    if let Some(socket) = args.next() {
+        support::pretend(Path::new(&socket), |asked| println!("{asked}"));
+        loop {
+            std::thread::park();
+        }
+    }
 }

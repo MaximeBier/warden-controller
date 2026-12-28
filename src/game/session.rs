@@ -7,6 +7,7 @@ use super::{
     chatlog::ChatLine,
     commands::ban_text,
     compare::{RecordButtons, Reference, Source, Target},
+    dashboard::{Asked, Awaited, Reply},
     hud::{Extra, Hud, ServerDetails},
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
@@ -178,6 +179,12 @@ pub enum Input {
         id: i64,
         result: Result<TmxResult, String>,
     },
+    /// A command from the dashboard, answered with [`Action::Reply`].
+    Dashboard {
+        id: u64,
+        by: String,
+        command: String,
+    },
     Tick,
     /// Warden is about to stop.
     Stopping,
@@ -228,6 +235,9 @@ impl Input {
                 format!("Rounds records of {uid} at Dedimania: {:?}", result.as_ref().map(Vec::len))
             }
             Input::TmxMap { by, id, result } => format!("TMX map {id} asked by {by}: {}", outcome(result.is_ok())),
+            Input::Dashboard { by, command, .. } => {
+                format!("{} of {by} from the dashboard", command.split_whitespace().next().unwrap_or("nothing"))
+            }
             Input::Tick => "tick".into(),
             Input::Stopping => "stopping".into(),
         }
@@ -309,6 +319,11 @@ pub enum Action {
     },
     Save(Write),
     Restart,
+    /// Answer to [`Input::Dashboard`], once everything is saved.
+    Reply {
+        id: u64,
+        reply: Reply,
+    },
 }
 
 pub(super) struct Player {
@@ -389,6 +404,9 @@ pub struct Session {
     /// When the ranks and mutes were last read or changed here.
     pub(super) ranks_at: i64,
     pub(super) click: Option<Click>,
+    /// The request of the dashboard being carried out, and those that wait.
+    pub(super) asked: Option<Asked>,
+    pub(super) awaited: Vec<Awaited>,
     /// The command being run, for `/logs`.
     pub(super) running: Option<Running>,
     /// Why the map is about to change.
@@ -462,6 +480,8 @@ impl Session {
             muted: store.mutes().into_iter().collect(),
             ranks_at: 0,
             click: None,
+            asked: None,
+            awaited: Vec::new(),
             running: None,
             change_reason: None,
             begun: false,
@@ -568,7 +588,8 @@ impl Session {
             Input::Replays { uid, result } => self.replays_listed(&uid, result),
             Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
             Input::RoundsRecords { uid, result } => self.rounds_loaded(&uid, result),
-            Input::TmxMap { by, id, result } => self.tmx_done(&by, id, result),
+            Input::TmxMap { by, id, result } => self.tmx_answered(&by, id, result),
+            Input::Dashboard { id, by, command } => self.dashboard_request(id, &by, &command),
             Input::Tick => self.tick(),
             Input::Stopping => {
                 self.keep(Kind::Warden, "", "Warden stops", "");
@@ -598,6 +619,7 @@ impl Session {
 
     pub(super) fn say(&mut self, message: impl AsRef<str>) {
         tracing::debug!("chat: {}", text::plain(message.as_ref()));
+        self.tell_dashboard_too(&text::sentence(message.as_ref()));
         self.act(Action::Chat { to: None, text: format!("{SERVER}>> {MESSAGE}{}", text::sentence(message.as_ref())) });
     }
 
@@ -607,6 +629,9 @@ impl Session {
 
     /// Without a full stop: these are the words of a player.
     pub(super) fn whisper(&mut self, login: &str, message: impl AsRef<str>) {
+        if self.told_dashboard(login, message.as_ref()) {
+            return;
+        }
         let text = format!("{SERVER}> {MESSAGE}{}", message.as_ref());
         self.act(Action::Chat { to: Some(login.to_owned()), text });
     }
@@ -614,6 +639,7 @@ impl Session {
     pub(super) fn refuse(&mut self, login: &str, message: impl AsRef<str>) {
         tracing::debug!("refused to {login}: {}", text::plain(message.as_ref()));
         self.note_failure(login, message.as_ref());
+        self.fail_request(login);
         self.tell(login, format!("{ERROR}{}", message.as_ref()));
     }
 
@@ -659,6 +685,8 @@ impl Session {
     fn started(&mut self, map: MapInfo, maps: Vec<MapInfo>, players: Vec<PlayerInfo>, ranking: Vec<ServerTime>) {
         let mut before = std::mem::take(&mut self.players);
         self.live = None;
+        // Their answers were lost with the last connection.
+        self.awaited.clear();
         let same_map = self.map.uid == map.uid;
         self.maps_listed(maps);
         self.load_buttons();
@@ -1255,11 +1283,18 @@ impl Session {
         self.request_change(vec![Call::new("ChallengeRestart", vec![])]);
     }
 
+    /// For the dashboard.
+    pub(super) fn tell_maps(&mut self) {
+        let uids = self.maps.iter().map(|m| m.uid.clone()).collect();
+        self.save(Write::ServerMaps { server: self.settings.key.clone(), uids });
+    }
+
     pub(super) fn save_map_list(&mut self) {
         let file = self.settings.match_settings.clone();
         if !file.is_empty() {
             self.call("SaveMatchSettings", vec![file.into()]);
         }
+        self.tell_maps();
         self.act(Action::ReadMapList);
     }
 

@@ -17,6 +17,18 @@ pub struct Config {
     /// Only the web server on the same machine talks to this address.
     #[serde(default = "default_listen")]
     pub listen: SocketAddr,
+    /// Without it, the page only shows things.
+    pub warden: Option<Warden>,
+}
+
+/// How the page asks something of Warden.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Warden {
+    /// The one of `[dashboard]` in the configuration of Warden.
+    pub socket: PathBuf,
+    /// In whose name. Warden only listens to its master admins.
+    pub login: String,
 }
 
 fn default_listen() -> SocketAddr {
@@ -33,6 +45,9 @@ impl Config {
         let config: Self = toml::from_str(text)?;
         // Without HTTPS in front, the password would travel in clear.
         ensure!(config.listen.ip().is_loopback(), "listen must be an address of this machine, such as 127.0.0.1:8080");
+        if let Some(warden) = &config.warden {
+            ensure!(!warden.login.trim().is_empty(), "[warden] needs the login of a master admin");
+        }
         Ok(config)
     }
 }

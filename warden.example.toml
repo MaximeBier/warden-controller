@@ -20,6 +20,12 @@ activity_days = 30
 # 0 keeps nothing.
 chat_days = 30
 
+# Lets the dashboard do a few things in the name of a master admin, such as
+# adding a track or lifting a ban. Only the owner and the group of this file may
+# use it. Without this part, the dashboard only shows what happens.
+# [dashboard]
+# socket = "data/warden.sock"
+
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.
 [log]

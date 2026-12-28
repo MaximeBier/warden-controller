@@ -1,10 +1,12 @@
 //! The addresses of the site, and what protects them.
 
 use crate::{
+    act::{self, Answer},
     auth::{Auth, SESSION_IDLE, form_key, same},
-    config::Config,
+    config::{Config, Warden},
     data::{self, Filter, KINDS},
-    page::{self, Choice, VIEWS},
+    manage::Desk,
+    page::{self, Choice, VIEWS, views},
 };
 use axum::{
     Form, Router,
@@ -17,7 +19,13 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{net::IpAddr, path::PathBuf, sync::Arc, time::SystemTime};
+use std::{
+    collections::VecDeque,
+    net::IpAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
 use tokio::sync::Semaphore;
 
 /// `__Host-`: browsers only take it over HTTPS and for this very site.
@@ -28,6 +36,8 @@ const ROOM: &str = "__Host-room";
 const SEEN: &str = "seen";
 /// Passwords waiting to be checked. More than that is not one person.
 const WAITING: usize = 8;
+/// Answers of Warden kept for the page that shows them.
+const NOTES: usize = 20;
 
 struct Site {
     auth: Auth,
@@ -36,6 +46,10 @@ struct Site {
     reads: Semaphore,
     checks: Semaphore,
     waiting: Semaphore,
+    warden: Option<Warden>,
+    acts: Semaphore,
+    /// Under a number nobody can guess.
+    notes: Mutex<VecDeque<(String, act::Asked, Answer)>>,
 }
 
 pub fn router(config: &Config, auth: Auth) -> Router {
@@ -45,6 +59,9 @@ pub fn router(config: &Config, auth: Auth) -> Router {
         reads: Semaphore::new(2),
         checks: Semaphore::new(1),
         waiting: Semaphore::new(WAITING),
+        warden: config.warden.clone(),
+        acts: Semaphore::new(4),
+        notes: Mutex::default(),
     });
     let file = |kind: &'static str, content: &'static [u8]| {
         get(move || async move {
@@ -56,6 +73,7 @@ pub fn router(config: &Config, auth: Auth) -> Router {
         .route("/", get(home))
         .route("/sign-in", get(|| async { Redirect::to("/") }).post(sign_in))
         .route("/sign-out", post(sign_out))
+        .route("/do", post(act))
         .route("/style.css", file("text/css; charset=utf-8", include_bytes!("../assets/style.css")))
         .route("/app.js", file("text/javascript; charset=utf-8", include_bytes!("../assets/app.js")))
         .route("/icon.svg", file("image/svg+xml", include_bytes!("../assets/icon.svg")))
@@ -138,12 +156,16 @@ struct Asked {
     logs: String,
     chat: String,
     room: String,
+    find: String,
+    skip: String,
+    note: String,
 }
 
 impl Asked {
-    fn choice(self, headers: &HeaderMap) -> Choice {
+    fn choice(self, headers: &HeaderMap, desk: Option<Desk>) -> Choice {
         let short = |s: String| s.trim().chars().take(100).collect::<String>();
-        let view = VIEWS.iter().map(|(key, _)| *key).find(|key| *key == self.view).unwrap_or(VIEWS[0].0);
+        let view =
+            views(desk.is_some()).iter().map(|(key, _)| *key).find(|key| *key == self.view).unwrap_or(VIEWS[0].0);
         let kinds = KINDS.iter().map(|(key, _)| *key).filter(|key| self.r#type.split(',').any(|k| k == *key)).collect();
         Choice {
             filter: Filter {
@@ -154,6 +176,8 @@ impl Asked {
                 words: short(self.q),
                 logs_before: self.logs.parse().unwrap_or(0),
                 chat_before: self.chat.parse().unwrap_or(0),
+                find: short(self.find),
+                skip: self.skip.parse().unwrap_or(0),
                 room: self.room.parse().or_else(|_| kept(headers, ROOM).parse()).unwrap_or(0),
                 seen: kept(headers, SEEN)
                     .split('_')
@@ -163,6 +187,7 @@ impl Asked {
                     .collect(),
             },
             view,
+            desk,
         }
     }
 }
@@ -172,10 +197,16 @@ async fn home(State(site): State<Arc<Site>>, headers: HeaderMap, Query(asked): Q
     if token.is_empty() || !site.auth.signed_in(token, now()) {
         return (StatusCode::UNAUTHORIZED, page::sign_in(None)).into_response();
     }
-    let choice = asked.choice(&headers);
+    let desk = site.warden.as_ref().map(|warden| {
+        let notes = site.notes.lock().unwrap();
+        let note =
+            notes.iter().find(|(id, ..)| *id == asked.note).map(|(_, asked, answer)| (asked.clone(), answer.clone()));
+        Desk { login: warden.login.clone(), key: form_key(token), note }
+    });
+    let choice = asked.choice(&headers, desk);
     let _turn = site.reads.acquire().await.expect("never closed");
-    let (path, filter) = (site.database.clone(), choice.filter.clone());
-    let read = tokio::task::spawn_blocking(move || data::read(&path, &filter)).await;
+    let (path, filter, part) = (site.database.clone(), choice.filter.clone(), choice.part());
+    let read = tokio::task::spawn_blocking(move || data::read(&path, &filter, part)).await;
     let content = match read.map_err(anyhow::Error::from).and_then(|r| r) {
         Ok(content) => page::main(&content, &choice, &form_key(token)),
         Err(e) => {
@@ -238,4 +269,45 @@ async fn sign_out(State(site): State<Arc<Site>>, headers: HeaderMap, Form(form):
         eprintln!("{e:#}");
     }
     (cookie(COOKIE, "", 0), Redirect::to("/")).into_response()
+}
+
+#[derive(Deserialize)]
+struct Back {
+    key: String,
+    /// The part of an address after its `?`.
+    #[serde(default)]
+    back: String,
+}
+
+/// Asks something of Warden, then goes back to the page, which shows the answer.
+async fn act(State(site): State<Arc<Site>>, headers: HeaderMap, body: Bytes) -> Response {
+    let token = token(&headers);
+    if token.is_empty() || !site.auth.signed_in(token, now()) {
+        return Redirect::to("/").into_response();
+    }
+    let forms = (serde_urlencoded::from_bytes::<Back>(&body), serde_urlencoded::from_bytes::<act::Asked>(&body));
+    let (Ok(back), Ok(asked)) = forms else { return StatusCode::BAD_REQUEST.into_response() };
+    if !same(&back.key, &form_key(token)) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(warden) = &site.warden else { return StatusCode::NOT_FOUND.into_response() };
+    let answer = match site.acts.try_acquire() {
+        Ok(_place) => asked.send(warden).await,
+        Err(_) => Answer::failed("Warden is still busy with the last requests. Try again in a moment."),
+    };
+    let mut id = [0; 16];
+    if getrandom::fill(&mut id).is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let id = id.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    // Only an address of this very page comes back.
+    let back = back.back.bytes().filter(|b| b.is_ascii_alphanumeric() || b"-_.~,%=&".contains(b)).map(char::from);
+    let back: String = back.collect();
+    let address = if back.is_empty() { format!("/?note={id}") } else { format!("/?{back}&note={id}") };
+    let mut notes = site.notes.lock().unwrap();
+    notes.push_back((id, asked, answer));
+    if notes.len() > NOTES {
+        notes.pop_front();
+    }
+    Redirect::to(&address).into_response()
 }

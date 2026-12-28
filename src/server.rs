@@ -3,9 +3,10 @@
 
 use crate::{
     config::{self, Access, Config},
+    dashboard::Desks,
     game::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
-        TmxResult, replays::TmxRun, spectator_status,
+        TmxResult, dashboard::Reply, replays::TmxRun, spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
@@ -15,13 +16,13 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{mpsc, oneshot, watch},
     time::{Instant, MissedTickBehavior, interval, sleep, timeout},
 };
 
@@ -41,11 +42,12 @@ pub struct Shared {
     pub store: Store,
     pub http: reqwest::Client,
     pub tmx_url: String,
+    pub desks: Desks,
 }
 
 impl Shared {
     pub fn new(config: Config, store: Store) -> Result<Self> {
-        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into() })
+        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into(), desks: Desks::default() })
     }
 }
 
@@ -90,6 +92,8 @@ pub async fn run(
         current_map,
         tracks: None,
         minute: Minute::default(),
+        requests: 0,
+        replies: HashMap::new(),
     };
     let sender = tokio::spawn(deliver(shared, server.clone(), map_seen, karma, inputs));
 
@@ -103,6 +107,7 @@ pub async fn run(
             _ = stop.wait_for(|&s| s) => break,
         };
         not_live(&runner.shared.store);
+        runner.replies.clear();
         if let Err(e) = end {
             tracing::warn!(server = server.key, "{e:#}; trying again in {} s", pause.as_secs());
         }
@@ -139,6 +144,9 @@ struct Runner {
     /// Tracks folder of the game server, when it is on this machine.
     tracks: Option<PathBuf>,
     minute: Minute,
+    /// Of the dashboard, numbered from the start of Warden.
+    requests: u64,
+    replies: HashMap<u64, oneshot::Sender<Reply>>,
 }
 
 /// What happened since the last summary in the log.
@@ -167,6 +175,7 @@ impl Runner {
         self.joining.clear();
         self.screens.forget_all();
         self.apply(&client, started);
+        let mut desk = self.shared.desks.open(&self.server.key);
 
         let mut tick = interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -192,6 +201,11 @@ impl Runner {
                         continue;
                     }
                     input
+                }
+                Some(request) = desk.recv() => {
+                    self.requests += 1;
+                    self.replies.insert(self.requests, request.reply);
+                    Input::Dashboard { id: self.requests, by: request.by, command: request.command }
                 }
                 _ = tick.tick() => Input::Tick,
                 _ = minute.tick() => {
@@ -537,6 +551,14 @@ impl Runner {
             Action::Save(write) => self.shared.store.write(write),
             Action::Restart => {
                 let _ = self.restart.try_send(());
+            }
+            Action::Reply { id, reply } => {
+                let (to, store) = (self.replies.remove(&id), self.shared.store.clone());
+                // The page is read again right after the answer: it must show what changed.
+                tokio::task::spawn_blocking(move || {
+                    store.flush();
+                    to.map(|to| to.send(reply))
+                });
             }
         }
     }

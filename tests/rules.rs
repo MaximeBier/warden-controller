@@ -4,12 +4,13 @@ use warden::{
     game::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
         TmxResult,
+        dashboard::Reply,
         rank::Rank,
         records::Record,
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
     services::karma::GlobalKarma,
-    store::{Store, Write},
+    store::{ActivityFilter, Store, Write},
     ui::{CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Slot, Tiles, View, VotePanel, action},
 };
 
@@ -2522,4 +2523,120 @@ fn removing_a_map_warns_when_it_is_on_tmrpg_and_loses_nothing() {
     assert_eq!(known(&g), before);
     g.arrive(2);
     assert!(texts(&g.chat("ann", "/recs"))[0].contains("30.00"));
+}
+
+fn from_dashboard(g: &mut Game, by: &str, command: &str) -> (Vec<Action>, Option<Reply>) {
+    let out = g.input(Input::Dashboard { id: 7, by: by.into(), command: command.into() });
+    let reply = out.iter().find_map(|a| match a {
+        Action::Reply { id: 7, reply } => Some(reply.clone()),
+        _ => None,
+    });
+    (out, reply)
+}
+
+#[test]
+fn the_dashboard_acts_for_a_master_admin_who_is_away() {
+    let mut g = Game::new(Settings { activity_days: 30, ..settings() });
+    g.start(&["ann", "bob"]);
+    let ask = |g: &mut Game, command: &str| {
+        let (out, reply) = from_dashboard(g, "boss", command);
+        (out, reply.unwrap())
+    };
+    let (out, reply) = ask(&mut g, "kick bob being rude");
+    assert!(calls(&out)[0].starts_with("Kick bob") && said(&out, "MasterAdmin boss kicked bob!"));
+    assert_eq!((reply.ok, &reply.text[..]), (true, &["MasterAdmin boss kicked bob!".to_owned()][..]));
+    assert!(ask(&mut g, "warn ann").1.ok);
+    assert!(ask(&mut g, "mute ann").1.ok);
+    // Nothing happens twice, and it says so.
+    assert!(!ask(&mut g, "mute ann").1.ok);
+    assert!(ask(&mut g, "unmute ann").1.ok);
+    // Somebody who is away.
+    for command in ["ban ann 24 rude", "unban ann", "friend ann", "mod ann", "unmod ann"] {
+        assert!(ask(&mut g, command).1.ok, "{command}");
+    }
+    assert!(ask(&mut g, "juke uid:uid2").1.ok);
+    assert!(!ask(&mut g, "juke uid:uid2").1.ok);
+    assert!(ask(&mut g, "drop uid:uid2").1.ok);
+    assert!(!ask(&mut g, "drop uid:uid2").1.ok);
+    assert!(calls(&ask(&mut g, "next").0).iter().any(|c| c.starts_with("NextChallenge")));
+
+    // A question comes back instead of a window, and nothing is done yet.
+    let (out, reply) = ask(&mut g, "remove uid:uid3");
+    assert!(calls(&out).is_empty() && !reply.ok);
+    assert_eq!(reply.confirm.unwrap().yes, "Remove");
+    assert!(ask(&mut g, "remove uid:uid3 confirm").1.ok);
+
+    // Everything is in the logs, with where it came from.
+    let filter = ActivityFilter { kinds: &["admin"], player: "", failed: false, words: "dashboard", before: 0 };
+    let logs = g.store.reader().unwrap().activity("test", &filter, 100);
+    assert!(logs.iter().any(|e| e.login == "boss" && e.text == "/admin kick bob being rude (dashboard)"));
+}
+
+#[test]
+fn the_dashboard_may_not_do_everything() {
+    let mut g = Game::with(&["ann", "mod", "boss"]);
+    g.chat("boss", "/mod mod");
+    for (by, command) in [
+        ("mod", "kick ann"),
+        ("ann", "say hello"),
+        ("", "next"),
+        ("boss", "password secret"),
+        ("boss", "admin kick ann"),
+        ("boss", "pm ann secret"),
+        ("boss", "delrec 1"),
+        ("boss", "ban ann"),
+        ("boss", "remove"),
+        ("boss", "juke map"),
+        ("boss", "kick nobody"),
+        ("boss", "kick boss"),
+        ("boss", "say /admin password secret"),
+        ("boss", "say"),
+        ("boss", ""),
+    ] {
+        let (out, reply) = from_dashboard(&mut g, by, command);
+        let reply = reply.unwrap();
+        assert!(!reply.ok && !reply.text.is_empty(), "{command}");
+        // They would see it in the game too, where they may be.
+        assert!(calls(&out).is_empty() && chat(&out).is_empty(), "{command}");
+        assert!(!out.iter().any(|a| matches!(a, Action::Show { .. })), "{command}");
+    }
+}
+
+#[test]
+fn a_message_from_the_dashboard_is_in_the_chat() {
+    let mut g = Game::new(Settings { keep_chat: true, ..settings() });
+    g.start(&["ann"]);
+    let (out, reply) = from_dashboard(&mut g, "boss", "say who is there?");
+    assert!(reply.unwrap().ok && said(&out, "[boss] who is there?"));
+    let kept = Write::Chat { server: "test".into(), login: "boss".into(), text: "who is there?".into(), at: g.now };
+    assert!(out.contains(&Action::Save(kept)));
+    assert!(texts(&g.chat("ann", "/chatlog")).iter().any(|r| r.contains("boss|who is there?")));
+}
+
+#[test]
+fn the_dashboard_waits_for_a_track_of_tmx() {
+    let mut g = Game::with(&["boss"]);
+    let (out, reply) = from_dashboard(&mut g, "boss", "add 12");
+    assert!(reply.is_none() && chat(&out).is_empty());
+    assert!(out.contains(&Action::AddFromTmx { by: "boss".into(), id: 12, confirmed: false }));
+    let reply = |out: Vec<Action>| {
+        out.into_iter().find_map(|a| match a {
+            Action::Reply { id: 7, reply } => Some(reply),
+            _ => None,
+        })
+    };
+    let unknown = TmxResult::NeedsConfirmation { name: "$f00Nine".into() };
+    let out = g.input(Input::TmxMap { by: "boss".into(), id: 12, result: Ok(unknown) });
+    assert!(!out.iter().any(|a| matches!(a, Action::Show { .. })));
+    assert_eq!(reply(out).unwrap().confirm.unwrap().question, "Nine is not on tmrpg.com");
+    from_dashboard(&mut g, "boss", "add 12 confirm");
+    let out = g.input(Input::TmxMap { by: "boss".into(), id: 12, result: Ok(TmxResult::Added(map(9))) });
+    assert!(said(&out, "adds track: Map 9") && reply(out).unwrap().ok);
+    from_dashboard(&mut g, "boss", "add 13");
+    let out = g.input(Input::TmxMap { by: "boss".into(), id: 13, result: Err("No such track on TMX!".into()) });
+    assert_eq!(reply(out).unwrap().text, ["No such track on TMX!"]);
+    // One asked for in the game is still answered there.
+    g.chat("boss", "/add 14");
+    let out = g.input(Input::TmxMap { by: "boss".into(), id: 14, result: Err("No such track on TMX!".into()) });
+    assert!(said(&out, "No such track on TMX!") && reply(out).is_none());
 }
