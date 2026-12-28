@@ -429,12 +429,12 @@ pub trait Theme: Sync {
 }
 
 static THEMES: [&dyn Theme; 6] =
-    [&classic::Classic, &skin::PARCHMENT, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &compact::Compact];
+    [&classic::Classic, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &skin::PARCHMENT, &compact::Compact];
 
-/// Themes a player can choose. The first one is the default. The compact one
-/// is not finished, so it is not offered yet.
+/// Themes a player can choose. The first one is the default. The last
+/// two are not finished, so they are not offered yet.
 pub fn themes() -> &'static [&'static dyn Theme] {
-    &THEMES[..5]
+    &THEMES[..4]
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {

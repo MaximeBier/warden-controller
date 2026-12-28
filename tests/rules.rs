@@ -1540,7 +1540,7 @@ fn a_dark_theme_has_the_comparison_at_the_top() {
         out.iter().filter_map(up).next_back().unwrap()
     };
     assert_eq!(at(&g.chat("ann", "/w style smoke")), ("smoke".into(), 810, "$0f0bob".into()));
-    assert_eq!(at(&g.chat("ann", "/w style parchment")), ("parchment".into(), 0, "$0f0bob".into()));
+    assert_eq!(at(&g.chat("ann", "/w style classic")), ("classic".into(), 0, "$0f0bob".into()));
     g.chat("ann", "/w style smoke");
     let faster = |out: &[Action]| {
         let line = |a: &Action| match a {
