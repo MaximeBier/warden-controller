@@ -107,6 +107,7 @@ const TARGETS: Pick = Pick::List(&[
     ("Off", "off"),
 ]);
 
+const HOLDERS: Param = choose("Records", Pick::List(&[("RPG", "rpg")])).or("Local");
 const BOARDS: Pick = Pick::List(&[("RPG", "rpg"), ("Dedi", "dedi"), ("TMX", "tmx")]);
 
 pub(super) static PLAYER_COMMANDS: &[Group] = &[
@@ -201,6 +202,19 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["reply", "r"], "<message>", "Answers the last private message", Session::reply)
                 .asks(&[write("Message", "thanks")]),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
+        ],
+    },
+    Group {
+        title: "Statistics",
+        commands: &[
+            player(&["stats", "laston"], "[player]", "Displays statistics of a player", Session::player_stats)
+                .asks(&[choose("Player", Pick::Players).or("Me").or_write("login")]),
+            player(&["active"], "", "Displays the most active players", |s, l, _| s.most_active(l)),
+            player(&["topsums"], "[rpg]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
+            player(&["toprecs"], "[rpg]", "Displays the ranked record holders", Session::top_records).asks(&[HOLDERS]),
+            player(&["topplayed"], "", "Displays the most played tracks", |s, l, _| s.top_played(l)),
+            player(&["played"], "[player]", "Displays the tracks a player plays most", Session::played)
+                .asks(&[choose("Player", Pick::Players).or("Me").or_write("login")]),
         ],
     },
     Group {
@@ -1024,7 +1038,7 @@ impl Session {
     }
 }
 
-fn not_a_player(login: &str) -> String {
+pub(super) fn not_a_player(login: &str) -> String {
     format!("{} is not a valid player!", text::plain(login))
 }
 

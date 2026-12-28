@@ -10,6 +10,9 @@ Status: first version under development. It is tested against a stand-in for the
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for tmrpg.com or Dedimania stay on disk until they are delivered.
 - No time limit. The map changes only by a vote, or when somebody with the right to do so asks for it.
 - `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay, also when the player drove it with another account. By default, the record just ahead of the player's own.
+- `/cptms`: all records with all their checkpoints in one table, as times, sections or gaps.
+- `/secrecs`: the best time of each section, unfinished runs included. Only the route of the fastest run counts: sections that are too fast for it are hidden, never deleted, and moderators have the last word.
+- `/stats`, `/active`, `/topsums`, `/toprecs`, `/topplayed` and `/played`: who plays, what, and who holds the records.
 - `/chatlog`: the last lines of the public chat.
 - `/logs`, for the master admin: commands, votes, arrivals, changes of map and problems of the last 30 days, with filters. Private messages and passwords are never kept.
 - `/help` lists every command in sub-menus. A click runs it, after asking for the player, the track or the text it needs.

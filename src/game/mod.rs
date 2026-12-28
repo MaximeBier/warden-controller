@@ -15,6 +15,7 @@ pub mod replays;
 pub mod run;
 pub mod sections;
 mod session;
+mod stats;
 pub mod text;
 mod tracks;
 pub mod vote;

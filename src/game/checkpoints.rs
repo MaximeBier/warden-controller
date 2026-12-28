@@ -362,6 +362,9 @@ impl Session {
 
     fn hidden_sections(&mut self, login: &str) {
         let (judged, people) = self.judged();
+        if judged.hidden.is_empty() {
+            return self.tell(login, "No hidden section times on this track!");
+        }
         let row = |(t, why): &(Time, Hidden)| -> Row {
             let ((who, nickname), name) = (&people[t.who], self.section_name(t.section));
             vec![

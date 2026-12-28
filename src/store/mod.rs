@@ -7,7 +7,7 @@ pub mod import;
 mod read;
 mod write;
 
-pub use read::{ActivityFilter, Ban, KnownPlayer, MapFacts, OutboxItem, Reader, Spent};
+pub use read::{ActivityFilter, Ban, KnownPlayer, MapFacts, OutboxItem, Placing, Played, Reader, Spent};
 pub use write::{Write, apply};
 
 use crate::{game::rank::Rank, log::SLOW_SAVE};

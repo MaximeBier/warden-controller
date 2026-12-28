@@ -2318,3 +2318,34 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: action::SECTIONS });
     assert!(window(&out).title.starts_with("Section Records"));
 }
+
+#[test]
+fn statistics_show_who_plays_and_who_wins() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    g.drive("bob", &[9_000, 19_000, 31_000]);
+    g.input(Input::Changed { login: "bob".into(), nickname: "$0f0bob".into(), spectator: true, watching: None });
+    g.wait(3_600);
+    g.input(loaded(Remote::Rpg, vec![remote_record("bob", 31_000, &[]), remote_record("ann", 30_500, &[])]));
+    let out = g.chat("ann", "/active");
+    assert_eq!(window(&out).title, "Statistics: Most Active Players");
+    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min", "2.|$0f0bob|1h 00min|0min|1h 00min"]);
+    let click = |g: &mut Game, out: &[Action], label: &str| {
+        let answer = button(out, label);
+        g.input(Input::Answer { login: "ann".into(), answer })
+    };
+    let out = click(&mut g, &out, "Top 3");
+    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1|$ffc0|$ffc0", "2.|$0f0bob|0|1|0"]);
+    let out = click(&mut g, &out, "Records");
+    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1", "2.|$0f0bob|1"]);
+    let out = click(&mut g, &out, "Tracks");
+    assert_eq!(texts(&out), ["1.|$f00Map 1|1h 00min|1h 00min|1"]);
+    let out = click(&mut g, &out, "My stats");
+    let lines = texts(&out);
+    for line in ["Last online|Now", "Time driving|1h 00min", "Tracks finished|1", "Local 1st / 2nd / 3rd|1 / 0 / 0"] {
+        assert!(lines.contains(&line.to_owned()), "{line} in {lines:?}");
+    }
+    assert_eq!(texts(&g.chat("ann", "/played BO")), ["1.|$f00Map 1|0min|1h 00min|0 min ago"]);
+    assert!(said(&g.chat("ann", "/stats nobody"), "nobody"));
+    assert_eq!(texts(&g.chat("ann", "/topsums rpg")).len(), 2);
+}

@@ -50,6 +50,32 @@ impl std::ops::AddAssign for Spent {
     }
 }
 
+/// The rank of a player on a map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placing {
+    pub uid: String,
+    pub login: String,
+    pub nickname: String,
+    pub rank: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivePlayer {
+    pub login: String,
+    pub nickname: String,
+    pub spent: Spent,
+}
+
+/// Time spent on a map, by one player or by all.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Played {
+    pub uid: String,
+    pub name: String,
+    pub spent: Spent,
+    pub players: i64,
+    pub last_at: i64,
+}
+
 /// What the database knows of a map of the server.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapFacts {
@@ -394,6 +420,68 @@ impl Reader {
         )
         .into_iter()
         .collect()
+    }
+
+    /// Everybody who spent time here.
+    pub fn active_players(&self) -> Vec<ActivePlayer> {
+        self.list(
+            "SELECT p.login, p.nickname, sum(t.seconds) FILTER (WHERE t.mode = 1), sum(t.seconds) FILTER (WHERE t.mode = 2)
+             FROM play_time t JOIN players p ON p.id = t.player_id GROUP BY p.id",
+            [],
+            |r| {
+                let seconds = |i| r.get::<_, Option<i64>>(i).map(Option::unwrap_or_default);
+                let spent = Spent { driving: seconds(2)?, watching: seconds(3)? };
+                Ok(ActivePlayer { login: r.get(0)?, nickname: r.get(1)?, spent })
+            },
+        )
+    }
+
+    /// The maps one player or everybody drove on most.
+    pub fn maps_played(&self, login: Option<&str>, limit: usize) -> Vec<Played> {
+        self.list(
+            "SELECT m.uid, m.name, coalesce(sum(t.seconds) FILTER (WHERE t.mode = 1), 0) AS driving,
+                    coalesce(sum(t.seconds) FILTER (WHERE t.mode = 2), 0) AS watching,
+                    count(*) FILTER (WHERE t.mode = 1), max(t.last_at)
+             FROM play_time t JOIN maps m ON m.id = t.map_id
+             WHERE ?1 IS NULL OR t.player_id = (SELECT id FROM players WHERE login = ?1)
+             GROUP BY m.id ORDER BY driving DESC, watching DESC LIMIT ?2",
+            params![login, i64::try_from(limit).unwrap_or(i64::MAX)],
+            |r| {
+                Ok(Played {
+                    uid: r.get(0)?,
+                    name: r.get(1)?,
+                    spent: Spent { driving: r.get(2)?, watching: r.get(3)? },
+                    players: r.get(4)?,
+                    last_at: r.get(5)?,
+                })
+            },
+        )
+    }
+
+    /// The ranks of all players on all maps. On tmrpg.com, only of those who came here.
+    pub fn placings(&self, rpg: bool) -> Vec<Placing> {
+        let sql = if rpg {
+            "SELECT m.uid, p.login, p.nickname, r.rank FROM rpg_ranks r
+             JOIN players p ON p.login = r.login JOIN maps m ON m.id = r.map_id"
+        } else {
+            "SELECT m.uid, p.login, p.nickname,
+                    row_number() OVER (PARTITION BY r.map_id ORDER BY r.time, r.set_at, r.player_id)
+             FROM records r JOIN players p ON p.id = r.player_id JOIN maps m ON m.id = r.map_id"
+        };
+        self.list(sql, [], |r| {
+            let rank = r.get::<_, i64>(3)?.max(1) as usize;
+            Ok(Placing { uid: r.get(0)?, login: r.get(1)?, nickname: r.get(2)?, rank })
+        })
+    }
+
+    /// How many maps a player finished, and how often in all.
+    pub fn finishes(&self, login: &str) -> (i64, i64) {
+        self.one(
+            "SELECT count(DISTINCT map_id), count(*) FROM runs WHERE player_id = (SELECT id FROM players WHERE login = ?1)",
+            [login],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap_or_default()
     }
 
     /// Seconds everybody spent on a map, and when somebody last drove on it.
