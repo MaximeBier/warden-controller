@@ -124,6 +124,17 @@ pub struct Reader {
     db: Connection,
 }
 
+/// The track of one week on a server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeeklyTrack {
+    /// Its Monday, in days since 1970 on the clock of this machine.
+    pub week: i64,
+    pub uid: String,
+    pub name: String,
+    /// Login and time, once the week is over.
+    pub winner: Option<(String, u32)>,
+}
+
 impl Reader {
     pub(super) fn new(db: Connection) -> Self {
         Self { db }
@@ -473,6 +484,41 @@ impl Reader {
                     spent: Spent { driving: r.get(2)?, watching: r.get(3)? },
                     players: r.get(4)?,
                     last_at: r.get(5)?,
+                })
+            },
+        )
+    }
+
+    /// The last tracks of the week on a server, the newest first.
+    pub fn weekly_tracks(&self, server: &str, limit: usize) -> Vec<WeeklyTrack> {
+        self.list(
+            "SELECT w.week, m.uid, m.name, p.login, w.time FROM weekly_tracks w JOIN servers s ON s.id = w.server_id
+             JOIN maps m ON m.id = w.map_id LEFT JOIN players p ON p.id = w.winner_id
+             WHERE s.key = ?1 ORDER BY w.week DESC LIMIT ?2",
+            params![server, limit as i64],
+            |r| {
+                let winner = r.get::<_, Option<String>>(3)?.zip(r.get(4)?);
+                Ok(WeeklyTrack { week: r.get(0)?, uid: r.get(1)?, name: r.get(2)?, winner })
+            },
+        )
+    }
+
+    /// The best time of each player on a map in the week of this Monday, the fastest first.
+    pub fn weekly_times(&self, uid: &str, monday: i64) -> Vec<Record> {
+        self.list(
+            "SELECT p.login, p.nickname, min(r.time), r.finished_at FROM runs r JOIN players p ON p.id = r.player_id
+             WHERE r.map_id = (SELECT id FROM maps WHERE uid = ?1)
+               AND CAST(strftime('%s', r.finished_at, 'unixepoch', 'localtime') AS INTEGER)
+                   BETWEEN ?2 * 86400 AND (?2 + 7) * 86400 - 1
+             GROUP BY p.id ORDER BY 3, 4, p.id",
+            params![uid, monday],
+            |r| {
+                Ok(Record {
+                    login: r.get(0)?,
+                    nickname: r.get(1)?,
+                    time: r.get(2)?,
+                    set_at: r.get(3)?,
+                    checkpoints: Vec::new(),
                 })
             },
         )

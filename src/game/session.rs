@@ -19,6 +19,7 @@ use super::{
     sections::{Driven, Drives, Limits},
     text::{self, color::*},
     vote::{Outcome, Vote},
+    week::Week,
     windows::{Click, OpenWindow},
 };
 use crate::{
@@ -75,6 +76,8 @@ pub struct Settings {
     pub other_servers: String,
     /// Go back to the map when the game server changes it by itself.
     pub hold_map: bool,
+    /// Choose a track of the week.
+    pub weekly_track: bool,
     pub rpg: bool,
     pub dedimania: bool,
     /// Times that are not sent take no place in the records of the service.
@@ -470,6 +473,9 @@ pub struct Session {
     pub(super) chat_history: VecDeque<ChatLine>,
     /// Whether the chat passes through Warden, once the game server was told.
     pub(super) routed: Option<bool>,
+    pub(super) week: Week,
+    /// The next one, when it was chosen since the start.
+    pub(super) week_choice: Option<String>,
     /// Settings of `/mode` changed since the start.
     pub(super) mode_changes: HashMap<String, i32>,
     /// Those the game can show, once changed.
@@ -533,6 +539,8 @@ impl Session {
             last_driven: None,
             chat_history: VecDeque::new(),
             characters: None,
+            week: Week::default(),
+            week_choice: None,
             mode_changes: HashMap::new(),
             routed: None,
             facts: None,
@@ -864,6 +872,11 @@ impl Session {
         let title = match player.rank {
             Rank::Player if first_visit => "New Player",
             rank => rank.title(),
+        };
+        let title = match player.rank {
+            _ if !self.won_last_week(&login) => title.to_owned(),
+            Rank::Player => "Weekly Winner".to_owned(),
+            _ => format!("{title}, Weekly Winner"),
         };
         let zone = player.zone.strip_prefix("World|").unwrap_or(&player.zone).to_owned();
         let mut line = format!("{title}: {HIGHLIGHT}{}$z$s{MESSAGE} joined", player.name());
@@ -1293,6 +1306,7 @@ impl Session {
         self.leave_queue(&map.uid);
         self.open_map(map);
         self.load_remote();
+        self.tell_week();
         // New limits count from the next map on.
         self.read_server();
         self.refresh_records_panels();
@@ -1822,6 +1836,7 @@ impl Session {
     }
 
     fn tick(&mut self) {
+        self.check_week();
         self.share_ranks();
         self.save_live();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {

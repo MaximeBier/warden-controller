@@ -26,6 +26,7 @@ mod stats;
 pub mod text;
 mod tracks;
 pub mod vote;
+mod week;
 mod welcome;
 mod windows;
 

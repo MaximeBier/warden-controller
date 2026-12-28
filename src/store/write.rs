@@ -1,3 +1,4 @@
+use super::read::WeeklyTrack;
 use super::{pack, rank_code};
 use crate::game::{
     MapInfo,
@@ -97,6 +98,11 @@ pub enum Write {
     Queue {
         server: String,
         entries: Vec<(String, String)>,
+    },
+    /// The track of a week, also once it is over.
+    WeeklyTrack {
+        server: String,
+        track: WeeklyTrack,
     },
     /// All the tracks of a server.
     ServerMaps {
@@ -333,6 +339,14 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             for (i, (uid, login)) in entries.iter().enumerate() {
                 insert.execute(params![server, i as i64, uid, login])?;
             }
+        }
+        Write::WeeklyTrack { server, track } => {
+            let winner = track.winner.as_ref().map(|(login, _)| player_id(db, login)).transpose()?;
+            let ids = (server_id(db, server)?, map_id(db, &track.uid)?);
+            db.execute(
+                "INSERT OR REPLACE INTO weekly_tracks VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![ids.0, track.week, ids.1, winner, track.winner.as_ref().map(|w| w.1)],
+            )?;
         }
         Write::ServerMaps { server, uids } => {
             let server = server_id(db, server)?;

@@ -111,6 +111,9 @@ pub struct Server {
     pub other_servers: String,
     #[serde(default = "yes")]
     pub hold_map: bool,
+    /// Choose a track of the week.
+    #[serde(default = "yes")]
+    pub weekly_track: bool,
     /// Only players who finished the map once may rate it.
     #[serde(default)]
     pub vote_needs_finish: bool,

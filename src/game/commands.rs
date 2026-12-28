@@ -223,6 +223,11 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             .or_write("login")]),
             player(&["top100"], "[local]", "Displays the players with the best average rank", Session::top_100)
                 .asks(&[choose("Records", Pick::List(&[("Local", "local")])).or("RPG")]),
+            player(&["week"], "[winners]", "Displays the track of the week", Session::week_window).asks(&[choose(
+                "Page",
+                Pick::List(&[("Winners", "winners")]),
+            )
+            .or("This week")]),
             player(&["topsums"], "[rpg]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
             player(&["toprecs"], "[rpg]", "Displays the ranked record holders", Session::top_records).asks(&[HOLDERS]),
             player(&["topplayed"], "", "Displays the most played tracks", |s, l, _| s.top_played(l)),
@@ -273,6 +278,14 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             // This one and the deletion of a record ask by themselves.
             admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map)
                 .asks(&[choose("Track", Pick::Tracks).or("This track")]),
+            admin(&["nextweek"], "<number>", "Chooses the next track of the week", Right::ServerSettings, |s, l, a| {
+                s.choose_week(l, a, false)
+            })
+            .asks(&[choose("Track", Pick::Tracks)]),
+            admin(&["thisweek"], "<number>", "Changes the track of this week", Right::ServerSettings, |s, l, a| {
+                s.choose_week(l, a, true)
+            })
+            .asks(&[choose("Track", Pick::Tracks)]),
             admin(
                 &["delsec"],
                 "<section>",
@@ -501,7 +514,7 @@ impl Session {
     }
 
     /// A map given by its number in `/list`, or by UID from a button.
-    fn pick_map(&mut self, login: &str, argument: &str) -> Option<MapInfo> {
+    pub(super) fn pick_map(&mut self, login: &str, argument: &str) -> Option<MapInfo> {
         let map = match argument.strip_prefix("uid:") {
             Some(uid) => self.find_map(uid).cloned(),
             None => argument.parse::<usize>().ok().and_then(|n| self.maps.get(n.checked_sub(1)?)).cloned(),

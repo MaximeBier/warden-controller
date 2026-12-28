@@ -72,6 +72,10 @@ vote_needs_finish = false
 # Warden saves the map list there, in the Tracks folder of the game server.
 match_settings = "MatchSettings/warden.txt"
 
+# A track of the week, with a winner on Sunday evening: see /week. A master
+# admin may choose it, or it is any track.
+weekly_track = true
+
 # Another choice than [tmrpg] send, for this server only.
 # tmrpg_send = true
 

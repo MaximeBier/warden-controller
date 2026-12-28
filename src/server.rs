@@ -65,6 +65,7 @@ pub async fn run(
         members_only: server.access == Access::Members,
         other_servers: server.other_servers.clone(),
         hold_map: server.hold_map,
+        weekly_track: server.weekly_track,
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
         send_rpg: server.sends_rpg(&shared.config.tmrpg),

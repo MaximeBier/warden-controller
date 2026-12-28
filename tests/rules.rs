@@ -1669,7 +1669,9 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     assert!(said(&g.chat("ann", "/buttons"), "required admin rights"));
 
     let list = g.chat("boss", "/buttons");
-    let out = clicks(&mut g, "boss", list, &["Remove", "Add", "/kick"]);
+    clicks(&mut g, "boss", list, &["Remove", "Add"]);
+    let next = g.click("boss", action::NEXT_PAGE);
+    let out = clicks(&mut g, "boss", next, &["/kick"]);
     assert_eq!(window(&out).title, "Admin buttons");
     let shown = bar(&out, "boss").unwrap();
     assert_eq!((shown.len(), shown[5]), (6, (("Icons64x64_1", "ClipRewind"), action::ADMIN_BUTTONS)));
@@ -2891,4 +2893,88 @@ fn each_list_of_records_is_a_panel_of_its_own() {
     let out = g.click("ann", find(Edit::Done));
     assert_eq!(wide(&out).0, Place { up: below.up, ..Panel::Rpg.usual() });
     assert!(list(&out, Panel::Dedi).is_none());
+}
+
+/// 2026-12-28 is a Monday.
+const MONDAY: i64 = 20_815 * 86_400;
+
+fn weekly(players: &[&str]) -> Game {
+    let mut game = Game::new(Settings { weekly_track: true, ..settings() });
+    for n in 1..=3 {
+        game.store.write(Write::Map(map(n)));
+        game.store.write(Write::RoundsRead { uid: map(n).uid, at: START });
+    }
+    game.store.flush();
+    let (_, offset) = game.store.reader().unwrap().local_time(MONDAY).unwrap();
+    game.now = MONDAY - offset - 3 * 86_400;
+    game.start(players);
+    game
+}
+
+#[test]
+fn the_track_of_the_week_has_a_winner_on_sunday() {
+    let mut g = weekly(&["boss", "ann", "bob"]);
+    assert!(said(&g.wait(60), "Track of the Week: "));
+    assert!(!said(&g.wait(60), "Track of the Week"), "said once");
+    let out = g.chat("boss", "/thisweek 1");
+    assert!(said(&out, "Track of the Week: "), "{:?}", chat(&out));
+    assert!(!said(&g.chat("ann", "/nextweek 2"), "Next Track of the Week"));
+    assert!(said(&g.chat("boss", "/nextweek 2"), "Next Track of the Week"));
+
+    g.drive("bob", &[10_000, 20_000, 30_000]);
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    g.drive("ann", &[10_000, 20_000, 31_000]);
+    let out = g.chat("ann", "/week");
+    let shown = window(&out);
+    assert!(shown.title.contains("2 days left"), "{}", shown.title);
+    let rows: Vec<Vec<&str>> = shown.rows.iter().map(|r| r.iter().map(|c| c.text.as_str()).collect()).collect();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0][1].contains("ann") && rows[0][2].contains("29.00"), "{rows:?}");
+    assert!(rows[1][1].contains("bob") && rows[1][3].contains("1.00"), "{rows:?}");
+    assert!(!shown.tabs().any(|t| t.text.contains("next week") || t.text.contains("Next week")));
+    assert!(window(&g.chat("boss", "/week")).tabs().any(|t| t.text.starts_with("Next week: ")));
+
+    // Monday, and Warden was started again.
+    let reader = g.store.reader().unwrap();
+    g.session = Session::new(Settings { weekly_track: true, ..settings() }, reader);
+    g.now += 3 * 86_400;
+    g.start(&["boss"]);
+    let out = g.wait(60);
+    assert!(said(&out, "ann wins the Track of the Week: "), "{:?}", chat(&out));
+    assert!(said(&out, "29.00"));
+    let saved = g.store.reader().unwrap().weekly_tracks("test", 5);
+    assert_eq!((saved[0].uid.as_str(), saved[0].winner.clone()), ("uid2", None));
+    assert_eq!((saved[1].uid.as_str(), saved[1].winner.clone()), ("uid1", Some(("ann".into(), 29_000))));
+    assert!(said(&g.input(Input::Joined(person("ann"))), "Weekly Winner"));
+    assert!(!said(&g.input(Input::Joined(person("bob"))), "Weekly Winner"));
+    assert!(window(&g.chat("bob", "/week winners")).rows[0][2].text.contains("ann"));
+
+    // Everybody starts again, also on a track that was driven before.
+    g.chat("boss", "/thisweek 1");
+    assert!(window(&g.chat("bob", "/week")).rows[0][1].text.contains("No time yet"));
+    assert!(!said(&g.arrive(2), "Track of the Week!"));
+    assert!(said(&g.arrive(1), "Track of the Week! No time yet."));
+
+    // Two weeks later nobody won, and nobody is told so.
+    g.now += 14 * 86_400;
+    let out = g.wait(60);
+    assert!(!said(&out, "wins") && said(&out, "Track of the Week: "), "{:?}", chat(&out));
+    assert!(!said(&g.input(Input::Joined(person("ann"))), "Weekly Winner"));
+}
+
+#[test]
+fn a_removed_track_of_the_week_is_replaced() {
+    let mut g = weekly(&["boss"]);
+    g.wait(60);
+    g.chat("boss", "/thisweek 1");
+    g.input(Input::Started { map: map(2), maps: vec![map(2), map(3)], players: vec![person("boss")], ranking: vec![] });
+    assert!(said(&g.wait(60), "Track of the Week: "));
+    assert_ne!(g.store.reader().unwrap().weekly_tracks("test", 1)[0].uid, "uid1");
+}
+
+#[test]
+fn a_server_may_do_without_a_track_of_the_week() {
+    let mut g = Game::with(&["ann"]);
+    assert!(!said(&g.wait(60), "Track of the Week"));
+    assert!(said(&g.chat("ann", "/week"), "no track of the week"));
 }
