@@ -203,12 +203,17 @@ async fn home(State(site): State<Arc<Site>>, headers: HeaderMap, Query(asked): Q
             notes.iter().find(|(id, ..)| *id == asked.note).map(|(_, asked, answer)| (asked.clone(), answer.clone()));
         Desk { login: warden.login.clone(), key: form_key(token), note }
     });
-    let choice = asked.choice(&headers, desk);
+    let mut choice = asked.choice(&headers, desk);
     let _turn = site.reads.acquire().await.expect("never closed");
     let (path, filter, part) = (site.database.clone(), choice.filter.clone(), choice.part());
     let read = tokio::task::spawn_blocking(move || data::read(&path, &filter, part)).await;
     let content = match read.map_err(anyhow::Error::from).and_then(|r| r) {
-        Ok(content) => page::main(&content, &choice, &form_key(token)),
+        Ok(content) => {
+            if content.servers.iter().all(|s| s.key != choice.filter.server) {
+                choice.filter.server.clear();
+            }
+            page::main(&content, &choice, &form_key(token))
+        }
         Err(e) => {
             eprintln!("{e:#}");
             return (StatusCode::SERVICE_UNAVAILABLE, page::unavailable()).into_response();
