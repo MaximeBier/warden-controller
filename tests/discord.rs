@@ -173,6 +173,26 @@ impl FakeDiscord {
         heard.iter().filter(|m| m["op"] == 2).map(|m| m["d"]["intents"].clone()).collect()
     }
 
+    fn answers(&self) -> Vec<String> {
+        let all = self.asked("PATCH /webhooks/1/");
+        all.iter().map(|a| a["content"].as_str().unwrap().to_owned()).collect()
+    }
+
+    /// The answer to the owner. The tracks may still be read, for a minute at most.
+    async fn this_week(&self, track: &str) -> String {
+        for _ in 0..80 {
+            let answered = self.answers().len();
+            self.command("w1", "42", 2, "thisweek", json!([{ "name": "track", "value": track }]));
+            until("answer", || self.answers().len() > answered).await;
+            let answer = self.answers().pop().unwrap();
+            if !answer.contains("still being read") {
+                return answer;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        panic!("the tracks are never read");
+    }
+
     fn command(&self, id: &str, user: &str, kind: i64, name: &str, options: Value) {
         let event = json!({ "op": 0, "s": 7, "t": "INTERACTION_CREATE", "d": {
             "id": id, "token": "answers", "type": kind, "guild_id": "11",
@@ -310,15 +330,14 @@ async fn an_evening_on_discord() {
     until("choices", || !fake.asked("POST /interactions/i1/").is_empty()).await;
     let choices = fake.asked("POST /interactions/i1/")[0]["data"]["choices"].clone();
     assert_eq!(choices, json!([{ "name": "Map 2 & co (author)", "value": "uid:uid2" }]));
-    fake.command("i2", "42", 2, "thisweek", words("uid:uid2"));
+    assert!(fake.this_week("uid:uid2").await.contains("Map 2 & co"));
     open.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
-    until("answer", || fake.asked("PATCH /webhooks/1/").len() == 1).await;
-    assert!(fake.asked("PATCH /webhooks/1/")[0]["content"].as_str().unwrap().contains("Map 2 & co"));
     until("in the logs", || fake.lines(105).contains("/admin thisweek Map 2 & co (Discord)")).await;
     // Several tracks, and somebody else.
+    let answered = fake.answers().len();
     fake.command("i3", "42", 2, "nextweek", words("map"));
-    until("answer", || fake.asked("PATCH /webhooks/1/").len() == 2).await;
-    assert!(fake.asked("PATCH /webhooks/1/")[1]["content"].as_str().unwrap().starts_with("Several tracks"));
+    until("answer", || fake.answers().len() > answered).await;
+    assert!(fake.answers()[answered].starts_with("Several tracks"));
     fake.command("i4", "666", 2, "nextweek", words("uid:uid3"));
     until("refusal", || !fake.asked("POST /interactions/i4/").is_empty()).await;
     assert!(fake.asked("POST /interactions/i4/")[0]["data"]["content"].as_str().unwrap().starts_with("Only the owner"));
@@ -484,7 +503,7 @@ async fn without_the_right_to_read_the_rest_works() {
         assert_eq!(fake.intents(), intents);
         game.join("ann");
         until("arrival", || !fake.lines(101).is_empty()).await;
-        fake.command("i1", "42", 2, "thisweek", json!([{ "name": "track", "value": "uid:uid2" }]));
+        fake.this_week("uid:uid2").await;
         game.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
         warden.stop().await;
     }
