@@ -6,12 +6,14 @@
 
 mod classic;
 mod compact;
+mod gap;
 mod layout;
 mod manialink;
 mod skin;
 
 use std::collections::HashMap;
 
+pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size};
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
@@ -195,8 +197,6 @@ pub struct Counter {
     pub total: Option<usize>,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
-    /// The comparison is there as well.
-    pub compared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -209,8 +209,9 @@ pub struct CompareLine {
     /// Like the counter.
     pub passed: usize,
     pub total: Option<usize>,
-    /// For each section so far, whether it was faster than the reference.
-    pub faster: Vec<bool>,
+    /// Each checkpoint so far, the finish line included.
+    pub steps: Vec<Step>,
+    pub look: GapLook,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }
@@ -224,6 +225,12 @@ pub enum Comparison {
     /// Not started yet: the final time of the reference.
     ToBeat(u32),
     Gap(Gap),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Step {
+    pub time: u32,
+    pub gap: Gap,
 }
 
 /// In milliseconds, negative when ahead.
@@ -422,10 +429,6 @@ pub struct Cell {
 pub trait Theme: Sync {
     fn name(&self) -> &'static str;
     fn draw(&'static self, view: &View) -> String;
-    /// How far this theme has a panel from where the classic look has it, in tenths.
-    fn home(&self, _panel: Panel) -> (i32, i32) {
-        (0, 0)
-    }
 }
 
 static THEMES: [&dyn Theme; 6] =

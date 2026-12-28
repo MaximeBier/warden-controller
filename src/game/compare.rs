@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{CompareLine, Comparison, Counter, Gap, Slot, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, GapLook, Panel, Place, Slot, Step, View, action},
 };
 
 pub(super) const WINDOW: &str = "Compare";
@@ -33,6 +33,8 @@ pub(super) enum Source {
 }
 
 /// Where a record is chosen by itself. The ranking that matters most comes first.
+/// The clock counts seconds: large letters stay between 3 and 4.
+pub(super) const FLASH: i64 = 4;
 pub(super) const SOURCES: [Source; 3] = [Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Local];
 
 impl Source {
@@ -286,6 +288,8 @@ impl Session {
         let raised = viewer.spectator;
         // Players do not count the finish line.
         let total = self.map.checkpoints.map(|n| n as usize - 1);
+        let look = viewer.gap_look;
+        let flashes = driver.flash.is_some_and(|until| until > self.now);
         let passed = run.len().min(total.unwrap_or(usize::MAX));
         let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
             let comparison = match run.len().checked_sub(1) {
@@ -294,16 +298,50 @@ impl Session {
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
             };
-            let faster = (0..run.len()).map_while(|i| r.gap(run, i)).map(|g| g.section <= 0).collect();
+            let steps =
+                run.iter().enumerate().map_while(|(i, &time)| Some(Step { time, gap: r.gap(run, i)? })).collect();
             let (reference, name) = (r.label.clone(), text::colored(&r.nickname));
-            CompareLine { reference, name, comparison, passed, total, faster, raised }
+            CompareLine { reference, name, comparison, passed, total, steps, look, raised }
         });
-        let counter = Counter { passed, total, raised, compared: line.is_some() };
-        self.show(login, View::Counter(counter));
+        // Only right after a checkpoint, and only when there is a gap.
+        let gone = |l: &CompareLine| !flashes || !matches!(l.comparison, Comparison::Gap(_));
+        let line = line.filter(|l| look != GapLook::Flash || !gone(l));
+        if line.is_some() && look.counts() {
+            self.hide(login, Slot::Counter);
+        } else {
+            self.show(login, View::Counter(Counter { passed, total, raised }));
+        }
         match line {
             Some(line) => self.show(login, View::Compare(line)),
             None => self.hide(login, Slot::Compare),
         }
+    }
+
+    pub(super) fn end_flashes(&mut self) {
+        let over = |p: &&mut Player| p.flash.is_some_and(|until| until <= self.now);
+        let logins: Vec<String> = self
+            .players
+            .values_mut()
+            .filter(over)
+            .map(|p| {
+                p.flash = None;
+                p.login.clone()
+            })
+            .collect();
+        for login in logins {
+            self.show_compare(&login);
+        }
+    }
+
+    pub(super) fn choose_gap_look(&mut self, login: &str, look: GapLook) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        if player.gap_look == look {
+            return;
+        }
+        player.gap_look = look;
+        self.save(Write::Preference { login: login.into(), name: "gap".into(), value: look.title().to_lowercase() });
+        // Each look has its own place.
+        self.change_place(login, Panel::Counter, |p| Place { right: 0, up: 0, moved: false, ..p });
     }
 
     // ---- command ----------------------------------------------------------

@@ -4,7 +4,7 @@
 //! place on a grid that lights up under the mouse.
 
 use super::{
-    Slot, action,
+    GapLook, Slot, action,
     manialink::{Label, Page, label, quad, top_label},
 };
 use std::fmt::Display;
@@ -30,7 +30,7 @@ pub enum Panel {
 
 /// Left, top, width and height. The screen goes from -64 to 64, and from 48 at
 /// the top to -48.
-type Area = (f32, f32, f32, f32);
+pub(super) type Area = (f32, f32, f32, f32);
 
 const SIDE: f32 = 64.0;
 const TOP: f32 = 48.0;
@@ -166,7 +166,7 @@ impl Panel {
             Self::Karma => (48.9, 32.5, 15.1, 10.75),
             Self::Local | Self::Rpg | Self::Dedi | Self::Tmx => (48.9, 21.35, 15.1, 21.3),
             Self::Times => (53.5, -28.75, 9.9, 12.0),
-            Self::Counter => (-8.0, -34.1, 16.0, 8.0),
+            Self::Counter => GapLook::Classic.area(),
             Self::Menu => (-64.2, 47.8, 14.2, 2.1),
             Self::Tiles => (-63.9, 45.3, 18.7, 6.5),
             Self::Vote => (-64.4, 28.6, 19.2, 5.7),
@@ -191,11 +191,13 @@ pub struct Place {
     /// A list that was moved no longer follows the others.
     pub moved: bool,
     pub hidden: bool,
+    /// Not a place: how the counter looks, which says how large it is.
+    pub look: GapLook,
 }
 
 impl Default for Place {
     fn default() -> Self {
-        Self { right: 0, up: 0, scale: 100, width: 100, lines: 10, moved: false, hidden: false }
+        Self { right: 0, up: 0, scale: 100, width: 100, lines: 10, moved: false, hidden: false, look: GapLook::Classic }
     }
 }
 
@@ -213,16 +215,30 @@ impl Place {
             && SCALES.contains(&scale)
             && WIDTHS.contains(&width)
             && LINES_SHOWN.contains(&lines);
-        fits.then_some(Self { right, up, scale, width, lines, moved: moved != 0, hidden: hidden != 0 })
+        fits.then_some(Self {
+            right,
+            up,
+            scale,
+            width,
+            lines,
+            moved: moved != 0,
+            hidden: hidden != 0,
+            ..Self::default()
+        })
     }
 
     pub fn save(self) -> String {
-        let Self { right, up, scale, width, lines, moved, hidden } = self;
+        let Self { right, up, scale, width, lines, moved, hidden, .. } = self;
         format!("{right} {up} {scale} {width} {lines} {} {}", i32::from(moved), i32::from(hidden))
     }
 
+    /// The room it takes before the player moves it.
+    fn usual_area(self, panel: Panel) -> Area {
+        if panel == Panel::Counter { self.look.area() } else { panel.area() }
+    }
+
     fn area(self, panel: Panel) -> Area {
-        let (x, y, width, height) = panel.area();
+        let (x, y, width, height) = self.usual_area(panel);
         let scale = self.scale as f32 / 100.0;
         let width = width * if panel.may_widen() { self.width as f32 / 100.0 } else { 1.0 };
         let height = match panel {
@@ -236,7 +252,7 @@ impl Place {
     /// With its top left corner there, or as near as the screen allows.
     fn at(self, panel: Panel, left: f32, top: f32) -> Self {
         let (.., width, height) = self.area(panel);
-        let (x, y, ..) = panel.area();
+        let (x, y, ..) = self.usual_area(panel);
         let left = left.min(SIDE - width).max(-SIDE);
         let top = top.max(height - TOP).min(TOP);
         Self { right: tenths(left - x), up: tenths(top - y), ..self }
@@ -268,8 +284,8 @@ impl Place {
         };
         let (x, y, width, height) = self.area(panel);
         let (.., new_width, new_height) = new.area(panel);
-        // More of a list, or none lost: it cannot be higher than the screen.
-        if new_height > 2.0 * TOP {
+        // More of a list, or none lost: it cannot be larger than the screen.
+        if new_height > 2.0 * TOP || new_width > 2.0 * SIDE {
             return self;
         }
         let part = |middle: f32, half: f32| match middle / half {
@@ -312,7 +328,7 @@ impl Place {
         }
         let Some((start, rest)) = page.split_once('>') else { return page };
         let Some(inside) = rest.strip_suffix("</manialink>") else { return page };
-        let (x, y, ..) = panel.area();
+        let (x, y, ..) = self.usual_area(panel);
         let (left, top, ..) = self.area(panel);
         let scale = self.scale as f32 / 100.0;
         format!(
@@ -372,6 +388,8 @@ pub enum Edit {
     Resize(Size, i32),
     /// Adds or removes it.
     Toggle(Panel),
+    /// Another look of the counter.
+    Look,
     Reset,
     Back,
     ResetAll,
@@ -381,7 +399,7 @@ pub enum Edit {
 }
 
 impl Edit {
-    const BUTTONS: [Self; 19] = [
+    const BUTTONS: [Self; 20] = [
         nudge(-1, 0, false),
         nudge(0, 1, false),
         nudge(0, -1, false),
@@ -401,6 +419,7 @@ impl Edit {
         Self::ResetAll,
         Self::Done,
         Self::Open,
+        Self::Look,
     ];
 
     pub fn action(self) -> i64 {
@@ -586,6 +605,10 @@ impl Editor {
             label(page, (x + 8.3, -12.0, BOX + 0.2), 4.0, &value, MIDDLE);
             Self::button(page, (x + 10.3, -10.2, 2.6), "$o+", Edit::Resize(size, 1));
         }
+        if panel == Panel::Counter {
+            let text = format!("Look: $fd0{}", place.look.title());
+            Self::button(page, (17.0, -10.2, 16.0), &text, Edit::Look);
+        }
         if panel.may_hide() {
             Self::button(page, (1.0, -13.5, 10.0), "Remove", Edit::Toggle(panel));
         }
@@ -610,6 +633,19 @@ mod tests {
                     assert!(x >= -64.1 && x + width <= 64.1 && y <= 48.1 && y - height >= -48.1, "{panel:?} {square}");
                     assert_eq!(Place::parse(&place.save()), Some(place));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_look_of_the_counter_stays_on_the_screen() {
+        for look in GapLook::ALL {
+            let usual = Place { look, ..Panel::Counter.usual() };
+            for place in [usual.dropped(Panel::Counter, 0), usual.dropped(Panel::Counter, 255), usual] {
+                let mut place = place;
+                (0..6).for_each(|_| place = place.resized(Panel::Counter, Size::All, 1));
+                let (x, y, width, height) = place.area(Panel::Counter);
+                assert!(x >= -64.5 && x + width <= 64.1 && y <= 48.1 && y - height >= -48.1, "{look:?} {place:?}");
             }
         }
     }

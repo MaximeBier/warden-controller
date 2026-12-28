@@ -1,8 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live,
-    MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, layout,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GapLook, GlobalScore, Group, KarmaPanel,
+    Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, gap,
+    layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
     skin::Skin,
@@ -28,10 +29,8 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
     match view {
         View::Window(w) => window(skin, w),
         View::Counter(c) => counter(skin, *c),
-        View::Compare(line) => match skin.and_then(|s| Some((s, s.card?))) {
-            Some((skin, colour)) => card(skin, colour, line),
-            None => compare(line),
-        },
+        View::Compare(line) if line.look == GapLook::Classic => compare(line),
+        View::Compare(line) => gap::draw(skin, line),
         View::Map(map) => current_map(skin, map),
         View::Karma(k) => karma(skin, *k),
         View::Game { map_box } => game(*map_box),
@@ -53,7 +52,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
 
 /// For spectators only: the cameras of the game start at -33.7, everything
 /// raised stays above.
-const RAISE: f32 = 9.1;
+pub(super) const RAISE: f32 = 9.1;
 
 fn centred(scale: f32, colour: &'static str) -> Label {
     Label { align: "center", scale, colour, ..Label::default() }
@@ -73,11 +72,7 @@ fn counter(skin: Dress, counter: Counter) -> String {
     let total = counter.total.map(|n| format!(" $oof$o {n}")).unwrap_or_default();
     let count = format!("$o{}{total}", counter.passed);
     let mut page = Page::dressed(Slot::Counter, skin);
-    let card = skin.is_some_and(|s| s.card.is_some());
-    if card && counter.compared {
-        return page.finish();
-    }
-    page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised && !card)))]);
+    page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised)))]);
     quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), outside(skin), None);
     let lines = [("-0.65", 0.6, "fc0f", "CHECKPOINT"), ("-1.8", 0.9, "ddef", &*count)];
     for (y, scale, colour, text) in lines {
@@ -130,63 +125,6 @@ fn compare(line: &CompareLine) -> String {
     }
     // A click opens the window.
     click_area(&mut page, (-8.0, 0.7), (16.0, 3.8), action::COMPARE, "0000");
-    page.close("frame");
-    page.finish()
-}
-
-/// The run against another one, on one card with the counter.
-fn card(skin: &'static Skin, colour: &str, line: &CompareLine) -> String {
-    const FASTER: &str = "5bff";
-    const SLOWER: &str = "f65f";
-    let mut page = Page::dressed(Slot::Compare, Some(skin));
-    page.raw = true;
-    page.open("frame", &[("posn", &format!("0 {:.1} 1", counter_top(false)))]);
-    page.add("quad", &[("posn", &"-24 0 0"), ("sizen", &"48 10.9"), ("bgcolor", &colour)]);
-    let small = |align| Label { align, scale: 0.95, colour: skin.dim, ..Label::default() };
-    let large = |align, colour| Label { align, size: 2, colour, ..Label::default() };
-    label(&mut page, (-22.0, -2.9, 0.2), 14.0, &format!("Chasing {}", line.reference), small("left"));
-    let name = text::recoloured(&line.name, &skin.ink[..3], |c| skin.readable(c));
-    label(&mut page, (-22.0, -5.5, 0.2), 13.0, &name, large("left", skin.ink));
-    let total = line.total.map(|n| format!(" / {n}")).unwrap_or_default();
-    let count = format!("Checkpoint ${}{}$g{total}", &skin.ink[..3], line.passed);
-    label(&mut page, (22.0, -2.9, 0.2), 12.0, &count, small("right"));
-    let middle = match line.comparison {
-        Comparison::Loading => ("loading...".to_owned(), 2, skin.dim),
-        Comparison::Unavailable => ("no checkpoint times".to_owned(), 2, skin.dim),
-        Comparison::ToBeat(time) => (text::time(time), 4, skin.ink),
-        Comparison::Gap(gap) => {
-            let colour = |gap: i64| if gap > 0 { SLOWER } else { FASTER };
-            label(&mut page, (22.0, -5.5, 0.2), 6.0, &text::gap(gap.section), large("right", colour(gap.section)));
-            label(&mut page, (15.7, -5.5, 0.2), 6.0, "Last split", small("right"));
-            (format!("$o{}", text::gap(gap.total)), 5, colour(gap.total))
-        }
-    };
-    let (text, size, colour) = middle;
-    label(&mut page, (0.0, -4.35, 0.2), 16.0, &text, Label { align: "center", size, colour, ..Label::default() });
-    if let Some(total) = line.total.filter(|n| *n > 0) {
-        // The finish line is not a checkpoint. One piece for each, or for those
-        // in a row on long tracks, where they would be too many.
-        let step = 44.0 / total as f32;
-        let gap = if total > 40 { 0.0 } else { 0.28 };
-        let mut parts: Vec<(usize, usize, &str)> = Vec::new();
-        for i in 0..total {
-            let colour = match line.faster.get(i) {
-                Some(true) => FASTER,
-                Some(false) => SLOWER,
-                None => "fff4",
-            };
-            match parts.last_mut() {
-                Some((_, count, last)) if total > 40 && *last == colour => *count += 1,
-                _ => parts.push((i, 1, colour)),
-            }
-        }
-        for (start, count, colour) in parts {
-            let position = format!("{:.2} -8.9 0.2", -22.0 + start as f32 * step);
-            let size = format!("{:.2} 0.62", count as f32 * step - gap);
-            page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
-        }
-    }
-    click_area(&mut page, (-24.0, 0.0), (48.0, 10.9), action::COMPARE, "0000");
     page.close("frame");
     page.finish()
 }
@@ -290,7 +228,7 @@ fn hover(skin: Dress) -> &'static str {
 const HOVER: &str = "fff4";
 
 /// Invisible, except for the colour it has under the mouse.
-fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
+pub(super) fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
     let (position, size) = (format!("{x} {y:.2} 0.3"), format!("{width:.1} {height:.1}"));
     page.add(
         "label",
@@ -1060,7 +998,7 @@ fn window(skin: Dress, w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{AdminButton, Cell, Editor, Gap, LiveRow, Panel, Place, RecordList, RecordRow, Screens};
+    use super::super::{AdminButton, Cell, Editor, Gap, LiveRow, Panel, Place, RecordList, RecordRow, Screens, Step};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -1096,14 +1034,15 @@ mod tests {
                 })
                 .into(),
         };
-        let run = |comparison| {
+        let run = |page: usize, comparison| {
             View::Compare(CompareLine {
                 reference: "RPG 51".into(),
                 name: "$f00<a>".into(),
                 comparison,
                 passed: 2,
                 total: Some(9),
-                faster: vec![true, false],
+                steps: [-10, 20].map(|section| Step { time: 5, gap: Gap { total: 9, section } }).into(),
+                look: GapLook::ALL[page * 2 + usize::from(comparison == Comparison::Unavailable)],
                 raised: true,
             })
         };
@@ -1151,11 +1090,11 @@ mod tests {
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel { panel: Panel::Rpg, width: 130, list: list("RPG & co") }),
-                View::Counter(Counter { passed: 0, total: None, raised: false, compared: false }),
-                View::Counter(Counter { passed: 2, total: Some(9), raised: true, compared: true }),
-                run(Comparison::Unavailable),
-                run(Comparison::ToBeat(1)),
-                run(Comparison::Gap(Gap { total: 61_000, section: -10 })),
+                View::Counter(Counter { passed: 0, total: None, raised: false }),
+                View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
+                run(page, Comparison::Unavailable),
+                run(page, Comparison::ToBeat(1)),
+                run(page, Comparison::Gap(Gap { total: 61_000, section: -10 })),
                 View::Vote(VotePanel { yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
                 View::Window(Window {
                     title: "A & \"B\" <c>".into(),

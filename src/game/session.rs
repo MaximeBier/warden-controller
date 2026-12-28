@@ -6,7 +6,7 @@ use super::{
     buttons::BarButton,
     chatlog::ChatLine,
     commands::ban_text,
-    compare::{RecordButtons, Reference, Source, Target},
+    compare::{FLASH, RecordButtons, Reference, Source, Target},
     dashboard::{Asked, Awaited, Reply},
     hud::{Extra, Hud, ServerDetails},
     ignore,
@@ -28,7 +28,8 @@ use crate::{
     services::{dedimania, karma::GlobalKarma},
     store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
     ui::{
-        BestTimes, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes,
+        BestTimes, GapLook, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action,
+        themes,
     },
 };
 use std::{
@@ -371,6 +372,10 @@ pub(super) struct Player {
     pub spectator: bool,
     pub rank: Rank,
     pub theme: String,
+    /// How they see the run against another one.
+    pub gap_look: GapLook,
+    /// Until when the gap at the last checkpoint is shown in large letters.
+    pub flash: Option<i64>,
     /// Without the reminder that a command has a shorter name.
     pub shortcuts_hidden: bool,
     pub panels_hidden: bool,
@@ -413,18 +418,13 @@ pub(super) struct Player {
 impl Player {
     /// As the player chose it.
     pub fn place(&self, panel: Panel) -> Place {
-        self.places.get(&panel).copied().unwrap_or(panel.usual())
+        Place { look: self.gap_look, ..self.places.get(&panel).copied().unwrap_or(panel.usual()) }
     }
 
     /// Where it is on the screen now.
     pub fn place_now(&self, panel: Panel) -> Place {
         let stacked = self.stack.iter().find(|(p, _)| *p == panel).map(|(_, place)| *place);
-        let place = stacked.unwrap_or_else(|| self.place(panel));
-        if place.moved {
-            return place;
-        }
-        let (right, up) = crate::ui::theme(&self.theme).home(panel);
-        Place { right: place.right + right, up: place.up + up, ..place }
+        stacked.unwrap_or_else(|| self.place(panel))
     }
 
     pub fn name(&self) -> String {
@@ -439,6 +439,7 @@ impl Player {
     pub fn forget_run(&mut self) {
         self.run = Run::default();
         self.arrived.clear();
+        self.flash = None;
         self.finished = false;
     }
 
@@ -729,7 +730,11 @@ impl Session {
     pub(super) fn show(&mut self, login: &str, view: View) {
         if let Some(player) = self.players.get(login) {
             let slot = view.slot();
-            let place = Panel::of(slot).map_or_else(Place::default, |p| player.place_now(p));
+            let mut place = Panel::of(slot).map_or_else(Place::default, |p| player.place_now(p));
+            // The counter stays where it is while something else shows the gap.
+            if slot == Slot::Counter && place.look != GapLook::Classic {
+                place = Place { hidden: place.hidden, ..Place::default() };
+            }
             if place.hidden {
                 return self.hide(login, slot);
             }
@@ -835,6 +840,8 @@ impl Session {
         let mut preferences = self.store.preferences(&info.login);
         Player {
             rank: self.rank_of(&info.login),
+            gap_look: preferences.get("gap").and_then(|v| GapLook::named(v)).unwrap_or_default(),
+            flash: None,
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
             stack: Vec::new(),
             places: Panel::ALL
@@ -1489,6 +1496,7 @@ impl Session {
             player.reference = None;
         }
         player.run.checkpoint(index, time);
+        player.flash = Some(self.now + FLASH);
         let checkpoints = player.run.checkpoints().to_vec();
         self.save(Write::LiveRun {
             server: self.settings.key.clone(),
@@ -1568,6 +1576,7 @@ impl Session {
                 let player = self.players.get_mut(login).unwrap();
                 player.arrived.clone_from(&checkpoints);
                 player.finished = true;
+                player.flash = Some(self.now + FLASH);
                 let nickname = player.nickname.clone();
                 self.show_compare(login);
                 self.record(ServerTime { login: login.to_owned(), nickname, time, checkpoints }, false);
@@ -1887,6 +1896,7 @@ impl Session {
         self.end_questions();
         self.search_replays();
         self.end_waits();
+        self.end_flashes();
         self.load_karma();
         if !self.players.is_empty() && self.now - self.facts_asked >= PLAY_TIME_PERIOD {
             self.read_facts();

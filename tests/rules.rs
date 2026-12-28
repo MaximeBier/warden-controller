@@ -13,8 +13,8 @@ use warden::{
     services::karma::GlobalKarma,
     store::{ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
-        CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
-        action,
+        CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
+        VotePanel, action,
     },
 };
 
@@ -840,7 +840,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     let line = compared(&out, "ann").unwrap();
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::ToBeat(30_000));
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false, compared: true }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false }));
 
     let line = compared(&g.pass("ann", 0, 9_500), "ann").unwrap();
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -500, section: -500 }));
@@ -850,7 +850,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     g.pass("ann", 2, 29_900);
     let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
     let line = compared(&out, "ann").unwrap();
-    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false, compared: true }));
+    assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false }));
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
     assert!(!line.raised, "the lines never move while somebody drives");
@@ -1526,33 +1526,31 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
 }
 
 #[test]
-fn a_dark_theme_has_the_comparison_at_the_top() {
+fn the_gap_has_other_looks() {
     let mut g = Game::with(&["ann", "bob"]);
     g.drive("bob", &[10_000, 20_000, 30_000]);
     g.chat("ann", "/c local 1");
-    let at = |out: &[Action]| {
-        let up = |a: &Action| match a {
-            Action::Show { to, theme, place, view: View::Compare(line), .. } if to == "ann" => {
-                Some((theme.clone(), place.up, line.name.clone()))
-            }
-            _ => None,
-        };
-        out.iter().filter_map(up).next_back().unwrap()
-    };
-    assert_eq!(at(&g.chat("ann", "/w style smoke")), ("smoke".into(), 810, "$0f0bob".into()));
-    assert_eq!(at(&g.chat("ann", "/w style classic")), ("classic".into(), 0, "$0f0bob".into()));
-    g.chat("ann", "/w style smoke");
-    let faster = |out: &[Action]| {
-        let line = |a: &Action| match a {
-            Action::Show { to, view: View::Compare(line), .. } if to == "ann" => Some(line.faster.clone()),
-            _ => None,
-        };
-        out.iter().filter_map(line).next_back().unwrap()
-    };
+    let hides = |out: &[Action], slot| out.iter().any(|a| matches!(a, Action::Hide { slot: s, .. } if *s == slot));
+    // One that counts the checkpoints itself takes the place of the counter.
+    let out = g.chat("ann", "/w gap ribbon");
+    assert!(hides(&out, Slot::Counter));
+    assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Ribbon);
     g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
     // Still ahead, but this section was slower.
-    let out = g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 });
-    assert_eq!(faster(&out), [true, false]);
+    let line = compared(&g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 }), "ann").unwrap();
+    let sections: Vec<i64> = line.steps.iter().map(|s| s.gap.section).collect();
+    assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0f0bob", 2));
+    assert!(counter(&g.chat("ann", "/c off"), "ann").is_some());
+    // In large letters for three seconds, the counter stays.
+    g.chat("ann", "/c local 1");
+    g.wait(5);
+    let out = g.chat("ann", "/w gap flash");
+    assert!(compared(&out, "ann").is_none() && counter(&out, "ann").is_some());
+    g.drive("ann", &[9_000, 19_500]);
+    let out = g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
+    assert!(compared(&out, "ann").is_some());
+    assert!(!hides(&g.wait(2), Slot::Compare));
+    assert!(hides(&g.wait(2), Slot::Compare));
 }
 
 #[test]

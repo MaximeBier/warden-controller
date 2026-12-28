@@ -3,7 +3,7 @@
 use super::{hud::Extra, rank::Rank, session::Session};
 use crate::{
     store::Write,
-    ui::{Edit, Editor, Panel, Place, Slot, View},
+    ui::{Edit, Editor, GapLook, Panel, Place, Slot, View},
 };
 
 impl Panel {
@@ -80,6 +80,7 @@ impl Session {
                 for panel in std::mem::take(&mut player.places).into_keys() {
                     self.keep_place(login, panel);
                 }
+                self.choose_gap_look(login, GapLook::Classic);
                 changed.into_iter().for_each(|extra| self.toggle_extra(login, extra));
                 self.show_panels(login);
             }
@@ -101,6 +102,10 @@ impl Session {
             (Edit::Resize(what, steps), Some(panel)) => {
                 self.change_place(login, panel, |p| p.resized(panel, what, steps));
             }
+            (Edit::Look, Some(Panel::Counter)) => {
+                let next = player.gap_look.next();
+                self.choose_gap_look(login, next);
+            }
             // It was picked, so it is there, even if it usually is not.
             (Edit::Reset, Some(panel)) => {
                 self.change_place(login, panel, |p| Place { hidden: p.hidden, ..panel.usual() });
@@ -110,7 +115,7 @@ impl Session {
         self.show_editor(login);
     }
 
-    fn change_place(&mut self, login: &str, panel: Panel, change: impl Fn(Place) -> Place) {
+    pub(super) fn change_place(&mut self, login: &str, panel: Panel, change: impl Fn(Place) -> Place) {
         let Some(player) = self.players.get_mut(login) else { return };
         let place = player.places.entry(panel).or_insert(panel.usual());
         *place = change(*place);

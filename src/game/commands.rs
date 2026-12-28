@@ -10,7 +10,10 @@ use super::{
     text::{self, color::*},
     windows::{OpenWindow, RANKS, Row, Tab, button, cell},
 };
-use crate::{store::Write, ui};
+use crate::{
+    store::Write,
+    ui::{self, GapLook},
+};
 
 pub(super) struct Command {
     /// The first name is the one shown in the help.
@@ -1049,6 +1052,13 @@ impl Session {
                 self.show_panels(login);
                 self.refresh_warden_window(login);
             }
+            "gap" => match GapLook::named(value) {
+                Some(look) => {
+                    self.choose_gap_look(login, look);
+                    self.refresh_warden_window(login);
+                }
+                None => self.gap_window(login),
+            },
             _ => match Extra::ALL.into_iter().find(|e| e.word() == if what == "panels" { value } else { what }) {
                 Some(extra) => {
                     self.toggle_extra(login, extra);
@@ -1066,6 +1076,17 @@ impl Session {
         }
     }
 
+    fn gap_window(&mut self, login: &str) {
+        let now = self.players[login].gap_look;
+        let row = |look: GapLook| {
+            let mark = if look == now { "$ff0" } else { "" };
+            let command = format!("warden gap {}", look.title().to_lowercase());
+            vec![button(format!("{mark}{}", look.title()), command)]
+        };
+        let rows = GapLook::ALL.map(row).into();
+        self.open(login, OpenWindow::new("Checkpoint gap", ("Icons128x128_1", "Options"), &[1.0], rows).passing());
+    }
+
     fn warden_window(&mut self, login: &str) {
         let player = &self.players[login];
         let mut rows = vec![
@@ -1073,6 +1094,7 @@ impl Session {
             vec![],
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
             vec![button("Move and resize panels", "warden edit"), cell("")],
+            vec![button("Checkpoint gap", "warden gap"), cell(player.gap_look.title())],
         ];
         for extra in Extra::ALL {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };

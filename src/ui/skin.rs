@@ -1,7 +1,7 @@
 //! Other materials for the classic look: the same panels at the same places, with
 //! plain colours instead of the backgrounds of the game. No picture to download.
 
-use super::{Panel, Theme, View, classic};
+use super::{Theme, View, classic};
 use crate::game::text;
 
 /// Colours are `rgba` with one hexadecimal digit each, as the game wants them.
@@ -34,8 +34,12 @@ pub struct Skin {
     /// dark background, below it on a light one.
     light: bool,
     brightness: f32,
-    /// The counter and the comparison are one card at the top of the screen.
-    pub card: Option<&'static str>,
+    /// Of the run against another one: ahead, behind, not driven yet.
+    pub faster: &'static str,
+    pub slower: &'static str,
+    pub to_come: &'static str,
+    /// A gap written on one of the first two.
+    pub on_gap: &'static str,
 }
 
 pub static PARCHMENT: Skin = Skin {
@@ -58,7 +62,10 @@ pub static PARCHMENT: Skin = Skin {
     votes: ["255f", "821f", "fecf"],
     light: true,
     brightness: 4.0,
-    card: None,
+    faster: "147f",
+    slower: "a11f",
+    to_come: "3213",
+    on_gap: "fecf",
 };
 
 const DARK: Skin = Skin {
@@ -81,7 +88,10 @@ const DARK: Skin = Skin {
     votes: ["3a6d", "d43d", "ffff"],
     light: false,
     brightness: 10.0,
-    card: Some("111c"),
+    faster: "5bff",
+    slower: "f65f",
+    to_come: "fff3",
+    on_gap: "111f",
 };
 
 pub static SMOKE: Skin = DARK;
@@ -96,7 +106,6 @@ pub static VEIL: Skin = Skin {
     own_ink: "021f",
     chosen: "5fbf",
     chosen_ink: "021f",
-    card: Some("000c"),
     ..DARK
 };
 
@@ -111,7 +120,6 @@ pub static MIDNIGHT: Skin = Skin {
     own_ink: "124f",
     chosen: "df4f",
     chosen_ink: "124f",
-    card: Some("013d"),
     ..DARK
 };
 
@@ -122,11 +130,6 @@ impl Theme for Skin {
 
     fn draw(&'static self, view: &View) -> String {
         classic::draw(Some(self), view)
-    }
-
-    fn home(&self, panel: Panel) -> (i32, i32) {
-        // From above the race time to the top of the screen.
-        if self.card.is_some() && panel == Panel::Counter { (0, 810) } else { (0, 0) }
     }
 }
 
