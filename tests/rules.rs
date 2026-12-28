@@ -2359,6 +2359,6 @@ fn records_with_other_checkpoints_do_not_break_the_table() {
         Remote::Rpg,
         vec![remote_record("x", 28_000, &[8_000, 18_000, 28_000]), remote_record("y", 29_000, &[9_000, 29_000])],
     ));
-    assert_eq!(texts(&g.chat("ann", "/rpgcptms"))[1].split("|").next_back(), Some("--"));
+    assert_eq!(texts(&g.chat("ann", "/rpgcptms"))[1].rsplit('|').next(), Some("--"));
     g.chat("ann", "/secrecs");
 }
