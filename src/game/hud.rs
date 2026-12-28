@@ -4,6 +4,7 @@
 //! The same for all, so it is worked out once and sent again only after a change.
 
 use super::{
+    mode::Mode,
     session::{Action, Player, Session},
     text,
 };
@@ -70,6 +71,8 @@ pub struct ServerDetails {
     pub name: String,
     pub max_players: i64,
     pub max_spectators: i64,
+    /// Of the track being played.
+    pub mode: Mode,
 }
 
 #[derive(Default)]

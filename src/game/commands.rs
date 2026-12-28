@@ -356,6 +356,9 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
             admin(&["buttons"], "", "Changes the buttons below the chat", Right::ServerSettings, Session::buttons),
+            admin(&["mode"], "", "Changes the game mode", Right::ServerSettings, Session::game_mode),
+            admin(&["endround", "er"], "", "Ends the current round", Right::ServerSettings, |s, l, _| s.end_round(l))
+                .sure("End this round"),
             admin(&["chars"], "", "Finds the characters the game can show", Right::ServerSettings, Session::characters),
             admin(&["logs"], "[words]", "Displays what happened on the server", Right::ReadLogs, Session::logs)
                 .asks(&[write("Words", "kick").or("Everything")]),
@@ -526,7 +529,7 @@ impl Session {
     }
 
     /// `MasterAdmin Name`, for actions everybody sees.
-    fn signed(&self, login: &str) -> String {
+    pub(super) fn signed(&self, login: &str) -> String {
         format!("{ADMIN}{} {HIGHLIGHT}{}$z$s{ADMIN}", self.rank_of(login).title(), self.name_of(login))
     }
 

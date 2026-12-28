@@ -181,6 +181,7 @@ impl FakeServer {
             },
             "GetSystemInfo" => members(vec![("ServerLogin", "server".into())]),
             "GetServerName" => "My server".into(),
+            "GetGameMode" => 1.into(),
             "GetServerOptions" => members(vec![
                 ("Name", "My server".into()),
                 ("CurrentMaxPlayers", 40.into()),

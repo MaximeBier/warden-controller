@@ -1418,7 +1418,7 @@ fn numbers_of_the_server_follow_who_is_there() {
     };
     let sees =
         |out: &[Action], slot: Slot| out.iter().any(|a| matches!(a, Action::Show { view, .. } if view.slot() == slot));
-    let details = ServerDetails { name: "Mine".into(), max_players: 40, max_spectators: 16 };
+    let details = ServerDetails { name: "Mine".into(), max_players: 40, max_spectators: 16, ..Default::default() };
     let out = g.input(Input::Server(details));
     assert!(!sees(&out, Slot::ServerName), "off until the player asks");
     assert!(sees(&g.chat("ann", "/w server"), Slot::ServerName));
@@ -2617,4 +2617,65 @@ fn an_ignored_player_is_not_read() {
     let list = g.chat("ann", "/ignore");
     let remove = button(&list, "Remove");
     assert_eq!(full(&g.click("ann", remove)), ["ChatEnableManualRouting false true"]);
+}
+
+#[test]
+fn a_cup_starts_from_the_window_and_ends_tracks_by_itself() {
+    use warden::game::mode::Mode;
+    let mut g = Game::with(&["ann", "boss"]);
+    assert!(said(&g.chat("ann", "/mode"), "required admin rights"));
+    let cup = g.chat("boss", "/mode cup");
+    let row =
+        |out: &[Action], name: &str| window(out).rows.iter().find(|r| !r.is_empty() && r[0].text == name).cloned();
+    let before = row(&cup, "Winners").unwrap();
+    assert_eq!(before[1].text, "3");
+    let fewer = g.click("boss", before[2].action.unwrap());
+    assert_eq!(row(&fewer, "Winners").unwrap()[1].text, "2");
+    assert_eq!(row(&g.chat("boss", "/mode rounds"), "Winners"), None);
+    assert!(row(&g.chat("boss", "/mode ta"), "Points to win").is_none());
+
+    let out = g.chat("boss", "/mode cup now");
+    let sent = calls(&out);
+    for call in ["SetCupNbWinners", "SetCupPointsLimit", "SetCupRoundsPerChallenge", "SetGameMode", "ChallengeRestart"]
+    {
+        assert!(sent.iter().any(|c| c.starts_with(call)), "{call}: {sent:?}");
+    }
+    assert!(said(&out, "MasterAdmin boss sets game mode to Cup!"));
+    let mode = |mode| Input::Server(ServerDetails { name: "Mine".into(), mode, ..Default::default() });
+    g.input(Input::MapBegan(map(1)));
+    g.input(mode(Mode::Cup));
+
+    // The jukebox comes first, and Warden does not go back to the old track.
+    g.chat("ann", "/juke 3");
+    assert_eq!(calls(&g.input(Input::MapEnded)), ["ChooseNextChallenge Challenges/3.Challenge.Gbx"]);
+    let out = g.input(Input::MapBegan(map(3)));
+    assert!(!calls(&out).iter().any(|c| c.starts_with("NextChallenge")));
+    g.input(mode(Mode::Cup));
+    g.input(Input::Racing(true));
+    assert!(calls(&g.chat("boss", "/er")).contains(&"ForceEndRound".into()));
+
+    // The numbers are there for the next time.
+    g.store.flush();
+    assert_eq!(g.store.reader().unwrap().setting("test", "mode cup winners").as_deref(), Some("2"));
+    let out = g.chat("boss", "/mode ta next");
+    assert!(calls(&out).contains(&"SetTimeAttackLimit".into()) && said(&out, "Time Attack from the next track"));
+    assert!(!calls(&out).iter().any(|c| c.starts_with("ChallengeRestart")));
+}
+
+#[test]
+fn times_of_a_cup_are_not_sent() {
+    use warden::game::mode::Mode;
+    for (mode, sent) in [(Mode::TimeAttack, true), (Mode::Cup, false), (Mode::Rounds, false)] {
+        let mut g = Game::new(Settings { send_rpg: true, rpg: true, ..settings() });
+        g.start(&["ann"]);
+        g.input(Input::Server(ServerDetails { mode, ..Default::default() }));
+        g.input(Input::RemoteRecords {
+            remote: Remote::Rpg,
+            uid: map(1).uid,
+            result: Ok(Some(RemoteRecords { records: vec![], stars: None })),
+        });
+        let out = g.drive("ann", &[3_000, 5_000, 9_000]);
+        assert_eq!(out.iter().any(|a| matches!(a, Action::SendReplay { .. })), sent, "{mode:?}");
+        assert!(said(&out, "Local"));
+    }
 }

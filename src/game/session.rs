@@ -10,6 +10,7 @@ use super::{
     hud::{Extra, Hud, ServerDetails},
     ignore,
     karma::{self, STEPS, SharedKarma},
+    mode::Mode,
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     replays::{ReplaySearch, TmxMap, TmxRun},
@@ -436,6 +437,8 @@ pub struct Session {
     pub(super) chat_history: VecDeque<ChatLine>,
     /// Whether the chat passes through Warden, once the game server was told.
     pub(super) routed: Option<bool>,
+    /// Settings of `/mode` changed since the start.
+    pub(super) mode_changes: HashMap<String, i32>,
     /// Those the game can show, once changed.
     pub(super) characters: Option<String>,
     /// What the statistics are made of, and when it was last asked for.
@@ -495,6 +498,7 @@ impl Session {
             last_driven: None,
             chat_history: VecDeque::new(),
             characters: None,
+            mode_changes: HashMap::new(),
             routed: None,
             facts: None,
             facts_asked: 0,
@@ -1161,13 +1165,17 @@ impl Session {
             // Replayed, by us or by the game server.
             self.map = previous;
             self.leave_queue(&map.uid);
+            // Perhaps in another mode.
+            self.read_server();
             for login in self.logins() {
                 self.show_panels(&login);
             }
             return;
         }
+        // In rounds, a track ends by itself.
+        let expected = asked || self.mode() != Mode::TimeAttack;
         let must_return =
-            self.settings.hold_map && !asked && !previous.file.is_empty() && self.now - self.held_at >= HOLD_PAUSE;
+            self.settings.hold_map && !expected && !previous.file.is_empty() && self.now - self.held_at >= HOLD_PAUSE;
         if must_return {
             tracing::warn!("the game server left {} by itself, going back", previous.uid);
             self.change_reason = Some("back to it".into());
@@ -1199,6 +1207,9 @@ impl Session {
         self.read_facts();
         self.racing = false;
         self.ending = true;
+        if self.change_asked.is_none() {
+            self.choose_after_rounds();
+        }
         for login in self.logins() {
             self.count_play_time(&login);
             self.close_window(&login);
@@ -1242,7 +1253,7 @@ impl Session {
     fn change_map(&mut self, file: Option<String>) {
         self.end_vote();
         let choose = file.map(|file| Call::new("ChooseNextChallenge", vec![file.into()]));
-        self.request_change(choose.into_iter().chain([Call::new("NextChallenge", vec![])]).collect());
+        self.request_change(choose.into_iter().chain([Call::new("NextChallenge", self.cup_goes_on())]).collect());
     }
 
     /// Now, or as soon as the race is on. A later request takes the place of a waiting one.
@@ -1283,7 +1294,18 @@ impl Session {
         false
     }
 
+    /// A cup keeps its scores when somebody skips or restarts a track.
+    fn cup_goes_on(&self) -> Vec<Value> {
+        if self.mode() == Mode::Cup { vec![true.into()] } else { vec![] }
+    }
+
     pub(super) fn replay_map(&mut self) {
+        self.end_vote();
+        self.request_change(vec![Call::new("ChallengeRestart", self.cup_goes_on())]);
+    }
+
+    /// The scores start again too.
+    pub(super) fn restart_match(&mut self) {
         self.end_vote();
         self.request_change(vec![Call::new("ChallengeRestart", vec![])]);
     }
@@ -1454,10 +1476,9 @@ impl Session {
             ranks.push(format!("{RANK}{}.{RECORD} Local", gain.rank));
             announce_all |= gain.rank <= LOCAL_TOP;
         }
-        for (remote, sent) in [(Remote::Rpg, self.settings.send_rpg), (Remote::Dedimania, self.settings.send_dedimania)]
-        {
+        for remote in [Remote::Rpg, Remote::Dedimania] {
             // Only what was driven live goes to Dedimania, not what is caught up at the start.
-            if !sent || (remote == Remote::Dedimania && (quiet || !self.fits_dedimania(&record))) {
+            if !self.sends(remote) || (remote == Remote::Dedimania && (quiet || !self.fits_dedimania(&record))) {
                 continue;
             }
             let gain = match self.remote.get_mut(&remote) {

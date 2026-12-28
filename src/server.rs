@@ -5,7 +5,7 @@ use crate::{
     config::{self, Access, Config},
     game::{
         Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
-        TmxResult, replays::TmxRun, spectator_status,
+        TmxResult, mode::Mode, replays::TmxRun, spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
@@ -498,11 +498,13 @@ impl Runner {
                 let client = client.clone();
                 self.answer(async move {
                     // Only what is needed: the answer holds the passwords too.
+                    let mode = client.call("GetGameMode", vec![]).await.map(|m| Mode::from_number(m.int()));
                     match client.call("GetServerOptions", vec![]).await {
                         Ok(options) => Some(Input::Server(ServerDetails {
                             name: options.get("Name").str().to_owned(),
                             max_players: options.get("CurrentMaxPlayers").int(),
                             max_spectators: options.get("CurrentMaxSpectators").int(),
+                            mode: mode.unwrap_or_default(),
                         })),
                         Err(e) => {
                             tracing::warn!("GetServerOptions: {e}");
