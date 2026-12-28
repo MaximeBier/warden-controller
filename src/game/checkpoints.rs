@@ -10,7 +10,7 @@ use super::{
         self,
         color::{AHEAD, BEHIND, COMPARED, HIGHLIGHT, IN_WINDOW, MESSAGE, RECORD},
     },
-    windows::{Cell, OpenWindow, Pager, RECORDS_ICON, Row, Tab, button, cell},
+    windows::{Cell, OpenWindow, Pager, RECORDS_ICON, Row, Tab, button, button_row, cell},
 };
 use crate::store::Write;
 
@@ -444,16 +444,17 @@ impl Session {
             mine = mine.zip(own).map(|(sum, own)| sum + own);
             let number = self.section_name(best.section);
             let mark = if who == login { IN_WINDOW } else { "" };
-            rows.push(vec![
+            let row = vec![
                 cell(number.clone()),
-                button(text::colored(nickname), format!("secrecs {number}")),
+                cell(text::colored(nickname)),
                 cell(format!("{mark}{}", text::time(best.time))),
                 cell(own.map_or_else(|| "--".into(), text::time)),
                 match own {
                     Some(own) if who != login => gap(i64::from(own) - i64::from(best.time)),
                     _ => cell(""),
                 },
-            ]);
+            ];
+            rows.push(button_row(row, &format!("secrecs {number}")));
         }
         if count.is_none_or(|n| n == rows.len()) {
             rows.push(vec![

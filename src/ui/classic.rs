@@ -1,7 +1,7 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager,
+    AdminButton, Cell, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager,
     RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
@@ -618,8 +618,7 @@ const HEADER: f32 = 0.07;
 const LINE: f32 = 0.04;
 /// Between two groups of buttons, at least.
 const APART: f32 = 0.04;
-/// Behind the buttons of a group, and behind the one chosen.
-const TOGETHER: &str = "fff3";
+/// Behind the button of what is chosen.
 const CHOSEN: (&str, &str) = ("Bgs1InRace", "BgButtonSmall");
 
 /// The room a button needs for its text.
@@ -639,16 +638,6 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
         let group_width = wide(group) * shrink;
         if i > 0 && i + 1 == groups.len() {
             x = 0.015 + room - group_width;
-        }
-        if group.choice {
-            page.add(
-                "quad",
-                &[
-                    ("pos", &format!("-{x:.3} -{y:.3} -0.12")),
-                    ("size", &format!("{group_width:.3} {:.3}", LINE - 0.003)),
-                    ("bgcolor", &TOGETHER),
-                ],
-            );
         }
         for tab in &group.tabs {
             let tab_width = tab_width(tab) * shrink;
@@ -816,12 +805,17 @@ fn window(w: &Window) -> String {
                 (None, Some(url)) => Some(("url", url)),
                 (None, None) => None,
             };
-            if let Some(target) = target {
+            // Side by side, cells of the same button have one frame.
+            let same = |other: Option<&Cell>| cell.action.is_some() && other.is_some_and(|o| o.action == cell.action);
+            let first = i.checked_sub(1).is_none_or(|i| !same(row.get(i)));
+            if let Some(target) = target.filter(|_| first) {
+                let others = row[i + 1..].iter().take_while(|c| same(Some(c))).count();
+                let more: f32 = w.columns.iter().skip(i + 1).take(others).map(|c| c / total * width).sum();
                 page.add(
                     "quad",
                     &[
                         ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
-                        ("size", &format!("{:.3} {:.3}", cell_width - 0.03, LINE + 0.005)),
+                        ("size", &format!("{:.3} {:.3}", cell_width + more - 0.03, LINE + 0.005)),
                         ("halign", &"left"),
                         ("style", &"Bgs1InRace"),
                         ("substyle", &"NavButton"),

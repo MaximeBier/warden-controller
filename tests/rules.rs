@@ -2121,6 +2121,17 @@ fn section_records_show_who_was_the_fastest_where() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "bob") });
     assert_eq!((&*window(&out).title, window(&out).back), ("Section 2", true));
     assert_eq!(texts(&out)[1], "$ffc2.|$0f0ann|$ffcann|$ffc11.00|$f76+2.00");
+    // The arrow leads back to the list, however many sections were read.
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Section F") });
+    assert_eq!((&*window(&out).title, window(&out).back), ("Section F", true));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
+    let w = window(&out);
+    assert!(w.title.starts_with("Section Records"));
+    // The whole line of a section is one button.
+    let actions: Vec<_> = w.rows[1].iter().map(|c| c.action).collect();
+    assert!(actions[0].is_some() && actions.iter().all(|a| *a == actions[0]));
+    assert_ne!(w.rows[0][0].action, w.rows[1][0].action);
+    assert_eq!(warden::ui::theme("classic").draw(&View::Window(w.clone())).matches("NavButton").count(), 3);
     assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Section F");
 }
 

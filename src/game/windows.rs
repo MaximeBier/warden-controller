@@ -57,6 +57,11 @@ pub(super) fn button(text: impl Into<String>, command: impl Into<String>) -> Cel
     Cell { text: text.into(), command: Some(command.into()), url: None, icon: None }
 }
 
+/// A row that is one button.
+pub(super) fn button_row(row: Row, command: &str) -> Row {
+    row.into_iter().map(|c| Cell { command: Some(command.to_owned()), ..c }).collect()
+}
+
 /// Opens a page in the browser of the player.
 fn link(text: impl Into<String>, url: String) -> Cell {
     Cell { text: text.into(), command: None, url: Some(url), icon: None }
@@ -189,7 +194,11 @@ impl OpenWindow {
 
     /// Whether this is the same window with other contents.
     fn replaces(&self, other: &Self) -> bool {
-        let name = |w: &Self| w.title.split(':').next().unwrap_or_default().to_owned();
+        let name = |w: &Self| {
+            let name = w.title.split(':').next().unwrap_or_default().to_owned();
+            // One section takes the place of another.
+            if name.starts_with("Section ") && !name.contains(" on ") { "Section".to_owned() } else { name }
+        };
         self.icon == other.icon && name(self) == name(other)
     }
 
@@ -259,12 +268,17 @@ impl OpenWindow {
             .chain(padding.iter())
             .chain(last_row)
             .map(|row| {
+                let mut before = None;
                 row.iter()
                     .map(|c| {
+                        // Cells side by side with the same command are one button.
                         let action = c.command.as_ref().map(|command| {
-                            self.commands.push(command.clone());
+                            if before.as_ref() != Some(&command) {
+                                self.commands.push(command.clone());
+                            }
                             first + self.commands.len() as i64 - 1
                         });
+                        before = c.command.as_ref();
                         ui::Cell { text: c.text.clone(), action, url: c.url.clone(), icon: c.icon }
                     })
                     .collect()
