@@ -40,7 +40,7 @@ impl Origin {
     }
 }
 
-const FROM_DISCORD: [&str; 2] = ["nextweek", "thisweek"];
+const FROM_DISCORD: [&str; 3] = ["nextweek", "say", "thisweek"];
 /// Nothing else comes from there: neither passwords nor private messages.
 const FROM_DASHBOARD: [&str; 16] = [
     "add", "remove", "juke", "drop", "next", "relaunch", "warn", "kick", "mute", "unmute", "ban", "unban", "friend",
@@ -126,8 +126,8 @@ impl Session {
             tracing::warn!("{} asked for {name} in the name of {by}, who is not a master admin", origin.name());
             return self.refuse(by, NO_RIGHT);
         }
-        if name == "say" && origin == Origin::Dashboard {
-            return self.say_as(by, arguments);
+        if name == "say" {
+            return self.say_as(by, origin, arguments);
         }
         let known = find(ADMIN_COMMANDS, name).map(|c| (c.1, true));
         let known = known.or_else(|| find(PLAYER_COMMANDS, name).map(|c| (c.1, false)));
@@ -164,16 +164,21 @@ impl Session {
     }
 
     /// The same as if they wrote it in the game.
-    fn say_as(&mut self, by: &str, words: &str) {
+    fn say_as(&mut self, by: &str, origin: Origin, words: &str) {
         if words.is_empty() {
             return self.refuse(by, "There is nothing to say!");
         }
         if words.starts_with('/') {
-            return self.refuse(by, "Commands are not possible in the chat of the dashboard!");
+            return self.refuse(by, format!("Commands are not possible in the chat of {}!", origin.place()));
         }
         let name = self.name_of(by);
-        self.act(Action::Chat { to: None, text: format!("$z$s[{name}$z$s] {words}") });
-        self.keep_chat(by, name, words);
+        let (from, words) = match origin {
+            Origin::Dashboard => ("", words.to_owned()),
+            // Discord knows nothing of the codes of the game.
+            Origin::Discord => ("[Discord] ", words.replace('$', "$$")),
+        };
+        self.act(Action::Chat { to: None, text: format!("$z$s{from}[{name}$z$s] {words}") });
+        self.keep_chat(by, name, &words);
     }
 
     fn request_of(&mut self, login: &str) -> Option<&mut Asked> {

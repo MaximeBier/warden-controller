@@ -18,6 +18,9 @@ const VIEW: u64 = 1 << 10;
 const SEND: u64 = 1 << 11;
 const MANAGE_CHANNELS: u64 = 1 << 4;
 const CATEGORY: &str = "category";
+/// Whether the bot may read messages, given by the page of the bot. The second
+/// one is for small bots, which may take it by themselves.
+const READS: [u64; 2] = [1 << 18, 1 << 19];
 
 /// Where the bot is at home, and who it listens to.
 pub struct Home {
@@ -26,7 +29,12 @@ pub struct Home {
     pub guild: String,
     pub owner: String,
     pub rooms: BTreeMap<Room, String>,
+    /// What is written in the channels can be read.
+    pub reads: bool,
 }
+
+pub const CANNOT_READ: &str =
+    "writing in the game from there needs \"Message Content Intent\" on the page of the bot, then a restart of Warden";
 
 #[derive(Debug)]
 pub enum Trouble {
@@ -92,6 +100,8 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
         (None, Value::Null) => id(&application["owner"]["id"])?,
         (None, team) => id(&team["owner_user_id"])?,
     };
+    let rooms = Room::all(&shared.config.servers);
+    let reads = rooms.iter().any(|r| matches!(r, Room::Chat(_))) && may_read(&rest, &application).await?;
     let application = id(&application["id"])?;
 
     let path = Known::path(&shared.config.database);
@@ -108,28 +118,48 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     let there = rest.get(&format!("/guilds/{guild}/channels")).await?;
     let there: HashSet<&str> = there.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
     known.channels.retain(|_, channel| there.contains(channel.as_str()));
-    if Room::ALL.iter().any(|r| !known.channels.contains_key(r.key())) && !known.channels.contains_key(CATEGORY) {
+    let name = |room: Room| room.name(&shared.config.servers);
+    if rooms.iter().any(|r| !known.channels.contains_key(&name(*r))) && !known.channels.contains_key(CATEGORY) {
         let category = json!({ "name": "Warden", "type": 4 });
         make(&rest, &guild, CATEGORY, &category, &mut known, &path).await?;
     }
-    for room in Room::ALL {
-        if known.channels.contains_key(room.key()) {
+    for &room in &rooms {
+        let key = name(room);
+        if known.channels.contains_key(&key) {
             continue;
         }
         let channel = json!({
-            "name": room.key(),
+            "name": key,
             "type": 0,
             "topic": room.topic(),
             "parent_id": known.channels.get(CATEGORY),
             "permission_overwrites": permissions(room, &guild, &bot, &owner),
         });
-        make(&rest, &guild, room.key(), &channel, &mut known, &path).await?;
+        make(&rest, &guild, &key, &channel, &mut known, &path).await?;
     }
-    let rooms = Room::ALL.into_iter().filter_map(|r| Some((r, known.channels.get(r.key())?.clone()))).collect();
+    let rooms = rooms.into_iter().filter_map(|r| Some((r, known.channels.get(&name(r))?.clone()))).collect();
 
     let commands = commands::list(shared);
     rest.call(Method::PUT, &format!("/applications/{application}/guilds/{guild}/commands"), Some(&commands)).await?;
-    Ok(Home { rest, application, guild, owner, rooms })
+    Ok(Home { rest, application, guild, owner, rooms, reads })
+}
+
+/// Asks for the right to read messages when the bot does not have it yet.
+/// Without it, only that does not work.
+async fn may_read(rest: &Rest, application: &Value) -> Result<bool, Problem> {
+    let flags = application["flags"].as_u64().unwrap_or(0);
+    if READS.iter().any(|f| flags & f != 0) {
+        return Ok(true);
+    }
+    let body = json!({ "flags": flags | READS[1] });
+    match rest.call(Method::PATCH, "/applications/@me", Some(&body)).await {
+        Ok((now, _)) if now["flags"].as_u64().is_some_and(|f| f & READS[1] != 0) => Ok(true),
+        Ok(_) | Err(Problem::Refused(..)) => {
+            tracing::warn!("Discord: {CANNOT_READ}");
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Only a server of the owner, whoever else adds the bot to theirs.
@@ -148,7 +178,8 @@ async fn guild(rest: &Rest, config: &config::Discord, owner: &str, before: &str)
     Ok(None)
 }
 
-/// Everybody reads, only the bot writes. The hidden one is for the owner alone.
+/// Everybody reads, only the bot writes, and the owner in the chats. The hidden
+/// one is for the owner alone.
 fn permissions(room: Room, guild: &str, bot: &str, owner: &str) -> Value {
     let (role, member) = (0, 1);
     let mut list = vec![json!({ "id": bot, "type": member, "allow": (VIEW | SEND).to_string() })];
@@ -157,6 +188,9 @@ fn permissions(room: Room, guild: &str, bot: &str, owner: &str) -> Value {
         list.push(json!({ "id": owner, "type": member, "allow": VIEW.to_string() }));
     } else {
         list.push(json!({ "id": guild, "type": role, "deny": SEND.to_string() }));
+        if matches!(room, Room::Chat(_)) {
+            list.push(json!({ "id": owner, "type": member, "allow": (VIEW | SEND).to_string() }));
+        }
     }
     Value::Array(list)
 }
