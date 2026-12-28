@@ -23,6 +23,7 @@ Status: first version under development. It is tested against a stand-in for the
 - Several game servers in one process, with the same players and records.
 - A private web page with the logs, the chat and the players of every server: see `dashboard/`.
 - Import of an existing XAseco or PyXaseco database.
+- A copy of the database every day, and a script that brings it to a Windows computer: see `deploy/`.
 
 ## Use
 

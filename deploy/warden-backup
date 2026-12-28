@@ -1,0 +1,13 @@
+#!/bin/sh
+# Gives the newest daily copy of the database, and nothing else. For an SSH key
+# that can do only this, in ~/.ssh/authorized_keys of a user who reads the copies:
+#   restrict,command="/usr/local/bin/warden-backup /path/to/data/backups" ssh-ed25519 AAAA...
+set -eu
+cd "${1:?folder of the copies}"
+file=$(ls warden-????-??-??.db 2>/dev/null | sort | tail -n 1)
+[ -n "$file" ] || { echo "no copy yet" >&2; exit 1; }
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  name) sha256sum "$file" ;;
+  "get $file") exec gzip -c "$file" ;;
+  *) echo "name, or get and the newest copy" >&2; exit 2 ;;
+esac
