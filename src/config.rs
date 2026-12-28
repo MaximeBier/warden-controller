@@ -160,6 +160,8 @@ pub struct Server {
     pub chat_prefix: bool,
     /// Without it, `all` for an open server, `hidden` for one of members.
     pub discord: Option<Shown>,
+    /// On Discord. Without it, the name the game server has, without its codes.
+    pub discord_name: Option<String>,
     /// Only players who finished the map once may rate it.
     #[serde(default)]
     pub vote_needs_finish: bool,

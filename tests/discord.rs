@@ -430,6 +430,23 @@ async fn channels_that_were_shared_go_to_the_first_server() {
 }
 
 #[tokio::test]
+async fn servers_have_their_names_there() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let (one, two) = (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let servers = [(&one, "discord_name = \"Long RPG\""), (&two, "")];
+    let warden = Running::start(&config(dir.path(), &fake.api, &servers));
+    until("ready", || fake.count(2) == 1).await;
+    assert_eq!(fake.asked("POST /guilds/11/channels")[0]["name"], "Long RPG");
+    // The second one was not known yet when the commands were offered first.
+    let all = json!([{ "name": "Long RPG", "value": "s0" }, { "name": "My server", "value": "s1" }]);
+    let offered = || fake.asked("PUT /applications/1/guilds/11/commands");
+    until("names", || offered().last().is_some_and(|c| c[0]["options"][0]["choices"] == all)).await;
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn without_the_right_to_read_the_rest_works() {
     for (reading, intents) in [(Reading::Refused, vec![0]), (Reading::Closed, vec![1 << 9 | 1 << 15, 0])] {
         let dir = tempfile::tempdir().unwrap();

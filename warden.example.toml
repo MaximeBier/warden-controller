@@ -118,6 +118,8 @@ weekly_track = true
 # What everybody may read on Discord: "all", "records", or "hidden" for the
 # owner alone. Without it, "all" for an open server and "hidden" for members.
 # discord = "all"
+# Its name there. Without it, the one of the game server, without its codes.
+# discord_name = "My server"
 
 # Another choice than [tmrpg] send, for this server only.
 # tmrpg_send = true

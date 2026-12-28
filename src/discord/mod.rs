@@ -141,10 +141,18 @@ impl Discord {
     }
 }
 
-/// Of a server, for people.
+/// The names of the servers, for people. Those without any yet are left out.
+fn names(shared: &Shared) -> HashMap<String, String> {
+    let theirs = shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
+    let name = |s: &config::Server| {
+        let name = s.discord_name.clone().or_else(|| Some(text::plain(theirs.get(&s.key)?).replace("$$", "$")))?;
+        Some(name.trim().to_owned()).filter(|n| !n.is_empty())
+    };
+    shared.config.servers.iter().filter_map(|s| Some((s.key.clone(), name(s)?))).collect()
+}
+
 fn name_of(names: &HashMap<String, String>, key: &str) -> String {
-    let name = names.get(key).map(|n| text::plain(n).replace("$$", "$").trim().to_owned());
-    name.filter(|n| !n.is_empty()).unwrap_or_else(|| key.to_owned())
+    names.get(key).cloned().unwrap_or_else(|| key.to_owned())
 }
 
 /// Until Warden stops. Does nothing without `[discord]`.
@@ -215,7 +223,10 @@ async fn settle(
                 pause = PERIOD;
                 said = Said::default();
                 at_home.send_replace(Some(home.clone()));
-                let why = gateway::run(shared, &home).await;
+                let why = tokio::select! {
+                    why = gateway::run(shared, &home) => why,
+                    never = commands::keep(shared, &home) => match never {},
+                };
                 at_home.send_replace(None);
                 said.warn(format!("the token was refused, {why}"));
                 refused = Some(token);
@@ -352,9 +363,9 @@ impl Post<'_> {
         let place = servers.iter().position(|s| Some(s.key.as_str()) == server);
         let shown = place.map_or(Shown::Hidden, |i| servers[i].shown_on_discord());
         // They change rarely, and are not known before the first connection.
-        let unknown = server.is_some_and(|s| self.names.get(s).is_none_or(String::is_empty));
+        let unknown = server.is_some_and(|s| !self.names.contains_key(s));
         if unknown || self.names_at.is_none_or(|at| at.elapsed() > LOOK_AGAIN) {
-            self.names = self.shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
+            self.names = names(self.shared);
             self.names_at = Some(Instant::now());
         }
         let tag = lines::Tag { server: place.unwrap_or(0), named: servers.len() > 1 };
