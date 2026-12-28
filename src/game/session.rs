@@ -8,6 +8,7 @@ use super::{
     commands::ban_text,
     compare::{RecordButtons, Reference, Source, Target},
     hud::{Extra, Hud, ServerDetails},
+    ignore,
     karma::{self, STEPS, SharedKarma},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
@@ -347,6 +348,8 @@ pub(super) struct Player {
     pub reference: Option<Reference>,
     /// Told what they compare with once its checkpoints are there, at this time at the latest.
     pub awaits_times: Option<i64>,
+    /// Those whose messages this player does not want to read.
+    pub ignored: Vec<String>,
     /// Who sent the last private message.
     pub answers_to: Option<String>,
     pub window: Option<OpenWindow>,
@@ -431,6 +434,10 @@ pub struct Session {
     /// When somebody last drove on the map, before it was loaded.
     pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
+    /// Whether the chat passes through Warden, once the game server was told.
+    pub(super) routed: Option<bool>,
+    /// Those the game can show, once changed.
+    pub(super) characters: Option<String>,
     /// What the statistics are made of, and when it was last asked for.
     pub(super) facts: Option<Arc<Facts>>,
     pub(super) facts_asked: i64,
@@ -487,6 +494,8 @@ impl Session {
             drives: None,
             last_driven: None,
             chat_history: VecDeque::new(),
+            characters: None,
+            routed: None,
             facts: None,
             facts_asked: 0,
             live: None,
@@ -520,6 +529,9 @@ impl Session {
             }
             Input::Chat { login, text } => {
                 self.active(&login);
+                if !text.trim_start().starts_with('/') {
+                    self.forward_chat(&login, &text);
+                }
                 if let Some(line) = text.trim().strip_prefix('/') {
                     match self.answered(&login, line) {
                         Some(command) => self.click(&login, &command),
@@ -716,6 +728,8 @@ impl Session {
             "Warden started"
         };
         self.keep(Kind::Warden, "", &format!("{what}, {} players", self.players.len()), "");
+        self.routed = None;
+        self.route_chat();
         self.load_remote();
         self.read_server();
         self.read_facts();
@@ -756,6 +770,7 @@ impl Session {
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             reference: None,
             awaits_times: None,
+            ignored: ignore::read(preferences.get("ignored")),
             answers_to: None,
             window: None,
             windows_before: Vec::new(),
@@ -814,6 +829,7 @@ impl Session {
         self.keep(Kind::Player, &login, if first_visit { "Joined for the first time" } else { "Joined" }, "");
         self.players.insert(login.clone(), player);
         self.settle(&login);
+        self.route_chat();
         self.show_panels(&login);
         self.load_remote();
         self.shared_karma.wanted |= self.settings.share_karma;
@@ -840,6 +856,7 @@ impl Session {
         self.keep_attempt(login);
         self.count_play_time(login);
         let Some(player) = self.players.remove(login) else { return };
+        self.route_chat();
         let stay = text::duration(self.now - player.joined_at);
         self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}{MESSAGE}.", player.name()));
         self.keep(Kind::Player, login, &format!("Left after {stay}"), "");

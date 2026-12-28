@@ -3,11 +3,13 @@
 pub mod activity;
 mod arrange;
 mod buttons;
+mod characters;
 mod chatlog;
 mod checkpoints;
 mod commands;
 mod compare;
 mod hud;
+mod ignore;
 pub mod karma;
 mod menu;
 pub mod rank;

@@ -201,6 +201,11 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 .asks(&[PLAYER, write("Message", "good luck")]),
             player(&["reply", "r"], "<message>", "Answers the last private message", Session::reply)
                 .asks(&[write("Message", "thanks")]),
+            player(&["ignore"], "[login]", "Hides or shows the messages of a player", Session::ignore).asks(&[choose(
+                "Player",
+                Pick::Players,
+            )
+            .or("Ignored players")]),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
         ],
     },
@@ -351,6 +356,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
             admin(&["buttons"], "", "Changes the buttons below the chat", Right::ServerSettings, Session::buttons),
+            admin(&["chars"], "", "Finds the characters the game can show", Right::ServerSettings, Session::characters),
             admin(&["logs"], "[words]", "Displays what happened on the server", Right::ReadLogs, Session::logs)
                 .asks(&[write("Words", "kick").or("Everything")]),
         ],
@@ -680,7 +686,7 @@ impl Session {
         if self.muted.contains_key(login) {
             return self.refuse(login, "You are muted!");
         }
-        if let Some(player) = self.players.get_mut(to) {
+        if let Some(player) = self.players.get_mut(to).filter(|p| !p.ignored.iter().any(|l| l == login)) {
             player.answers_to = Some(login.to_owned());
         }
         let (from, dest) = (self.name_of(login), self.name_of(to));
@@ -688,7 +694,9 @@ impl Session {
             "[{HIGHLIGHT}{from}$z$s{MESSAGE} to {HIGHLIGHT}{dest}$z$s{MESSAGE}] {HIGHLIGHT}{}",
             text::colored(message)
         );
-        self.whisper(to, &line);
+        if !self.ignores(to, login) {
+            self.whisper(to, &line);
+        }
         self.whisper(login, &line);
     }
 

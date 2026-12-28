@@ -2571,3 +2571,50 @@ fn each_player_arranges_their_own_panels() {
     g.chat("ann", "/w edit");
     assert_eq!(map_of(&g.click("ann", find(Edit::ResetAll)), "ann"), Some(Place::default()));
 }
+
+#[test]
+fn the_characters_the_game_shows_are_kept() {
+    let mut g = Game::with(&["ann", "boss"]);
+    assert!(said(&g.chat("ann", "/chars"), "required admin rights"));
+    let list = g.chat("boss", "/chars");
+    let star = button(&list, "★");
+    let again = g.click("boss", star);
+    assert_eq!(window(&again).rows[0][0].text, "$0f0★");
+    g.store.flush();
+    assert_eq!(g.store.reader().unwrap().setting("test", "characters").as_deref(), Some("★"));
+    let off = button(&again, "$0f0★");
+    assert_eq!(window(&g.click("boss", off)).rows[0][0].text, "★");
+}
+
+#[test]
+fn an_ignored_player_is_not_read() {
+    let full = |actions: &[Action]| -> Vec<String> {
+        let word = |v: &warden::rpc::Value| match v {
+            warden::rpc::Value::Bool(b) => b.to_string(),
+            v => v.str().to_owned(),
+        };
+        let line = |c: &warden::rpc::Call| {
+            [c.method.to_string()].into_iter().chain(c.params.iter().map(word)).collect::<Vec<_>>().join(" ")
+        };
+        actions.iter().filter_map(|a| if let Action::Call(c) = a { Some(line(c)) } else { None }).collect()
+    };
+    let mut g = Game::new(settings());
+    let start = g.start(&["ann", "bob", "carl"]);
+    assert!(full(&start).contains(&"ChatEnableManualRouting false true".to_owned()), "{:?}", full(&start));
+    assert!(full(&g.chat("bob", "hello")).is_empty(), "the game server delivers it");
+    assert_eq!(full(&g.chat("ann", "/ignore bob")), ["ChatEnableManualRouting true true"]);
+    assert_eq!(full(&g.chat("bob", "hello")), ["ChatForwardToLogin hello bob bob,carl"]);
+    assert_eq!(full(&g.chat("carl", "$f00hi")), ["ChatForwardToLogin $f00hi carl ann,bob,carl"]);
+    assert!(full(&g.chat("bob", "/list")).is_empty(), "a command is not chat");
+    let private = g.chat("bob", "/pm ann hey");
+    assert!(!private.iter().any(|a| matches!(a, Action::Chat { to: Some(to), .. } if to == "ann")));
+    // Only while both are there, and it is remembered.
+    assert!(full(&g.input(Input::Left { login: "bob".into() })).contains(&"ChatEnableManualRouting false true".into()));
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    g.input(Input::Joined(person("ann")));
+    assert!(full(&g.input(Input::Joined(person("bob")))).contains(&"ChatEnableManualRouting true true".into()));
+    let list = g.chat("ann", "/ignore");
+    let remove = button(&list, "Remove");
+    assert_eq!(full(&g.click("ann", remove)), ["ChatEnableManualRouting false true"]);
+}

@@ -116,6 +116,19 @@ pub async fn run(
         pause = (pause * 2).min(Duration::from_secs(30));
     }
     sender.abort();
+    // Otherwise the chat stays silent until Warden is back.
+    if runner.session.chat_is_routed() {
+        let free = async {
+            let (client, _callbacks) = Client::connect(&server.address).await?;
+            let login = vec![server.user.as_str().into(), server.password.0.as_str().into()];
+            client.call("Authenticate", login).await?;
+            client.call("ChatEnableManualRouting", vec![false.into(), true.into()]).await?;
+            Ok::<_, anyhow::Error>(())
+        };
+        if !matches!(timeout(Duration::from_secs(3), free).await, Ok(Ok(()))) {
+            tracing::warn!(server = server.key, "the chat was not given back to the game server");
+        }
+    }
     runner.session.handle(now(), Input::Stopping).into_iter().for_each(|action| {
         if let Action::Save(write) = action {
             runner.shared.store.write(write);
