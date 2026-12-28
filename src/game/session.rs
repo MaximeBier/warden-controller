@@ -467,6 +467,8 @@ pub(super) struct Player {
     pub finished: bool,
     pub id: i64,
     pub watching: Option<i64>,
+    /// They were already there when Warden came, and it was not said whom they watch.
+    pub watching_unknown: bool,
     pub target: Target,
     /// The run `/compare` uses now.
     pub reference: Option<Reference>,
@@ -488,7 +490,8 @@ fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, Place> {
     // Both were one panel at first.
     if let Some(&together) = places.get(&Panel::Counter) {
         let other_look = preferences.get("gap").is_some_and(|look| look != "classic");
-        if !places.contains_key(&Panel::Compare) {
+        let alone = !places.contains_key(&Panel::Compare);
+        if alone {
             places.insert(Panel::Compare, together);
             // It was the place of that look, not of the counter.
             if other_look {
@@ -902,6 +905,7 @@ impl Session {
         self.resume_limit();
         for info in players {
             let mut player = self.new_player(info);
+            player.watching_unknown = player.spectator && player.watching.is_none();
             // Take up the run in progress. It is confirmed at the finish.
             let known = before.remove(&player.login);
             if let Some(old) = &known {
@@ -928,6 +932,11 @@ impl Session {
             self.fetch_pictures(&login);
             self.settle(&login);
         }
+        // Whoever they watch may have come later in the list.
+        for (login, watching) in self.watchers() {
+            tracing::info!("{login} watches {watching:?} at the start");
+            self.show_compare(&login);
+        }
         let what = if std::mem::replace(&mut self.begun, true) {
             "Connected to the game server again"
         } else {
@@ -941,6 +950,10 @@ impl Session {
         self.read_facts();
         // Times driven while Warden was away.
         self.confirm(ranking, true);
+    }
+
+    fn watchers(&self) -> Vec<(String, Option<i64>)> {
+        self.players.values().filter(|p| p.spectator).map(|p| (p.login.clone(), p.watching)).collect()
     }
 
     fn new_player(&self, info: PlayerInfo) -> Player {
@@ -976,6 +989,7 @@ impl Session {
             finished: false,
             id: info.id,
             watching: info.watching,
+            watching_unknown: false,
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             reference: None,
             awaits_times: None,
@@ -1091,6 +1105,7 @@ impl Session {
         let player = self.players.get_mut(login).unwrap();
         let view_changed = (player.spectator, player.watching) != (spectator, watching);
         player.watching = watching;
+        player.watching_unknown = false;
         if player.spectator != spectator {
             player.spectator = spectator;
             player.forget_run();

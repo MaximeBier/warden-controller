@@ -130,8 +130,10 @@ pub enum Access {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Server {
-    /// Short name of the server in the database. Never change it.
+    /// Short name of the server in the database. Only change it with `old_key`.
     pub key: String,
+    /// The key it had before. Everything it has goes to the new one.
+    pub old_key: Option<String>,
     #[serde(default = "default_address")]
     pub address: String,
     #[serde(default = "default_user")]
@@ -308,6 +310,10 @@ impl Config {
         let http = config.theme_pictures.as_ref().is_none_or(|a| a.starts_with("http://"));
         ensure!(http, "theme_pictures starts with http://, the game cannot read https");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
+        let mut old: Vec<_> = config.servers.iter().filter_map(|s| s.old_key.as_deref()).collect();
+        ensure!(old.iter().all(|k| !k.is_empty() && !keys.contains(k)), "an old_key is still the key of a server");
+        old.sort_unstable();
+        ensure!(old.windows(2).all(|two| two[0] != two[1]), "two servers have the same old_key");
         for server in &config.servers {
             let Some(from) = &server.settings_from else { continue };
             let found = config.servers.iter().find(|s| s.key == *from && s.key != server.key);

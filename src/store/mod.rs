@@ -190,9 +190,41 @@ fn backup(db: &Connection, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Everything else in the database points to the number of the server.
+pub fn rename_server(path: &Path, old: &str, new: &str) -> Result<()> {
+    let db = open(path)?;
+    let known = |key: &str| db.query_row("SELECT count(*) FROM servers WHERE key = ?1", [key], |r| r.get::<_, i64>(0));
+    if known(old)? == 0 {
+        return Ok(());
+    }
+    anyhow::ensure!(known(new)? == 0, "{old} cannot become {new}: the database already has a server {new}");
+    db.execute("UPDATE servers SET key = ?2 WHERE key = ?1", [old, new])?;
+    tracing::info!("server {old} is now {new}");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_keeps_everything_under_its_new_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let key = || Store::start(&path).unwrap().0.reader().unwrap().setting("new", "a");
+        let (store, _) = Store::start(&path).unwrap();
+        store.write(Write::Setting { server: "old".into(), name: "a".into(), value: "b".into() });
+        store.flush();
+        // The second time there is nothing left to do.
+        for _ in 0..2 {
+            rename_server(&path, "old", "new").unwrap();
+            assert_eq!(key().as_deref(), Some("b"));
+        }
+        store.write(Write::Setting { server: "old".into(), name: "a".into(), value: "c".into() });
+        store.flush();
+        assert!(rename_server(&path, "old", "new").is_err(), "two servers never become one");
+        assert_eq!(key().as_deref(), Some("b"));
+    }
 
     #[test]
     fn buttons_that_skipped_at_once_still_do() {

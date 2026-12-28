@@ -69,7 +69,13 @@ impl FakeDiscord {
                 "GET /guilds/11" => json!({ "id": "11", "owner_id": "42" }),
                 "GET /guilds/11/channels" => {
                     let made = made.load(Ordering::SeqCst);
-                    (90..made).map(|id| json!({ "id": id.to_string() })).collect()
+                    // Two of the first ones still have a name with an old key.
+                    let name = |id| match id {
+                        90 => "long",
+                        93 => "chat-long",
+                        _ => "renamed",
+                    };
+                    (90..made).map(|id| json!({ "id": id.to_string(), "name": name(id) })).collect()
                 }
                 "POST /guilds/11/channels" => json!({ "id": made.fetch_add(1, Ordering::SeqCst).to_string() }),
                 "GET /gateway/bot" => json!({ "url": gateway }),
@@ -80,7 +86,7 @@ impl FakeDiscord {
                 },
                 r if r.starts_with("PUT /applications/1/guilds/11/commands") => json!([]),
                 r if r.starts_with("POST /interactions/") => return (204, vec![]),
-                r if r.starts_with("PATCH /webhooks/1/") => json!({}),
+                r if r.starts_with("PATCH /webhooks/1/") || r.starts_with("PATCH /channels/") => json!({}),
                 _ => return (404, br#"{"message":"Unknown"}"#.to_vec()),
             };
             (200, answer.to_string().into_bytes())
@@ -427,6 +433,27 @@ async fn channels_that_were_shared_go_to_the_first_server() {
         until("logs", || fake.lines(95).contains("\\[My server\\] **ann** /juke")).await;
         warden.stop().await;
     }
+}
+
+#[tokio::test]
+async fn a_server_with_a_new_key_keeps_its_channels() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let before = json!({ "guild": "11", "channels": { "category-long": "90", "joins-long": "91", "records-long": "92",
+        "chat-long": "93", "category": "94", "logs": "95" } });
+    std::fs::write(dir.path().join("discord.json"), before.to_string()).unwrap();
+    let one = FakeServer::start(dir.path().to_owned()).await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let text = config(dir.path(), &fake.api, &[(&one, "old_key = \"long\"\ndiscord_name = \"Long RPG\"")]);
+    let warden = Running::start(&text);
+    until("ready", || fake.count(2) == 1).await;
+    assert!(fake.asked("POST /guilds/11/channels").is_empty(), "nothing is made again");
+    assert_eq!(fake.asked("PATCH /channels/90"), [json!({ "name": "Long RPG" })]);
+    assert_eq!(fake.asked("PATCH /channels/93"), [json!({ "name": "chat-s0" })]);
+    assert_eq!(fake.asked("PATCH /channels/").len(), 2, "names given by hand stay");
+    one.join("ann");
+    until("arrival", || fake.lines(91).contains("**ann**")).await;
+    warden.stop().await;
 }
 
 #[tokio::test]

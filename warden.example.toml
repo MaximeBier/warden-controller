@@ -69,8 +69,10 @@ send = false
 # fill_ranks = true
 
 [[servers]]
-# Short name of this server in the database. Never change it afterwards.
+# Short name of this server in the database. To change it later, write the one
+# before in old_key: records, settings and Discord channels stay.
 key = "rpg"
+# old_key = "test"
 address = "127.0.0.1:5000"
 user = "SuperAdmin"
 # "env:NAME" reads the password from an environment variable.

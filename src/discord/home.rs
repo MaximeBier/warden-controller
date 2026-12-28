@@ -3,6 +3,7 @@
 use super::{
     Room, commands, name_of, named, names,
     rest::{Problem, Rest},
+    with_key,
 };
 use crate::{
     config::{self, Shown},
@@ -13,7 +14,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -68,6 +69,52 @@ fn share_out(known: &mut Known, servers: &[config::Server]) {
             known.channels.entry(named(kind, first)).or_insert(channel);
         }
     }
+}
+
+/// A server has another key now: its channels stay the same ones.
+fn take_new_keys(known: &mut Known, servers: &[config::Server]) {
+    for server in servers {
+        let Some(old) = &server.old_key else { continue };
+        for kind in [CATEGORY, "joins", "records", "chat"] {
+            let key = named(kind, server);
+            if !known.channels.contains_key(&key)
+                && let Some(channel) = known.channels.remove(&with_key(kind, old))
+            {
+                known.channels.insert(key, channel);
+            }
+        }
+    }
+}
+
+/// Channels that still have a name with the old key, and categories that got
+/// the key because the name of the server was not known yet. Those that somebody
+/// renamed stay as they are.
+fn better_names(
+    known: &Known,
+    servers: &[config::Server],
+    names: &HashMap<String, String>,
+    there: &Value,
+) -> Vec<(String, String)> {
+    let now = |id: &str| there.as_array()?.iter().find(|c| c["id"] == id)?["name"].as_str();
+    let mut better = Vec::new();
+    for server in servers {
+        let old = server.old_key.as_deref();
+        let category = known.channels.get(&named(CATEGORY, server));
+        if let Some((id, name)) = category.zip(names.get(&server.key))
+            && now(id).is_some_and(|n| n != name && (n == server.key || Some(n) == old))
+        {
+            better.push((id.clone(), name.chars().take(LONGEST_NAME).collect()));
+        }
+        for kind in ["joins", "records", "chat"] {
+            let name = named(kind, server);
+            if let Some(id) = known.channels.get(&name)
+                && old.is_some_and(|old| now(id) == Some(with_key(kind, old).as_str()))
+            {
+                better.push((id.clone(), name));
+            }
+        }
+    }
+    better
 }
 
 /// The channels made before. Whoever renames or moves them changes nothing here.
@@ -133,13 +180,20 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
         known = Known { guild: guild.clone(), channels: BTreeMap::new() };
     }
     share_out(&mut known, servers);
+    take_new_keys(&mut known, servers);
     // Otherwise each start would make them again.
     known.save(&path).map_err(setup)?;
 
     let there = rest.get(&format!("/guilds/{guild}/channels")).await?;
+    let names = names(shared);
+    for (id, name) in better_names(&known, servers, &names, &there) {
+        match rest.call(Method::PATCH, &format!("/channels/{id}"), Some(&json!({ "name": name }))).await {
+            Ok(_) => tracing::info!("a Discord channel is now {name}"),
+            Err(e) => tracing::warn!("a Discord channel could not become {name}: {e}"),
+        }
+    }
     let there: HashSet<&str> = there.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
     known.channels.retain(|_, channel| there.contains(channel.as_str()));
-    let names = names(shared);
     let name = |room: Room| room.name(servers);
     for &room in &rooms {
         let key = name(room);

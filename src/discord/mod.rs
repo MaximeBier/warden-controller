@@ -96,7 +96,11 @@ impl Room {
 }
 
 fn named(kind: &str, server: &config::Server) -> String {
-    format!("{kind}-{}", server.key.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-"))
+    with_key(kind, &server.key)
+}
+
+fn with_key(kind: &str, key: &str) -> String {
+    format!("{kind}-{}", key.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-"))
 }
 
 enum Told {

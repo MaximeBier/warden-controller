@@ -234,8 +234,16 @@ impl Session {
         if !viewer.spectator {
             return Some(viewer);
         }
-        let watched = viewer.watching?;
-        self.players.values().find(|p| p.id == watched && !p.spectator)
+        if let Some(watched) = viewer.watching {
+            return self.players.values().find(|p| p.id == watched && !p.spectator);
+        }
+        // The game server may not say whom, right after a relaunch: with a
+        // single driver there is no doubt.
+        if !viewer.watching_unknown {
+            return None;
+        }
+        let mut drivers = self.players.values().filter(|p| !p.spectator);
+        drivers.next().filter(|_| drivers.next().is_none())
     }
 
     /// What the run a player sees is compared with. A spectator may choose a
@@ -277,10 +285,9 @@ impl Session {
 
     /// For the player and everybody watching them.
     pub(super) fn show_compare(&mut self, login: &str) {
-        let Some(player) = self.players.get(login) else { return };
-        let id = player.id;
         self.show_line(login);
-        let watch = |p: &&Player| p.spectator && p.watching == Some(id) && p.login != login;
+        let watch =
+            |p: &&Player| p.spectator && p.login != login && self.driver(p).is_some_and(|driver| driver.login == login);
         let watchers: Vec<String> = self.players.values().filter(watch).map(|p| p.login.clone()).collect();
         for watcher in watchers {
             self.show_line(&watcher);

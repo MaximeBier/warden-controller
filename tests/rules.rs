@@ -2922,6 +2922,12 @@ fn a_spectator_compares_the_driver_with_the_record_they_chose() {
     g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![person("ann"), bob], ranking: vec![] });
     let out = g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000])]);
     assert_eq!(line(&out).as_deref(), Some("RPG 1"));
+    // The game server does not always say whom they watch.
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    let bob = PlayerInfo { spectator: true, ..person("bob") };
+    g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![bob, person("ann")], ranking: vec![] });
+    let out = g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000])]);
+    assert_eq!(line(&out).as_deref(), Some("RPG 1"));
 }
 
 #[test]
