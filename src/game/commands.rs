@@ -275,6 +275,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 "Changes your Warden settings",
                 Session::warden,
             ),
+            player(&["cplive"], "", "Shows or hides Checkpoints Live", |s, l, _| s.switch_live(l)),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
