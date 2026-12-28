@@ -31,6 +31,14 @@ pub struct LivePlayer {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct WeeklyPlace {
+    pub login: String,
+    pub time: u32,
+    /// To be paid.
+    pub coppers: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     Map(MapInfo),
     RpgRanks {
@@ -99,10 +107,21 @@ pub enum Write {
         server: String,
         entries: Vec<(String, String)>,
     },
-    /// The track of a week, also once it is over.
     WeeklyTrack {
         server: String,
         track: WeeklyTrack,
+    },
+    /// The first of a week that is over.
+    WeeklyPlaces {
+        server: String,
+        week: i64,
+        places: Vec<WeeklyPlace>,
+    },
+    PrizeState {
+        server: String,
+        week: i64,
+        place: usize,
+        state: &'static str,
     },
     /// All the tracks of a server.
     ServerMaps {
@@ -341,11 +360,31 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             }
         }
         Write::WeeklyTrack { server, track } => {
-            let winner = track.winner.as_ref().map(|(login, _)| player_id(db, login)).transpose()?;
             let ids = (server_id(db, server)?, map_id(db, &track.uid)?);
+            db.execute("INSERT OR REPLACE INTO weekly_tracks VALUES (?1, ?2, ?3)", params![ids.0, track.week, ids.1])?;
+        }
+        Write::WeeklyPlaces { server, week, places } => {
+            let server = server_id(db, server)?;
+            for (i, p) in places.iter().enumerate() {
+                // Those of a week are written once: a prize that was sent stays so.
+                db.execute(
+                    "INSERT OR IGNORE INTO weekly_places VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        server,
+                        week,
+                        i as i64 + 1,
+                        player_id(db, &p.login)?,
+                        p.time,
+                        p.coppers,
+                        p.coppers.map(|_| "due")
+                    ],
+                )?;
+            }
+        }
+        Write::PrizeState { server, week, place, state } => {
             db.execute(
-                "INSERT OR REPLACE INTO weekly_tracks VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![ids.0, track.week, ids.1, winner, track.winner.as_ref().map(|w| w.1)],
+                "UPDATE weekly_places SET state = ?4 WHERE server_id = ?1 AND week = ?2 AND place = ?3",
+                params![server_id(db, server)?, week, *place as i64, state],
             )?;
         }
         Write::ServerMaps { server, uids } => {

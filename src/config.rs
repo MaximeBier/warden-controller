@@ -114,6 +114,8 @@ pub struct Server {
     /// Choose a track of the week.
     #[serde(default = "yes")]
     pub weekly_track: bool,
+    /// Coppers for the first of each week. Without it, nobody gets any.
+    pub weekly_prizes: Option<WeeklyPrizes>,
     /// Only players who finished the map once may rate it.
     #[serde(default)]
     pub vote_needs_finish: bool,
@@ -124,6 +126,16 @@ pub struct Server {
     pub dedimania: Option<Dedimania>,
     /// Without it, ratings stay on this server.
     pub karma: Option<Karma>,
+}
+
+/// They come from the account of the game server.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeeklyPrizes {
+    /// For the first, the second and the third.
+    pub coppers: Vec<u32>,
+    /// Never more than this for one week, without the fees.
+    pub weekly_limit: u32,
 }
 
 impl Server {
@@ -219,6 +231,11 @@ impl Config {
         ensure!(keys.len() == config.servers.len(), "two servers have the same key");
         ensure!(config.sections.hide <= 100, "[sections] needs hide <= 100");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
+        for prizes in config.servers.iter().filter_map(|s| s.weekly_prizes.as_ref()) {
+            ensure!((1..=3).contains(&prizes.coppers.len()), "weekly_prizes needs one to three amounts of coppers");
+            let sum: u64 = prizes.coppers.iter().copied().map(u64::from).sum();
+            ensure!(sum <= u64::from(prizes.weekly_limit), "weekly_prizes: {sum} coppers are above weekly_limit");
+        }
         Ok(config)
     }
 }
@@ -234,6 +251,19 @@ mod tests {
         assert!(!config.tmrpg.send);
         assert!(config.servers[0].dedimania.is_none());
         assert!(!format!("{config:?}").contains("change me"));
+    }
+
+    #[test]
+    fn prizes_stay_below_their_limit() {
+        let with = |prizes: &str| {
+            Config::parse(&format!(
+                "database = \"w.db\"\nmaster_admins = []\n[[servers]]\nkey = \"a\"\npassword = \"x\"\n{prizes}"
+            ))
+        };
+        assert!(with("").unwrap().servers[0].weekly_prizes.is_none());
+        assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }").is_ok());
+        assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1499 }").is_err());
+        assert!(with("weekly_prizes = { coppers = [1000] }").is_err());
     }
 
     #[test]

@@ -5,13 +5,13 @@ use crate::{
     config::{self, Access, Config},
     dashboard::Desks,
     game::{
-        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
-        TmxResult, dashboard::Reply, mode::Mode, replays::TmxRun, spectator_status,
+        Action, Input, MapInfo, PlayerInfo, PrizeResult, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
+        Settings, TmxResult, dashboard::Reply, mode::Mode, replays::TmxRun, spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
     services::{self, Failure, MAX_REFUSALS, dedimania, karma, replay, retry_delay, tmrpg, tmx},
-    store::{Store, Write},
+    store::{Prize, Store, Write},
     ui::{Screens, Slot},
 };
 use anyhow::{Context, Result, bail};
@@ -66,6 +66,7 @@ pub async fn run(
         other_servers: server.other_servers.clone(),
         hold_map: server.hold_map,
         weekly_track: server.weekly_track,
+        weekly_prizes: server.weekly_prizes.clone().unwrap_or_default(),
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
         send_rpg: server.sends_rpg(&shared.config.tmrpg),
@@ -565,6 +566,21 @@ impl Runner {
             }
             Action::SendReplay { uid, login, time } => self.save_replay(client, uid, login, time),
             Action::Save(write) => self.shared.store.write(write),
+            Action::ReadCoppers => {
+                let client = client.clone();
+                self.answer(async move {
+                    let coppers = client.call("GetServerCoppers", vec![]).await;
+                    Some(Input::Coppers(coppers.map(|n| n.int()).map_err(|e| e.to_string())))
+                });
+            }
+            Action::Pay { prize, label } => {
+                let (client, store, server) = (client.clone(), self.shared.store.clone(), self.server.key.clone());
+                self.answer(async move {
+                    let result = pay(&client, store, server, &prize, &label).await;
+                    tracing::info!("prize of week {}, place {}: {result:?}", prize.week, prize.place);
+                    Some(Input::Prize { prize, result })
+                });
+            }
             Action::Restart => {
                 let _ = self.restart.try_send(());
             }
@@ -694,6 +710,40 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
             }
         })
         .collect())
+}
+
+/// Coppers that left cannot come back, so anything unclear counts as sent.
+async fn pay(client: &Client, store: Store, server: String, prize: &Prize, label: &str) -> PrizeResult {
+    let (week, place) = (prize.week, prize.place);
+    let saved = tokio::task::spawn_blocking(move || {
+        store.flush();
+        store.reader().ok()?.prize_state(&server, week, place)
+    });
+    if saved.await.ok().flatten().as_deref() != Some("sent") {
+        return PrizeResult::Failed("it could not be saved".into());
+    }
+    let coppers = i32::try_from(prize.coppers).unwrap_or(0);
+    tracing::info!("paying {coppers} coppers for week {week}, place {place}");
+    let bill = match client.call("Pay", vec![prize.login.as_str().into(), coppers.into(), label.into()]).await {
+        Ok(bill) => bill,
+        // The game server refused it.
+        Err(RpcError::Fault { code, message }) if code != 0 => return PrizeResult::Failed(message),
+        Err(e) => return PrizeResult::Unknown(e.to_string()),
+    };
+    for _ in 0..150 {
+        sleep(Duration::from_secs(2)).await;
+        match client.call("GetBillState", vec![bill.clone()]).await {
+            Ok(state) => match state.get("StateName").str() {
+                "Payed" => return PrizeResult::Paid,
+                "Refused" => return PrizeResult::Failed("refused".into()),
+                "Error" => return PrizeResult::Unknown("error".into()),
+                _ => {}
+            },
+            Err(RpcError::Fault { .. }) => {}
+            Err(e) => return PrizeResult::Unknown(e.to_string()),
+        }
+    }
+    PrizeResult::Unknown("no answer after 5 minutes".into())
 }
 
 async fn identity(client: &Client) -> Result<karma::Identity> {

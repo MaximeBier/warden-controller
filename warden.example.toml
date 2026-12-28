@@ -76,6 +76,11 @@ match_settings = "MatchSettings/warden.txt"
 # admin may choose it, or it is any track.
 weekly_track = true
 
+# Coppers for the first, the second and the third of the week. The account of
+# the game server pays them, and the fees (5 % and 2 coppers) on top. Master
+# admins get none. weekly_limit: never more than this for one week.
+# weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }
+
 # Another choice than [tmrpg] send, for this server only.
 # tmrpg_send = true
 

@@ -223,11 +223,9 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             .or_write("login")]),
             player(&["top100"], "[local]", "Displays the players with the best average rank", Session::top_100)
                 .asks(&[choose("Records", Pick::List(&[("Local", "local")])).or("RPG")]),
-            player(&["week"], "[winners]", "Displays the track of the week", Session::week_window).asks(&[choose(
-                "Page",
-                Pick::List(&[("Winners", "winners")]),
-            )
-            .or("This week")]),
+            player(&["week"], "[winners|leaderboard]", "Displays the track of the week", Session::week_window)
+                .asks(&[choose("Page", Pick::List(&[("Winners", "winners"), ("Leaderboard", "leaderboard")]))
+                    .or("This week")]),
             player(&["topsums"], "[rpg]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
             player(&["toprecs"], "[rpg]", "Displays the ranked record holders", Session::top_records).asks(&[HOLDERS]),
             player(&["topplayed"], "", "Displays the most played tracks", |s, l, _| s.top_played(l)),

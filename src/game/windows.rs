@@ -588,7 +588,11 @@ impl Session {
             .values()
             .map(|p| {
                 let status = if p.spectator { " (spec)" } else { "" };
-                let mut row = vec![cell(format!("{}$z{status}", p.name())), cell(&*p.login), cell(p.rank.title())];
+                let mut row = vec![
+                    cell(format!("{}$z{status}", p.name())),
+                    cell(&*p.login),
+                    cell(self.with_weekly_title(&p.login, p.rank.title())),
+                ];
                 if moderator {
                     // Only what would not be refused.
                     let below = self.rank_of(login) > p.rank;

@@ -20,7 +20,7 @@ use warden::{
     config::Config,
     game::replays::TmxTrack,
     server::{self, Shared},
-    store::Store,
+    store::{Store, WeeklyPlace, Write},
 };
 
 struct Running {
@@ -526,5 +526,39 @@ async fn the_dashboard_asks_through_its_socket() {
     game.cut();
     let next = "{\"server\":\"s0\",\"by\":\"boss\",\"command\":\"kick ann\"}\n";
     assert_eq!(ask(&socket, next).await["ok"], false);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_weekly_prize_is_paid_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let off = config(dir.path(), &site, &[&game], "");
+    let on = config(dir.path(), &site, &[&game], "weekly_prizes = { coppers = [1000], weekly_limit = 1000 }\n");
+
+    let warden = Running::start(&off, "http://127.0.0.1:1");
+    let place = |login: &str, coppers| WeeklyPlace { login: login.into(), time: 30_000, coppers };
+    let places = vec![place("ann", Some(1_000)), place("bob", None)];
+    warden.store.write(Write::WeeklyPlaces { server: "s0".into(), week: 20_000, places: places.clone() });
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(game.count("GetServerCoppers", ""), 0, "without the setting, nothing is paid");
+    warden.stop().await;
+
+    let warden = Running::start(&on, "http://127.0.0.1:1");
+    game.expect("Pay", "ann").await;
+    game.expect("ChatSendServerMessage", "ann receives 1000 coppers").await;
+    warden.store.flush();
+    let state = |s: &Store| s.reader().unwrap().prize_state("s0", 20_000, 1);
+    assert_eq!(state(&warden.store).as_deref(), Some("paid"));
+    // Saved again, it is not due again.
+    warden.store.write(Write::WeeklyPlaces { server: "s0".into(), week: 20_000, places });
+    warden.stop().await;
+
+    let warden = Running::start(&on, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 2).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!((state(&warden.store).as_deref(), game.count("Pay", "")), (Some("paid"), 1));
     warden.stop().await;
 }

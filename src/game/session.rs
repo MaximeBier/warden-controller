@@ -23,9 +23,10 @@ use super::{
     windows::{Click, OpenWindow},
 };
 use crate::{
+    config::WeeklyPrizes,
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
-    store::{Facts, Live, LivePlayer, Reader, Spent, Write},
+    store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
     ui::{
         BestTimes, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes,
     },
@@ -78,6 +79,7 @@ pub struct Settings {
     pub hold_map: bool,
     /// Choose a track of the week.
     pub weekly_track: bool,
+    pub weekly_prizes: WeeklyPrizes,
     pub rpg: bool,
     pub dedimania: bool,
     /// Times that are not sent take no place in the records of the service.
@@ -97,6 +99,15 @@ pub struct Settings {
     pub keep_chat: bool,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PrizeResult {
+    Paid,
+    /// Nothing left.
+    Failed(String),
+    /// It may have left.
+    Unknown(String),
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +153,13 @@ pub enum Input {
     MapEnded,
     /// Whether the race is on. During a map change, the game server refuses another one.
     Racing(bool),
+    /// Answer to [`Action::ReadCoppers`].
+    Coppers(Result<i64, String>),
+    /// Answer to [`Action::Pay`].
+    Prize {
+        prize: Prize,
+        result: PrizeResult,
+    },
     /// Answers to [`Action::ReadMap`], [`Action::ReadMapList`] and [`Action::ReadRanking`].
     Map(MapInfo),
     MapList(Vec<MapInfo>),
@@ -215,6 +233,8 @@ impl Input {
             Input::Finish { login, time: 0 } => format!("{login} is at the start"),
             Input::Finish { login, time } => format!("finish of {login} in {time}"),
             Input::MapBegan(map) => format!("map {} ({}) began", map.uid, text::plain(&map.name)),
+            Input::Coppers(r) => format!("coppers of the server: {}", outcome(r.is_ok())),
+            Input::Prize { prize, result } => format!("prize of {} coppers: {result:?}", prize.coppers),
             Input::MapEnded => "map ended".into(),
             Input::Racing(on) => format!("racing: {on}"),
             Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
@@ -281,6 +301,13 @@ pub enum Action {
         login: String,
     },
     Call(Call),
+    /// Asks how many coppers the game server has.
+    ReadCoppers,
+    /// Pays a prize that is already saved as sent.
+    Pay {
+        prize: Prize,
+        label: String,
+    },
     ReadMap,
     ReadMapList,
     /// Reads the details of these files, without hurry.
@@ -567,7 +594,12 @@ impl Session {
     pub fn handle(&mut self, now: i64, input: Input) -> Vec<Action> {
         self.now = now;
         match input {
-            Input::Started { map, maps, players, ranking } => self.started(map, maps, players, ranking),
+            Input::Started { map, maps, players, ranking } => {
+                self.forget_payment();
+                self.started(map, maps, players, ranking);
+            }
+            Input::Coppers(coppers) => self.coppers(coppers),
+            Input::Prize { prize, result } => self.prize_paid(&prize, result),
             Input::Server(details) => self.server_details(details),
             Input::Joined(info) => self.joined(info),
             Input::Left { login } => self.left(&login),
@@ -873,11 +905,7 @@ impl Session {
             Rank::Player if first_visit => "New Player",
             rank => rank.title(),
         };
-        let title = match player.rank {
-            _ if !self.won_last_week(&login) => title.to_owned(),
-            Rank::Player => "Weekly Winner".to_owned(),
-            _ => format!("{title}, Weekly Winner"),
-        };
+        let title = self.with_weekly_title(&login, title);
         let zone = player.zone.strip_prefix("World|").unwrap_or(&player.zone).to_owned();
         let mut line = format!("{title}: {HIGHLIGHT}{}$z$s{MESSAGE} joined", player.name());
         if !zone.is_empty() {
@@ -893,6 +921,7 @@ impl Session {
         self.keep(Kind::Player, &login, if first_visit { "Joined for the first time" } else { "Joined" }, "");
         self.players.insert(login.clone(), player);
         self.settle(&login);
+        self.pay_soon(&login);
         self.route_chat();
         self.show_panels(&login);
         self.load_remote();

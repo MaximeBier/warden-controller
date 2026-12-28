@@ -135,6 +135,15 @@ pub struct WeeklyTrack {
     pub winner: Option<(String, u32)>,
 }
 
+/// Coppers for one of the first of a week.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prize {
+    pub week: i64,
+    pub place: usize,
+    pub login: String,
+    pub coppers: u32,
+}
+
 impl Reader {
     pub(super) fn new(db: Connection) -> Self {
         Self { db }
@@ -492,8 +501,10 @@ impl Reader {
     /// The last tracks of the week on a server, the newest first.
     pub fn weekly_tracks(&self, server: &str, limit: usize) -> Vec<WeeklyTrack> {
         self.list(
-            "SELECT w.week, m.uid, m.name, p.login, w.time FROM weekly_tracks w JOIN servers s ON s.id = w.server_id
-             JOIN maps m ON m.id = w.map_id LEFT JOIN players p ON p.id = w.winner_id
+            "SELECT w.week, m.uid, m.name, p.login, f.time FROM weekly_tracks w JOIN servers s ON s.id = w.server_id
+             JOIN maps m ON m.id = w.map_id
+             LEFT JOIN weekly_places f ON f.server_id = w.server_id AND f.week = w.week AND f.place = 1
+             LEFT JOIN players p ON p.id = f.player_id
              WHERE s.key = ?1 ORDER BY w.week DESC LIMIT ?2",
             params![server, limit as i64],
             |r| {
@@ -501,6 +512,49 @@ impl Reader {
                 Ok(WeeklyTrack { week: r.get(0)?, uid: r.get(1)?, name: r.get(2)?, winner })
             },
         )
+    }
+
+    /// How often each player was first, second and third of a week, the best first.
+    pub fn weekly_podiums(&self, server: &str) -> Vec<(String, [usize; 3])> {
+        self.list(
+            "SELECT p.login, sum(w.place = 1), sum(w.place = 2), sum(w.place = 3)
+             FROM weekly_places w JOIN players p ON p.id = w.player_id JOIN servers s ON s.id = w.server_id
+             WHERE s.key = ?1 GROUP BY p.id ORDER BY 2 DESC, 3 DESC, 4 DESC, min(w.week)",
+            params![server],
+            |r| Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?])),
+        )
+    }
+
+    /// The oldest prize that nobody tried to pay yet.
+    pub fn due_prize(&self, server: &str) -> Option<Prize> {
+        self.one(
+            "SELECT w.week, w.place, p.login, w.coppers FROM weekly_places w JOIN players p ON p.id = w.player_id
+             JOIN servers s ON s.id = w.server_id
+             WHERE s.key = ?1 AND w.state = 'due' AND w.coppers > 0 ORDER BY w.week, w.place LIMIT 1",
+            params![server],
+            |r| Ok(Prize { week: r.get(0)?, place: r.get(1)?, login: r.get(2)?, coppers: r.get(3)? }),
+        )
+    }
+
+    pub fn prize_state(&self, server: &str, week: i64, place: usize) -> Option<String> {
+        self.one(
+            "SELECT w.state FROM weekly_places w JOIN servers s ON s.id = w.server_id
+             WHERE s.key = ?1 AND w.week = ?2 AND w.place = ?3",
+            params![server, week, place as i64],
+            |r| r.get::<_, Option<String>>(0),
+        )?
+    }
+
+    /// Coppers that left, or may have left, for the prizes of a week.
+    pub fn prizes_sent(&self, server: &str, week: i64) -> u32 {
+        let sum = self.one(
+            "SELECT total(w.coppers) FROM weekly_places w JOIN servers s ON s.id = w.server_id
+             WHERE s.key = ?1 AND w.week = ?2 AND w.state IN ('sent', 'paid')",
+            params![server, week],
+            |r| r.get::<_, f64>(0),
+        );
+        // Without an answer, nothing may be sent.
+        sum.map_or(u32::MAX, |n| n as u32)
     }
 
     /// The best time of each player on a map in the week of this Monday, the fastest first.

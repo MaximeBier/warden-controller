@@ -1,16 +1,17 @@
 //! The rules, played without any server.
 
 use warden::{
+    config::WeeklyPrizes,
     game::{
-        Action, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings,
-        TmxResult,
+        Action, Input, MapInfo, PlayerInfo, PrizeResult, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
+        Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
     services::karma::GlobalKarma,
-    store::{ActivityFilter, Store, Write},
+    store::{ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
         action,
@@ -2994,4 +2995,81 @@ fn only_the_master_admin_tests_a_picture() {
     assert_eq!(shown(&g.chat("boss", &format!("/image {address}"))), Some(("boss".into(), address.into())));
     let out = g.chat("boss", "/image");
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Image, .. })), "{out:?}");
+}
+
+#[test]
+fn prizes_leave_once_and_only_when_the_server_can_pay() {
+    let mut g = weekly(&["boss", "ann", "bob"]);
+    let set = |limit| Settings {
+        weekly_track: true,
+        weekly_prizes: WeeklyPrizes { coppers: vec![1_000, 500, 100], weekly_limit: limit },
+        ..settings()
+    };
+    let asked = |out: &[Action]| out.iter().filter(|a| matches!(a, Action::ReadCoppers)).count();
+    let paid = |out: &[Action]| {
+        let pay = out.iter().filter_map(|a| if let Action::Pay { prize, .. } = a { Some(prize.clone()) } else { None });
+        pay.collect::<Vec<_>>()
+    };
+    let state = |g: &Game, place| g.store.reader().unwrap().prize_state("test", 20_808, place);
+    g.session = Session::new(set(1_600), g.store.reader().unwrap());
+    g.start(&["boss", "ann", "bob"]);
+    g.wait(60);
+    g.chat("boss", "/thisweek 1");
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    g.drive("boss", &[10_000, 20_000, 30_000]);
+    g.drive("bob", &[10_000, 20_000, 31_000]);
+    assert!(window(&g.chat("ann", "/week")).rows[0][4].text.contains("1000 C"));
+
+    g.now += 3 * 86_400;
+    let out = g.wait(60);
+    assert!(said(&out, "ann wins"));
+    assert_eq!(asked(&g.wait(60)), 1);
+    assert_eq!([1, 2, 3].map(|p| state(&g, p)), [Some("due".into()), None, Some("due".into())], "none for the owner");
+    assert_eq!(asked(&g.wait(60)), 0, "one at a time");
+
+    // 1000, 5 % and 2.
+    let out = g.input(Input::Coppers(Ok(1_051)));
+    assert!(paid(&out).is_empty());
+    assert_eq!(chat(&out).len(), 1, "for the master admin alone");
+    assert!(said(&out, "The server needs 1 more coppers"), "{:?}", chat(&out));
+    assert_eq!(asked(&g.wait(60)), 0, "not every minute");
+    assert_eq!(asked(&g.wait(3_600)), 1);
+    let prize = paid(&g.input(Input::Coppers(Ok(1_052)))).remove(0);
+    assert_eq!((prize.login.as_str(), prize.coppers, state(&g, 1).as_deref()), ("ann", 1_000, Some("sent")));
+    assert!(paid(&g.input(Input::Coppers(Ok(9_000)))).is_empty(), "a late answer pays nothing");
+
+    // Warden stops before it knows more: the first is never sent again.
+    g.session = Session::new(set(1_600), g.store.reader().unwrap());
+    g.start(&["boss"]);
+    g.wait(60);
+    let third = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
+    assert_eq!((third.login.as_str(), third.place), ("bob", 3));
+    let out = g.input(Input::Prize { prize: third, result: PrizeResult::Unknown("error".into()) });
+    assert!(said(&out, "The weekly prize of bob may not have been paid: error."), "{:?}", chat(&out));
+    assert_eq!(state(&g, 3).as_deref(), Some("sent"));
+    let out = g.input(Input::Prize { prize, result: PrizeResult::Paid });
+    assert!(said(&out, "ann receives 1000 coppers for the Track of the Week."));
+    assert_eq!(state(&g, 1).as_deref(), Some("paid"));
+    assert_eq!(asked(&g.wait(7_200)), 0, "nothing left");
+    assert_eq!(g.store.reader().unwrap().prizes_sent("test", 20_808), 1_100);
+
+    let out = g.chat("boss", "/week leaderboard");
+    let row = |i: usize| window(&out).rows[i].iter().map(|c| c.text.clone()).collect::<Vec<_>>();
+    assert!(row(0)[1].contains("ann") && row(0)[2].contains('1') && row(2)[4].contains('1'), "{:?}", row(0));
+}
+
+#[test]
+fn a_prize_above_the_limit_stays() {
+    let mut g = weekly(&["boss"]);
+    let prizes = WeeklyPrizes { coppers: vec![1_000], weekly_limit: 999 };
+    let place = |login: &str| WeeklyPlace { login: login.into(), time: 1, coppers: Some(1_000) };
+    g.store.write(Write::WeeklyPlaces { server: "test".into(), week: 20_801, places: vec![place("ann")] });
+    g.store.flush();
+    let set = Settings { weekly_track: true, weekly_prizes: prizes, ..settings() };
+    g.session = Session::new(set, g.store.reader().unwrap());
+    g.start(&["boss"]);
+    g.wait(60);
+    let out = g.input(Input::Coppers(Ok(9_000)));
+    assert!(!out.iter().any(|a| matches!(a, Action::Pay { .. })));
+    assert!(said(&out, "was not paid: above weekly_limit."));
 }
