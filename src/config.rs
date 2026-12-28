@@ -23,6 +23,9 @@ pub struct Config {
     /// How long `/logs` goes back. 0 keeps nothing.
     #[serde(default = "default_activity_days")]
     pub activity_days: u32,
+    /// How long the public chat is kept for the dashboard. 0 keeps nothing.
+    #[serde(default = "default_activity_days")]
+    pub chat_days: u32,
     #[serde(default)]
     pub sections: Limits,
     #[serde(default)]

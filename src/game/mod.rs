@@ -15,6 +15,7 @@ pub mod replays;
 pub mod run;
 pub mod sections;
 mod session;
+mod stat_pages;
 mod stats;
 pub mod text;
 mod tracks;

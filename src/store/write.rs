@@ -10,6 +10,24 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 /// A change to save. Players and maps are named by login and UID, so callers
 /// never wait for database identifiers.
+/// A server as it is now, for the dashboard.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Live {
+    pub name: String,
+    pub map: String,
+    pub map_since: i64,
+    pub max_players: i64,
+    pub players: Vec<LivePlayer>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LivePlayer {
+    pub login: String,
+    pub nickname: String,
+    pub joined_at: i64,
+    pub spectator: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     Map(MapInfo),
@@ -106,6 +124,35 @@ pub enum Write {
     PlayTime {
         uid: String,
         login: String,
+        spectating: bool,
+        seconds: i64,
+        at: i64,
+    },
+    Chat {
+        server: String,
+        login: String,
+        text: String,
+        at: i64,
+    },
+    ForgetChat {
+        before: i64,
+    },
+    /// Takes the place of what was known of this server.
+    Live {
+        server: String,
+        live: Live,
+        at: i64,
+    },
+    /// Warden and this game server do not talk to each other any more, or not yet.
+    NotLive {
+        server: String,
+        at: i64,
+    },
+    /// Goes on with the visit that began then.
+    Visit {
+        server: String,
+        login: String,
+        joined_at: i64,
         spectating: bool,
         seconds: i64,
         at: i64,
@@ -314,6 +361,49 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::Unmute { login } => {
             db.execute("DELETE FROM mutes WHERE login = ?1", [login])?;
+        }
+        Write::Chat { server, login, text, at } => {
+            db.prepare_cached("INSERT INTO chat(server_id, at, login, text) VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![server_id(db, server)?, at, login, text])?;
+        }
+        Write::ForgetChat { before } => {
+            db.execute("DELETE FROM chat WHERE at < ?1", [before])?;
+        }
+        Write::Live { server, live, at } => {
+            let server = server_id(db, server)?;
+            db.prepare_cached("INSERT OR REPLACE INTO live_servers VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6)")?
+                .execute(params![server, live.name, live.map, live.map_since, live.max_players, at])?;
+            db.prepare_cached("DELETE FROM live_players WHERE server_id = ?1")?.execute([server])?;
+            for p in &live.players {
+                db.prepare_cached("INSERT INTO live_players VALUES (?1, ?2, ?3, ?4, ?5)")?.execute(params![
+                    server,
+                    p.login,
+                    p.nickname,
+                    p.joined_at,
+                    p.spectator
+                ])?;
+            }
+        }
+        Write::NotLive { server, at } => {
+            let server = server_id(db, server)?;
+            db.execute("UPDATE live_servers SET connected = 0, updated_at = ?2 WHERE server_id = ?1", [server, *at])?;
+            db.execute("DELETE FROM live_players WHERE server_id = ?1", [server])?;
+        }
+        Write::Visit { server, login, joined_at, spectating, seconds, at } => {
+            let (driving, watching) = if *spectating { (0, *seconds) } else { (*seconds, 0) };
+            db.prepare_cached(
+                "INSERT INTO visits(server_id, player_id, joined_at, left_at, driving, watching)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO UPDATE SET left_at = excluded.left_at,
+                 driving = driving + excluded.driving, watching = watching + excluded.watching",
+            )?
+            .execute(params![
+                server_id(db, server)?,
+                player_id(db, login)?,
+                joined_at,
+                at,
+                driving,
+                watching
+            ])?;
         }
         Write::PlayTime { uid, login, spectating, seconds, at } => {
             db.prepare_cached(

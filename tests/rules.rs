@@ -107,6 +107,12 @@ impl Game {
             }
         }
         self.store.flush();
+        for a in &actions {
+            if let Action::ReadFacts(limits) = a {
+                let facts = self.store.reader().unwrap().facts(self.now, limits);
+                assert!(self.session.handle(self.now, Input::Facts(facts.into())).is_empty());
+            }
+        }
         actions
     }
 
@@ -2346,26 +2352,112 @@ fn statistics_show_who_plays_and_who_wins() {
     g.wait(3_600);
     g.input(loaded(Remote::Rpg, vec![remote_record("bob", 31_000, &[]), remote_record("ann", 30_500, &[])]));
     let out = g.chat("ann", "/active");
-    assert_eq!(window(&out).title, "Statistics: Most Active Players");
+    assert_eq!(window(&out).title, "Most Active Players");
     assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min", "2.|$0f0bob|1h 00min|0min|1h 00min"]);
-    let click = |g: &mut Game, out: &[Action], label: &str| {
-        let answer = button(out, label);
-        g.input(Input::Answer { login: "ann".into(), answer })
-    };
-    let out = click(&mut g, &out, "Top 3");
-    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1|$ffc0|$ffc0", "2.|$0f0bob|0|1|0"]);
-    let out = click(&mut g, &out, "Records");
-    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1", "2.|$0f0bob|1"]);
-    let out = click(&mut g, &out, "Tracks");
-    assert_eq!(texts(&out), ["1.|$f00Map 1|1h 00min|1h 00min|1"]);
-    let out = click(&mut g, &out, "My stats");
-    let lines = texts(&out);
+    assert_eq!(texts(&g.chat("ann", "/topsums")), ["$ffc1.|$0f0ann|$ffc1|$ffc0|$ffc0", "2.|$0f0bob|0|1|0"]);
+    assert_eq!(texts(&g.chat("ann", "/toprecs")), ["$ffc1.|$0f0ann|$ffc1", "2.|$0f0bob|1"]);
+    assert_eq!(texts(&g.chat("ann", "/topplayed")), ["1.|$f00Map 1|1h 00min|1h 00min|1"]);
+    let lines = texts(&g.chat("ann", "/stats ann"));
     for line in ["Last online|Now", "Time driving|1h 00min", "Tracks finished|1", "Local 1st / 2nd / 3rd|1 / 0 / 0"] {
-        assert!(lines.contains(&line.to_owned()), "{line} in {lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with(line)), "{line} in {lines:?}");
     }
     assert_eq!(texts(&g.chat("ann", "/played BO")), ["1.|$f00Map 1|0min|1h 00min|0 min ago"]);
     assert!(said(&g.chat("ann", "/stats nobody"), "nobody"));
     assert_eq!(texts(&g.chat("ann", "/topsums rpg")).len(), 2);
+}
+
+#[test]
+fn every_page_of_the_statistics_leads_back_to_the_menu() {
+    let mut g = Game::with(&["ann", "bob"]);
+    // Nothing happened yet: only what is there is in the menu.
+    let menu = g.chat("ann", "/stats");
+    assert_eq!((window(&menu).title.as_str(), window(&menu).back), ("Statistics", false));
+    assert!(!texts(&menu).join("|").contains("Give ups"));
+
+    g.drive("ann", &[9_000, 19_000, 32_000]);
+    g.drive("bob", &[9_000, 19_000, 31_000]);
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    for _ in 0..5 {
+        g.input(Input::Checkpoint { login: "bob".into(), time: 9_000, index: 0 });
+        g.input(Input::Finish { login: "bob".into(), time: 0 });
+    }
+    g.chat("ann", "/++");
+    g.wait(3_600);
+    g.arrive(2);
+    g.wait(3_600);
+    g.arrive(1);
+    let menu = g.chat("ann", "/stats");
+    let pages: Vec<(String, i64)> =
+        window(&menu).rows.iter().flatten().filter_map(|c| Some((c.text.clone(), c.action?))).collect();
+    assert!(pages.len() > 35, "{} pages", pages.len());
+    for (name, answer) in pages {
+        // The menu closes and opens again, with new buttons.
+        let menu = g.chat("ann", "/stats");
+        let place = window(&menu).rows.iter().flatten().filter_map(|c| c.action).nth(answer as usize % 200);
+        let out = g.input(Input::Answer { login: "ann".into(), answer: place.unwrap() });
+        let w = window(&out);
+        assert!(w.back && !w.rows.is_empty() && w.title != "Statistics", "{name}: {}", w.title);
+        let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
+        assert_eq!(window(&out).title, "Statistics", "{name}");
+    }
+
+    let page = |g: &mut Game, page: &str| texts(&g.chat("ann", &format!("/stats page:{page}")));
+    assert_eq!(page(&mut g, "history").len(), 3);
+    assert!(page(&mut g, "history")[0].ends_with("|$0f0ann|30.00|-1.00"));
+    assert_eq!(page(&mut g, "stops"), ["1|5|100%|1"]);
+    assert_eq!(page(&mut g, "success"), ["1.|$0f0bob|16%|1|5"]);
+    assert_eq!(page(&mut g, "progress"), ["1.|$f00Map 1|2|32.00|30.00|-2.00"]);
+    assert_eq!(page(&mut g, "records for:bob"), ["1.|$f00Map 1|2|31.00|+1.00|2 hours ago"]);
+    assert_eq!(page(&mut g, "rivals"), ["1.|$0f0bob|1|1|0"]);
+    assert_eq!(page(&mut g, "unfinished"), ["1.|$f00Map 2|1h 00min|0"]);
+    assert_eq!(page(&mut g, "taken in:7"), ["$ffc1.|$0f0ann|$ffc2", "2.|$0f0bob|1"]);
+    assert!(page(&mut g, "visits")[0].contains("2h 00min"));
+}
+
+#[test]
+fn the_dashboard_finds_the_chat_and_who_is_here() {
+    let mut g = Game::new(Settings { keep_chat: true, ..settings() });
+    g.start(&["ann", "bob", "boss"]);
+    g.chat("ann", " $f00hello ");
+    g.chat("ann", "/pm bob secret");
+    g.chat("ann", "/ secret");
+    g.chat("boss", "/admin mute bob");
+    g.chat("bob", "spam");
+    let read = |g: &Game, sql: &str| -> Vec<String> {
+        let db = rusqlite::Connection::open(g._dir.path().join("w.db")).unwrap();
+        let mut rows = db.prepare(sql).unwrap();
+        rows.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(read(&g, "SELECT login || ':' || text FROM chat"), ["ann:$f00hello"]);
+
+    let live = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Save(Write::Live { .. })));
+    assert!(live(&g.wait(1)));
+    assert!(!live(&g.wait(1)), "nothing new");
+    g.input(Input::Changed { login: "bob".into(), nickname: "Bob".into(), spectator: true, watching: None });
+    assert!(live(&g.wait(1)));
+    let players = "SELECT login || ' ' || spectator FROM live_players ORDER BY login";
+    assert_eq!(read(&g, players), ["ann 0", "bob 1", "boss 0"]);
+    assert_eq!(read(&g, "SELECT map_uid || ' ' || connected FROM live_servers"), ["uid1 1"]);
+    assert!(live(&g.wait(30)), "still there");
+    g.store.write(Write::NotLive { server: "test".into(), at: g.now });
+    g.store.flush();
+    assert!(read(&g, players).is_empty());
+    assert_eq!(read(&g, "SELECT map_uid || ' ' || connected FROM live_servers"), ["uid1 0"]);
+}
+
+#[test]
+fn a_visit_goes_on_when_warden_is_relaunched() {
+    let mut g = Game::with(&["ann"]);
+    g.wait(1_000);
+    g.input(Input::Stopping);
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.now += 60;
+    g.start(&["ann"]);
+    g.wait(500);
+    g.input(Input::Left { login: "ann".into() });
+    let facts = g.store.reader().unwrap().facts(g.now, &settings().section_limits);
+    let visits: Vec<_> = facts.visits.iter().map(|v| (v.left_at - v.joined_at, v.driving)).collect();
+    assert_eq!(visits, [(1_560, 1_500)]);
 }
 
 #[test]

@@ -129,7 +129,7 @@ impl Reader {
         Self { db }
     }
 
-    fn list<T>(&self, sql: &str, args: impl rusqlite::Params, f: impl FnMut(&Row) -> Result<T>) -> Vec<T> {
+    pub(super) fn list<T>(&self, sql: &str, args: impl rusqlite::Params, f: impl FnMut(&Row) -> Result<T>) -> Vec<T> {
         let start = Instant::now();
         let rows = || -> Result<Vec<T>> { self.db.prepare_cached(sql)?.query_map(args, f)?.collect() };
         let rows = rows().unwrap_or_else(|e| {
@@ -140,7 +140,12 @@ impl Reader {
         rows
     }
 
-    fn one<T>(&self, sql: &str, args: impl rusqlite::Params, f: impl FnOnce(&Row) -> Result<T>) -> Option<T> {
+    pub(super) fn one<T>(
+        &self,
+        sql: &str,
+        args: impl rusqlite::Params,
+        f: impl FnOnce(&Row) -> Result<T>,
+    ) -> Option<T> {
         let start = Instant::now();
         let row = || self.db.prepare_cached(sql)?.query_row(args, f).optional();
         let row = row().unwrap_or_else(|e| {
@@ -425,6 +430,16 @@ impl Reader {
         )
         .into_iter()
         .collect()
+    }
+
+    /// When a visit that is not over yet began.
+    pub fn visit(&self, server: &str, login: &str, since: i64) -> Option<i64> {
+        self.one(
+            "SELECT v.joined_at FROM visits v JOIN players p ON p.id = v.player_id JOIN servers s ON s.id = v.server_id
+             WHERE s.key = ?1 AND p.login = ?2 AND v.left_at >= ?3 ORDER BY v.joined_at DESC LIMIT 1",
+            params![server, login, since],
+            |r| r.get(0),
+        )
     }
 
     /// Everybody who spent time here.
