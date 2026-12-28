@@ -2679,3 +2679,43 @@ fn times_of_a_cup_are_not_sent() {
         assert!(said(&out, "Local"));
     }
 }
+
+#[test]
+fn averages_only_count_the_tracks_a_player_finished() {
+    let mut g = Game::with(&["ann", "bob"]);
+    assert!(said(&g.chat("ann", "/avg"), "No records on this server yet!"));
+    for (n, logins) in [(1, vec!["ann", "bob"]), (2, vec!["x", "bob", "ann"]), (3, vec!["bob", "x", "y", "ann"])] {
+        let logins = logins.into_iter().map(String::from).collect();
+        g.store.write(Write::RpgRanks { uid: map(n).uid, logins });
+    }
+    g.store.flush();
+    assert_eq!(texts(&g.chat("ann", "/top100")), ["1.|$0f0bob|1.7|3", "$ffc2.|$0f0ann|$ffc2.7|$ffc3"]);
+    assert!(said(&g.chat("ann", "/avg"), "RPG rank: 2/2  Average: 2.7  Tracks: 3"));
+    assert!(said(&g.chat("ann", "/avg bob"), "bob  RPG rank: 1/2  Average: 1.7"));
+
+    // One good track is not enough for a rank.
+    let logins = vec!["x".into(), "y".into(), "ann".into()];
+    g.store.write(Write::RpgRanks { uid: map(3).uid, logins });
+    g.store.flush();
+    assert_eq!(texts(&g.chat("ann", "/top100")), ["$ffc1.|$0f0ann|$ffc2.3|$ffc3", "-|$0f0bob|2.0|2"]);
+    assert!(said(&g.chat("bob", "/avg"), "RPG rank: None  Average: 2.0  Tracks: 2"));
+
+    g.input(Input::Left { login: "ann".into() });
+    let out = g.input(Input::Joined(person("ann")));
+    assert!(said(&out, "Player: ann joined") && said(&out, "ann  RPG rank: 1/1  Average: 2.3  Tracks: 3"));
+    assert!(window_after(&out, "ann").is_none());
+}
+
+#[test]
+fn a_new_player_is_welcomed_once() {
+    let mut g = Game::with(&["ann"]);
+    g.input(Input::Server(ServerDetails { name: "$f00Warden RPG".into(), ..Default::default() }));
+    let out = g.input(Input::Joined(person("eve")));
+    assert_eq!(window(&out).title, "Welcome to Warden RPG!");
+    let list = window(&out).rows[0][0].action.unwrap();
+    assert!(window(&g.click("eve", list)).title.starts_with("Tracks"));
+    g.store.flush();
+    g.input(Input::Left { login: "eve".into() });
+    let out = g.input(Input::Joined(person("eve")));
+    assert!(window_after(&out, "eve").is_none());
+}

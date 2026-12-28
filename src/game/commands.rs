@@ -215,6 +215,14 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["stats", "laston"], "[player]", "Displays all statistics, or those of a player", Session::stats)
                 .asks(&[choose("Player", Pick::Players).or("All statistics").or_write("login")]),
             player(&["active"], "", "Displays the most active players", |s, l, _| s.most_active(l)),
+            player(&["avg", "rank"], "[player]", "Displays your average rank", Session::average).asks(&[choose(
+                "Player",
+                Pick::Players,
+            )
+            .or("Me")
+            .or_write("login")]),
+            player(&["top100"], "[local]", "Displays the players with the best average rank", Session::top_100)
+                .asks(&[choose("Records", Pick::List(&[("Local", "local")])).or("RPG")]),
             player(&["topsums"], "[rpg]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
             player(&["toprecs"], "[rpg]", "Displays the ranked record holders", Session::top_records).asks(&[HOLDERS]),
             player(&["topplayed"], "", "Displays the most played tracks", |s, l, _| s.top_played(l)),

@@ -181,21 +181,28 @@ impl Session {
         text::plain(&self.name_of(login))
     }
 
-    fn statistics(&mut self, login: &str, name: &str, columns: &[f32], heading: &[&str], rows: Vec<Row>) -> OpenWindow {
+    pub(super) fn statistics(
+        &mut self,
+        login: &str,
+        name: &str,
+        columns: &[f32],
+        heading: &[&str],
+        rows: Vec<Row>,
+    ) -> OpenWindow {
         tracing::debug!("{login} reads the statistics: {name}, {} rows", rows.len());
         self.read_facts();
         OpenWindow::new(name, ICON, columns, rows).wide().heading(heading)
     }
 
     /// The first ones, with the player below when they are further down.
-    fn top(login: &str, mut rows: Vec<(String, Row)>) -> (Vec<Row>, Option<Row>) {
+    pub(super) fn top(login: &str, mut rows: Vec<(String, Row)>) -> (Vec<Row>, Option<Row>) {
         let own = rows.iter().position(|(who, _)| who == login).filter(|&i| i >= TOP);
         let own = own.map(|i| rows.swap_remove(i).1);
         rows.truncate(TOP);
         (rows.into_iter().map(|(_, row)| row).collect(), own)
     }
 
-    fn player_cell(nickname: &str, login: &str) -> Cell {
+    pub(super) fn player_cell(nickname: &str, login: &str) -> Cell {
         button(text::colored(nickname), format!("stats {login}"))
     }
 
@@ -324,7 +331,7 @@ impl Session {
     }
 
     /// The player these words name: a login, or those here by a part of their name.
-    fn somebody(&mut self, login: &str, who: &str) -> Option<String> {
+    pub(super) fn somebody(&mut self, login: &str, who: &str) -> Option<String> {
         if who.is_empty() {
             return Some(login.to_owned());
         }

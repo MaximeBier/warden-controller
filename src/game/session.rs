@@ -830,6 +830,9 @@ impl Session {
             line += &format!("  Ladder: {HIGHLIGHT}{}", player.ladder);
         }
         self.say(line);
+        if let Some(average) = self.arrival_average(&login) {
+            self.say(format!("{}$z$s{MESSAGE}  {average}", player.name()));
+        }
         self.keep(Kind::Player, &login, if first_visit { "Joined for the first time" } else { "Joined" }, "");
         self.players.insert(login.clone(), player);
         self.settle(&login);
@@ -838,6 +841,9 @@ impl Session {
         self.load_remote();
         self.shared_karma.wanted |= self.settings.share_karma;
         self.refresh_vote();
+        if first_visit {
+            self.welcome(&login);
+        }
     }
 
     /// Things to do for each player who is there, new or not.

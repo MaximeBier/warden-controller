@@ -2,6 +2,7 @@
 
 pub mod activity;
 mod arrange;
+mod averages;
 mod buttons;
 mod characters;
 mod chatlog;
@@ -24,6 +25,7 @@ mod stats;
 pub mod text;
 mod tracks;
 pub mod vote;
+mod welcome;
 mod windows;
 
 pub use hud::ServerDetails;
