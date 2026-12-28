@@ -1540,11 +1540,13 @@ fn the_gap_has_other_looks() {
     let line = compared(&g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 }), "ann").unwrap();
     let sections: Vec<i64> = line.steps.iter().map(|s| s.gap.section).collect();
     assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0f0bob", 2));
+    let out = g.chat("ann", "/attack table");
+    assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Table);
     assert!(counter(&g.chat("ann", "/c off"), "ann").is_some());
     // In large letters for three seconds, the counter stays.
     g.chat("ann", "/c local 1");
     g.wait(5);
-    let out = g.chat("ann", "/w gap flash");
+    let out = g.chat("ann", "/gap flash");
     assert!(compared(&out, "ann").is_none() && counter(&out, "ann").is_some());
     g.drive("ann", &[9_000, 19_500]);
     let out = g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });

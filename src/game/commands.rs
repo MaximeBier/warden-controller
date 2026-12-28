@@ -133,6 +133,12 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
             player(
+                &["gap", "attack"],
+                "[classic|line|ribbon|edge|table|flash]",
+                "Changes how the gap is shown at checkpoints",
+                |s, l, a| s.warden(l, &format!("gap {a}")),
+            ),
+            player(
                 &["cptms"],
                 "[rpg|dedi|local|tmx] [rank]",
                 "Displays all checkpoint times of the records",
