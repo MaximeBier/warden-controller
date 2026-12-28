@@ -2,14 +2,15 @@ name: build
 
 on:
   push:
-    branches: [main]
+    # A version branch gives a program to install before it is on main.
+    branches: [main, "v*"]
     paths: ["src/**", "tests/**", "Cargo.*", ".github/workflows/build.yml"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
