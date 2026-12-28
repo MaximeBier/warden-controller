@@ -85,7 +85,7 @@ impl Panel {
             Slot::ServerName => Self::ServerName,
             Slot::Live => Self::Live,
             Slot::Admin => Self::Admin,
-            Slot::Window | Slot::Keys | Slot::Game | Slot::Editor | Slot::Grid => return None,
+            Slot::Window | Slot::Keys | Slot::Game | Slot::Editor | Slot::Grid | Slot::Image => return None,
         })
     }
 

@@ -36,6 +36,7 @@ impl Theme for Classic {
             View::Live(l) => live(l),
             View::Editor(e) => e.draw(),
             View::Grid => layout::grid(),
+            View::Image(address) => image(address),
         }
     }
 }
@@ -375,6 +376,21 @@ fn karma(panel: KarmaPanel) -> String {
         top_label(&mut page, (x + 1.12, y, 0.4), 1.8, text, look);
     }
     page.close("frame");
+    page.finish()
+}
+
+/// The picture on a plain background, next to the background alone.
+fn image(address: &str) -> String {
+    let mut page = Page::new(Slot::Image);
+    for (x, title, picture) in [(-21.0, "Background", None), (1.0, "Picture", Some(address))] {
+        page.open("frame", &[("posn", &format!("{x:.1} 30 10"))]);
+        page.add("quad", &[("posn", &"0 0 0"), ("sizen", &"20 20"), ("bgcolor", &"03af")]);
+        if let Some(address) = picture {
+            page.add("quad", &[("posn", &"2 -2 0.1"), ("sizen", &"16 16"), ("image", &address)]);
+        }
+        label(&mut page, (10.0, 1.2, 0.1), 18.0, &format!("$s{title}"), centred(1.0, "ffff"));
+        page.close("frame");
+    }
     page.finish()
 }
 
@@ -965,6 +981,7 @@ mod tests {
                 View::Map(MapPanel { width: 100, name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
                 View::Grid,
+                View::Image("http://a.b/c.png?d=1&e=\"2\"".into()),
                 View::Tiles(Tiles { visitors: 657, tracks: 921, players: (40, 40), spectators: (0, 16) }),
                 View::Clock(Clock { time: "21:21".into(), zone: "UTC+1".into(), beat: 7 }),
                 View::ServerName("$f00A & <b>".into()),

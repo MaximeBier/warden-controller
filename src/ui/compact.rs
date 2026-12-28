@@ -34,6 +34,7 @@ impl Theme for Compact {
             | View::Live(_)
             | View::Editor(_)
             | View::Grid
+            | View::Image(_)
             | View::Keys => Classic.draw(view),
         }
     }

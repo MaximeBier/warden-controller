@@ -381,6 +381,18 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(&["endround", "er"], "", "Ends the current round", Right::ServerSettings, |s, l, _| s.end_round(l))
                 .sure("End this round"),
             admin(&["chars"], "", "Finds the characters the game can show", Right::ServerSettings, Session::characters),
+            admin(
+                &["image"],
+                "[address]",
+                "Tests whether your game shows a picture",
+                Right::ServerSettings,
+                |s, l, a| match a.trim() {
+                    "" => s.hide(l, ui::Slot::Image),
+                    a if a.starts_with("http://") => s.show(l, ui::View::Image(a.to_owned())),
+                    _ => s.refuse(l, "The address must start with http://, not https!"),
+                },
+            )
+            .asks(&[write("Address", "http://...").or("Hide it")]),
             admin(&["logs"], "[words]", "Displays what happened on the server", Right::ReadLogs, Session::logs)
                 .asks(&[write("Words", "kick").or("Everything")]),
         ],

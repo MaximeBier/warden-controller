@@ -80,6 +80,7 @@ pub enum Slot {
     Times,
     Editor,
     Grid,
+    Image,
 }
 
 impl Slot {
@@ -104,6 +105,7 @@ impl Slot {
             Slot::RpgRecords => 17,
             Slot::DediRecords => 18,
             Slot::TmxRecords => 19,
+            Slot::Image => 20,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -149,6 +151,8 @@ pub enum View {
     Editor(Editor),
     /// Behind it, once a panel was clicked: where it can go.
     Grid,
+    /// Whether the game shows the picture of this address.
+    Image(String),
 }
 
 impl View {
@@ -172,6 +176,7 @@ impl View {
             View::Times(_) => Slot::Times,
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
+            View::Image(_) => Slot::Image,
         }
     }
 }

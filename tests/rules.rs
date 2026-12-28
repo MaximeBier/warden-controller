@@ -2978,3 +2978,20 @@ fn a_server_may_do_without_a_track_of_the_week() {
     assert!(!said(&g.wait(60), "Track of the Week"));
     assert!(said(&g.chat("ann", "/week"), "no track of the week"));
 }
+
+#[test]
+fn only_the_master_admin_tests_a_picture() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let shown = |out: &[Action]| {
+        out.iter().find_map(|a| match a {
+            Action::Show { to, view: View::Image(address), .. } => Some((to.clone(), address.clone())),
+            _ => None,
+        })
+    };
+    let address = "http://example.org/New.png";
+    assert_eq!(shown(&g.chat("ann", &format!("/image {address}"))), None);
+    assert_eq!(shown(&g.chat("boss", "/image file:c")), None);
+    assert_eq!(shown(&g.chat("boss", &format!("/image {address}"))), Some(("boss".into(), address.into())));
+    let out = g.chat("boss", "/image");
+    assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Image, .. })), "{out:?}");
+}
