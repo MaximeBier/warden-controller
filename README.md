@@ -60,7 +60,7 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 
 ## Discord
 
-1. Make an application on https://discord.com/developers/applications. On its page "Bot", take the token with "Reset Token", and switch "Public Bot" off. No privileged intent is needed.
+1. Make an application on https://discord.com/developers/applications. On its page "Bot", take the token with "Reset Token". Nobody else can use the bot, even if they add it to their server. No privileged intent is needed.
 2. Add `[discord]` to the configuration, see `warden.example.toml`, and restart Warden.
 3. Run `deploy/warden-discord-token FILE` with the `token_file` of the configuration, then open the page it shows to add the bot to a server you own. Within a minute, Warden makes its channels there. It may see, write in and make channels, nothing more.
 
