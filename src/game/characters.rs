@@ -14,13 +14,20 @@ const ROWS: usize = 10;
 
 /// To try, by kind.
 const GROUPS: &[(&str, &str)] = &[
-    ("Stars", "★☆✩✪✫✬✭✮✯✰✦✧✱✲✳✴✵✶✷✸✹✺✻✼✽❂❉❋⁂⁎∗⋆⚝⭐٭۞*✡"),
-    ("Shapes", "■□▪▫▲△▴▶►▷▸▼▽▾◀◄◁◆◇◈◊○◌◎●◐◑◘◙◢◣◤◥◦█▄▀▌▐░▒▓▬"),
-    ("Arrows", "←↑→↓↔↕↖↗↘↙↨⇐⇑⇒⇓⇔⇧➔➜➡➤«»‹›"),
-    ("Symbols", "•·…†‡§¶©®™°±×÷√∞≈≠≤≥∆∑∏∂∫¬♠♣♥♦♡♪♫♀♂☺☻☼☀☁☂☎☠☢☣☯☮✓✔✕✖✗✘✝✿❀❤⚡⚔⚙⚑"),
-    ("Letters", "ツシッヅ๖ۣۜΔΛΞΣΦΨΩαβγδλμπσωЖЯФДИЛЮЭßæøåþðɢᴀʙᴄᴅᴇ"),
-    ("Numbers", "①②③④⑤⑥⑦⑧⑨⑩❶❷❸¹²³½¼¾№ⅠⅡⅢⅣⅤ"),
-    ("Lines", "─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬|¦‖—–_¯"),
+    ("Stars", "★☆✪✫✭✯✰✶✦✧⋆⭐※⁂٭"),
+    ("Symbols", "♥♡♦♣♠♪♫●○◎◆◇■□▲△▼▽►◄☺☻☼♀♂☠✓✔✖✗∞≈≠≤≥√∑∂∆∏∫∩"),
+    ("Arrows", "←↑→↓↔⇒⇔➤➜"),
+    ("Signs", "–—‘’“”„†‡•…‰‹›€™№"),
+    ("Lines", "─│┌┐└┘├┤┼═║█▓▒░▌▐▀▄"),
+    (
+        "Japanese",
+        "、。〃々〆〇〈〉《》「」『』【】〒〔〕〖〗〠〡〢〣〤〥〦〧〨〩〰〶のシツッノメレムヒイけしゝマモジー・",
+    ),
+    ("Letters", "①②③⑨ⒶⓌⓡ㊊㊋㊣㉿ＷＡＲＤＥＮ！～｜ẀẁẂẃẄẅỲỳẠạẼẽ유웃ㅇㅅㅎᆢაეთოღჯ六乌匕尺丹山己千王工ʀɴɢɱᴡ"),
+    (
+        "Accents",
+        "\u{947}\u{948}\u{945}\u{946}\u{953}\u{954}\u{e47}\u{e4b}\u{e4c}\u{e4d}\u{962}\u{963}\u{941}\u{943}\u{944}\u{952}\u{e3a}\u{308}",
+    ),
 ];
 
 impl Session {
@@ -50,7 +57,9 @@ impl Session {
         let tabs = GROUPS.iter().enumerate().map(tab).collect();
         let (name, characters) = GROUPS[chosen];
         let show = |&c: &char| {
-            let text = if good.contains(c) { format!("$0f0{c}") } else { c.to_string() };
+            // An accent needs a letter to stand on.
+            let on = if name == "Accents" { "o" } else { "" };
+            let text = if good.contains(c) { format!("$0f0{on}{c}") } else { format!("{on}{c}") };
             button(text, format!("admin chars {name} {:x}", c as u32))
         };
         let rows: Vec<Row> =
