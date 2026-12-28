@@ -560,6 +560,16 @@ impl Reader {
         sum.map_or(u32::MAX, |n| n as u32)
     }
 
+    /// Who gave the most coppers, to any of the servers.
+    pub fn donators(&self, limit: usize) -> Vec<(String, i64)> {
+        self.list(
+            "SELECT p.login, sum(d.coppers) FROM donations d JOIN players p ON p.id = d.player_id
+             GROUP BY p.id ORDER BY 2 DESC, min(d.at) LIMIT ?1",
+            params![limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
     /// The best time of each player on a map in the week of this Monday, the fastest first.
     pub fn weekly_times(&self, uid: &str, monday: i64) -> Vec<Record> {
         self.list(

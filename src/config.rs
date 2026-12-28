@@ -119,6 +119,9 @@ pub struct Server {
     pub weekly_track: bool,
     /// Coppers for the first of each week. Without it, nobody gets any.
     pub weekly_prizes: Option<WeeklyPrizes>,
+    /// Players may give coppers to the game server.
+    #[serde(default)]
+    pub donations: bool,
     /// A symbol for the rank of players before their name in the chat.
     #[serde(default)]
     pub chat_prefix: bool,

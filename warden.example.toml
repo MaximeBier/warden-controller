@@ -86,6 +86,10 @@ weekly_track = true
 # admins get none. weekly_limit: never more than this for one week.
 # weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }
 
+# Players may give coppers to the account of the game server with /donate. It
+# has to be a United account, with a few coppers for the first fees.
+# donations = true
+
 # A symbol before each name in the chat, for the rank and the winner of the
 # week. All messages then pass through Warden: use deploy/warden.service, which
 # gives the chat back to the game server if Warden ends in any way.

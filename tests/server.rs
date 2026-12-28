@@ -564,6 +564,23 @@ async fn a_weekly_prize_is_paid_once() {
 }
 
 #[tokio::test]
+async fn a_player_gives_coppers() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], "donations = true\n"), "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "ann").await;
+    game.chat("ann", "/donate 150");
+    game.expect("SendBill", "ann").await;
+    game.expect("ChatSendServerMessage", "Received a donation of 150 coppers from ann").await;
+    warden.store.flush();
+    assert_eq!(warden.store.reader().unwrap().donators(10), [("ann".to_owned(), 150)]);
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn the_chat_goes_back_to_the_game_server() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;

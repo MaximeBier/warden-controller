@@ -3,7 +3,7 @@
 use warden::{
     config::WeeklyPrizes,
     game::{
-        Action, Input, MapInfo, PlayerInfo, PrizeResult, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
+        Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
         Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
@@ -3112,10 +3112,10 @@ fn prizes_leave_once_and_only_when_the_server_can_pay() {
     g.wait(60);
     let third = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
     assert_eq!((third.login.as_str(), third.place), ("bob", 3));
-    let out = g.input(Input::Prize { prize: third, result: PrizeResult::Unknown("error".into()) });
+    let out = g.input(Input::Prize { prize: third, result: BillResult::Unknown("error".into()) });
     assert!(said(&out, "The weekly prize of bob may not have been paid: error."), "{:?}", chat(&out));
     assert_eq!(state(&g, 3).as_deref(), Some("sent"));
-    let out = g.input(Input::Prize { prize, result: PrizeResult::Paid });
+    let out = g.input(Input::Prize { prize, result: BillResult::Paid });
     assert!(said(&out, "ann receives 1000 coppers for the Track of the Week."));
     assert_eq!(state(&g, 1).as_deref(), Some("paid"));
     assert_eq!(asked(&g.wait(7_200)), 0, "nothing left");
@@ -3190,4 +3190,34 @@ fn names_have_a_symbol_in_the_chat_when_configured() {
     assert_eq!(full(&g.chat("bob", "hello")), ["ChatSendServerMessageToLogin [bob] hello|bob,boss"]);
     g.chat("boss", "/mute bob");
     assert!(full(&g.chat("bob", "hello")).is_empty());
+}
+
+#[test]
+fn coppers_are_given_only_when_the_server_wants_them() {
+    let asked = |out: &[Action]| out.iter().any(|a| matches!(a, Action::AskCoppers { .. }));
+    let mut g = Game::with(&["ann"]);
+    let out = g.chat("ann", "/donate 100");
+    assert!(!asked(&out) && said(&out, "Donations are disabled on this server!"));
+
+    let mut g = Game::new(Settings { donations: true, ..settings() });
+    g.start(&["ann", "bob"]);
+    assert!(said(&g.chat("ann", "/donate"), "Use /donate <number>"));
+    assert!(said(&g.chat("ann", "/donate 9"), "Minimum donation amount is 10 coppers!"));
+    assert!(!asked(&g.chat("ann", "/donate -50")));
+    assert!(asked(&g.chat("ann", "/donate 50")));
+    assert!(!asked(&g.chat("ann", "/donate 50")), "one question at a time");
+    let end = |login: &str, coppers, result| Input::Donation { login: login.into(), coppers, result };
+    let out = g.input(end("ann", 50, BillResult::Failed("refused".into())));
+    assert!(said(&out, "Transaction failed: refused."), "{:?}", chat(&out));
+    assert!(said(&g.chat("ann", "/topdons"), "No donations yet!"));
+    assert!(asked(&g.chat("ann", "/donate 50")));
+    assert!(said(&g.input(end("ann", 50, BillResult::Paid)), "You made a donation of 50 coppers. Thank You!"));
+    g.chat("bob", "/donate 200");
+    assert!(said(
+        &g.input(end("bob", 200, BillResult::Paid)),
+        "Received a donation of 200 coppers from bob. Thank You!"
+    ));
+    g.store.flush();
+    let out = g.chat("ann", "/topdons");
+    assert_eq!(window(&out).rows[1][2].text, "$ffc50");
 }

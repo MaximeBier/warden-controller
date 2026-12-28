@@ -10,6 +10,7 @@ mod checkpoints;
 mod commands;
 mod compare;
 pub mod dashboard;
+mod donate;
 mod hud;
 mod ignore;
 pub mod karma;
@@ -32,7 +33,7 @@ mod welcome;
 mod windows;
 
 pub use hud::ServerDetails;
-pub use session::{Action, Input, PrizeResult, Session, Settings, TmxResult};
+pub use session::{Action, BillResult, Input, Session, Settings, TmxResult};
 
 use crate::rpc::Value;
 use records::Record;

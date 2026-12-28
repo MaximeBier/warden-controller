@@ -14,6 +14,7 @@ Status: first version under development. It is tested against a stand-in for the
 - `/cptms`: all records with all their checkpoints in one table, as times, sections or gaps.
 - `/secrecs`: the best time of each section, unfinished runs included. Only the route of the fastest run counts: sections far too fast for it are hidden once enough players agree on what is fast, never deleted, and moderators decide the rest.
 - `/stats`: a menu of more than 40 statistics about you, the players, the tracks and the server. `/stats bob`, `/active`, `/topsums`, `/toprecs`, `/topplayed` and `/played` go straight to one of them.
+- `/donate`, when the server allows it: gives coppers to its account. `/topdons` shows who gave the most.
 - `/chatlog`: the last lines of the public chat.
 - `/logs`, for the master admin: commands, votes, arrivals, changes of map and problems of the last 30 days, with filters. Private messages and passwords are never kept.
 - `/help` lists every command in sub-menus. A click runs it, after asking for the player, the track or the text it needs.

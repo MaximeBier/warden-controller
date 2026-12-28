@@ -83,6 +83,8 @@ pub struct Settings {
     /// A symbol for the rank before each name in the chat.
     pub chat_prefix: bool,
     pub weekly_prizes: WeeklyPrizes,
+    /// Players may give coppers to the game server.
+    pub donations: bool,
     pub rpg: bool,
     pub dedimania: bool,
     /// Times that are not sent take no place in the records of the service.
@@ -105,7 +107,7 @@ pub struct Settings {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum PrizeResult {
+pub enum BillResult {
     Paid,
     /// Nothing left.
     Failed(String),
@@ -161,7 +163,13 @@ pub enum Input {
     /// Answer to [`Action::Pay`].
     Prize {
         prize: Prize,
-        result: PrizeResult,
+        result: BillResult,
+    },
+    /// Answer to [`Action::AskCoppers`].
+    Donation {
+        login: String,
+        coppers: u32,
+        result: BillResult,
     },
     /// Answers to [`Action::ReadMap`], [`Action::ReadMapList`] and [`Action::ReadRanking`].
     Map(MapInfo),
@@ -238,6 +246,7 @@ impl Input {
             Input::MapBegan(map) => format!("map {} ({}) began", map.uid, text::plain(&map.name)),
             Input::Coppers(r) => format!("coppers of the server: {}", outcome(r.is_ok())),
             Input::Prize { prize, result } => format!("prize of {} coppers: {result:?}", prize.coppers),
+            Input::Donation { login, coppers, result } => format!("{coppers} coppers from {login}: {result:?}"),
             Input::MapEnded => "map ended".into(),
             Input::Racing(on) => format!("racing: {on}"),
             Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
@@ -309,6 +318,12 @@ pub enum Action {
     /// Pays a prize that is already saved as sent.
     Pay {
         prize: Prize,
+        label: String,
+    },
+    /// The game asks this player whether they give coppers to the game server.
+    AskCoppers {
+        login: String,
+        coppers: u32,
         label: String,
     },
     ReadMap,
@@ -509,6 +524,8 @@ pub struct Session {
     /// Whether the chat passes through Warden, once the game server was told.
     pub(super) routed: Option<bool>,
     pub(super) week: Week,
+    /// Those the game asks for coppers now.
+    pub(super) donating: HashSet<String>,
     /// The next one, when it was chosen since the start.
     pub(super) week_choice: Option<String>,
     /// Settings of `/mode` changed since the start.
@@ -575,6 +592,7 @@ impl Session {
             chat_history: VecDeque::new(),
             characters: None,
             week: Week::default(),
+            donating: HashSet::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
             routed: None,
@@ -604,10 +622,12 @@ impl Session {
         match input {
             Input::Started { map, maps, players, ranking } => {
                 self.forget_payment();
+                self.donating.clear();
                 self.started(map, maps, players, ranking);
             }
             Input::Coppers(coppers) => self.coppers(coppers),
             Input::Prize { prize, result } => self.prize_paid(&prize, result),
+            Input::Donation { login, coppers, result } => self.donated(&login, coppers, result),
             Input::Server(details) => self.server_details(details),
             Input::Joined(info) => self.joined(info),
             Input::Left { login } => self.left(&login),

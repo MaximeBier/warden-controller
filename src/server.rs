@@ -5,7 +5,7 @@ use crate::{
     config::{self, Access, Config},
     dashboard::Desks,
     game::{
-        Action, Input, MapInfo, PlayerInfo, PrizeResult, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
+        Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
         Settings, TmxResult, dashboard::Reply, mode::Mode, replays::TmxRun, spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
@@ -71,6 +71,7 @@ pub async fn run(
         chat_prefix: server.chat_prefix,
         weekly_track: server.weekly_track,
         weekly_prizes: server.weekly_prizes.clone().unwrap_or_default(),
+        donations: server.donations,
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
         send_rpg: server.sends_rpg(&shared.config.tmrpg),
@@ -617,6 +618,21 @@ impl Runner {
                     Some(Input::Prize { prize, result })
                 });
             }
+            Action::AskCoppers { login, coppers, label } => {
+                let client = client.clone();
+                self.answer(async move {
+                    let asked = i32::try_from(coppers).unwrap_or(0);
+                    let to_the_server = "".into();
+                    let bill = vec![login.as_str().into(), asked.into(), label.as_str().into(), to_the_server];
+                    let result = match bill_paid(&client, "SendBill", bill).await {
+                        // Nothing left the account of the server, so it cannot be worse.
+                        BillResult::Unknown(why) if why == ERROR => BillResult::Failed(why),
+                        result => result,
+                    };
+                    tracing::info!("{coppers} coppers from {login}: {result:?}");
+                    Some(Input::Donation { login, coppers, result })
+                });
+            }
             Action::Restart => {
                 let _ = self.restart.try_send(());
             }
@@ -749,37 +765,45 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
 }
 
 /// Coppers that left cannot come back, so anything unclear counts as sent.
-async fn pay(client: &Client, store: Store, server: String, prize: &Prize, label: &str) -> PrizeResult {
+async fn pay(client: &Client, store: Store, server: String, prize: &Prize, label: &str) -> BillResult {
     let (week, place) = (prize.week, prize.place);
     let saved = tokio::task::spawn_blocking(move || {
         store.flush();
         store.reader().ok()?.prize_state(&server, week, place)
     });
     if saved.await.ok().flatten().as_deref() != Some("sent") {
-        return PrizeResult::Failed("it could not be saved".into());
+        return BillResult::Failed("it could not be saved".into());
     }
     let coppers = i32::try_from(prize.coppers).unwrap_or(0);
     tracing::info!("paying {coppers} coppers for week {week}, place {place}");
-    let bill = match client.call("Pay", vec![prize.login.as_str().into(), coppers.into(), label.into()]).await {
+    bill_paid(client, "Pay", vec![prize.login.as_str().into(), coppers.into(), label.into()]).await
+}
+
+/// How a transaction may end.
+const ERROR: &str = "error";
+
+/// Starts a transaction and waits for its end, up to five minutes.
+async fn bill_paid(client: &Client, method: &str, arguments: Vec<Value>) -> BillResult {
+    let bill = match client.call(method, arguments).await {
         Ok(bill) => bill,
         // The game server refused it.
-        Err(RpcError::Fault { code, message }) if code != 0 => return PrizeResult::Failed(message),
-        Err(e) => return PrizeResult::Unknown(e.to_string()),
+        Err(RpcError::Fault { code, message }) if code != 0 => return BillResult::Failed(message),
+        Err(e) => return BillResult::Unknown(e.to_string()),
     };
     for _ in 0..150 {
         sleep(Duration::from_secs(2)).await;
         match client.call("GetBillState", vec![bill.clone()]).await {
             Ok(state) => match state.get("StateName").str() {
-                "Payed" => return PrizeResult::Paid,
-                "Refused" => return PrizeResult::Failed("refused".into()),
-                "Error" => return PrizeResult::Unknown("error".into()),
+                "Payed" => return BillResult::Paid,
+                "Refused" => return BillResult::Failed("refused".into()),
+                "Error" => return BillResult::Unknown(ERROR.into()),
                 _ => {}
             },
             Err(RpcError::Fault { .. }) => {}
-            Err(e) => return PrizeResult::Unknown(e.to_string()),
+            Err(e) => return BillResult::Unknown(e.to_string()),
         }
     }
-    PrizeResult::Unknown("no answer after 5 minutes".into())
+    BillResult::Unknown("no answer after 5 minutes".into())
 }
 
 async fn identity(client: &Client) -> Result<karma::Identity> {

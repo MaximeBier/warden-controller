@@ -101,6 +101,15 @@ const PLACES: Pick = Pick::List(&[
     ("50", "50"),
     ("100", "100"),
 ]);
+const AMOUNTS: Pick = Pick::List(&[
+    ("20", "20"),
+    ("50", "50"),
+    ("100", "100"),
+    ("200", "200"),
+    ("500", "500"),
+    ("1000", "1000"),
+    ("2000", "2000"),
+]);
 const TARGETS: Pick = Pick::List(&[
     ("Record just ahead", "next"),
     ("My best time", "me"),
@@ -216,6 +225,9 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 Pick::Players,
             )
             .or("Ignored players")]),
+            player(&["donate"], "<coppers>", "Donates coppers to the server", Session::donate)
+                .asks(&[choose("Coppers", AMOUNTS).or_write("150")]),
+            player(&["topdons"], "", "Displays the top 100 donators", |s, l, _| s.top_donators(l)),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
         ],
     },

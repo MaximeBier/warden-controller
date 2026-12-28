@@ -9,7 +9,7 @@ use super::{
     commands::split,
     rank::{Rank, Right},
     records::Record,
-    session::{Action, PrizeResult, Session},
+    session::{Action, BillResult, Session},
     text::{self, color::*},
     windows::{OpenWindow, Row, Tab, cell},
 };
@@ -238,7 +238,7 @@ impl Session {
         let server = self.settings.key.clone();
         let sent = self.store.prizes_sent(&server, prize.week);
         if sent.saturating_add(prize.coppers) > self.settings.weekly_prizes.weekly_limit {
-            return self.prize_paid(&prize, PrizeResult::Failed("above weekly_limit".into()));
+            return self.prize_paid(&prize, BillResult::Failed("above weekly_limit".into()));
         }
         let missing = with_fees(prize.coppers) - coppers;
         if missing > 0 {
@@ -258,14 +258,14 @@ impl Session {
         self.act(Action::Pay { prize, label: format!("Track of the Week: {place}. place") });
     }
 
-    pub(super) fn prize_paid(&mut self, prize: &Prize, result: PrizeResult) {
+    pub(super) fn prize_paid(&mut self, prize: &Prize, result: BillResult) {
         self.week.paying = None;
         self.week.pay_at = 0;
         let (server, week, place) = (self.settings.key.clone(), prize.week, prize.place);
         let name = self.name_of(&prize.login);
         let what = format!("Prize of {} coppers", prize.coppers);
         match result {
-            PrizeResult::Paid => {
+            BillResult::Paid => {
                 self.save(Write::PrizeState { server, week, place, state: "paid" });
                 self.keep(Kind::Warden, &prize.login, &format!("{what} paid"), "");
                 self.say(format!(
@@ -273,13 +273,13 @@ impl Session {
                     prize.coppers
                 ));
             }
-            PrizeResult::Failed(why) => {
+            BillResult::Failed(why) => {
                 self.save(Write::PrizeState { server, week, place, state: "failed" });
                 self.keep(Kind::Warden, &prize.login, &what, &why);
                 self.tell_masters(format!("The weekly prize of {HIGHLIGHT}{name}$z$s{MESSAGE} was not paid: {why}"));
             }
             // It stays sent.
-            PrizeResult::Unknown(why) => {
+            BillResult::Unknown(why) => {
                 self.keep(Kind::Warden, &prize.login, &format!("{what}, maybe paid"), &why);
                 self.tell_masters(format!(
                     "The weekly prize of {HIGHLIGHT}{name}$z$s{MESSAGE} may not have been paid: {why}"

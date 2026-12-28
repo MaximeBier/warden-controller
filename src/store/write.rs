@@ -123,6 +123,12 @@ pub enum Write {
         place: usize,
         state: &'static str,
     },
+    Donation {
+        server: String,
+        login: String,
+        coppers: u32,
+        at: i64,
+    },
     /// All the tracks of a server.
     ServerMaps {
         server: String,
@@ -385,6 +391,12 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             db.execute(
                 "UPDATE weekly_places SET state = ?4 WHERE server_id = ?1 AND week = ?2 AND place = ?3",
                 params![server_id(db, server)?, week, *place as i64, state],
+            )?;
+        }
+        Write::Donation { server, login, coppers, at } => {
+            db.execute(
+                "INSERT INTO donations(server_id, player_id, coppers, at) VALUES (?1, ?2, ?3, ?4)",
+                params![server_id(db, server)?, player_id(db, login)?, coppers, at],
             )?;
         }
         Write::ServerMaps { server, uids } => {
