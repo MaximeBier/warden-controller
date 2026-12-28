@@ -6,7 +6,7 @@
 use super::write::save_run;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, params};
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Summary {
@@ -170,6 +170,25 @@ fn checkpoints(list: &str, time: u32) -> Vec<u32> {
     parsed.filter(|c| c.is_sorted() && c.last() == Some(&time)).unwrap_or_default()
 }
 
+/// The best time of a player in each section, over their whole runs.
+fn best_sections(db: &Connection, map: i64, player: i64) -> Result<Vec<u32>> {
+    let mut best: Vec<u32> = Vec::new();
+    let mut runs = db.prepare_cached("SELECT checkpoints FROM runs WHERE map_id = ?1 AND player_id = ?2")?;
+    let mut rows = runs.query([map, player])?;
+    while let Some(row) = rows.next()? {
+        let mut before = 0;
+        for (i, at) in super::unpack(&row.get::<_, Vec<u8>>(0)?).into_iter().enumerate() {
+            let time = at.saturating_sub(before);
+            before = at;
+            match best.get_mut(i) {
+                Some(known) => *known = time.min(*known),
+                None => best.push(time),
+            }
+        }
+    }
+    Ok(best)
+}
+
 pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
     let dump = Dump::parse(sql)?;
     ensure!(
@@ -257,16 +276,31 @@ pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
         }
     }
     // Section times also come from unfinished runs, which `rs_times` leaves out.
+    // Those of whole runs are read from the runs, and do not stay here too.
+    let mut from_runs: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
     for row in dump.table("secrecs_own") {
         let (Some((map, player)), Ok(time @ 1..)) = (ids(&row), u32::try_from(row.int("Time"))) else {
             sum.skipped += 1;
             continue;
         };
+        let best = match from_runs.entry((map, player)) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(best_sections(&tx, map, player)?),
+        };
+        let sector = row.int("Sector");
+        let best = usize::try_from(sector).ok().and_then(|s| best.get(s));
+        if best.is_some_and(|&best| best <= time) {
+            tx.prepare_cached(
+                "DELETE FROM sections WHERE map_id = ?1 AND section = ?2 AND player_id = ?3 AND time >= ?4",
+            )?
+            .execute(params![map, sector, player, best])?;
+            continue;
+        }
         tx.prepare_cached(
             "INSERT INTO sections VALUES (?1, ?2, ?3, ?4, NULL) ON CONFLICT DO UPDATE
              SET time = excluded.time, run_id = NULL WHERE excluded.time < time",
         )?
-        .execute(params![map, row.int("Sector"), player, time])?;
+        .execute(params![map, sector, player, time])?;
     }
     for row in dump.table("rs_karma") {
         let (Some((map, player)), score @ (-3..=-1 | 1..=3)) = (ids(&row), row.int("Score")) else {
@@ -441,7 +475,7 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
                 maps: 2,
                 runs: 2,
                 records: 2,
-                sections: 2,
+                sections: 1,
                 play_time: 1,
                 skipped: 2,
                 ..Summary::default()
@@ -464,7 +498,7 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(sections, [3800, 5100], "as they were");
+        assert_eq!(sections, [3800], "a whole run was faster in the other one");
     }
 
     #[test]
@@ -483,6 +517,11 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
         let before = everything(&db);
         let again = import_dump(&mut db, DUMP).unwrap();
         assert_eq!((again.runs, again.known_runs, again.records), (0, 2, 2));
+        assert_eq!(everything(&db), before);
+
+        // Left there by an older Warden.
+        db.execute("INSERT INTO sections VALUES (1, 1, 1, 5100, NULL)", []).unwrap();
+        import_dump(&mut db, DUMP).unwrap();
         assert_eq!(everything(&db), before);
 
         // A faster and a slower run under Warden, another server, then a newer dump.
