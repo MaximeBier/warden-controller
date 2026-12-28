@@ -7,9 +7,14 @@ use std::{
     net::{SocketAddr, TcpStream},
     os::unix::fs::PermissionsExt,
     path::PathBuf,
+    sync::mpsc::{Receiver, channel},
 };
 use tempfile::TempDir;
-use warden_dashboard::{auth::Auth, config::Config, web};
+use warden_dashboard::{
+    auth::Auth,
+    config::{Config, Warden},
+    web,
+};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -33,12 +38,25 @@ impl Answer {
 
 impl Site {
     fn start(fill: impl FnOnce(&std::path::Path)) -> Self {
+        Self::open(fill, false)
+    }
+
+    /// With a stand-in for Warden, and what it hears.
+    fn acting() -> (Self, Receiver<serde_json::Value>) {
+        let site = Self::open(|path| support::fill(&support::newest(path)), true);
+        let (heard, asked) = channel();
+        support::pretend(&site.dir.path().join("w.sock"), move |line| heard.send(line).unwrap());
+        (site, asked)
+    }
+
+    fn open(fill: impl FnOnce(&std::path::Path), acts: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         fill(&dir.path().join("w.db"));
         let config = Config {
             database: dir.path().join("w.db"),
             data: dir.path().join("data"),
             listen: ([127, 0, 0, 1], 0).into(),
+            warden: acts.then(|| Warden { socket: dir.path().join("w.sock"), login: "boss".into() }),
         };
         let auth = Auth::open(&config.data).unwrap();
         auth.set_password(PASSWORD).unwrap();
@@ -82,6 +100,13 @@ impl Site {
             assert!(cookie.contains(part), "{cookie}");
         }
         cookie.split(';').next().unwrap().to_owned()
+    }
+
+    /// Sends a form of the page, with its key.
+    fn act(&self, cookie: &str, form: &str) -> Answer {
+        let page = self.page(cookie, "/");
+        let key = page.split("name=\"key\" value=\"").nth(1).unwrap().split('"').next().unwrap();
+        self.send("POST", "/do", &[("Origin", "https://site"), ("Cookie", cookie)], &format!("key={key}&{form}"))
     }
 
     fn page(&self, cookie: &str, path: &str) -> String {
@@ -281,4 +306,104 @@ fn secrets_are_for_this_user_only() {
     site.cookie();
     let mode = |name: &str| std::fs::metadata(site.dir.path().join(name)).unwrap().permissions().mode() & 0o777;
     assert_eq!([mode("data"), mode("data/password"), mode("data/sessions.json")], [0o700, 0o600, 0o600]);
+}
+
+#[test]
+fn without_warden_the_page_only_shows() {
+    let site = Site::start(|path| support::fill(&support::newest(path)));
+    let cookie = site.cookie();
+    for path in ["/", "/?view=tracks", "/?view=players&player=leo_77"] {
+        let page = site.page(&cookie, path);
+        assert!(!page.contains("/do") && !page.contains("view=tracks") && page.contains("<section id=\"logs\""));
+    }
+    assert_eq!(site.act(&cookie, "do=next&server=rpg").status, 404);
+}
+
+#[test]
+fn an_action_goes_to_warden_and_its_answer_shows() {
+    let (site, asked) = Site::acting();
+    let cookie = site.cookie();
+    let answer = site.act(
+        &cookie,
+        "back=view%3Dtracks%26room%3D2&server=rpg&do=add&what=https%3A%2F%2Ftmnf.exchange%2Ftrackshow%2F12",
+    );
+    assert_eq!(answer.status, 303);
+    let said = asked.try_recv().unwrap();
+    assert_eq!(said, serde_json::json!({ "server": "rpg", "by": "boss", "command": "add 12" }));
+    let address = answer.header("location").unwrap();
+    assert!(address.starts_with("/?view=tracks&room=2&note="), "{address}");
+    let page = site.page(&cookie, address);
+    let note = part(&page, "note");
+    assert!(note.contains("not on tmrpg.com?") && note.contains("name=\"sure\" value=\"1\""));
+    // Without the number of the answer, it is gone.
+    assert!(!site.page(&cookie, "/?view=tracks&room=2").contains("id=\"note\""));
+    site.act(&cookie, "server=rpg&do=add&what=12&sure=1");
+    assert_eq!(asked.try_recv().unwrap()["command"], "add 12 confirm");
+
+    let refused = site.act(&cookie, "server=rpg&do=kick&what=old_hand&text=rude");
+    let page = site.page(&cookie, refused.header("location").unwrap());
+    assert!(page.contains("<section class=\"bad\" id=\"note\"") || page.contains("class=\"bad\""));
+    assert!(page.contains("Old Hand is a Moderator!"));
+    assert_eq!(asked.try_recv().unwrap()["command"], "kick old_hand rude");
+}
+
+#[test]
+fn only_the_forms_of_the_page_do_something() {
+    let (site, asked) = Site::acting();
+    let cookie = site.cookie();
+    let page = site.page(&cookie, "/");
+    let key = page.split("name=\"key\" value=\"").nth(1).unwrap().split('"').next().unwrap();
+    let good = format!("key={key}&server=rpg&do=next");
+    let send = |headers: &[(&str, &str)], body: &str| site.send("POST", "/do", headers, body).status;
+    let ours = ("Origin", "https://site");
+    assert_eq!(send(&[ours, ("Cookie", "__Host-session=guess")], &good), 303);
+    assert_eq!(send(&[ours], &good), 303);
+    assert_eq!(send(&[("Cookie", &cookie)], &good), 403);
+    assert_eq!(send(&[("Origin", "https://elsewhere"), ("Cookie", &cookie)], &good), 403);
+    assert_eq!(send(&[ours, ("Cookie", &cookie)], "key=other&server=rpg&do=next"), 403);
+    assert_eq!(site.send("GET", &format!("/do?{good}"), &[("Cookie", &cookie)], "").status, 405);
+    // Neither another command nor two in one, and never a way to another site.
+    for form in ["do=password&what=x", "do=kick&what=bob%0Anext", "do=kick&what=bob+rude", "do=say&text=+", "do="] {
+        site.act(&cookie, &format!("server=rpg&{form}"));
+    }
+    assert!(asked.try_recv().is_err());
+    let answer = site.act(&cookie, "server=rpg&do=next&back=%0D%0ASet-Cookie:a%3Db//evil.example");
+    assert!(answer.header("location").unwrap().starts_with("/?Set-Cookiea=bevil.example&note="));
+    assert_eq!(asked.try_recv().unwrap()["command"], "next");
+}
+
+#[test]
+fn a_warden_that_is_gone_is_told() {
+    let site = Site::open(|path| support::fill(&support::newest(path)), true);
+    let cookie = site.cookie();
+    let answer = site.act(&cookie, "server=rpg&do=next");
+    assert!(site.page(&cookie, answer.header("location").unwrap()).contains("Warden does not answer."));
+}
+
+#[test]
+fn tracks_and_players_are_found() {
+    let (site, _asked) = Site::acting();
+    let cookie = site.cookie();
+    let tracks = |query: &str| part(&site.page(&cookie, &format!("/?view=tracks&{query}")), "tracks").to_owned();
+    let all = tracks("room=1");
+    for text in ["18 tracks", "Now playing", "In the queue", "Windmill"] {
+        assert!(all.contains(text), "{text}");
+    }
+    let some = tracks("room=1&find=redwood+OLD_hand");
+    assert!(some.contains("1 track<") && !some.contains("Windmill"));
+    // Nothing can be done on a server that is down.
+    let down = tracks("room=3");
+    assert!(down.contains("1 track<") && !down.contains("value=\"remove\"") && down.contains("offline"));
+
+    let players = |query: &str| part(&site.page(&cookie, &format!("/?view=players&{query}")), "players").to_owned();
+    let all = players("");
+    assert!(all.contains("being rude") && all.contains("Forever, by old_hand") && all.contains("By boss"));
+    let there = players("player=LEO_77");
+    for text in ["On faw_rpg", "value=\"kick\"", "value=\"ban\"", "Remove friend"] {
+        assert!(there.contains(text), "{text}");
+    }
+    let away = players("player=guest_19");
+    assert!(away.contains("Lift the ban") && !away.contains("value=\"kick\"") && !away.contains("value=\"mute\""));
+    assert!(players("player=boss").contains("This is you.") && !players("player=boss").contains("value=\"ban\""));
+    assert!(players("player=nobody").contains("Nobody is known"));
 }

@@ -1,7 +1,11 @@
 //! A database made with the real files of Warden, and invented players.
 
 use rusqlite::{Connection, params};
-use std::path::Path;
+use std::{
+    io::{BufRead, BufReader, Write},
+    os::unix::net::UnixListener,
+    path::Path,
+};
 
 /// With the upgrades of Warden up to this version.
 pub fn older(path: &Path, version: usize) -> Connection {
@@ -87,6 +91,42 @@ pub fn fill(db: &Connection) {
         db.execute("INSERT INTO queue VALUES (?1, ?2, ?3, ?4)", params![server, position, uid, login]).unwrap();
     }
 
+    // Where nobody is now, a few more tracks and players.
+    for (i, name) in [
+        "$fffHollow $08fPoint",
+        "$f00Red$fffwood Descent",
+        "$fffSnowfall $888Depot",
+        "$0f0Moss $fffand Iron",
+        "$fffThe $fc0Clockmaker",
+        "$88fNight Shift",
+        "$fffPaper $f80Boats",
+        "$fffSaltline",
+        "$f0fNeon $fffAttic",
+        "$fffTwelve Bridges",
+        "$8f8Quiet Machine",
+        "$fffWindmill $f00#$fff7",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let author = ["tibor", "old_hand", "nokturn", "maria.k"][i % 4];
+        db.execute(
+            "INSERT INTO maps(uid, name, author, checkpoints) VALUES (?1, ?2, ?3, 20)",
+            params![format!("n{i}"), name, author],
+        )
+        .unwrap();
+    }
+    db.execute_batch(
+        "INSERT INTO server_maps SELECT s.id, m.uid FROM servers s, maps m WHERE s.id < 3 OR m.uid = 'm4';
+         INSERT INTO players(login, nickname) VALUES ('guest_19', 'guest_19'), ('rammer', '$f00RAMMER'), ('lena_m', '$fcfLéna');
+         INSERT INTO ranks VALUES ('old_hand', 2, 'boss', 0), ('maria.k', 1, 'boss', 0), ('leo_77', 1, 'boss', 0);",
+    )
+    .unwrap();
+    db.execute("UPDATE players SET first_seen = ?1 - 8000000 + id * 500000, last_seen = ?1 - id * id * 4000", [now])
+        .unwrap();
+    db.execute("INSERT INTO bans VALUES ('guest_19', ?1 + 500000, 'being rude', 'boss', ?1 - 90000), ('rammer', NULL, '', 'old_hand', ?1 - 900000)", [now]).unwrap();
+    db.execute("INSERT INTO mutes VALUES ('pixel.fox', 'boss', ?1 - 1800)", [now]).unwrap();
+
     let evening: &[Event] = &[
         (2, 40, "command", "maria.k", "/compare with rpg tibor", ""),
         (1, 95, "command", "leo_77", "/cptms", ""),
@@ -157,4 +197,34 @@ pub fn fill(db: &Connection) {
         )
         .unwrap();
     }
+}
+
+/// Answers on the socket in place of Warden, and hands over what was asked.
+pub fn pretend(socket: &Path, mut heard: impl FnMut(serde_json::Value) + Send + 'static) {
+    let listener = UnixListener::bind(socket).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let asked: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let command = asked["command"].as_str().unwrap().to_owned();
+            heard(asked);
+            let done = |text: &str| serde_json::json!({ "ok": true, "text": [text] });
+            let answer = match command.split(' ').collect::<Vec<_>>()[..] {
+                ["add", id] => {
+                    serde_json::json!({ "confirm": { "question": format!("Track {id} is not on tmrpg.com"), "yes": "Add" } })
+                }
+                ["remove", _] => serde_json::json!({ "confirm": {
+                    "question": "Remove Redwood Descent from the server", "warning": "This track is on tmrpg.com!", "yes": "Remove" } }),
+                ["add", ..] => done("MasterAdmin $fffBoss$z adds track: Night Harbour."),
+                ["juke", ..] => done("Track was added to the jukebox by $fffBoss$z."),
+                ["kick", "old_hand", ..] => serde_json::json!({ "text": ["Old Hand is a Moderator!"] }),
+                ["say", ..] => serde_json::json!({ "ok": true }),
+                [verb, who, ..] => done(&format!("MasterAdmin $fffBoss$z: {verb} {who}.")),
+                _ => done(&format!("MasterAdmin $fffBoss$z: {command}.")),
+            };
+            writeln!(stream, "{answer}").unwrap();
+        }
+    });
 }

@@ -30,8 +30,12 @@ pub struct Filter {
     pub words: String,
     pub logs_before: i64,
     pub chat_before: i64,
-    /// The server whose chat shows.
+    /// The server whose chat and tracks show.
     pub room: i64,
+    /// A track or a player looked for.
+    pub find: String,
+    /// Tracks before the ones shown.
+    pub skip: i64,
     /// The last message read in each chat.
     pub seen: HashMap<i64, i64>,
 }
@@ -80,6 +84,7 @@ pub struct Player {
 
 #[derive(Debug)]
 pub struct Queued {
+    pub uid: String,
     pub track: String,
     pub by: String,
 }
@@ -121,12 +126,74 @@ pub struct Chat {
     pub lines: Lines,
 }
 
+/// The tracks of one server.
+#[derive(Debug, Default)]
+pub struct Tracks {
+    pub room: i64,
+    pub tracks: Vec<Listed>,
+    /// With the words looked for.
+    pub count: i64,
+}
+
+#[derive(Debug)]
+pub struct Listed {
+    pub uid: String,
+    pub name: String,
+    pub author: String,
+    pub now: bool,
+    pub queued: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct People {
+    pub chosen: Option<Person>,
+    /// Those looked for, or the last ones seen.
+    pub found: Vec<Person>,
+    pub banned: Vec<Person>,
+    pub muted: Vec<Person>,
+    pub moderators: Vec<Person>,
+    pub friends: Vec<Person>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Person {
+    pub login: String,
+    pub nickname: String,
+    pub first_seen: String,
+    pub last_seen: String,
+    /// 1 friend, 2 moderator. The dashboard does not know the master admins.
+    pub rank: i64,
+    pub ban: Option<Ban>,
+    /// By whom.
+    pub muted: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Ban {
+    /// `None` for ever.
+    pub until: Option<String>,
+    pub reason: String,
+    pub by: String,
+}
+
+/// What the middle of the page shows instead of the logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Logs,
+    Tracks,
+    People,
+}
+
 #[derive(Debug)]
 pub struct Page {
     pub servers: Vec<Server>,
     pub logs: Lines,
     /// `None` when this version of Warden does not keep the chat.
     pub chat: Option<Chat>,
+    /// Read only for the part that shows. `None` too when this version of
+    /// Warden does not tell its tracks.
+    pub tracks: Option<Tracks>,
+    pub people: Option<People>,
     /// Nickname of the player in the filter.
     pub player: String,
 }
@@ -153,7 +220,7 @@ fn open(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-pub fn read(path: &Path, filter: &Filter) -> Result<Page> {
+pub fn read(path: &Path, filter: &Filter, part: Part) -> Result<Page> {
     let db = open(path).context("the database of Warden cannot be opened")?;
     let player = match filter.player.as_str() {
         "" => String::new(),
@@ -168,6 +235,16 @@ pub fn read(path: &Path, filter: &Filter) -> Result<Page> {
         logs: logs(&db, filter).context("the logs cannot be read")?,
         chat: if has(&db, "chat")? {
             Some(chat(&db, filter, &servers).context("the chat cannot be read")?)
+        } else {
+            None
+        },
+        tracks: if part == Part::Tracks && has(&db, "server_maps")? {
+            Some(tracks(&db, filter, &servers).context("the tracks cannot be read")?)
+        } else {
+            None
+        },
+        people: if part == Part::People {
+            Some(people(&db, filter).context("the players cannot be read")?)
         } else {
             None
         },
@@ -261,11 +338,11 @@ fn read_live(db: &Connection, id: i64, server: &mut Server) -> Result<()> {
 
 fn queue(db: &Connection, id: i64) -> Result<Vec<Queued>> {
     let mut sql = db.prepare(
-        "SELECT coalesce(nullif(m.name, ''), q.uid), coalesce(nullif(p.nickname, ''), q.login)
+        "SELECT coalesce(nullif(m.name, ''), q.uid), coalesce(nullif(p.nickname, ''), q.login), q.uid
          FROM queue q LEFT JOIN maps m ON m.uid = q.uid LEFT JOIN players p ON p.login = q.login
          WHERE q.server_id = ?1 ORDER BY q.position",
     )?;
-    let queue = sql.query_map([id], |r| Ok(Queued { track: r.get(0)?, by: r.get(1)? }))?;
+    let queue = sql.query_map([id], |r| Ok(Queued { track: r.get(0)?, by: r.get(1)?, uid: r.get(2)? }))?;
     Ok(queue.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -362,11 +439,94 @@ fn chat(db: &Connection, filter: &Filter, servers: &[Server]) -> Result<Chat> {
         };
         rooms.push(Room { server: server.id, newest, unread });
     }
-    let room = servers.iter().find(|s| s.id == filter.room).or(servers.first()).map_or(0, |s| s.id);
+    let room = room(filter, servers);
     let mut query = Query { sql: select("chat", "''"), values: Vec::new() };
     query.and("a.server_id = ??", room);
     query.common(filter, filter.chat_before, "a.text");
     let mut lines = query.run(db)?;
     lines.lines.reverse();
     Ok(Chat { rooms, room, lines })
+}
+
+fn room(filter: &Filter, servers: &[Server]) -> i64 {
+    servers.iter().find(|s| s.id == filter.room).or(servers.first()).map_or(0, |s| s.id)
+}
+
+/// `AND` this text holds all the words. They come after the first values.
+fn holds(text: &str, words: &str, values: &mut Vec<Value>) -> String {
+    let mut sql = String::new();
+    for word in words.split_whitespace() {
+        values.push(word.to_lowercase().into());
+        sql += &format!(" AND instr(searchable({text}), ?{}) > 0", values.len());
+    }
+    sql
+}
+
+fn tracks(db: &Connection, filter: &Filter, servers: &[Server]) -> Result<Tracks> {
+    let room = room(filter, servers);
+    let mut values: Vec<Value> = vec![room.into()];
+    let words = holds("m.name || '$z ' || m.author", &filter.find, &mut values);
+    let from = format!("FROM server_maps s JOIN maps m ON m.uid = s.uid WHERE s.server_id = ?1{words}");
+    let count = db.query_row(&format!("SELECT count(*) {from}"), params_from_iter(&values), |r| r.get(0))?;
+    let mut sql = db.prepare(&format!(
+        "SELECT s.uid, coalesce(nullif(m.name, ''), s.uid), m.author,
+            EXISTS (SELECT 1 FROM live_servers l WHERE l.server_id = ?1 AND l.map_uid = s.uid),
+            EXISTS (SELECT 1 FROM queue q WHERE q.server_id = ?1 AND q.uid = s.uid)
+         {from} ORDER BY searchable(m.name), s.uid LIMIT {SHOWN} OFFSET {}",
+        filter.skip.max(0)
+    ))?;
+    let tracks = sql.query_map(params_from_iter(&values), |r| {
+        Ok(Listed { uid: r.get(0)?, name: r.get(1)?, author: r.get(2)?, now: r.get(3)?, queued: r.get(4)? })
+    })?;
+    Ok(Tracks { room, tracks: tracks.collect::<rusqlite::Result<_>>()?, count })
+}
+
+/// Everybody with something to tell about, known by the game or not.
+fn persons(db: &Connection, condition: &str, values: &[Value], order: &str) -> Result<Vec<Person>> {
+    let mut sql = db.prepare(&format!(
+        "SELECT o.login, coalesce(p.nickname, ''),
+            CASE WHEN p.first_seen > 0 THEN strftime('%d/%m/%Y', p.first_seen, 'unixepoch', 'localtime') ELSE '' END,
+            CASE WHEN p.last_seen > 0 THEN strftime('%d/%m/%Y %H:%M', p.last_seen, 'unixepoch', 'localtime') ELSE '' END,
+            coalesce(r.rank, 0), b.login IS NOT NULL, strftime('%d/%m/%Y %H:%M', b.until, 'unixepoch', 'localtime'),
+            coalesce(b.reason, ''), coalesce(b.banned_by, ''), m.muted_by
+         FROM (SELECT login FROM players UNION SELECT login FROM ranks UNION SELECT login FROM bans UNION SELECT login FROM mutes) o
+         LEFT JOIN players p ON p.login = o.login
+         LEFT JOIN ranks r ON r.login = o.login
+         LEFT JOIN bans b ON b.login = o.login AND (b.until IS NULL OR b.until > unixepoch())
+         LEFT JOIN mutes m ON m.login = o.login
+         WHERE {condition} ORDER BY {order} LIMIT {SHOWN}"
+    ))?;
+    let persons = sql.query_map(params_from_iter(values), |r| {
+        let ban = Ban { until: r.get(6)?, reason: r.get(7)?, by: r.get(8)? };
+        Ok(Person {
+            login: r.get(0)?,
+            nickname: r.get(1)?,
+            first_seen: r.get(2)?,
+            last_seen: r.get(3)?,
+            rank: r.get(4)?,
+            ban: r.get::<_, bool>(5)?.then_some(ban),
+            muted: r.get(9)?,
+        })
+    })?;
+    Ok(persons.collect::<rusqlite::Result<_>>()?)
+}
+
+fn people(db: &Connection, filter: &Filter) -> Result<People> {
+    let mut words = Vec::new();
+    let found = holds("coalesce(p.nickname, '') || '$z ' || o.login", &filter.find, &mut words);
+    let chosen = if filter.player.is_empty() {
+        None
+    } else {
+        persons(db, "o.login = ?1 COLLATE NOCASE", &[filter.player.clone().into()], "o.login")?.into_iter().next()
+    };
+    let names = "coalesce(nullif(p.nickname, ''), o.login)";
+    let by_name = format!("searchable({names})");
+    Ok(People {
+        chosen,
+        found: persons(db, &format!("p.login IS NOT NULL{found}"), &words, "p.last_seen DESC, p.id DESC")?,
+        banned: persons(db, "b.login IS NOT NULL", &[], "b.banned_at DESC")?,
+        muted: persons(db, "m.login IS NOT NULL", &[], "m.muted_at DESC")?,
+        moderators: persons(db, "r.rank = 2", &[], &by_name)?,
+        friends: persons(db, "r.rank = 1", &[], &by_name)?,
+    })
 }

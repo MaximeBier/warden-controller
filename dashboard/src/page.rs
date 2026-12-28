@@ -1,22 +1,39 @@
 //! The pages. `maud` escapes every value, and names go through `nick`.
 
 use crate::{
-    data::{Chat, Filter, KINDS, Line, Lines, Page, Server, State, UNREAD},
+    data::{Chat, Filter, KINDS, Line, Lines, Page, Part, Server, State, UNREAD},
+    manage::{self, Desk},
     nick,
 };
 use maud::{DOCTYPE, Markup, html};
 
-/// The part a phone shows. A computer shows them all.
-pub const VIEWS: [(&str, &str); 3] = [("servers", "Servers"), ("logs", "Logs"), ("chat", "Chat")];
+/// The part a phone shows. A computer always shows the servers and the chat,
+/// and one of the others between them. The last two are for doing something.
+pub const VIEWS: [(&str, &str); 5] =
+    [("servers", "Servers"), ("logs", "Logs"), ("chat", "Chat"), ("tracks", "Tracks"), ("players", "Players")];
+
+pub fn views(acts: bool) -> &'static [(&'static str, &'static str)] {
+    if acts { &VIEWS } else { &VIEWS[..3] }
+}
 
 pub struct Choice {
     pub filter: Filter,
     pub view: &'static str,
+    /// `None` when the page only shows things.
+    pub desk: Option<Desk>,
 }
 
 impl Choice {
+    pub fn part(&self) -> Part {
+        match self.view {
+            "tracks" => Part::Tracks,
+            "players" => Part::People,
+            _ => Part::Logs,
+        }
+    }
+
     /// The address of the page with another choice.
-    fn with(&self, change: impl FnOnce(&mut Filter)) -> String {
+    pub fn with(&self, change: impl FnOnce(&mut Filter)) -> String {
         let mut filter = self.filter.clone();
         change(&mut filter);
         address(&filter, self.view)
@@ -28,6 +45,23 @@ impl Choice {
             (f.logs_before, f.chat_before) = (0, 0);
             change(f);
         })
+    }
+
+    /// Another part, from its start. What was looked for in the others is left behind.
+    pub fn view(&self, view: &str, change: impl FnOnce(&mut Filter)) -> String {
+        let old = &self.filter;
+        let mut filter = Filter { server: old.server.clone(), room: old.room, ..Filter::default() };
+        change(&mut filter);
+        address(&filter, view)
+    }
+
+    /// The address of this very page, and what follows its `?`.
+    pub fn here_path(&self) -> String {
+        address(&self.filter, self.view)
+    }
+
+    pub fn here(&self) -> String {
+        self.here_path().split_once('?').map_or(String::new(), |(_, query)| query.to_owned())
     }
 }
 
@@ -48,6 +82,8 @@ fn address(filter: &Filter, view: &str) -> String {
     add("logs", &number(filter.logs_before));
     add("room", &number(filter.room));
     add("chat", &number(filter.chat_before));
+    add("find", &filter.find);
+    add("skip", &number(filter.skip));
     if parts.is_empty() { "/".into() } else { format!("/?{}", parts.join("&")) }
 }
 
@@ -58,7 +94,7 @@ fn encode(s: &str) -> String {
 
 /// A name with its colours. `font` is old, but unlike `style` it needs no
 /// exception in the security policy of the page.
-fn name(s: &str) -> Markup {
+pub fn name(s: &str) -> Markup {
     html! {
         bdi {
             @for part in nick::parts(s) {
@@ -141,16 +177,15 @@ pub fn unavailable() -> Markup {
 }
 
 pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
-    let filter = &choice.filter;
     document(
         "Warden",
         html! {
-            body data-view=(choice.view) {
+            body data-view=(choice.view) data-acts[choice.desk.is_some()] {
                 header {
                     h1 { a href="/" { "Warden" } }
                     nav #views aria-label="Parts of the page" {
-                        @for (key, title) in VIEWS {
-                            a href=(address(filter, key)) aria-current=[(key == choice.view).then_some("page")] {
+                        @for &(key, title) in views(choice.desk.is_some()) {
+                            a href=(tab(choice, key)) data-to=(key) aria-current=[(key == choice.view).then_some("page")] {
                                 (title)
                                 @if let Some(chat) = page.chat.as_ref().filter(|_| key == "chat") {
                                     (unread(chat.rooms.iter().map(|r| r.unread).sum()))
@@ -159,20 +194,25 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
                         }
                     }
                     p #news role="status" {}
-                    form method="post" action="/sign-out" {
-                        input type="hidden" name="key" value=(form_key);
-                        button.plain { "Sign out" }
-                    }
+                    (sign_out(form_key))
                 }
+                (manage::note(choice))
                 main {
                     section #servers aria-label="Servers" {
                         @if page.servers.is_empty() { p.empty { "Warden has not looked after a server yet." } }
                         @for server in &page.servers { (one_server(server, choice)) }
+                        @if choice.desk.is_some() { div.last { (manage::relaunch(page, choice)) (sign_out(form_key)) } }
                     }
-                    (filters(page, choice))
-                    section #logs {
-                        h2 { "Logs" }
-                        (logs(&page.logs, page, choice))
+                    @match choice.part() {
+                        Part::Logs => {
+                            (filters(page, choice))
+                            section #logs {
+                                h2 { "Logs" }
+                                (logs(&page.logs, page, choice))
+                            }
+                        }
+                        Part::Tracks => section #tracks { (manage::tracks(page, choice)) },
+                        Part::People => section #players { (manage::players(page, choice)) },
                     }
                     section #chat {
                         h2 { "Chat" }
@@ -185,6 +225,23 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
             }
         },
     )
+}
+
+fn sign_out(form_key: &str) -> Markup {
+    html! {
+        form.sign-out method="post" action="/sign-out" {
+            input type="hidden" name="key" value=(form_key);
+            button.plain { "Sign out" }
+        }
+    }
+}
+
+/// Logs and chat share their filters. The other parts have their own.
+fn tab(choice: &Choice, view: &str) -> String {
+    match (choice.part(), view) {
+        (Part::Logs, "servers" | "logs" | "chat") => address(&choice.filter, view),
+        _ => choice.view(view, |_| {}),
+    }
 }
 
 fn one_server(server: &Server, choice: &Choice) -> Markup {
@@ -218,7 +275,7 @@ fn one_server(server: &Server, choice: &Choice) -> Markup {
                             tbody {
                                 @for player in &server.players {
                                     tr {
-                                        td { (player_link(&player.login, &player.nickname, choice)) }
+                                        td { (player_here(&player.login, &player.nickname, choice)) }
                                         td {
                                             @if player.spectator { span.quiet { "Spectator" } }
                                             @else {
@@ -237,18 +294,34 @@ fn one_server(server: &Server, choice: &Choice) -> Markup {
             @if !server.queue.is_empty() {
                 h3 { "Queue" }
                 ol {
-                    @for next in &server.queue { li { (name(&next.track)) span.quiet { " by " (name(&next.by)) } } }
+                    @for next in &server.queue {
+                        li {
+                            span { (name(&next.track)) span.quiet { " by " (name(&next.by)) } }
+                            (manage::dropped(server, &next.uid, choice))
+                        }
+                    }
                 }
             }
+            (manage::on_server(server, choice))
         }
     }
 }
 
 fn player_link(login: &str, nickname: &str, choice: &Choice) -> Markup {
-    let shown = if nickname.is_empty() { login } else { nickname };
-    html! {
-        a.player href=(choice.newest(|f| f.player = login.to_owned())) title=(login) { (name(shown)) }
+    link(login, nickname, choice.newest(|f| f.player = login.to_owned()))
+}
+
+/// Of somebody who is there: to what can be done, if anything.
+fn player_here(login: &str, nickname: &str, choice: &Choice) -> Markup {
+    match choice.desk {
+        Some(_) => link(login, nickname, choice.view("players", |f| f.player = login.to_owned())),
+        None => player_link(login, nickname, choice),
     }
+}
+
+fn link(login: &str, nickname: &str, address: String) -> Markup {
+    let shown = if nickname.is_empty() { login } else { nickname };
+    html! { a.player href=(address) title=(login) { (name(shown)) } }
 }
 
 fn filters(page: &Page, choice: &Choice) -> Markup {
@@ -289,6 +362,9 @@ fn filters(page: &Page, choice: &Choice) -> Markup {
                     }
                     @if !filter.player.is_empty() {
                         a href=(choice.newest(|f| f.player.clear())) aria-label="Remove the player" { (name(&page.player)) span.cross { "×" } }
+                        @if choice.desk.is_some() {
+                            a.link href=(choice.view("players", |f| f.player = filter.player.clone())) { "Open the player" }
+                        }
                     }
                     @if !filter.words.is_empty() {
                         a href=(choice.newest(|f| f.words.clear())) aria-label="Remove the search" { "“" (filter.words) "”" span.cross { "×" } }
@@ -374,6 +450,7 @@ fn talk(chat: &Chat, page: &Page, choice: &Choice) -> Markup {
             }
         }
         button #below type="button" hidden { "New messages" }
+        (manage::say(page.servers.iter().find(|s| s.id == chat.room), choice))
     }
 }
 

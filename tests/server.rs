@@ -3,6 +3,7 @@
 mod support;
 
 use std::{
+    os::unix::fs::PermissionsExt,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -11,6 +12,7 @@ use std::{
 };
 use support::{FakeServer, web};
 use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
     sync::{mpsc, watch},
     task::JoinHandle,
 };
@@ -43,6 +45,7 @@ impl Running {
             for s in shared.config.servers.clone() {
                 all.spawn(server::run(shared.clone(), s, stopped.clone(), ask.clone()));
             }
+            tokio::spawn(warden::dashboard::listen(shared.clone()));
             while let Some(end) = all.join_next().await {
                 end.unwrap().unwrap();
             }
@@ -463,5 +466,65 @@ async fn votes_go_to_the_karma_service() {
     assert_eq!(sent("Action=Auth"), 1);
     let reader = warden.store.reader().unwrap();
     until("empty outbox", || reader.outbox_counts("karma") == (0, 0)).await;
+    warden.stop().await;
+}
+
+async fn ask(socket: &std::path::Path, line: &str) -> serde_json::Value {
+    let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+    stream.write_all(line.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+#[tokio::test]
+async fn the_dashboard_asks_through_its_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(|request, _| match request {
+        "GET /trackgbx/123" => (200, br#"GBX....<header type="challenge"><ident uid="uid9" name="Nine" author="a"/><desc envir="Stadium"/><times authortime="5"/></header>"#.to_vec()),
+        _ => (404, vec![]),
+    })
+    .await;
+    let socket = dir.path().join("w.sock");
+    let text = format!("{}[dashboard]\nsocket = {socket:?}\n", config(dir.path(), &site, &[&game], ""));
+    let warden = Running::start(&text, &site);
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    until("socket", || socket.exists()).await;
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o660);
+
+    let add = |more: &str| format!("{{\"server\":\"s0\",\"by\":\"boss\",\"command\":\"add 123{more}\"}}\n");
+    let mut answer = ask(&socket, &add("")).await;
+    // It may come before the first map is known.
+    if answer["confirm"].is_null() {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        answer = ask(&socket, &add("")).await;
+    }
+    assert_eq!(answer["confirm"]["question"], "Nine is not on tmrpg.com");
+    let answer = ask(&socket, &add(" confirm")).await;
+    assert_eq!(answer["ok"], true, "{answer}");
+    // What changed is in the database as soon as the answer is there.
+    let db = rusqlite::Connection::open(dir.path().join("w.db")).unwrap();
+    let known: i64 = db.query_row("SELECT count(*) FROM server_maps WHERE uid = 'uid9'", [], |r| r.get(0)).unwrap();
+    assert_eq!(known, 1);
+
+    for line in [
+        "nonsense\n".to_owned(),
+        "{\"server\":\"other\",\"by\":\"boss\",\"command\":\"next\"}\n".to_owned(),
+        "{\"server\":\"s0\",\"by\":\"ann\",\"command\":\"next\"}\n".to_owned(),
+    ] {
+        assert_eq!(ask(&socket, &line).await["ok"], false, "{line}");
+    }
+    // Too long: not even read to its end.
+    let long = format!("{{\"server\":\"s0\",\"by\":\"boss\",\"command\":\"say {}\"}}\n", "x".repeat(5000));
+    let mut stream = tokio::net::UnixStream::connect(&socket).await.unwrap();
+    stream.write_all(long.as_bytes()).await.unwrap();
+    let _ = stream.read_to_end(&mut Vec::new()).await;
+    assert_eq!(game.count("NextChallenge", "") + game.count("ChatSendServerMessage", "xxx"), 0);
+    // Without the game server, the answer comes at once.
+    game.cut();
+    let next = "{\"server\":\"s0\",\"by\":\"boss\",\"command\":\"kick ann\"}\n";
+    assert_eq!(ask(&socket, next).await["ok"], false);
     warden.stop().await;
 }

@@ -7,6 +7,7 @@ use crate::game::{
 };
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::HashSet;
 
 /// A change to save. Players and maps are named by login and UID, so callers
 /// never wait for database identifiers.
@@ -96,6 +97,11 @@ pub enum Write {
     Queue {
         server: String,
         entries: Vec<(String, String)>,
+    },
+    /// All the tracks of a server.
+    ServerMaps {
+        server: String,
+        uids: Vec<String>,
     },
     Rank {
         login: String,
@@ -326,6 +332,22 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             let mut insert = db.prepare_cached("INSERT INTO queue VALUES (?1, ?2, ?3, ?4)")?;
             for (i, (uid, login)) in entries.iter().enumerate() {
                 insert.execute(params![server, i as i64, uid, login])?;
+            }
+        }
+        Write::ServerMaps { server, uids } => {
+            let server = server_id(db, server)?;
+            let mut known = db.prepare_cached("SELECT uid FROM server_maps WHERE server_id = ?1")?;
+            let mut gone: HashSet<String> =
+                known.query_map([server], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            for uid in uids {
+                if !gone.remove(uid) {
+                    db.prepare_cached("INSERT OR IGNORE INTO server_maps VALUES (?1, ?2)")?
+                        .execute(params![server, uid])?;
+                }
+            }
+            for uid in gone {
+                db.prepare_cached("DELETE FROM server_maps WHERE server_id = ?1 AND uid = ?2")?
+                    .execute(params![server, uid])?;
             }
         }
         Write::Rank { login, rank, by, at } => match rank_code(*rank) {

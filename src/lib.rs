@@ -10,6 +10,7 @@
 //! - [`server`] connects these parts together.
 
 pub mod config;
+pub mod dashboard;
 pub mod game;
 pub mod log;
 pub mod rpc;

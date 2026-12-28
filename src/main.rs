@@ -12,6 +12,7 @@ use tokio::{
 };
 use warden::{
     config::Config,
+    dashboard,
     game::activity::Kind,
     log::{Logger, take_problems},
     server::{self, Shared},
@@ -99,6 +100,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
         servers.spawn(server::run(shared.clone(), server, stopped.clone(), restart.clone()));
     }
     let config = &shared.config;
+    tokio::spawn(dashboard::listen(shared.clone()));
     tokio::spawn(forget_old(shared.store.clone(), i64::from(config.activity_days), i64::from(config.chat_days)));
     if config.activity_days > 0 {
         tokio::spawn(keep_problems(shared.store.clone()));
@@ -128,6 +130,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     tracing::info!("stopping");
     let _ = stop.send(true);
     let _ = tokio::time::timeout(Duration::from_secs(5), async { while servers.join_next().await.is_some() {} }).await;
+    shared.desks.finish().await;
     // Everything queued is written before the process ends.
     shared.store.flush();
     drop(writer);

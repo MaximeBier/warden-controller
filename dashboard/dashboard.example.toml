@@ -9,3 +9,11 @@ data = "/var/lib/warden-dashboard"
 # The web server in front of the dashboard, on the same machine, adds HTTPS.
 # Other machines can never reach this address.
 listen = "127.0.0.1:8080"
+
+# Lets the page do a few things: add a track, write in the chat, lift a ban...
+# Warden needs the same socket in its own [dashboard]. Without this part, the page
+# only shows what happens.
+# [warden]
+# socket = "/srv/warden/data/warden.sock"
+# The login of a master admin of Warden, in whose name everything is done.
+# login = "your_login"
