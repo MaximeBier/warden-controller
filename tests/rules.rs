@@ -2790,21 +2790,26 @@ fn averages_only_count_the_tracks_a_player_finished() {
     g.input(Input::Left { login: "ann".into() });
     let out = g.input(Input::Joined(person("ann")));
     assert!(said(&out, "Player: ann joined") && said(&out, "ann  RPG rank: 1/1  Average: 2.3  Tracks: 3"));
-    assert!(window_after(&out, "ann").is_none());
 }
 
 #[test]
-fn a_new_player_is_welcomed_once() {
+fn the_welcome_comes_back_until_the_player_knows_the_settings() {
     let mut g = Game::with(&["ann"]);
     g.input(Input::Server(ServerDetails { name: "$f00Warden RPG".into(), ..Default::default() }));
-    let out = g.input(Input::Joined(person("eve")));
+    let visit = |g: &mut Game| {
+        g.store.flush();
+        g.input(Input::Left { login: "eve".into() });
+        g.input(Input::Joined(person("eve")))
+    };
+    let out = visit(&mut g);
     assert_eq!(window(&out).title, "Welcome to Warden RPG!");
-    let list = window(&out).rows[0][0].action.unwrap();
+    let list = window(&out).rows[1][0].action.unwrap();
     assert!(window(&g.click("eve", list)).title.starts_with("Tracks"));
-    g.store.flush();
-    g.input(Input::Left { login: "eve".into() });
-    let out = g.input(Input::Joined(person("eve")));
-    assert!(window_after(&out, "eve").is_none());
+    let out = visit(&mut g);
+    // A click on it counts as the command.
+    let settings = window(&out).rows[0][0].action.unwrap();
+    assert_eq!(window(&g.click("eve", settings)).title, "Warden");
+    assert!(window_after(&visit(&mut g), "eve").is_none());
 }
 
 fn from_dashboard(g: &mut Game, by: &str, command: &str) -> (Vec<Action>, Option<Reply>) {

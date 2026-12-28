@@ -443,6 +443,9 @@ impl Session {
     }
 
     fn run_command(&mut self, login: &str, line: &str, name: &str, arguments: &str) {
+        if matches!(name, "w" | "warden") {
+            self.knows_settings(login);
+        }
         match name {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),

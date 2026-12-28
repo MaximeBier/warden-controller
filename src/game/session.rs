@@ -20,6 +20,7 @@ use super::{
     text::{self, color::*},
     vote::{Outcome, Vote},
     week::Week,
+    welcome,
     windows::{Click, OpenWindow},
 };
 use crate::{
@@ -393,6 +394,8 @@ pub(super) struct Player {
     pub flash: Option<i64>,
     /// Without the reminder that a command has a shorter name.
     pub shortcuts_hidden: bool,
+    /// Used `/w` once, so the welcome window stays away.
+    pub knows_settings: bool,
     pub panels_hidden: bool,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
@@ -875,6 +878,7 @@ impl Session {
                 .collect(),
             live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
+            knows_settings: preferences.contains_key(welcome::KNOWS),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
             nickname: info.nickname,
@@ -961,9 +965,7 @@ impl Session {
         self.load_remote();
         self.shared_karma.wanted |= self.settings.share_karma;
         self.refresh_vote();
-        if first_visit {
-            self.welcome(&login);
-        }
+        self.welcome(&login);
     }
 
     /// Things to do for each player who is there, new or not.
