@@ -458,7 +458,11 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::Live { server, live, at } => {
             let server = server_id(db, server)?;
-            db.prepare_cached("INSERT OR REPLACE INTO live_servers VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6)")?
+            // Its name is not known in the first seconds: the one before stays until then.
+            db.prepare_cached(
+                "INSERT OR REPLACE INTO live_servers VALUES (?1,
+                 coalesce(nullif(?2, ''), (SELECT name FROM live_servers WHERE server_id = ?1), ''), 1, ?3, ?4, ?5, ?6)",
+            )?
                 .execute(params![server, live.name, live.map, live.map_since, live.max_players, at])?;
             db.prepare_cached("DELETE FROM live_players WHERE server_id = ?1")?.execute([server])?;
             for p in &live.players {

@@ -250,8 +250,7 @@ async fn an_evening_on_discord() {
     // It made its channels, the last one hidden, in the server of its owner.
     let made = fake.asked("POST /guilds/11/channels");
     let names: Vec<_> = made.iter().map(|c| c["name"].as_str().unwrap()).collect();
-    assert!(["s0", "My server"].contains(&names[0]), "{}", names[0]);
-    assert_eq!(names[1..], ["joins-s0", "records-s0", "chat-s0", "Warden", "logs"]);
+    assert_eq!(names, ["My server", "joins-s0", "records-s0", "chat-s0", "Warden", "logs"]);
     assert!(made[1..4].iter().all(|c| c["parent_id"] == "100") && made[5]["parent_id"] == "104");
     let denied = |c: &Value| {
         let rights = c["permission_overwrites"].as_array().unwrap();

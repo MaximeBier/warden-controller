@@ -15,12 +15,16 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
+    time::Duration,
 };
+use tokio::time::sleep;
 
 const VIEW: u64 = 1 << 10;
 const SEND: u64 = 1 << 11;
 const MANAGE_CHANNELS: u64 = 1 << 4;
 const CATEGORY: &str = "category";
+/// Seconds to wait for the name of a new server.
+const MEETING: usize = 15;
 /// Of a channel, for Discord.
 const LONGEST_NAME: usize = 100;
 /// Whether the bot may read messages, given by the page of the bot. The second
@@ -139,7 +143,7 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     let there = rest.get(&format!("/guilds/{guild}/channels")).await?;
     let there: HashSet<&str> = there.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str()).collect();
     known.channels.retain(|_, channel| there.contains(channel.as_str()));
-    let names = names(shared);
+    let mut known_names = names(shared);
     let name = |room: Room| room.name(servers);
     for &room in &rooms {
         let key = name(room);
@@ -149,7 +153,15 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
         let server = room.server(servers);
         let category = server.map_or_else(|| CATEGORY.to_owned(), |s| named(CATEGORY, s));
         if !known.channels.contains_key(&category) {
-            let shown = server.map_or_else(|| "Warden".to_owned(), |s| name_of(&names, &s.key));
+            // A server that is new here has no name before Warden has met it.
+            for _ in 0..MEETING {
+                if server.is_none_or(|s| known_names.contains_key(&s.key)) {
+                    break;
+                }
+                sleep(Duration::from_secs(1)).await;
+                known_names = names(shared);
+            }
+            let shown = server.map_or_else(|| "Warden".to_owned(), |s| name_of(&known_names, &s.key));
             let shown: String = shown.chars().take(LONGEST_NAME).collect();
             make(&rest, &guild, &category, &json!({ "name": shown, "type": 4 }), &mut known, &path).await?;
         }
