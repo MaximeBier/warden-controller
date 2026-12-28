@@ -79,6 +79,7 @@ impl Command {
 
 const PLAYER: Param = choose("Player", Pick::Players);
 const REASON: Param = write("Reason", "being rude").or("No reason");
+const WARDEN: &str = "Warden";
 const LENGTHS: &[(&str, &str)] = &[
     ("1 hour", "1"),
     ("3 hours", "3"),
@@ -133,7 +134,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
             player(
-                &["gap", "attack"],
+                &["gap"],
                 "[classic|line|ribbon|edge|table|flash]",
                 "Changes how the gap is shown at checkpoints",
                 |s, l, a| s.warden(l, &format!("gap {a}")),
@@ -1062,7 +1063,11 @@ impl Session {
             "gap" => match GapLook::named(value) {
                 Some(look) => {
                     self.choose_gap_look(login, look);
-                    self.refresh_warden_window(login);
+                    // Chosen from the comparison, that window comes back by itself.
+                    let before = self.players.get(login).and_then(|p| p.windows_before.last());
+                    if before.is_some_and(|w| w.title == WARDEN) {
+                        self.refresh_warden_window(login);
+                    }
                 }
                 None => self.gap_window(login),
             },
@@ -1118,7 +1123,7 @@ impl Session {
             selected: player.theme == t.name(),
         };
         let styles = ui::themes(self.can(login, Right::ServerSettings)).map(|t| style(&t)).collect();
-        let window = OpenWindow::new("Warden", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows);
+        let window = OpenWindow::new(WARDEN, ("Icons128x128_1", "Options"), &[0.5, 0.5], rows);
         self.open(login, window.tabs(styles));
     }
 }

@@ -914,6 +914,11 @@ fn the_window_compares_every_checkpoint() {
     );
     assert_eq!(w.rows[0][5].text, "F");
     // Another choice, one click away, without closing the window.
+    let look = w.tabs().find(|t| t.text == "Look").unwrap().action;
+    let out = g.input(Input::Answer { login: "ann".into(), answer: look });
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Line") });
+    let w = window(&out);
+    assert!(w.title.starts_with("Compare"), "back to the comparison: {}", w.title);
     let off = w.tabs().find(|t| t.text == "Off").unwrap().action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: off });
     assert!(window(&out).tabs().any(|t| t.text == "Off" && t.selected));
@@ -1540,7 +1545,7 @@ fn the_gap_has_other_looks() {
     let line = compared(&g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 }), "ann").unwrap();
     let sections: Vec<i64> = line.steps.iter().map(|s| s.gap.section).collect();
     assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0f0bob", 2));
-    let out = g.chat("ann", "/attack table");
+    let out = g.chat("ann", "/gap table");
     assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Table);
     assert!(counter(&g.chat("ann", "/c off"), "ann").is_some());
     // In large letters for three seconds, the counter stays.

@@ -555,6 +555,7 @@ impl Session {
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
+            .actions(vec![Tab { text: "Look".into(), command: "gap".into(), selected: false }])
             .at_row(page * HALF_PAGE);
         self.open(login, window);
     }
