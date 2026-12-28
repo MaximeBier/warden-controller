@@ -3114,9 +3114,9 @@ fn names_have_a_symbol_in_the_chat_when_configured() {
     assert!(g.session.chat_is_routed());
     g.chat("boss", "/friend ann");
     let line = |who: &str| format!("ChatSendServerMessageToLogin {who} hello|ann,bob,boss");
-    assert_eq!(full(&g.chat("ann", "hello")), [line("Φ [ann]")]);
+    assert_eq!(full(&g.chat("ann", "hello")), [line("๏ [ann]")]);
     assert_eq!(full(&g.chat("bob", "hello")), [line("[bob]")]);
-    assert_eq!(full(&g.chat("boss", "hello")), [line("Ω [boss]")]);
+    assert_eq!(full(&g.chat("boss", "hello")), [line("๏ [boss]")]);
     assert!(full(&g.chat("ann", "/pb")).is_empty(), "commands stay private");
     g.chat("ann", "/ignore bob");
     assert_eq!(full(&g.chat("bob", "hello")), ["ChatSendServerMessageToLogin [bob] hello|bob,boss"]);
