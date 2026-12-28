@@ -328,6 +328,36 @@ fn the_map_never_changes_by_itself() {
 }
 
 #[test]
+fn an_empty_server_starts_its_map_again_before_the_game_leaves_it() {
+    const RACE: i64 = 4 * 3600 - 600;
+    let mut g = Game::with(&[]);
+    g.input(Input::Racing(true));
+    assert!(calls(&g.wait(RACE - 1)).is_empty());
+    assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
+    assert!(calls(&g.wait(1)).is_empty());
+    assert!(calls(&g.arrive(1)).is_empty());
+    // Warden was relaunched during the race: the game server went on counting.
+    g.now += 3600;
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.start(&[]);
+    assert!(calls(&g.wait(RACE - 3601)).is_empty());
+    assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
+    // Refused: later, not every second.
+    assert!((0..299).all(|_| calls(&g.wait(1)).is_empty()));
+    assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
+    g.arrive(1);
+    // Never under the wheels of somebody.
+    g.input(Input::Joined(person("ann")));
+    assert!(calls(&g.wait(RACE)).iter().all(|c| c != "ChallengeRestart"));
+    g.input(Input::Left { login: "ann".into() });
+    assert!(calls(&g.wait(1)).contains(&"ChallengeRestart".into()));
+
+    let mut g = Game::new(Settings { hold_map: false, ..settings() });
+    g.start(&[]);
+    assert!(calls(&g.wait(RACE)).is_empty());
+}
+
+#[test]
 fn queued_maps_come_first() {
     let mut g = Game::with(&["ann", "bob"]);
     assert!(said(&g.chat("ann", "/juke 1"), "This is the current track"));

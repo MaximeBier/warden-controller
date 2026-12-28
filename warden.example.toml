@@ -79,7 +79,8 @@ access = "open"
 # Shown to the strangers who are sent away.
 other_servers = ""
 
-# Go back to the map when the game server changes it by itself.
+# Go back to the map when the game server changes it by itself, every 4 hours.
+# With nobody there, the map starts again just before that instead.
 hold_map = true
 
 # Only let players rate a map after they finished it once.

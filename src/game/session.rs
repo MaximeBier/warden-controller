@@ -55,6 +55,11 @@ const CHANGE_WAIT: i64 = 30;
 const CHANGE_ASKED: &str = "change asked";
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
+/// The game server leaves a map by itself after 4 hours of race, whatever its
+/// limits. An empty one starts the map again before that.
+const LONGEST_RACE: i64 = 4 * 3600 - 10 * 60;
+/// Where the start of the race is saved.
+const RACE_BEGAN: &str = "race began";
 /// Section times are read again after this long.
 const SECTIONS_AGE: i64 = 5 * 60;
 const VOTE_PAUSE: i64 = 60;
@@ -531,6 +536,7 @@ pub struct Session {
     /// Calls for a map change, kept until the race is on.
     waiting: Vec<Call>,
     held_at: i64,
+    race_since: i64,
     pub(super) replays: ReplaySearch,
     /// Read when somebody asks for the sections of this map, and when that was.
     drives: Option<(String, i64, Drives)>,
@@ -627,6 +633,7 @@ impl Session {
             ending: false,
             waiting: Vec::new(),
             held_at: i64::MIN / 2,
+            race_since: 0,
             release: Vec::new(),
             out: Vec::new(),
         }
@@ -680,6 +687,7 @@ impl Session {
             Input::Racing(on) => {
                 self.racing = on;
                 if on {
+                    self.race_began();
                     self.send_waiting();
                 }
             }
@@ -826,6 +834,9 @@ impl Session {
         self.change_asked = asked.filter(|at| self.now - at <= CHANGE_WINDOW);
         self.going_back = false;
         self.racing = true;
+        // A race that is older than possible is not the one going on.
+        let began = self.store.setting(&self.settings.key, RACE_BEGAN).and_then(|at| at.parse().ok());
+        self.race_since = began.filter(|at| (0..4 * 3600).contains(&(self.now - at))).unwrap_or(self.now);
         self.ending = false;
         self.waiting.clear();
         if !same_map {
@@ -1459,6 +1470,27 @@ impl Session {
         }
     }
 
+    fn race_began(&mut self) {
+        self.race_since = self.now;
+        if self.settings.hold_map {
+            let (server, name) = (self.settings.key.clone(), RACE_BEGAN.to_owned());
+            self.save(Write::Setting { server, name, value: self.now.to_string() });
+        }
+    }
+
+    /// Nobody sees it, and the game server counts from zero again.
+    fn stay_on_map(&mut self) {
+        let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
+        let long = self.now - self.race_since >= LONGEST_RACE;
+        let free = self.racing && !changing && self.mode() == Mode::TimeAttack;
+        if self.settings.hold_map && long && free && self.players.is_empty() {
+            // Tried again later if the game server refuses.
+            self.race_since += HOLD_PAUSE;
+            self.change_reason = Some("again, to stay on it".into());
+            self.replay_map();
+        }
+    }
+
     fn remember_change(&mut self, at: i64) {
         let (server, name) = (self.settings.key.clone(), CHANGE_ASKED.to_owned());
         self.save(Write::Setting { server, name, value: at.to_string() });
@@ -1934,6 +1966,7 @@ impl Session {
             self.racing = true;
             self.send_waiting();
         }
+        self.stay_on_map();
         for login in std::mem::take(&mut self.release) {
             // Lets the player come back to the track whenever they want.
             self.call("ForceSpectator", vec![login.into(), 0.into()]);
