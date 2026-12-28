@@ -65,7 +65,7 @@ pub async fn run(
         hold_map: server.hold_map,
         rpg: shared.config.tmrpg.read,
         dedimania: server.dedimania.is_some(),
-        send_rpg: shared.config.tmrpg.send,
+        send_rpg: server.sends_rpg(&shared.config.tmrpg),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
         vote_needs_finish: server.vote_needs_finish,
@@ -544,7 +544,7 @@ impl Runner {
     /// Asks the game server for the replay at once, then queues it for
     /// tmrpg.com when the file is complete.
     fn save_replay(&self, client: &Client, uid: String, login: String, time: u32) {
-        if !self.shared.config.tmrpg.send {
+        if !self.server.sends_rpg(&self.shared.config.tmrpg) {
             return;
         }
         let Some(tracks) = &self.tracks else {
@@ -818,7 +818,7 @@ async fn deliver(
     let Ok(outbox) = shared.store.reader() else { return };
     loop {
         sleep(Duration::from_secs(3)).await;
-        if shared.config.tmrpg.send {
+        if server.sends_rpg(&shared.config.tmrpg) {
             let next = outbox.deliveries(&server.key, Remote::Rpg.key(), now()).into_iter().next();
             if let Some(item) = next {
                 let delivery = serde_json::from_str::<tmrpg::Delivery>(&item.payload);

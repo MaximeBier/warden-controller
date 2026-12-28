@@ -66,6 +66,9 @@ vote_needs_finish = false
 # Warden saves the map list there, in the Tracks folder of the game server.
 match_settings = "MatchSettings/warden.txt"
 
+# Another choice than [tmrpg] send, for this server only.
+# tmrpg_send = true
+
 # Records of Dedimania. The password is sent to them unencrypted.
 # [servers.dedimania]
 # login = "server_login"

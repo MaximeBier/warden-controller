@@ -107,9 +107,17 @@ pub struct Server {
     pub vote_needs_finish: bool,
     #[serde(default = "default_match_settings")]
     pub match_settings: String,
+    /// Send to tmrpg.com from this server. Without it, `[tmrpg] send` decides.
+    pub tmrpg_send: Option<bool>,
     pub dedimania: Option<Dedimania>,
     /// Without it, ratings stay on this server.
     pub karma: Option<Karma>,
+}
+
+impl Server {
+    pub fn sends_rpg(&self, tmrpg: &Tmrpg) -> bool {
+        self.tmrpg_send.unwrap_or(tmrpg.send)
+    }
 }
 
 /// Ratings shared with other servers. The service receives the login and name
@@ -214,6 +222,23 @@ mod tests {
         assert!(!config.tmrpg.send);
         assert!(config.servers[0].dedimania.is_none());
         assert!(!format!("{config:?}").contains("change me"));
+    }
+
+    #[test]
+    fn each_server_may_choose_what_it_sends_to_tmrpg() {
+        let start = "database = \"w.db\"\nmaster_admins = []\n";
+        let server = |key: &str, more: &str| format!("[[servers]]\nkey = \"{key}\"\npassword = \"x\"\n{more}\n");
+        for all in [true, false] {
+            let text = format!(
+                "{start}[tmrpg]\nsend = {all}\n{}{}{}",
+                server("a", ""),
+                server("b", "tmrpg_send = true"),
+                server("c", "tmrpg_send = false")
+            );
+            let config = Config::parse(&text).unwrap();
+            let sends: Vec<_> = config.servers.iter().map(|s| s.sends_rpg(&config.tmrpg)).collect();
+            assert_eq!(sends, [all, true, false]);
+        }
     }
 
     #[test]
