@@ -69,7 +69,7 @@ impl FakeDiscord {
                 "GET /guilds/11" => json!({ "id": "11", "owner_id": "42" }),
                 "GET /guilds/11/channels" => {
                     let made = made.load(Ordering::SeqCst);
-                    // Two of the first ones still have a name with an old key.
+                    // Some of the first ones have a name with an old key.
                     let name = |id| match id {
                         90 => "long",
                         93 => "chat-long",
@@ -467,8 +467,7 @@ async fn a_server_with_a_new_key_keeps_its_channels() {
     until("ready", || fake.count(2) == 1).await;
     assert!(fake.asked("POST /guilds/11/channels").is_empty(), "nothing is made again");
     assert_eq!(fake.asked("PATCH /channels/90"), [json!({ "name": "Long RPG" })]);
-    assert_eq!(fake.asked("PATCH /channels/93"), [json!({ "name": "chat-s0" })]);
-    assert_eq!(fake.asked("PATCH /channels/").len(), 2, "names given by hand stay");
+    assert_eq!(fake.asked("PATCH /channels/").len(), 1, "the others keep their names");
     one.join("ann");
     until("arrival", || fake.lines(91).contains("**ann**")).await;
     warden.stop().await;

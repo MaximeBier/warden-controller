@@ -90,9 +90,8 @@ fn take_new_keys(known: &mut Known, servers: &[config::Server]) {
     }
 }
 
-/// Channels that still have a name with the old key, and categories that got
-/// the key because the name of the server was not known yet. Those that somebody
-/// renamed stay as they are.
+/// Categories that got the key because the name of the server was not known yet.
+/// Those that somebody renamed stay as they are.
 fn better_names(
     known: &Known,
     servers: &[config::Server],
@@ -108,14 +107,6 @@ fn better_names(
             && now(id).is_some_and(|n| n != name && (n == server.key || Some(n) == old))
         {
             better.push((id.clone(), name.chars().take(LONGEST_NAME).collect()));
-        }
-        for kind in ["joins", "records", "chat"] {
-            let name = named(kind, server);
-            if let Some(id) = known.channels.get(&name)
-                && old.is_some_and(|old| now(id) == Some(with_key(kind, old).as_str()))
-            {
-                better.push((id.clone(), name));
-            }
         }
     }
     better

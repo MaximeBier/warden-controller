@@ -31,7 +31,9 @@ pub struct Skin {
     /// The line of the player.
     pub own: &'static str,
     pub own_ink: &'static str,
+    /// Behind what only looks like a button.
     button: &'static str,
+    buttons: Buttons,
     pub chosen: &'static str,
     pub chosen_ink: &'static str,
     pub hover: &'static str,
@@ -52,6 +54,15 @@ pub struct Skin {
     pub on_gap: &'static str,
 }
 
+/// How the buttons of a theme look.
+#[derive(Clone, Copy)]
+enum Buttons {
+    Pictures,
+    Underlined,
+    Outlined,
+    Filled,
+}
+
 pub static PARCHMENT: Skin = Skin {
     name: "parchment",
     panel: "edaf",
@@ -65,6 +76,7 @@ pub static PARCHMENT: Skin = Skin {
     own: "821f",
     own_ink: "fecf",
     button: "9632",
+    buttons: Buttons::Pictures,
     chosen: "321f",
     chosen_ink: "fecf",
     hover: "fff6",
@@ -91,6 +103,7 @@ const DARK: Skin = Skin {
     own: "fc45",
     own_ink: "ffff",
     button: "fff2",
+    buttons: Buttons::Underlined,
     chosen: "fc4f",
     chosen_ink: "112f",
     hover: "fff4",
@@ -108,6 +121,7 @@ pub static SMOKE: Skin = DARK;
 
 pub static VEIL: Skin = Skin {
     name: "veil",
+    buttons: Buttons::Filled,
     panel: "000a",
     window: "000c",
     line: "5fbf",
@@ -121,6 +135,7 @@ pub static VEIL: Skin = Skin {
 
 pub static MIDNIGHT: Skin = Skin {
     name: "midnight",
+    buttons: Buttons::Outlined,
     panel: "013b",
     window: "013d",
     head: "0139",
@@ -402,7 +417,7 @@ impl Skin {
                 let plain = behind.then(|| ("quad", Self::behind(&attributes, colour)));
                 plain.into_iter().chain([("quad", quad)]).collect()
             }
-            None if on_a_line => self.underlined(&attributes),
+            None if on_a_line => self.drawn_button(&attributes),
             None if is_button => vec![],
             None => {
                 attributes.push(("bgcolor", colour.into()));
@@ -421,23 +436,37 @@ impl Skin {
         out
     }
 
-    /// A button of these themes: a line below its text, thinner in a list.
-    fn underlined(&self, attributes: &Attributes) -> Tags {
-        // The lines of the paper are enough.
-        if self.pictures {
-            return Vec::new();
-        }
+    /// A button without a picture. The place of the text is a tag of its own.
+    fn drawn_button(&self, attributes: &Attributes) -> Tags {
         let place = Area::of(attributes);
-        let part = |top: f32, height: f32, colour: &str| {
-            let mut quad = Area { top, height, depth: place.depth.clone(), ..place }.with(String::new());
+        let (width, height) = (place.width, place.height);
+        // From the left and the top of the button.
+        let part = |(x, y): (f32, f32), (width, height): (f32, f32), colour: &str| {
+            let (left, top) = (place.left + x, place.top - y);
+            let mut quad = Area { left, top, width, height, depth: place.depth.clone(), ..place }.with(String::new());
             quad.retain(|(key, _)| *key != "image");
             quad.push(("bgcolor", colour.to_owned()));
             ("quad", quad)
         };
-        let line = |height: f32, colour: &str| part(place.top - place.height + height, height, colour);
-        match in_a_list(&place) {
-            true => vec![line(0.13, "fff4")],
-            false => vec![part(place.top, place.height, "0005"), line(0.2, &format!("{}9", &self.top[..3]))],
+        let accent = format!("{}9", &self.top[..3]);
+        let line = |thick: f32, colour: &str| part((0.0, height - thick), (width, thick), colour);
+        match (self.buttons, in_a_list(&place)) {
+            // The lines of the paper are enough.
+            (Buttons::Pictures, _) => vec![],
+            (Buttons::Underlined, true) => vec![line(0.13, "fff4")],
+            (Buttons::Underlined, false) => vec![part((0.0, 0.0), (width, height), "0005"), line(0.2, &accent)],
+            (Buttons::Outlined, true) => vec![part((0.0, 0.25), (0.22, height - 0.5), &accent)],
+            (Buttons::Outlined, false) => vec![
+                part((0.0, 0.0), (width, 0.13), "fff7"),
+                line(0.13, "fff7"),
+                part((0.0, 0.0), (0.1, height), "fff7"),
+                part((width - 0.1, 0.0), (0.1, height), "fff7"),
+            ],
+            (Buttons::Filled, true) => vec![part((0.0, 0.12), (width, height - 0.24), "0006")],
+            (Buttons::Filled, false) => vec![
+                part((0.15, 0.15), (width - 0.3, height - 0.3), "000a"),
+                part((0.15, 0.15), (0.25, height - 0.3), self.top),
+            ],
         }
     }
 
