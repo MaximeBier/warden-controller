@@ -2123,6 +2123,34 @@ fn settings_do_what_they_say_and_open_nothing() {
 }
 
 #[test]
+fn cplive_shows_checkpoints_live_whatever_hid_it() {
+    let mut g = Game::with(&["ann"]);
+    let open = |out: &[Action]| {
+        let live = |a: &Action| matches!(a, Action::Show { view: View::Live(l), .. } if l.open);
+        out.iter().any(live)
+    };
+    let gone = Action::Hide { to: "ann".into(), slot: Slot::Live };
+    let off = g.chat("ann", "/cplive");
+    assert!(off.contains(&gone) && !open(&off));
+    assert!(open(&g.chat("ann", "/cplive")));
+    // Closed with its arrow, only a small button was left.
+    assert!(!open(&g.input(Input::Answer { login: "ann".into(), answer: action::LIVE })));
+    assert!(open(&g.chat("ann", "/cplive")));
+    // Hidden with all the others.
+    g.chat("ann", "/w f7");
+    assert!(open(&g.chat("ann", "/cplive")));
+    // All of it at once.
+    g.chat("ann", "/cplive");
+    g.input(Input::Answer { login: "ann".into(), answer: action::LIVE });
+    g.chat("ann", "/w f7");
+    assert!(open(&g.chat("ann", "/cplive")));
+    // The choice is kept.
+    g.chat("ann", "/cplive");
+    g.input(Input::Left { login: "ann".into() });
+    assert!(!open(&g.input(Input::Joined(person("ann")))));
+}
+
+#[test]
 fn the_help_shows_every_command_that_buttons_offer() {
     let mut g = Game::with(&["ann", "boss", "mod", "pal"]);
     g.chat("boss", "/mod mod");

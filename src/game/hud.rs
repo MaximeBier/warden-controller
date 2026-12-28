@@ -259,6 +259,25 @@ impl Session {
         self.show_live(login);
     }
 
+    /// `/cplive`: takes the panel away when all of it is on the screen,
+    /// otherwise brings it back, whatever was hiding it.
+    pub(super) fn switch_live(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let (hidden, closed, on) = (player.panels_hidden, player.live_closed, player.extras.contains(&Extra::Live));
+        if on && !hidden && !closed {
+            return self.toggle_extra(login, Extra::Live);
+        }
+        if closed {
+            self.toggle_live(login);
+        }
+        if !on {
+            self.toggle_extra(login, Extra::Live);
+        }
+        if hidden {
+            self.toggle_panels(login);
+        }
+    }
+
     /// A spectator clicked on the line of a driver.
     pub(super) fn watch(&mut self, login: &str, answer: i64) {
         let id = answer - action::WATCH.start();
