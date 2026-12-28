@@ -275,11 +275,10 @@ pub struct Window {
     pub columns: Vec<f32>,
     /// Names of the columns, if any.
     pub heading: Vec<String>,
-    pub tabs: Vec<Tab>,
-    /// Relative widths of these tabs, all the same when empty.
-    pub tab_widths: Vec<f32>,
-    /// A second line of them: what is chosen, to take away.
-    pub chosen: Vec<Tab>,
+    /// Lines of buttons above the list.
+    pub bars: Vec<Vec<Group>>,
+    /// Moves through the columns.
+    pub pager: Option<Pager>,
     /// Rows of the current page. A row with a single cell spans the window.
     pub rows: Vec<Vec<Cell>>,
     pub page: usize,
@@ -330,6 +329,30 @@ pub struct Tab {
     pub text: String,
     pub action: i64,
     pub selected: bool,
+}
+
+/// Buttons that belong together. The last group of a line stands on the right.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub tabs: Vec<Tab>,
+    /// One of them is chosen. Otherwise each does something of its own.
+    pub choice: bool,
+}
+
+impl Window {
+    pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
+        self.bars.iter().flatten().flat_map(|g| &g.tabs)
+    }
+}
+
+/// Between arrows, above the columns it moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pager {
+    pub text: String,
+    /// The first of these columns.
+    pub column: usize,
+    /// First, previous, next and last, unless already there.
+    pub actions: [Option<i64>; 4],
 }
 
 #[derive(Debug, Clone, PartialEq)]

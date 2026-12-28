@@ -70,6 +70,20 @@ pub(super) struct Tab {
     pub selected: bool,
 }
 
+#[derive(Clone)]
+struct Group {
+    tabs: Vec<Tab>,
+    choice: bool,
+}
+
+/// Arrows above some columns, with their commands.
+#[derive(Clone)]
+pub(super) struct Pager {
+    pub text: String,
+    pub column: usize,
+    pub commands: [Option<String>; 4],
+}
+
 /// A button being handled.
 pub(super) struct Click {
     login: String,
@@ -92,12 +106,12 @@ pub(super) struct OpenWindow {
     width: f32,
     columns: Vec<f32>,
     heading: Vec<String>,
-    tabs: Vec<Tab>,
-    tab_widths: Vec<f32>,
-    chosen: Vec<Tab>,
+    /// Two lines of buttons.
+    bars: [Vec<Group>; 2],
+    pager: Option<Pager>,
     rows: Vec<Row>,
     rows_per_page: usize,
-    /// Below the rows of every page.
+    /// Below the rows of every page, when there are several.
     last_row: Option<Row>,
     page: usize,
     block: i64,
@@ -117,9 +131,8 @@ impl OpenWindow {
             width: 1.0,
             columns: columns.to_vec(),
             heading: Vec::new(),
-            tabs: Vec::new(),
-            tab_widths: Vec::new(),
-            chosen: Vec::new(),
+            bars: [Vec::new(), Vec::new()],
+            pager: None,
             rows,
             rows_per_page: ROWS,
             last_row: None,
@@ -142,18 +155,30 @@ impl OpenWindow {
         self
     }
 
-    pub fn tabs(mut self, tabs: Vec<Tab>) -> Self {
-        self.tabs = tabs;
+    fn group(mut self, line: usize, tabs: Vec<Tab>, choice: bool) -> Self {
+        if !tabs.is_empty() {
+            self.bars[line].push(Group { tabs, choice });
+        }
         self
     }
 
-    pub fn tab_widths(mut self, widths: &[f32]) -> Self {
-        self.tab_widths = widths.to_vec();
-        self
+    /// Adds choices that exclude each other, or that go together.
+    pub fn tabs(self, tabs: Vec<Tab>) -> Self {
+        self.group(0, tabs, true)
     }
 
-    pub fn chosen(mut self, chosen: Vec<Tab>) -> Self {
-        self.chosen = chosen;
+    /// Adds buttons that do something else than choosing.
+    pub fn actions(self, tabs: Vec<Tab>) -> Self {
+        self.group(0, tabs, false)
+    }
+
+    /// Adds buttons on a line of their own, below the others.
+    pub fn below(self, tabs: Vec<Tab>) -> Self {
+        self.group(1, tabs, false)
+    }
+
+    pub fn pager(mut self, pager: Option<Pager>) -> Self {
+        self.pager = pager;
         self
     }
 
@@ -206,22 +231,33 @@ impl OpenWindow {
         self.commands.clear();
         self.page = self.page.min(self.pages() - 1);
         let first = action::DYNAMIC + self.block * BLOCK;
-        self.commands.extend(self.tabs.iter().chain(&self.chosen).map(|t| t.command.clone()));
-        let tabs = self.tabs.iter().chain(&self.chosen).zip(first..);
-        let mut tabs: Vec<_> =
-            tabs.map(|(t, action)| ui::Tab { text: t.text.clone(), action, selected: t.selected }).collect();
-        let chosen = tabs.split_off(self.tabs.len());
+        let mut number = |command: &String| {
+            self.commands.push(command.clone());
+            first + self.commands.len() as i64 - 1
+        };
+        let mut bars: Vec<Vec<ui::Group>> = Vec::new();
+        for line in self.bars.iter().filter(|line| !line.is_empty()) {
+            let mut tab = |t: &Tab| ui::Tab { text: t.text.clone(), action: number(&t.command), selected: t.selected };
+            let group = |g: &Group| ui::Group { tabs: g.tabs.iter().map(&mut tab).collect(), choice: g.choice };
+            bars.push(line.iter().map(group).collect());
+        }
+        let pager = self.pager.as_ref().map(|p| ui::Pager {
+            text: p.text.clone(),
+            column: p.column,
+            actions: p.commands.each_ref().map(|c| c.as_ref().map(&mut number)),
+        });
         let lines = self.rows.len().min(self.rows_per_page);
         // The last row does not move from a page to the next.
         let here = self.rows.len() - self.page * self.rows_per_page;
-        let padding = vec![Row::new(); if self.last_row.is_some() { lines.saturating_sub(here) } else { 0 }];
+        let last_row = self.last_row.as_ref().filter(|_| self.pages() > 1);
+        let padding = vec![Row::new(); if last_row.is_some() { lines.saturating_sub(here) } else { 0 }];
         let rows = self
             .rows
             .iter()
             .skip(self.page * self.rows_per_page)
             .take(self.rows_per_page)
             .chain(padding.iter())
-            .chain(&self.last_row)
+            .chain(last_row)
             .map(|row| {
                 row.iter()
                     .map(|c| {
@@ -239,12 +275,11 @@ impl OpenWindow {
             icon: self.icon,
             back: self.back,
             width: self.width,
-            lines: lines + usize::from(self.last_row.is_some()),
+            lines: lines + usize::from(last_row.is_some()),
             columns: self.columns.clone(),
             heading: self.heading.clone(),
-            tabs,
-            tab_widths: self.tab_widths.clone(),
-            chosen,
+            bars,
+            pager,
             rows,
             page: self.page,
             pages: self.pages(),

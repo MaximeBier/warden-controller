@@ -194,8 +194,7 @@ impl Config {
         keys.sort_unstable();
         keys.dedup();
         ensure!(keys.len() == config.servers.len(), "two servers have the same key");
-        let limits = &config.sections;
-        ensure!(limits.hide <= limits.doubt && limits.doubt <= 100, "[sections] needs hide <= doubt <= 100");
+        ensure!(config.sections.hide <= 100, "[sections] needs hide <= 100");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
         Ok(config)
     }
@@ -221,7 +220,7 @@ mod tests {
         assert!(Config::parse(&format!("{start}{server}")).is_ok());
         assert!(Config::parse(&format!("{start}{server}{server}")).is_err());
         assert!(Config::parse(&format!("{start}{server}acces = \"open\"\n")).is_err());
-        assert!(Config::parse(&format!("{start}[sections]\nhide = 96\n{server}")).is_err());
+        assert!(Config::parse(&format!("{start}[sections]\nhide = 101\n{server}")).is_err());
         assert!(Config::parse(start).is_err());
     }
 }

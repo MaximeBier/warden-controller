@@ -17,6 +17,10 @@ pub enum Write {
         uid: String,
         logins: Vec<String>,
     },
+    MapOnRpg {
+        uid: String,
+        known: bool,
+    },
     MapStars {
         uid: String,
         stars: i64,
@@ -210,6 +214,9 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             for (login, rank) in logins.iter().zip(1i64..) {
                 insert.execute(params![map, login, rank])?;
             }
+        }
+        Write::MapOnRpg { uid, known } => {
+            db.execute("UPDATE maps SET on_tmrpg = ?2 WHERE uid = ?1", params![uid, known])?;
         }
         Write::MapStars { uid, stars } => {
             db.execute("UPDATE maps SET stars = ?2 WHERE uid = ?1", params![uid, stars])?;

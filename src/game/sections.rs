@@ -16,17 +16,17 @@ const SAME_ROUTE: f64 = 0.35;
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Limits {
+    /// Otherwise only moderators hide sections.
+    pub automatic: bool,
     /// Faster sections are hidden.
     pub hide: u32,
-    /// Faster ones are hidden when the section before or after is.
-    pub doubt: u32,
     /// Good runs needed before anything is hidden.
     pub runs: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { hide: 85, doubt: 95, runs: 5 }
+        Self { automatic: true, hide: 85, runs: 5 }
     }
 }
 
@@ -96,7 +96,7 @@ pub fn expected(runs: &[&[u32]], limits: &Limits) -> Option<Vec<u32>> {
         .map(|r| split(r))
         .filter(like_it)
         .collect();
-    if good.len() < limits.runs.max(1) {
+    if !limits.automatic || good.len() < limits.runs.max(1) {
         return None;
     }
     let of_section = |i: usize| {
@@ -139,18 +139,15 @@ impl Drives {
                 e.insert((old.0.min(at), old.1 && too_fast));
             }
         };
-        let below =
-            |i: usize, time: u32, percent| expected.and_then(|e| e.get(i)).is_some_and(|&e| is_below(time, e, percent));
+        let too_fast =
+            |i: usize, time: u32| expected.and_then(|e| e.get(i)).is_some_and(|&e| is_below(time, e, limits.hide));
         for run in self.runs.iter().filter(|r| count.is_none_or(|n| r.checkpoints.len() <= n)) {
-            let sections = split(&run.checkpoints);
-            let wrong: Vec<bool> = sections.iter().enumerate().map(|(i, &t)| below(i, t, limits.hide)).collect();
-            for (i, &time) in sections.iter().enumerate() {
-                let beside = i > 0 && wrong[i - 1] || wrong.get(i + 1) == Some(&true);
-                add((run.who, i, time), run.at, wrong[i] || beside && below(i, time, limits.doubt));
+            for (i, time) in split(&run.checkpoints).into_iter().enumerate() {
+                add((run.who, i, time), run.at, too_fast(i, time));
             }
         }
         for &(i, time, who) in self.alone.iter().filter(|a| count.is_none_or(|n| a.0 < n)) {
-            add((who, i, time), 0, below(i, time, limits.hide));
+            add((who, i, time), 0, too_fast(i, time));
         }
 
         let mut best: HashMap<(usize, usize), Time> = HashMap::new();
@@ -220,6 +217,7 @@ mod tests {
         assert_eq!(expected(&good(), &limits).unwrap(), [10_000, 10_000, 20_000, 10_000]);
         assert_eq!(expected(&good()[..4], &limits), None, "too few");
         assert_eq!(expected(&[], &limits), None);
+        assert_eq!(expected(&good(), &Limits { automatic: false, ..Limits::default() }), None);
         // The same run on two sites counts once.
         let mut twice = good()[..4].to_vec();
         twice.push(&GOOD[0]);
@@ -239,11 +237,9 @@ mod tests {
         let limits = Limits::default();
         let expected = expected(&good(), &limits);
         let judge = |runs: &[&[u32]]| list(&drives(runs).judge(Some(4), expected.as_deref(), &limits));
-        // Far too fast, and a little too fast right after it.
+        // Far too fast, then a little too fast: that is for a moderator to say.
         let (shown, hidden) = judge(&[&[10_100, 13_000, 31_000]]);
-        assert_eq!((shown, hidden), (vec![(0, 10_100)], vec![(1, 2_900), (2, 18_000)]));
-        // The same without the first one is only good driving.
-        assert_eq!(judge(&[&[10_100, 20_200, 38_200]]).1, []);
+        assert_eq!((shown, hidden), (vec![(0, 10_100), (2, 18_000)], vec![(1, 2_900)]));
         // Slow ones are no proof.
         assert_eq!(judge(&[&[10_100, 50_000, 68_000]]).1, []);
         // Without enough good runs, everything counts.

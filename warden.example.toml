@@ -23,13 +23,13 @@ level = "debug"
 max_mb = 10
 files = 10
 
-# /secrecs only counts the route of the fastest run. A section is hidden, never
-# deleted, when it is faster than `hide` percent of the best time of the good
-# runs, or than `doubt` percent with a hidden one beside it. Nothing is hidden
-# before there are that many good runs. Moderators may decide otherwise.
+# Moderators hide the times of /secrecs that come from another route, or bring
+# them back. With `automatic`, those faster than `hide` percent of the best time
+# of the good runs are hidden at once, never deleted, when there are that many
+# good runs.
 [sections]
+automatic = true
 hide = 85
-doubt = 95
 runs = 5
 
 [tmrpg]

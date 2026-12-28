@@ -13,3 +13,7 @@ CREATE TABLE section_choices (
     decided_at INTEGER NOT NULL,
     PRIMARY KEY (map_id, player_id, section, time)
 ) WITHOUT ROWID;
+
+-- 1 when tmrpg.com has the map, 0 when it does not, empty when nobody asked yet.
+ALTER TABLE maps ADD COLUMN on_tmrpg INTEGER;
+UPDATE maps SET on_tmrpg = 1 WHERE stars IS NOT NULL OR id IN (SELECT map_id FROM rpg_ranks);

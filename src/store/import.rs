@@ -300,18 +300,25 @@ pub fn import_blacklist(db: &mut Connection, logins: &[String]) -> Result<Vec<St
     Ok(known)
 }
 
-/// Reads lines of `uid;stars` and gives them to the maps already known.
+/// Reads lines of `uid;stars` from tmrpg.com and gives them to the maps already
+/// known. Stars may be empty, and other columns may follow.
 /// Returns the lines understood and the maps changed.
 pub fn import_stars(db: &mut Connection, text: &str) -> Result<(usize, usize)> {
     let tx = db.transaction()?;
     let (mut lines, mut maps) = (0, 0);
-    let read = |line: &str| -> Option<(String, i64)> {
-        let (uid, stars) = line.trim().trim_start_matches('\u{feff}').split_once(';')?;
-        Some((uid.trim().to_owned(), stars.trim().parse().ok().filter(|n| (1..=100).contains(n))?))
+    let read = |line: &str| -> Option<(String, Option<i64>)> {
+        let mut fields = line.trim().trim_start_matches('\u{feff}').split(';').map(str::trim);
+        let (uid, stars) = (fields.next()?.to_owned(), fields.next()?);
+        if stars.is_empty() {
+            return Some((uid, None));
+        }
+        stars.parse().ok().filter(|n| (1..=100).contains(n)).map(|n| (uid, Some(n)))
     };
     for (uid, stars) in text.lines().filter_map(read) {
         lines += 1;
-        maps += tx.prepare_cached("UPDATE maps SET stars = ?2 WHERE uid = ?1")?.execute(params![uid, stars])?;
+        maps += tx
+            .prepare_cached("UPDATE maps SET stars = coalesce(?2, stars), on_tmrpg = 1 WHERE uid = ?1")?
+            .execute(params![uid, stars])?;
     }
     tx.commit()?;
     Ok((lines, maps))
@@ -326,8 +333,8 @@ mod tests {
     fn stars_go_to_the_maps_already_known() {
         let mut db = crate::store::open(Path::new(":memory:")).unwrap();
         db.execute("INSERT INTO maps(uid) VALUES ('a'), ('b')", []).unwrap();
-        let text = "\u{feff}uid;stars\r\na;3\r\nb;none\r\nc;2\r\n";
-        assert_eq!(import_stars(&mut db, text).unwrap(), (2, 1));
+        let text = "\u{feff}uid;stars;kind;tmx\r\na;3;rpg;12\r\nb;;mini;\r\nc;2\r\n";
+        assert_eq!(import_stars(&mut db, text).unwrap(), (3, 2));
         let stars: i64 = db.query_row("SELECT stars FROM maps WHERE uid = 'a'", [], |r| r.get(0)).unwrap();
         assert_eq!(stars, 3);
     }

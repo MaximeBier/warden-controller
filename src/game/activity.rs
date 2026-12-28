@@ -291,12 +291,12 @@ impl Session {
 
         let tab = |text: &str, command, selected| Tab { text: text.into(), command, selected };
         let pick = |what: &str| query.command().replacen("logs", &format!("logs pick:{what}"), 1);
-        let mut tabs: Vec<Tab> = KINDS
+        let kinds: Vec<Tab> = KINDS
             .iter()
             .map(|(_, key, text)| tab(text, query.toggled(key).command(), query.kinds.contains(key)))
             .collect();
         let failed = Query { failed: !query.failed, before: 0, ..query.clone() };
-        tabs.push(tab("Failed", failed.command(), query.failed));
+        let failed = vec![tab("Failed", failed.command(), query.failed)];
         let mut chosen = Vec::new();
         let mut choose = |text: String, without: Query| {
             chosen.push(tab(&format!("{CHOSEN}{text}  $f44x"), without.command(), false));
@@ -313,21 +313,24 @@ impl Session {
         if query.before > 0 {
             choose("Older".into(), Query { before: 0, ..query.clone() });
         }
+        let mut narrow = Vec::new();
         if query.player.is_empty() {
-            chosen.push(tab("Player", pick("player"), false));
+            narrow.push(tab("Player", pick("player"), false));
         }
         if query.words.is_empty() {
-            chosen.push(tab("Search", pick("words"), false));
+            narrow.push(tab("Search", pick("words"), false));
         }
         if *query != Query::default() {
-            chosen.push(tab("Clear all", "logs".into(), false));
+            narrow.push(tab("Clear all", "logs".into(), false));
         }
         let since = self.store.activity_since().map_or_else(String::new, |day| format!(": since {day}"));
         let window = OpenWindow::new(format!("Logs{since}"), ICON, &[0.11, 0.22, 0.89], rows)
             .wide()
             .heading(&["Time", "Player", "What"])
-            .tabs(tabs)
-            .chosen(chosen);
+            .tabs(kinds)
+            .tabs(failed)
+            .below(chosen)
+            .below(narrow);
         self.open(login, window);
     }
 

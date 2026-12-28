@@ -176,7 +176,7 @@ fn button(actions: &[Action], label: &str) -> i64 {
     let shown = window(actions);
     let cells = shown.rows.iter().flatten().filter(|c| c.text.contains(label)).find_map(|c| c.action);
     cells
-        .or_else(|| shown.tabs.iter().chain(&shown.chosen).find(|t| t.text == label).map(|t| t.action))
+        .or_else(|| shown.tabs().find(|t| t.text == label).map(|t| t.action))
         .unwrap_or_else(|| panic!("no button {label}"))
 }
 
@@ -629,17 +629,17 @@ fn no_command_of_the_menu_is_a_dead_end() {
             for _ in 0..6 {
                 let out = match next {
                     Some(action) => click(&mut g, action),
-                    None => g.chat("boss", "/ 5"),
+                    None => g.chat("boss", if now.title == "Remove a track" { "/ remove" } else { "/ 5" }),
                 };
                 match window_after(&out, "boss") {
                     Some(shown) => now = shown.unwrap_or_else(|| panic!("{name} closes the menu")),
                     None => break,
                 }
-                if !now.title.starts_with('/') && now.title != "Are you sure?" {
+                if !now.title.starts_with('/') && !["Are you sure?", "Remove a track"].contains(&&*now.title) {
                     break;
                 }
                 let first = now.rows.iter().flatten().find_map(|c| c.action);
-                next = first;
+                next = first.filter(|_| now.title != "Remove a track");
             }
             if now.title != list.title && now.title != "Commands" {
                 assert!(now.back, "{name}: no way back from {}", now.title);
@@ -889,9 +889,9 @@ fn the_window_compares_every_checkpoint() {
     );
     assert_eq!(w.rows[0][5].text, "F");
     // Another choice, one click away, without closing the window.
-    let off = w.tabs.iter().find(|t| t.text == "Off").unwrap().action;
+    let off = w.tabs().find(|t| t.text == "Off").unwrap().action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: off });
-    assert!(window(&out).tabs.iter().any(|t| t.text == "Off" && t.selected));
+    assert!(window(&out).tabs().any(|t| t.text == "Off" && t.selected));
     let out = g.chat("ann", "/dedirecs");
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "x") });
     assert!(said(&out, "Comparing with Dedi 1"));
@@ -1477,6 +1477,10 @@ fn a_map_unknown_to_tmrpg_has_no_link_to_it() {
 #[test]
 fn a_map_can_be_removed_from_the_list_by_admins() {
     let mut g = Game::with(&["ann", "boss"]);
+    for n in 2..=3 {
+        g.store.write(Write::MapOnRpg { uid: map(n).uid, known: false });
+    }
+    g.store.flush();
     assert!(!texts(&g.chat("ann", "/l")).iter().any(|r| r.contains("Remove")));
     let list = g.chat("boss", "/l finished");
     assert_eq!(texts(&list), ["No tracks found!"]);
@@ -1521,7 +1525,8 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     clicks(&mut g, "ann", all, &["Search"]);
     let found = g.chat("ann", "/ map 3");
     assert_eq!(names(&found), ["$f00Map 3"]);
-    let chosen = |out: &[Action]| window(out).chosen.iter().map(|t| t.text.clone()).collect::<Vec<_>>();
+    let chosen =
+        |out: &[Action]| window(out).bars[1].iter().flat_map(|g| &g.tabs).map(|t| t.text.clone()).collect::<Vec<_>>();
     assert_eq!(chosen(&found), ["$ff0By author  $f44x", "$ff0\"map 3\"  $f44x", "Clear all"]);
 
     // The shortest maps never played, then without one of the two.
@@ -1532,7 +1537,7 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     g.drive("ann", &[9_000, 19_000, 30_000]);
     let out = clicks(&mut g, "ann", found, &["Clear all", "Filter", "Never played", "Sort", "Shortest first"]);
     assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
-    let taken = window(&out).chosen[0].action;
+    let taken = window(&out).bars[1][0].tabs[0].action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
     assert_eq!(texts(&out), ["1|$f00Map 1|author|4|2", "3|$f00Map 3|author|--|--", "2|$f00Map 2|Eve|--|--"]);
     // The author of a map gives all the others.
@@ -1942,7 +1947,7 @@ fn the_logs_show_what_happened_and_nothing_private() {
     // Several filters at once, all with clicks.
     let tab = |g: &mut Game, out: &[Action], name: &str| {
         let w = window(out);
-        let answer = w.tabs.iter().chain(&w.chosen).find(|t| t.text.contains(name)).unwrap().action;
+        let answer = w.tabs().find(|t| t.text.contains(name)).unwrap().action;
         g.input(Input::Answer { login: "boss".into(), answer })
     };
     let votes = tab(&mut g, &out, "Votes");
@@ -2005,7 +2010,7 @@ fn the_help_shows_every_command_that_buttons_offer() {
     let mut lists = Vec::new();
     for login in ["ann", "pal", "mod", "boss"] {
         let home = g.chat(login, "/help");
-        let all = window(&home).tabs.iter().find(|t| t.text == "All commands").unwrap().action;
+        let all = window(&home).tabs().find(|t| t.text == "All commands").unwrap().action;
         let out = g.input(Input::Answer { login: login.into(), answer: all });
         let list = names(&mut g, login, out);
         lists.push(list.iter().map(|n| n.split(['[', '<']).next().unwrap().trim().to_owned()).collect::<Vec<_>>());
@@ -2253,7 +2258,9 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     assert!(texts(&out)[0].starts_with("1.|p0|24.00|$0f31.00|$0f32.00|"), "{:?}", texts(&out)[0]);
     assert_eq!(texts(&out)[1], "2.|p1|24.02|--");
     // Other checkpoints and other views keep the page.
-    let out = click(&mut g, &out, "CP 21-24");
+    let last = window(&out).pager.clone().unwrap();
+    assert_eq!((&*last.text, last.actions[0]), ("CP 1-10 / 24", None));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: last.actions[3].unwrap() });
     let w = window(&out);
     assert_eq!((w.page, w.heading[3..].join(" ")), (0, "21 22 23 F".into()));
     let out = click(&mut g, &out, "Sections");
@@ -2269,7 +2276,7 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     let out = click(&mut g, &out, "Local");
     assert_eq!(window(&out).title, "Local Checkpoint Times on Map 1");
     assert_eq!(window(&out).heading[3], "21");
-    assert!(window(&g.chat("ann", "/sectms")).tabs.iter().any(|t| t.text == "Sections" && t.selected));
+    assert!(window(&g.chat("ann", "/sectms")).tabs().any(|t| t.text == "Sections" && t.selected));
 }
 
 #[test]
@@ -2289,7 +2296,7 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     g.drive("bob", &[9_200, 19_300, 31_500]);
     assert!(second(&mut g, "ann").starts_with("2|$0f0bob|10.10"));
     let out = g.chat("ann", "/secrecs 2");
-    assert!(window(&out).tabs.iter().all(|t| !t.text.starts_with("Hidden")));
+    assert!(window(&out).tabs().all(|t| !t.text.starts_with("Hidden")));
     assert_eq!(window(&out).heading.len(), 5);
     assert!(said(&g.chat("ann", "/secrecs hidden"), "Use /secrecs"));
     assert!(said(&g.chat("ann", "/admin delsec 2"), "You don't have"));
@@ -2361,4 +2368,58 @@ fn records_with_other_checkpoints_do_not_break_the_table() {
     ));
     assert_eq!(texts(&g.chat("ann", "/rpgcptms"))[1].rsplit('|').next(), Some("--"));
     g.chat("ann", "/secrecs");
+}
+
+#[test]
+fn a_map_of_tmrpg_is_harder_to_remove_and_nothing_is_lost() {
+    let mut g = Game::with(&["ann", "mod", "boss"]);
+    g.chat("boss", "/admin mod mod");
+    g.arrive(2);
+    g.input(Input::RemoteRecords {
+        remote: Remote::Rpg,
+        uid: "uid2".into(),
+        result: Ok(Some(RemoteRecords { records: vec![], stars: Some(4) })),
+    });
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    g.chat("ann", "/++");
+    g.input(Input::Checkpoint { login: "ann".into(), time: 8_000, index: 0 });
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+    g.wait(600);
+    g.arrive(1);
+    let known = |g: &Game| {
+        let db = g.store.reader().unwrap();
+        (
+            db.records("uid2"),
+            db.ratings("uid2"),
+            db.drives("uid2"),
+            db.time_on_map("uid2"),
+            db.player_on_map("uid2", "ann"),
+        )
+    };
+    let before = known(&g);
+    assert_eq!((before.0.len(), before.1.len(), before.2.runs.len()), (1, 1, 2));
+    // A click, or a confirmation that was made up, is not enough.
+    for line in ["/remove 2", "/admin remove uid:uid2 confirm"] {
+        let ask = g.chat("mod", line);
+        assert!(calls(&ask).is_empty());
+        let rows = texts(&ask);
+        assert!(rows.contains(&"$f44This track is on tmrpg.com!".to_owned()), "{rows:?}");
+        assert!(rows.contains(&"Local records: 1  (times are kept)".to_owned()));
+        assert!(rows.iter().all(|r| !r.contains("Remove")));
+    }
+    assert!(calls(&g.chat("mod", "/ yes")).is_empty());
+    // Too late.
+    g.wait(61);
+    assert!(calls(&g.chat("mod", "/ remove")).is_empty());
+    g.chat("mod", "/remove 2");
+    let out = g.chat("mod", "/ remove");
+    assert_eq!(calls(&out)[0], "RemoveChallenge Challenges/2.Challenge.Gbx");
+    assert_eq!(known(&g), before);
+    // One nobody asked tmrpg.com about may be there.
+    assert!(texts(&g.chat("mod", "/remove 2"))[1].contains("may be on tmrpg.com"));
+    // Everything is there again with the map.
+    g.input(Input::TmxMap { by: "mod".into(), id: 5, result: Ok(TmxResult::Added(map(2))) });
+    assert_eq!(known(&g), before);
+    g.arrive(2);
+    assert!(texts(&g.chat("ann", "/recs"))[0].contains("30.00"));
 }

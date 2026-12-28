@@ -140,8 +140,10 @@ impl Query {
     /// Every choice made, with the list without it.
     fn choices(&self) -> Vec<(String, Self)> {
         let mut choices = Vec::new();
-        if let Some((.., text)) = self.progress.and_then(|p| PROGRESS.iter().find(|(o, ..)| *o == p)) {
-            choices.push(((*text).to_owned(), Self { progress: None, ..self.clone() }));
+        // The others have their own buttons.
+        if self.progress == Some(Progress::NeverPlayed) {
+            let text = PROGRESS.iter().find(|(p, ..)| *p == Progress::NeverPlayed).map_or("", |(.., text)| text);
+            choices.push((text.to_owned(), Self { progress: None, ..self.clone() }));
         }
         if !self.length.is_empty() {
             let known = LENGTHS.iter().find(|(_, v)| *v == self.length).map(|(text, _)| (*text).to_owned());
@@ -335,40 +337,31 @@ impl Session {
         }
         let pick = |what: &str| query.command().replacen("list", &format!("list pick:{what}"), 1);
         let tab = |text: &str, command, selected| Tab { text: text.into(), command, selected };
-        // A second click takes the choice away.
-        let progress = |text, wanted| {
-            let on = query.progress == Some(wanted);
-            tab(text, Query { progress: (!on).then_some(wanted), ..query.clone() }.command(), on)
-        };
-        let filters = [&query.length, &query.stars, &query.karma, &query.author];
-        let filtered = query.progress.is_some() || filters.iter().any(|v| !v.is_empty());
-        let tabs = vec![
-            progress("Not finished", Progress::NotFinished),
-            progress("Finished", Progress::Finished),
-            tab("Filter", pick("filter"), filtered),
-            tab("Sort", pick("order"), query.order != Order::Number),
-            tab("Search", pick("words"), !query.words.is_empty()),
+        let progress =
+            |text, wanted| tab(text, Query { progress: wanted, ..query.clone() }.command(), query.progress == wanted);
+        let shown = vec![
+            progress("All", None),
+            progress("Not finished", Some(Progress::NotFinished)),
+            progress("Finished", Some(Progress::Finished)),
         ];
-        let mut chosen: Vec<Tab> = query
+        let narrow = [("Filter", "filter"), ("Sort", "order"), ("Search", "words")];
+        let narrow = narrow.map(|(text, what)| tab(text, pick(what), false)).to_vec();
+        let chosen: Vec<Tab> = query
             .choices()
             .into_iter()
             .map(|(text, without)| tab(&format!("{CHOSEN}{text}  $f44x"), without.command(), false))
             .collect();
-        if !chosen.is_empty() {
-            chosen.push(tab("Clear all", "list".into(), false));
-        }
+        let clear = if chosen.is_empty() { vec![] } else { vec![tab("Clear all", "list".into(), false)] };
         let columns: &[f32] =
             if remover { &[0.07, 0.45, 0.28, 0.1, 0.17, 0.2] } else { &[0.07, 0.56, 0.34, 0.1, 0.19] };
-        // The buttons above stand over the columns.
-        let tabs_over: &[f32] =
-            if remover { &[0.26, 0.26, 0.28, 0.27, 0.2] } else { &[0.315, 0.315, 0.17, 0.17, 0.29] };
         let title = format!("Tracks: {}", found.len());
         let window = OpenWindow::new(title, ICON, columns, rows)
             .wide()
             .heading(&["", "Track", "Author", "Stars", "RPG rank"])
-            .tabs(tabs)
-            .tab_widths(tabs_over)
-            .chosen(chosen);
+            .tabs(shown)
+            .actions(narrow)
+            .below(chosen)
+            .below(clear);
         self.open(login, window);
     }
 

@@ -1,8 +1,8 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, Clock, CompareLine, Comparison, Counter, GlobalScore, KarmaPanel, Live, MapPanel, RecordList,
-    RecordsPanel, Slot, Theme, Tiles, View, VotePanel, Window, action,
+    AdminButton, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager,
+    RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
 };
@@ -616,12 +616,102 @@ fn keys() -> String {
 
 const HEADER: f32 = 0.07;
 const LINE: f32 = 0.04;
+/// Between two groups of buttons, at least.
+const APART: f32 = 0.04;
+/// Behind the buttons of a group, and behind the one chosen.
+const TOGETHER: &str = "fff3";
+const CHOSEN: (&str, &str) = ("Bgs1InRace", "BgButtonSmall");
+
+/// The room a button needs for its text.
+fn tab_width(tab: &Tab) -> f32 {
+    text::plain(&tab.text).chars().count() as f32 * 0.0145 + 0.035
+}
+
+/// One line of buttons: groups from the left, the last one on the right.
+fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
+    let space = |g: &Group| if g.choice { 0.0 } else { 0.01 };
+    let wide = |g: &Group| g.tabs.iter().map(|t| tab_width(t) + space(g)).sum::<f32>() - space(g);
+    let room = width - 0.03;
+    let between = APART * groups.len().saturating_sub(1) as f32;
+    let shrink = ((room - between) / groups.iter().map(wide).sum::<f32>()).min(1.0);
+    let mut x = 0.015;
+    for (i, group) in groups.iter().enumerate() {
+        let group_width = wide(group) * shrink;
+        if i > 0 && i + 1 == groups.len() {
+            x = 0.015 + room - group_width;
+        }
+        if group.choice {
+            page.add(
+                "quad",
+                &[
+                    ("pos", &format!("-{x:.3} -{y:.3} -0.12")),
+                    ("size", &format!("{group_width:.3} {:.3}", LINE - 0.003)),
+                    ("bgcolor", &TOGETHER),
+                ],
+            );
+        }
+        for tab in &group.tabs {
+            let tab_width = tab_width(tab) * shrink;
+            let look = if tab.selected { CHOSEN } else { ("Bgs1InRace", "NavButton") };
+            page.add(
+                "quad",
+                &[
+                    ("pos", &format!("-{x:.3} -{y:.3} -0.15")),
+                    ("size", &format!("{tab_width:.3} {:.3}", LINE - 0.003)),
+                    ("style", &look.0),
+                    ("substyle", &look.1),
+                    ("action", &tab.action),
+                ],
+            )
+            .add(
+                "label",
+                &[
+                    ("pos", &format!("-{:.3} -{:.3} -0.2", x + tab_width / 2.0, y + 0.003)),
+                    ("size", &format!("{:.3} {:.3}", tab_width - 0.02, LINE + 0.02)),
+                    ("halign", &"center"),
+                    ("style", &"TextTitle3"),
+                    ("text", &format!("{}{}", if tab.selected { "$000" } else { "" }, tab.text)),
+                ],
+            );
+            x += tab_width + space(group) * shrink;
+        }
+        x += APART - space(group) * shrink;
+    }
+}
+
+fn arrows_around(page: &mut Page, pager: &Pager, middle: f32, y: f32) {
+    let icons = [(-0.24, "ArrowFirst"), (-0.18, "ArrowPrev"), (0.18, "ArrowNext"), (0.24, "ArrowLast")];
+    for ((x, icon), action) in icons.into_iter().zip(&pager.actions) {
+        // A gap where an arrow leads nowhere.
+        let Some(action) = action else { continue };
+        page.add(
+            "quad",
+            &[
+                ("pos", &format!("-{:.3} -{:.3} -0.2", middle + x, y - 0.015)),
+                ("size", &"0.045 0.045"),
+                ("halign", &"center"),
+                ("style", &"Icons64x64_1"),
+                ("substyle", &icon),
+                ("action", action),
+            ],
+        );
+    }
+    page.add(
+        "label",
+        &[
+            ("pos", &format!("-{middle:.3} -{:.3} -0.2", y - 0.008)),
+            ("size", &format!("0.3 {:.3}", LINE + 0.02)),
+            ("halign", &"center"),
+            ("style", &"TextTitle3"),
+            ("text", &pager.text),
+        ],
+    );
+}
 
 /// Windows use the old relative units of the game, like XAseco, where x grows
 /// to the left.
 fn window(w: &Window) -> String {
-    let tabs = usize::from(!w.tabs.is_empty());
-    let tabs = tabs + usize::from(!w.chosen.is_empty());
+    let tabs = w.bars.len() + usize::from(w.pager.is_some());
     let above = tabs + usize::from(!w.heading.is_empty());
     let body = (w.rows.len().max(w.lines) + above) as f32 * LINE;
     let width = w.width;
@@ -695,38 +785,12 @@ fn window(w: &Window) -> String {
     );
 
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
-    let lines = [&w.tabs, &w.chosen].into_iter().filter(|line| !line.is_empty());
-    let all_tabs: f32 = w.tab_widths.iter().sum();
-    let places = lines.zip(1..).flat_map(|(line, n)| {
-        let same = (width / line.len() as f32).min(if n == 1 { 0.4 } else { 0.3 });
-        let mut x = 0.0;
-        line.iter().enumerate().map(move |(i, choice)| {
-            let own = w.tab_widths.get(i).filter(|_| n == 1);
-            let tab = own.map_or(same, |tab| tab / all_tabs * width);
-            x += tab;
-            (choice, tab, x - tab, HEADER + n as f32 * LINE)
-        })
-    });
-    for (choice, tab, x, y) in places {
-        page.add(
-            "quad",
-            &[
-                ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
-                ("size", &format!("{:.3} {:.3}", tab - 0.03, LINE + 0.005)),
-                ("style", &"Bgs1InRace"),
-                ("substyle", &"NavButton"),
-                ("action", &choice.action),
-            ],
-        )
-        .add(
-            "label",
-            &[
-                ("pos", &format!("-{:.3} -{:.3} -0.2", 0.025 + x, y - 0.008)),
-                ("size", &format!("{:.3} {:.3}", tab - 0.05, LINE + 0.02)),
-                ("style", &text_style),
-                ("text", &format!("{}{}", if choice.selected { "$ff0" } else { "" }, choice.text)),
-            ],
-        );
+    for (line, n) in w.bars.iter().zip(1..) {
+        bar(&mut page, line, width, HEADER + n as f32 * LINE - 0.013);
+    }
+    if let Some(pager) = &w.pager {
+        let left = w.columns.iter().take(pager.column).sum::<f32>() / total * width;
+        arrows_around(&mut page, pager, (left + width) / 2.0, HEADER + tabs as f32 * LINE);
     }
     let mut x = 0.0;
     for (name, column) in w.heading.iter().zip(&w.columns) {
@@ -929,9 +993,18 @@ mod tests {
                     lines: 4,
                     columns: vec![0.2, 0.8],
                     heading: vec!["CP".into(), "Me & you".into()],
-                    chosen: vec![],
-                    tab_widths: if page == 1 { vec![1.0] } else { vec![] },
-                    tabs: vec![super::super::Tab { text: "<Off>".into(), action: 10_002, selected: page == 1 }],
+                    pager: (page == 1).then(|| super::super::Pager {
+                        text: "CP 1-8 / <9>".into(),
+                        column: 1,
+                        actions: [None, None, Some(10_005), Some(10_006)],
+                    }),
+                    bars: [vec![], vec![vec![true, false]], vec![vec![true], vec![false, true]]][page]
+                        .iter()
+                        .map(|line| {
+                            let tab = super::super::Tab { text: "<Off>".into(), action: 10_002, selected: true };
+                            line.iter().map(|&choice| Group { tabs: vec![tab.clone(), tab.clone()], choice }).collect()
+                        })
+                        .collect(),
                     rows: vec![
                         vec![cell("$f00<&\">", None), cell("x", Some(10_001))],
                         vec![cell("whole", None)],

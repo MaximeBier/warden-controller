@@ -136,7 +136,7 @@ impl Session {
         let heading = ["Rank", "Player", "1st", "2nd", "3rd"];
         let window = self
             .statistics(login, "Top 3 Record Holders", "topsums", &[0.1, 0.55, 0.19, 0.19, 0.19], &heading, rows)
-            .chosen(self.sources("topsums", rpg))
+            .tabs(self.sources("topsums", rpg))
             .last_row(own);
         self.open(login, window);
     }
@@ -165,7 +165,7 @@ impl Session {
                 &["Rank", "Player", "Records"],
                 rows,
             )
-            .chosen(self.sources("toprecs", rpg))
+            .tabs(self.sources("toprecs", rpg))
             .last_row(own);
         self.open(login, window);
     }

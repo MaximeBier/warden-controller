@@ -10,7 +10,7 @@ use super::{
         self,
         color::{AHEAD, BEHIND, COMPARED, HIGHLIGHT, IN_WINDOW, MESSAGE, RECORD},
     },
-    windows::{Cell, OpenWindow, RECORDS_ICON, Row, Tab, button, cell},
+    windows::{Cell, OpenWindow, Pager, RECORDS_ICON, Row, Tab, button, cell},
 };
 use crate::store::Write;
 
@@ -33,8 +33,6 @@ enum Shown {
 const SHOWN: [(Shown, &str, &str); 3] =
     [(Shown::Times, "times", "Times"), (Shown::Sections, "sections", "Sections"), (Shown::Gaps, "gaps", "Gaps")];
 const TABLE_ROWS: usize = 14;
-/// Buttons for the groups of checkpoints. A map with more groups shows those around.
-const GROUPS: usize = 12;
 
 /// All records with all their checkpoints: `/cptms rpg sections 11`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,7 +128,7 @@ impl Session {
         let own = board.of(login).map(|(rank, r)| row((rank - 1, r)));
 
         let tab = |text: String, table: Table, selected| Tab { text, command: table.command(), selected };
-        let mut tabs: Vec<Tab> = ALL_SOURCES
+        let sources = ALL_SOURCES
             .into_iter()
             .filter(|s| match s {
                 Source::Local => true,
@@ -139,17 +137,21 @@ impl Session {
             })
             .map(|source| tab(source.label().into(), Table { source, ..table }, source == table.source))
             .collect();
-        tabs.extend(
-            SHOWN.map(|(shown, _, text)| tab(text.into(), Table { shown, from, ..table }, shown == table.shown)),
-        );
-        let groups = count.div_ceil(step);
-        let start = (from / step).saturating_sub(GROUPS / 2).min(groups.saturating_sub(GROUPS));
-        let group = |g: usize| {
-            let (a, b) = (g * step, ((g + 1) * step).min(count));
-            let name = if a + 1 == b { b.to_string() } else { format!("{}-{b}", a + 1) };
-            tab(format!("CP {name}"), Table { from: a, ..table }, a == from)
-        };
-        let chosen = if groups > 1 { (start..groups.min(start + GROUPS)).map(group).collect() } else { Vec::new() };
+        let views =
+            SHOWN.map(|(shown, _, text)| tab(text.into(), Table { shown, from, ..table }, shown == table.shown));
+        let last = (count - 1) / step * step;
+        let to_page = |to: usize, there: bool| there.then(|| Table { from: to, ..table }.command());
+        let range = if from + 1 == to { to.to_string() } else { format!("{}-{to}", from + 1) };
+        let pager = (last > 0).then(|| Pager {
+            text: format!("CP {range} / {count}"),
+            column: 3,
+            commands: [
+                to_page(0, from > 0),
+                to_page(from.saturating_sub(step), from > 0),
+                to_page(from + step, from < last),
+                to_page(last, from < last),
+            ],
+        });
 
         let numbers: Vec<String> =
             (from..to).map(|i| if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }).collect();
@@ -166,8 +168,9 @@ impl Session {
             .width(1.6)
             .rows_per_page(TABLE_ROWS)
             .heading(&heading)
-            .tabs(tabs)
-            .chosen(chosen)
+            .tabs(sources)
+            .tabs(views.to_vec())
+            .pager(pager)
             .last_row(own)
             .at_row(place);
         self.open(login, window);
@@ -234,7 +237,7 @@ impl Session {
         let known = |i: &usize| self.has_times(&board[*i]);
         let around = [(0..place).rev().find(known), (place + 1..board.len()).find(known)];
         let tab = |text: String, command| Tab { text, command, selected: false };
-        let mut tabs: Vec<Tab> = around
+        let beside: Vec<Tab> = around
             .into_iter()
             .flatten()
             .map(|i| {
@@ -242,8 +245,9 @@ impl Session {
                 tab(label, times_command(record.source, &board[i].login))
             })
             .collect();
+        let mut compare = Vec::new();
         if !self.compares_with(login, record.source, &record.login) {
-            tabs.push(tab("Compare".into(), compare_command(record.source, &record.login)));
+            compare.push(tab("Compare".into(), compare_command(record.source, &record.login)));
         }
 
         let title =
@@ -256,7 +260,8 @@ impl Session {
             .wide()
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
-            .tabs(tabs);
+            .actions(beside)
+            .actions(compare);
         self.open(login, window);
     }
 
@@ -307,7 +312,8 @@ impl Session {
         }
     }
 
-    fn section_tabs(&self, hidden: usize, around: Option<usize>) -> Vec<Tab> {
+    /// The sections before and after, then the hidden ones.
+    fn section_tabs(&self, window: OpenWindow, hidden: usize, around: Option<usize>) -> OpenWindow {
         let tab = |text: String, command: String| Tab { text, command, selected: false };
         let mut tabs = Vec::new();
         for section in around.into_iter().flat_map(|s| [s.checked_sub(1), Some(s + 1)]).flatten() {
@@ -316,10 +322,8 @@ impl Session {
                 tabs.push(tab(format!("Section {name}"), format!("secrecs {name}")));
             }
         }
-        if hidden > 0 {
-            tabs.push(tab(format!("Hidden ({hidden})"), "secrecs hidden".into()));
-        }
-        tabs
+        let hidden = (hidden > 0).then(|| tab(format!("Hidden ({hidden})"), "secrecs hidden".into()));
+        window.actions(tabs).actions(hidden.into_iter().collect())
     }
 
     fn section_window(&mut self, login: &str, section: usize, moderates: bool) {
@@ -354,11 +358,8 @@ impl Session {
         } else {
             (&[0.1, 0.4, 0.32, 0.2, 0.2], &["Rank", "Player", "Login", "Time", "Gap"])
         };
-        let window = OpenWindow::new(format!("Section {name}"), RECORDS_ICON, columns, rows)
-            .wide()
-            .heading(heading)
-            .tabs(self.section_tabs(hidden, Some(section)));
-        self.open(login, window);
+        let window = OpenWindow::new(format!("Section {name}"), RECORDS_ICON, columns, rows).wide().heading(heading);
+        self.open(login, self.section_tabs(window, hidden, Some(section)));
     }
 
     fn hidden_sections(&mut self, login: &str) {
@@ -466,8 +467,7 @@ impl Session {
         let title = format!("Section Records on {}", text::plain(&self.map.name));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)
             .wide()
-            .heading(&["CP", "Player", "Best", "You", "Gap"])
-            .tabs(self.section_tabs(hidden, None));
-        self.open(login, window);
+            .heading(&["CP", "Player", "Best", "You", "Gap"]);
+        self.open(login, self.section_tabs(window, hidden, None));
     }
 }

@@ -1010,6 +1010,9 @@ impl Session {
         if uid != self.map.uid {
             return;
         }
+        if let (Remote::Rpg, Ok(found)) = (remote, &result) {
+            self.save(Write::MapOnRpg { uid: uid.into(), known: found.is_some() });
+        }
         if let Ok(Some(RemoteRecords { stars: Some(stars @ 1..), .. })) = &result {
             self.save(Write::MapStars { uid: uid.into(), stars: *stars });
         }

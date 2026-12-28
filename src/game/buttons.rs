@@ -383,7 +383,7 @@ impl Session {
         };
         let window = OpenWindow::new(TITLE, WINDOW_ICON, &[0.08, 0.28, 0.2, 0.14, 0.08, 0.1, 0.13], rows)
             .wide()
-            .tabs(vec![tab("Add", "add"), tab("Reset", "reset")]);
+            .actions(vec![tab("Add", "add"), tab("Reset", "reset")]);
         self.open(login, window);
     }
 

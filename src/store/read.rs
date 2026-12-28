@@ -352,6 +352,11 @@ impl Reader {
         )
     }
 
+    /// Whether tmrpg.com has this map, when that is known.
+    pub fn on_tmrpg(&self, uid: &str) -> Option<bool> {
+        self.one("SELECT on_tmrpg FROM maps WHERE uid = ?1", [uid], |r| r.get(0)).flatten()
+    }
+
     /// When its records in Rounds were read at Dedimania, 0 for never.
     pub fn rounds_read_at(&self, uid: &str) -> i64 {
         let sql = "SELECT r.read_at FROM rounds_read r JOIN maps m ON m.id = r.map_id WHERE m.uid = ?1";

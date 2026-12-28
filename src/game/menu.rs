@@ -246,7 +246,7 @@ impl Session {
         if matches!(param.from, Pick::Tracks) {
             tabs.push(Tab { text: "Search".into(), command: format!("help search {line}"), selected: words.is_some() });
         }
-        self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().tabs(tabs).passing());
+        self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().actions(tabs).passing());
     }
 
     pub(super) fn help_write(&mut self, login: &str, title: String, what: &str, example: &str, prefix: String) {

@@ -146,7 +146,7 @@ fn records(panel: &RecordsPanel) -> String {
 fn window(w: &Window) -> String {
     const WIDTH: f32 = 81.0;
     const ROW: f32 = 2.4;
-    let tabs = if w.tabs.is_empty() { 0.0 } else { 3.2 };
+    let tabs = if w.bars.is_empty() { 0.0 } else { 3.2 };
     let heading = if w.heading.is_empty() { 0.0 } else { 2.6 };
     let body = tabs + heading + w.rows.len() as f32 * ROW + 1.0;
     let height = 11.4 + body;
@@ -169,9 +169,9 @@ fn window(w: &Window) -> String {
     }
     quad(&mut page, (0.8, -6.6, 0.1), (WIDTH - 1.6, body), ("Bgs1InRace", "BgList"), None);
 
-    let step = (WIDTH - 3.4) / w.tabs.len().max(1) as f32;
+    let step = (WIDTH - 3.4) / w.tabs().count().max(1) as f32;
     let step = step.min(13.0);
-    for (i, tab) in w.tabs.iter().enumerate() {
+    for (i, tab) in w.tabs().enumerate() {
         button(&mut page, 1.7 + i as f32 * step, -8.4, step - 0.4, &tab.text, tab.action, tab.selected);
     }
     let total: f32 = w.columns.iter().sum::<f32>().max(0.001);
