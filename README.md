@@ -21,6 +21,7 @@ Status: first version under development. It is tested against a stand-in for the
 - Three ranks: master admin, moderator and friend. The word `/admin` is not needed: `/kick` is the same as `/admin kick`. `/admin help` shows each player what they may do.
 - Players see the panels and windows they know from XAseco. Looks are separate from the rules, so players will be able to choose others.
 - Several game servers in one process, with the same players and records.
+- A private web page with the logs, the chat and the players of every server: see `dashboard/`.
 - Import of an existing XAseco or PyXaseco database.
 
 ## Use

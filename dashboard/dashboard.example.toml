@@ -1,0 +1,11 @@
+# Copy this file to dashboard.toml and adapt it.
+
+# The database of Warden. The dashboard only reads it.
+database = "/srv/warden/data/warden.db"
+
+# The hash of the password and the open sessions are kept there.
+data = "/var/lib/warden-dashboard"
+
+# The web server in front of the dashboard, on the same machine, adds HTTPS.
+# Other machines can never reach this address.
+listen = "127.0.0.1:8080"
