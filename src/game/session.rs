@@ -7,11 +7,12 @@ use super::{
     chatlog::ChatLine,
     commands::ban_text,
     compare::{FLASH, RecordButtons, Reference, Source, Target},
-    dashboard::{Asked, Awaited, Reply},
+    dashboard::{Asked, Awaited, Origin, Reply},
     hud::{Extra, Hud, ServerDetails},
     ignore,
     karma::{self, STEPS, SharedKarma},
     mode::Mode,
+    news::{News, words},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     replays::{ReplaySearch, TmxMap, TmxRun},
@@ -102,6 +103,8 @@ pub struct Settings {
     pub activity_days: u32,
     /// Keep what players say to everybody.
     pub keep_chat: bool,
+    /// Somebody outside the game wants to know what happens.
+    pub news: bool,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
 }
@@ -221,6 +224,12 @@ pub enum Input {
         by: String,
         command: String,
     },
+    /// The same from Discord, where less is possible.
+    Discord {
+        id: u64,
+        by: String,
+        command: String,
+    },
     Tick,
     /// Warden is about to stop.
     Stopping,
@@ -276,6 +285,9 @@ impl Input {
             Input::TmxMap { by, id, result } => format!("TMX map {id} asked by {by}: {}", outcome(result.is_ok())),
             Input::Dashboard { by, command, .. } => {
                 format!("{} of {by} from the dashboard", command.split_whitespace().next().unwrap_or("nothing"))
+            }
+            Input::Discord { by, command, .. } => {
+                format!("{} of {by} from Discord", command.split_whitespace().next().unwrap_or("nothing"))
             }
             Input::Tick => "tick".into(),
             Input::Stopping => "stopping".into(),
@@ -371,8 +383,9 @@ pub enum Action {
         time: u32,
     },
     Save(Write),
+    News(News),
     Restart,
-    /// Answer to [`Input::Dashboard`], once everything is saved.
+    /// Answer to [`Input::Dashboard`] or [`Input::Discord`], once everything is saved.
     Reply {
         id: u64,
         reply: Reply,
@@ -693,7 +706,8 @@ impl Session {
             Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
             Input::RoundsRecords { uid, result } => self.rounds_loaded(&uid, result),
             Input::TmxMap { by, id, result } => self.tmx_answered(&by, id, result),
-            Input::Dashboard { id, by, command } => self.dashboard_request(id, &by, &command),
+            Input::Dashboard { id, by, command } => self.remote_request(id, &by, Origin::Dashboard, &command),
+            Input::Discord { id, by, command } => self.remote_request(id, &by, Origin::Discord, &command),
             Input::Tick => self.tick(),
             Input::Stopping => {
                 self.keep(Kind::Warden, "", "Warden stops", "");
@@ -953,6 +967,7 @@ impl Session {
             self.say(format!("{}$z$s{MESSAGE}  {average}", player.name()));
         }
         self.keep(Kind::Player, &login, if first_visit { "Joined for the first time" } else { "Joined" }, "");
+        self.tell_outside(|_| News::Joined { name: words(&player.nickname), first_visit });
         self.players.insert(login.clone(), player);
         self.settle(&login);
         self.pay_soon(&login);
@@ -1693,6 +1708,15 @@ impl Session {
             if gain {
                 self.deliver(remote, &record);
             }
+        }
+        if best.is_none_or(|b| record.time < b) {
+            self.tell_outside(|s| News::Record {
+                name: words(&record.nickname),
+                map: words(&s.map.name),
+                time: record.time,
+                gain: best.map(|b| b - record.time),
+                ranks: words(&ranks.join(", ")),
+            });
         }
         if ranks.is_empty() && equaled.is_empty() {
             return;

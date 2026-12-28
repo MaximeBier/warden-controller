@@ -317,6 +317,22 @@ impl Reader {
         )
     }
 
+    /// The tracks of a server: UID, name and author.
+    pub fn server_tracks(&self, server: &str) -> Vec<(String, String, String)> {
+        self.list(
+            "SELECT m.uid, m.name, m.author FROM server_maps l JOIN servers s ON s.id = l.server_id
+             JOIN maps m ON m.uid = l.uid WHERE s.key = ?1 ORDER BY m.name",
+            [server],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
+    /// The names of the servers in the game, by key.
+    pub fn server_names(&self) -> HashMap<String, String> {
+        let sql = "SELECT s.key, l.name FROM live_servers l JOIN servers s ON s.id = l.server_id";
+        self.list(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).into_iter().collect()
+    }
+
     pub fn queue(&self, server: &str) -> Vec<(String, String)> {
         self.list(
             "SELECT q.uid, q.login FROM queue q JOIN servers s ON s.id = q.server_id WHERE s.key = ?1 ORDER BY q.position",

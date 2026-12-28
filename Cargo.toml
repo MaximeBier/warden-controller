@@ -16,6 +16,7 @@ path = "src/main.rs"
 anyhow = "1"
 base64 = "0.22"
 flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 lzokay-native = { version = "0.2.1", default-features = false, features = ["decompress"] }
 quick-xml = "0.37"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "cookies"] }
@@ -24,6 +25,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["formatting", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal", "fs"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

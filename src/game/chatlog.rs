@@ -2,6 +2,7 @@
 //! Kept in memory only.
 
 use super::{
+    news::{News, words},
     session::Session,
     text,
     windows::{OpenWindow, cell},
@@ -66,6 +67,7 @@ impl Session {
                 at: self.now,
             });
         }
+        self.tell_outside(|_| News::Chat { name: words(&nickname), text: words(written) });
         let line = ChatLine { at: self.now, nickname, text: text::plain(written) };
         if self.chat_history.len() == LINES {
             self.chat_history.pop_front();

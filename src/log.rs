@@ -79,7 +79,7 @@ impl<S: Subscriber> Layer<S> for Problems {
 }
 
 /// Neither IP addresses nor what follows the `?` of a link, which may hold a key.
-fn without_addresses(text: &str) -> String {
+pub fn without_addresses(text: &str) -> String {
     let word = |word: &str| {
         let word = match word.split_once('?') {
             Some((link, _)) if link.contains("://") => link,

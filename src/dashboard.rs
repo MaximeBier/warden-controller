@@ -5,7 +5,10 @@
 //! `{"server":"rpg","by":"boss","command":"kick bob being rude"}`, then
 //! `{"ok":true,"text":["..."],"confirm":null}`. See `game::dashboard`.
 
-use crate::{game::dashboard::Reply, server::Shared};
+use crate::{
+    game::dashboard::{Origin, Reply},
+    server::Shared,
+};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::{
@@ -31,6 +34,7 @@ const ANSWER_TIME: Duration = Duration::from_secs(90);
 
 pub struct Request {
     pub by: String,
+    pub origin: Origin,
     pub command: String,
     pub reply: oneshot::Sender<Reply>,
 }
@@ -53,6 +57,23 @@ impl Desks {
         let (desk, requests) = mpsc::unbounded_channel();
         self.open.lock().unwrap().insert(server.to_owned(), desk);
         requests
+    }
+
+    /// Has a command run on this server, and waits for how it ended.
+    pub async fn ask(&self, server: &str, by: String, origin: Origin, command: String) -> Reply {
+        let (reply, answer) = oneshot::channel();
+        let request = Request { by, origin, command, reply };
+        let desk = self.open.lock().unwrap().get(server).cloned();
+        if desk.is_none_or(|desk| desk.send(request).is_err()) {
+            return Reply::refused("The game server does not answer!");
+        }
+        match timeout(ANSWER_TIME, answer).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => {
+                Reply::refused("The game server was lost meanwhile. Look at the logs to know if it was done!")
+            }
+            Err(_) => Reply::refused("This takes too long. Look at the logs to know if it was done!"),
+        }
     }
 
     /// Lets the last answers leave before Warden stops.
@@ -110,25 +131,11 @@ async fn serve(shared: &Shared, mut stream: UnixStream) -> Result<()> {
     let (read, mut write) = stream.split();
     timeout(READ_TIME, BufReader::new(read.take(LONGEST)).read_line(&mut line)).await.context("nothing came")??;
     let reply = match serde_json::from_str::<Line>(&line) {
-        Ok(line) => ask(shared, line).await,
+        Ok(line) => shared.desks.ask(&line.server, line.by, Origin::Dashboard, line.command).await,
         Err(_) => Reply::refused("This request is not valid!"),
     };
     let mut answer = serde_json::to_vec(&reply)?;
     answer.push(b'\n');
     timeout(READ_TIME, write.write_all(&answer)).await.context("the answer was not read")??;
     Ok(())
-}
-
-async fn ask(shared: &Shared, line: Line) -> Reply {
-    let (reply, answer) = oneshot::channel();
-    let request = Request { by: line.by, command: line.command, reply };
-    let desk = shared.desks.open.lock().unwrap().get(&line.server).cloned();
-    if desk.is_none_or(|desk| desk.send(request).is_err()) {
-        return Reply::refused("The game server does not answer!");
-    }
-    match timeout(ANSWER_TIME, answer).await {
-        Ok(Ok(reply)) => reply,
-        Ok(Err(_)) => Reply::refused("The game server was lost meanwhile. Look at the logs to know if it was done!"),
-        Err(_) => Reply::refused("This takes too long. Look at the logs to know if it was done!"),
-    }
 }

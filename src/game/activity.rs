@@ -6,6 +6,7 @@
 
 use super::{
     commands::{ADMIN_COMMANDS, NO_RIGHT, PLAYER_COMMANDS, find, split},
+    news::{News, words},
     session::Session,
     text,
     windows::{OpenWindow, Row, Tab, button, cell},
@@ -176,11 +177,11 @@ impl Session {
         // The pages and filters of `/logs` itself say nothing.
         let own = self.click.is_some() && split(line).0 == "logs";
         let what = describe(refused.unwrap_or(line), map_name, |l| self.players.contains_key(l)).filter(|_| !own);
-        let from = if self.asked.is_some() { " (dashboard)" } else { "" };
+        let from = self.asked.as_ref().map_or_else(String::new, |a| format!(" ({})", a.origin.name()));
         self.running = what.map(|(text, private)| Running {
             kind: Kind::Command,
             login: login.to_owned(),
-            text: text + from,
+            text: text + &from,
             failure: String::new(),
             private,
         });
@@ -226,6 +227,12 @@ impl Session {
             login: login.to_owned(),
             text: short(what),
             failure: short(failure),
+        });
+        self.tell_outside(|s| News::Log {
+            login: login.to_owned(),
+            name: if login.is_empty() { String::new() } else { words(&s.name_of(login)) },
+            text: words(&short(what)),
+            failure: words(&short(failure)),
         });
     }
 

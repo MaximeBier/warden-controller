@@ -3,8 +3,8 @@
 use warden::{
     config::WeeklyPrizes,
     game::{
-        Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
-        Settings, TmxResult,
+        Action, BillResult, Input, MapInfo, News, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime,
+        Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
@@ -3220,4 +3220,84 @@ fn coppers_are_given_only_when_the_server_wants_them() {
     g.store.flush();
     let out = g.chat("ann", "/topdons");
     assert_eq!(window(&out).rows[1][2].text, "$ffc50");
+}
+
+fn news(out: &[Action]) -> Vec<News> {
+    let news = |a: &Action| if let Action::News(n) = a { Some(n.clone()) } else { None };
+    out.iter().filter_map(news).filter(|n| !matches!(n, News::Log { .. })).collect()
+}
+
+#[test]
+fn only_personal_bests_and_public_words_leave_the_game() {
+    let mut g = Game::new(Settings { news: true, activity_days: 30, ..settings() });
+    g.start(&["bob"]);
+    let out = g.input(Input::Joined(person("ann")));
+    assert_eq!(news(&out), [News::Joined { name: "ann".into(), first_visit: true }]);
+
+    let best = |time, gain, ranks: &str| {
+        [News::Record { name: "ann".into(), map: "Map 1".into(), time, gain, ranks: ranks.into() }]
+    };
+    assert_eq!(news(&g.drive("ann", &[10_000, 20_000, 30_000])), best(30_000, None, "1. Local"));
+    assert!(news(&g.drive("ann", &[10_000, 20_000, 31_000])).is_empty(), "slower");
+    assert!(news(&g.drive("ann", &[10_000, 20_000, 30_000])).is_empty(), "the same");
+    assert_eq!(news(&g.drive("ann", &[10_000, 20_000, 29_000])), best(29_000, Some(1_000), "1. Local"));
+
+    // Faster elsewhere: a local record is not their best time.
+    let known =
+        vec![Record { login: "bob".into(), nickname: "bob".into(), time: 20_000, set_at: 0, checkpoints: vec![] }];
+    let result = Ok(Some(RemoteRecords { records: known, stars: None }));
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: map(1).uid, result });
+    let out = g.drive("bob", &[9_000, 19_000, 28_000]);
+    assert!(said(&out, "1. Local") && news(&out).is_empty());
+
+    assert_eq!(news(&g.chat("ann", "$f00hi $$5")), [News::Chat { name: "ann".into(), text: "hi $5".into() }]);
+    for hidden in ["/pm bob s3cret", "/r s3cret", "/password s3cret", "/nothing s3cret", "+++"] {
+        let out = g.chat("ann", hidden);
+        assert!(news(&out).is_empty(), "{hidden}");
+        assert!(!out.iter().any(|a| matches!(a, Action::News(_)) && format!("{a:?}").contains("s3cret")), "{hidden}");
+    }
+    g.chat("boss", "/mute ann");
+    let out = g.input(Input::Dashboard { id: 1, by: "boss".into(), command: "mute ann".into() });
+    let log =
+        |text: &str| News::Log { login: "boss".into(), name: "boss".into(), text: text.into(), failure: String::new() };
+    assert!(out.contains(&Action::News(log("/admin mute ann (dashboard)"))));
+    assert!(news(&g.chat("ann", "hello")).is_empty(), "nobody reads a muted player");
+}
+
+#[test]
+fn nothing_leaves_the_game_when_nobody_asked() {
+    let mut g = Game::with(&["ann"]);
+    let out = [g.chat("ann", "hi"), g.drive("ann", &[1, 2, 3]), g.input(Input::Joined(person("bob")))].concat();
+    assert!(!out.iter().any(|a| matches!(a, Action::News(_))));
+}
+
+#[test]
+fn discord_only_chooses_the_track_of_the_week() {
+    let mut g = weekly(&["ann"]);
+    g.wait(60);
+    let mut ask = |by: &str, command: &str| {
+        let out = g.input(Input::Discord { id: 7, by: by.into(), command: command.into() });
+        let reply =
+            out.iter().find_map(|a| if let Action::Reply { reply, .. } = a { Some(reply.clone()) } else { None });
+        (out, reply.unwrap())
+    };
+    let (out, reply) = ask("boss", "thisweek uid:uid2");
+    assert!(reply.ok && said(&out, "Track of the Week: Map 2"));
+    let (_, reply) = ask("boss", "nextweek uid:uid3");
+    assert_eq!((reply.ok, &reply.text[0][..]), (true, "Next Track of the Week: Map 3"));
+    for (by, command) in [
+        ("ann", "thisweek uid:uid1"),
+        ("boss", "thisweek uid:nothing"),
+        ("boss", "thisweek 1"),
+        ("boss", "kick ann"),
+        ("boss", "next"),
+        ("boss", "say hello"),
+    ] {
+        let (out, reply) = ask(by, command);
+        assert!(!reply.ok && chat(&out).is_empty() && calls(&out).is_empty(), "{command}");
+    }
+    let (_, reply) = from_dashboard(&mut g, "boss", "thisweek uid:uid1");
+    assert!(!reply.unwrap().ok);
+    let saved = g.store.reader().unwrap().weekly_tracks("test", 1);
+    assert_eq!(saved[0].uid, "uid2");
 }
