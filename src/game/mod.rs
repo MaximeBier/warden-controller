@@ -9,6 +9,7 @@ mod chatlog;
 mod checkpoints;
 mod commands;
 mod compare;
+pub mod dashboard;
 mod hud;
 mod ignore;
 pub mod karma;

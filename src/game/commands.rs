@@ -25,7 +25,7 @@ pub(super) struct Command {
     pub params: &'static [Param],
     /// What it does, when the menu must ask before.
     pub sure: Option<&'static str>,
-    run: fn(&mut Session, &str, &str),
+    pub run: fn(&mut Session, &str, &str),
 }
 
 /// A sub-menu of `/help`.
@@ -513,6 +513,7 @@ impl Session {
     }
 
     fn drop_map(&mut self, login: &str, uid: &str) {
+        let uid = uid.strip_prefix("uid:").unwrap_or(uid);
         let index = if uid.is_empty() {
             self.queue.iter().rposition(|q| q.login == login)
         } else {
@@ -527,7 +528,7 @@ impl Session {
         let name = self.find_map(&removed.uid).map(|m| text::colored(&m.name)).unwrap_or_default();
         let who = self.name_of(login);
         self.say(format!("{HIGHLIGHT}{who}$z$s{JUKEBOX} dropped {HIGHLIGHT}{name}$z$s{JUKEBOX} from the jukebox!"));
-        if self.players[login].window.is_some() {
+        if self.players.get(login).is_some_and(|p| p.window.is_some()) {
             if self.queue.is_empty() {
                 self.close_list(login);
             } else {
@@ -605,6 +606,9 @@ impl Session {
         };
         self.close_window(login);
         self.tell(login, format!("Getting track {id} from TMX..."));
+        if let Some(asked) = &mut self.asked {
+            asked.awaits = Some(id);
+        }
         self.act(Action::AddFromTmx { by: login.to_owned(), id, confirmed: option == "confirm" });
     }
 

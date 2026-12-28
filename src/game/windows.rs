@@ -458,6 +458,9 @@ impl Session {
         yes: &str,
         command: String,
     ) {
+        if self.asked_dashboard(login, question, warning, yes) {
+            return;
+        }
         let mut rows = vec![vec![cell(question)]];
         rows.extend(warning.map(|text| vec![cell(format!("$f44{text}"))]));
         rows.push(vec![]);

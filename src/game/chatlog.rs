@@ -44,8 +44,8 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
 impl Session {
     /// Commands never come here.
     pub(super) fn remember_chat(&mut self, login: &str, text: &str) {
-        let (written, text) = (text, text::plain(text));
-        if text.trim().is_empty() {
+        let written = text;
+        if text::plain(text).trim().is_empty() {
             return;
         }
         if self.muted.contains_key(login) {
@@ -54,6 +54,10 @@ impl Session {
         }
         let Some(player) = self.players.get(login) else { return };
         let nickname = player.name();
+        self.keep_chat(login, nickname, written);
+    }
+
+    pub(super) fn keep_chat(&mut self, login: &str, nickname: String, written: &str) {
         if self.settings.keep_chat {
             self.save(Write::Chat {
                 server: self.settings.key.clone(),
@@ -62,7 +66,7 @@ impl Session {
                 at: self.now,
             });
         }
-        let line = ChatLine { at: self.now, nickname, text };
+        let line = ChatLine { at: self.now, nickname, text: text::plain(written) };
         if self.chat_history.len() == LINES {
             self.chat_history.pop_front();
         }

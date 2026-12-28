@@ -176,10 +176,11 @@ impl Session {
         // The pages and filters of `/logs` itself say nothing.
         let own = self.click.is_some() && split(line).0 == "logs";
         let what = describe(refused.unwrap_or(line), map_name, |l| self.players.contains_key(l)).filter(|_| !own);
+        let from = if self.asked.is_some() { " (dashboard)" } else { "" };
         self.running = what.map(|(text, private)| Running {
             kind: Kind::Command,
             login: login.to_owned(),
-            text,
+            text: text + from,
             failure: String::new(),
             private,
         });

@@ -250,6 +250,7 @@ impl Session {
             }
         }
         self.maps = self.in_order(maps);
+        self.tell_maps();
         if !files.is_empty() {
             self.act(super::session::Action::ReadMaps { files });
         }
