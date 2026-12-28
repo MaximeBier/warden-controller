@@ -118,12 +118,13 @@ impl Session {
 
     /// The one that was chosen, else any that was not there lately.
     fn track_for(&self, week: i64) -> Option<MapInfo> {
+        let chosen = self.next_of_week().and_then(|uid| self.find_map(&uid).cloned());
+        chosen.filter(|m| self.store.map_facts().contains_key(&m.uid)).or_else(|| self.any_track(week))
+    }
+
+    fn any_track(&self, week: i64) -> Option<MapInfo> {
         let known = self.store.map_facts();
         let mut maps: Vec<&MapInfo> = self.maps.iter().filter(|m| known.contains_key(&m.uid)).collect();
-        let chosen = self.next_of_week();
-        if let Some(map) = maps.iter().find(|m| chosen.as_ref() == Some(&m.uid)) {
-            return Some((*map).clone());
-        }
         let lately = self.store.weekly_tracks(&self.settings.key, NOT_AGAIN);
         let lately: HashSet<&str> = lately.iter().map(|w| w.uid.as_str()).collect();
         if maps.iter().any(|m| !lately.contains(m.uid.as_str())) {
@@ -397,7 +398,33 @@ impl Session {
     }
 
     /// `/nextweek <track>` and `/thisweek <track>`
+    /// Warden chooses.
+    fn choose_no_week(&mut self, login: &str, now: bool) {
+        self.close_window(login);
+        if !now {
+            self.choose_next("");
+            return self.tell(login, "Next Track of the Week: chosen by Warden.");
+        }
+        let current = self.week.current.clone();
+        // One chosen for the next week stays there.
+        let map = current.as_ref().and_then(|w| self.any_track(w.week));
+        match current.zip(map) {
+            Some((current, map)) => self.begin_week(current.week, &map),
+            None => self.refuse(login, "There is no track of the week yet!"),
+        }
+    }
+
     pub(super) fn choose_week(&mut self, login: &str, track: &str, now: bool) {
+        if track.is_empty() {
+            let next = self.next_of_week().and_then(|uid| self.find_map(&uid).map(|m| text::colored(&m.name)));
+            if let Some(name) = next.filter(|_| !now) {
+                self.tell(login, format!("Next Track of the Week: {HIGHLIGHT}{name}"));
+            }
+            return self.command(login, if now { "help do admin thisweek" } else { "help do admin nextweek" });
+        }
+        if track.eq_ignore_ascii_case("auto") {
+            return self.choose_no_week(login, now);
+        }
         let Some(map) = self.pick_map(login, track) else { return };
         let name = text::colored(&map.name);
         self.close_window(login);

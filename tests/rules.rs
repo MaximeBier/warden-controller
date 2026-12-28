@@ -10,6 +10,7 @@ use warden::{
         records::Record,
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
+    rpc::{Call, Value},
     services::karma::GlobalKarma,
     store::{ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
@@ -947,6 +948,8 @@ fn the_window_compares_every_checkpoint() {
     let look = w.tabs().find(|t| t.text == "Look").unwrap().action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: look });
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Line") });
+    assert_eq!(window(&out).title, "Checkpoint gap", "stays, to try the others");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
     let w = window(&out);
     assert!(w.title.starts_with("Compare"), "back to the comparison: {}", w.title);
     let off = w.tabs().find(|t| t.text == "Off").unwrap().action;
@@ -1971,7 +1974,7 @@ fn everybody_starts_a_vote_with_skip_and_ranks_go_on_with_next() {
     let out = g.chat("boss", "/skip");
     assert!(calls(&out).is_empty());
     for (login, own, may_vote) in [("boss", Some(true), true), ("ann", None, true), ("cat", None, false)] {
-        let panel = VotePanel { yes: 1, needed: 2, left: 60, own, may_vote };
+        let panel = VotePanel { extends: false, yes: 1, needed: 2, left: 60, own, may_vote };
         let shown =
             |a: &Action| matches!(a, Action::Show { to, view: View::Vote(v), .. } if to == login && *v == panel);
         assert!(out.iter().any(shown), "{login} sees 1/2");
@@ -2291,7 +2294,7 @@ fn section_records_show_who_was_the_fastest_where() {
     let actions: Vec<_> = w.rows[1].iter().map(|c| c.action).collect();
     assert!(actions[0].is_some() && actions.iter().all(|a| *a == actions[0]));
     assert_ne!(w.rows[0][0].action, w.rows[1][0].action);
-    assert_eq!(warden::ui::theme("classic").draw(&View::Window(w.clone())).matches("NavButton").count(), 3);
+    assert_eq!(warden::ui::theme("classic").draw(&View::Window(w.clone())).matches("NavButton").count(), 4);
     assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Section F");
 }
 
@@ -2862,21 +2865,63 @@ fn each_player_arranges_their_own_panels() {
     g.input(Input::Left { login: "ann".into() });
     assert_eq!(map_of(&g.input(Input::Joined(person("ann"))), "ann"), Some(larger));
     g.chat("ann", "/w edit");
-    assert_eq!(map_of(&g.click("ann", find(Edit::ResetAll)), "ann"), Some(Place::default()));
+    let asked = g.click("ann", find(Edit::ResetAll));
+    assert!(texts(&asked)[1].contains("Current Track"), "{:?}", texts(&asked));
+    // No goes back to the editor, and nothing changed.
+    assert!(editor(&g.click("ann", button(&asked, "Cancel"))).is_some());
+    let asked = g.click("ann", find(Edit::ResetAll));
+    let out = g.click("ann", button(&asked, "Reset them"));
+    assert_eq!(map_of(&out, "ann"), Some(Place::default()));
+    assert!(said(&g.click("ann", find(Edit::ResetAll)), "No panel was changed!"));
 }
 
 #[test]
 fn the_characters_the_game_shows_are_kept() {
     let mut g = Game::with(&["ann", "boss"]);
     assert!(said(&g.chat("ann", "/chars"), "required admin rights"));
-    let list = g.chat("boss", "/chars");
+    let menu = g.chat("boss", "/chars");
+    let list = g.click("boss", button(&menu, "Symbols"));
     let star = button(&list, "★");
     let again = g.click("boss", star);
-    assert_eq!(window(&again).rows[0][0].text, "$0f0★");
+    button(&again, "$0f0★");
     g.store.flush();
     assert_eq!(g.store.reader().unwrap().setting("test", "characters").as_deref(), Some("★"));
     let off = button(&again, "$0f0★");
-    assert_eq!(window(&g.click("boss", off)).rows[0][0].text, "★");
+    let list = g.click("boss", off);
+    assert!(!texts(&list).concat().contains("$0f0"));
+    // A whole page, then the next one: it stays there.
+    let next = g.input(Input::Answer { login: "boss".into(), answer: action::NEXT_PAGE });
+    let marked = g.click("boss", button(&next, "All on this page"));
+    assert_eq!(window(&marked).page, 1);
+    assert!(texts(&marked).iter().all(|row| row.contains("$0f0")));
+    let first = g.input(Input::Answer { login: "boss".into(), answer: action::PREVIOUS_PAGE });
+    assert!(!texts(&first).concat().contains("$0f0"));
+}
+
+#[test]
+fn a_spectator_compares_the_driver_with_the_record_they_chose() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000]), record("y", &[10_000, 20_000, 30_000])]);
+    let id = person("ann").id;
+    let watch = Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: Some(id) };
+    g.input(watch);
+    g.chat("ann", "/c off");
+    g.pass("ann", 0, 10_000);
+    let line = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Compare(l), .. } if to == "bob" => Some(l.reference.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(line(&g.chat("bob", "/c 1")).as_deref(), Some("RPG 1"));
+    assert_eq!(line(&g.pass("ann", 1, 21_000)).as_deref(), Some("RPG 1"));
+    // Still there once Warden was relaunched.
+    g.store.flush();
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    let bob = PlayerInfo { spectator: true, watching: Some(id), ..person("bob") };
+    g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![person("ann"), bob], ranking: vec![] });
+    let out = g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000])]);
+    assert_eq!(line(&out).as_deref(), Some("RPG 1"));
 }
 
 #[test]
@@ -3009,13 +3054,129 @@ fn the_welcome_comes_back_until_the_player_knows_the_settings() {
     };
     let out = visit(&mut g);
     assert_eq!(window(&out).title, "Welcome to Warden RPG!");
-    let list = window(&out).rows[1][0].action.unwrap();
+    let list = button(&out, "/list");
     assert!(window(&g.click("eve", list)).title.starts_with("Tracks"));
     let out = visit(&mut g);
     // A click on it counts as the command.
-    let settings = window(&out).rows[0][0].action.unwrap();
+    let settings = window(&out).rows.iter().find(|r| !r.is_empty() && r[0].text == "/w").unwrap()[0].action.unwrap();
     assert_eq!(window(&g.click("eve", settings)).title, "Warden");
     assert!(window_after(&visit(&mut g), "eve").is_none());
+    assert_eq!(window(&g.chat("eve", "/welcome")).title, "Welcome to Warden RPG!");
+}
+
+#[test]
+fn a_track_ends_unless_a_vote_extends_it() {
+    let mut g = Game::new(Settings { time_limit: 180, extension: 60, ..settings() });
+    g.start(&["ann"]);
+    g.input(Input::Racing(true));
+    assert!(said(&g.chat("ann", "/extend"), "can be extended in 1h 00min"));
+    g.wait(2 * 3600);
+    assert!(!said(&g.wait(2_999), "ends in"));
+    let out = g.wait(1);
+    assert!(said(&out, "This track ends in 10 minutes. /extend to stay longer."));
+    // Alone, the vote passes at once.
+    assert!(said(&g.chat("ann", "/extend"), "This track lasts 1 hour longer."));
+    assert!(!said(&g.wait(600), "ends in"));
+    // The game server changes the track after 4 hours: it gets the same one again.
+    g.wait(3_000);
+    assert!(said(&g.chat("ann", "/extend"), "1 hour longer"));
+    g.wait(1);
+    let out = g.wait(478);
+    assert!(calls(&out).is_empty(), "{:?}", calls(&out));
+    let out = g.wait(1);
+    assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/1.Challenge.Gbx"]);
+    g.wait(119);
+    g.input(Input::MapEnded);
+    g.input(Input::MapBegan(map(1)));
+    g.input(Input::Racing(true));
+    assert!(said(&g.wait(3_001), "ends in 10 minutes"), "the time goes on");
+    assert!(said(&g.wait(540), "ends in 1 minute"));
+    assert_eq!(calls(&g.wait(60)), ["NextChallenge"]);
+}
+
+#[test]
+fn only_one_vote_goes_on_at_a_time() {
+    let mut g = Game::new(Settings { time_limit: 60, extension: 30, ..settings() });
+    g.start(&["ann", "bob"]);
+    g.input(Input::Racing(true));
+    for login in ["ann", "bob"] {
+        g.pass(login, 0, 1_000);
+    }
+    g.wait(3_590);
+    assert!(said(&g.chat("ann", "/extend"), "is requesting to extend this track"));
+    assert!(said(&g.chat("bob", "/skip"), "There is already another vote!"));
+    // The track waits for the end of the vote.
+    assert!(calls(&g.wait(20)).is_empty());
+    assert!(said(&g.chat("bob", "/extend"), "30 minutes longer"));
+    assert!(calls(&g.wait(60)).is_empty());
+}
+
+#[test]
+fn a_relaunch_does_not_change_the_end_of_a_track() {
+    let limited = Settings { time_limit: 60, extension: 30, ..settings() };
+    let mut g = Game::new(limited.clone());
+    g.start(&["ann"]);
+    g.input(Input::Racing(true));
+    g.wait(2_000);
+    g.chat("ann", "/extend");
+    g.store.flush();
+    g.session = Session::new(limited, g.store.reader().unwrap());
+    g.start(&["ann"]);
+    assert!(said(&g.wait(2_800), "ends in 10 minutes"));
+}
+
+#[test]
+fn words_a_command_does_not_know_are_errors() {
+    let mut g = Game::with(&["ann", "boss"]);
+    for line in ["/w styme classic", "/gap nothing", "/karma x", "/top100 x", "/w style nothing"] {
+        assert!(said(&g.chat("ann", line), "Use /"), "{line}");
+    }
+    assert!(said(&g.chat("boss", "/mode nothing"), "Use /mode"));
+}
+
+#[test]
+fn points_of_rounds_are_written_by_hand() {
+    let mut g = Game::with(&["boss"]);
+    let out = g.chat("boss", "/mode rounds points write");
+    assert!(window(&out).title.contains("Points of a round"));
+    let out = g.chat("boss", "/ 12 9 7,5 3 1");
+    assert!(texts(&out).iter().any(|t| t.contains("12, 9, 7, 5, 3, 1")), "{:?}", texts(&out));
+    assert!(texts(&g.chat("boss", "/mode rounds limit 85")).iter().any(|t| t.contains("85")));
+    assert!(texts(&g.chat("boss", "/mode rounds limit +")).iter().any(|t| t.contains("100")));
+    // The lists are still there, and so is what was written.
+    assert!(texts(&g.chat("boss", "/mode rounds points -")).iter().any(|t| t.contains("25, 20, 16")));
+    assert!(texts(&g.chat("boss", "/mode rounds points +")).iter().any(|t| t.contains("12, 9, 7")));
+    assert!(said(&g.chat("boss", "/mode rounds points a b"), "must be like"));
+    let points = Action::Call(Call::new(
+        "SetRoundCustomPoints",
+        vec![Value::Array([12, 9, 7, 5, 3, 1].map(Value::Int).to_vec()), true.into()],
+    ));
+    assert!(g.chat("boss", "/mode rounds next").contains(&points));
+}
+
+#[test]
+fn a_player_has_statistics_for_each_open_server() {
+    let mut g = Game::new(Settings { open_servers: vec!["test".into(), "mini".into()], ..settings() });
+    g.start(&["ann"]);
+    g.store.write(Write::ServerMaps { server: "mini".into(), uids: vec!["uid2".into()] });
+    g.drive("ann", &[9_000, 20_000, 30_000]);
+    g.store.flush();
+    let out = texts(&g.chat("ann", "/stats ann"));
+    assert!(out.iter().any(|row| row.starts_with("|$ff0") && row.contains("$ff0All")), "{out:?}");
+    assert!(out.iter().any(|row| row.starts_with("Local records|1|0|1")), "{out:?}");
+}
+
+#[test]
+fn ideal_times_have_a_ranking() {
+    let mut g = Game::with(&["ann"]);
+    g.remote(Remote::Rpg, vec![]);
+    g.drive("ann", &[9_000, 20_000, 30_000]);
+    g.input(Input::Joined(person("bob")));
+    g.drive("bob", &[10_000, 19_000, 31_000]);
+    let out = g.chat("ann", "/secrecs");
+    let out = g.click("ann", button(&out, "Ideal time"));
+    assert!(window(&out).title.starts_with("Ideal Times"));
+    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffcann|$ffc30.00|", "2.|$0f0bob|bob|31.00|$f76+1.00"]);
 }
 
 fn from_dashboard(g: &mut Game, by: &str, command: &str) -> (Vec<Action>, Option<Reply>) {
@@ -3169,7 +3330,8 @@ fn each_list_of_records_is_a_panel_of_its_own() {
     assert_eq!(twice.right - place.right, place.right - below.right);
     let out = g.click("ann", find(Edit::Toggle(Panel::Rpg)));
     assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::RpgRecords }));
-    g.click("ann", find(Edit::ResetAll));
+    let asked = g.click("ann", find(Edit::ResetAll));
+    g.click("ann", button(&asked, "Reset them"));
     let out = g.click("ann", find(Edit::Done));
     assert_eq!(wide(&out).0, Place { up: below.up, ..Panel::Rpg.usual() });
     assert!(list(&out, Panel::Dedi).is_none());
@@ -3189,6 +3351,23 @@ fn weekly(players: &[&str]) -> Game {
     game.now = MONDAY - offset - 3 * 86_400;
     game.start(players);
     game
+}
+
+#[test]
+fn warden_chooses_the_track_of_the_week_again() {
+    let mut g = weekly(&["boss"]);
+    g.wait(60);
+    g.chat("boss", "/thisweek 2");
+    g.store.flush();
+    let week = |g: &Game| g.store.reader().unwrap().weekly_tracks("test", 1).remove(0).uid;
+    assert_eq!(week(&g), map(2).uid);
+    assert!(said(&g.chat("boss", "/thisweek auto"), "Track of the Week: "));
+    g.store.flush();
+    assert_ne!(week(&g), map(2).uid);
+    assert!(said(&g.chat("boss", "/nextweek 3"), "Next Track of the Week: "));
+    assert!(said(&g.chat("boss", "/nextweek"), "Next Track of the Week: "));
+    assert!(said(&g.chat("boss", "/nextweek auto"), "chosen by Warden"));
+    assert!(!said(&g.chat("boss", "/nextweek"), "Next Track of the Week"));
 }
 
 #[test]
@@ -3393,7 +3572,8 @@ fn a_reset_keeps_what_was_added_and_reset_all_does_not() {
     let out = g.click("ann", Edit::Reset.action());
     assert!(shown(&out, Panel::Dedi));
     g.click("ann", Edit::Back.action());
-    let out = g.click("ann", Edit::ResetAll.action());
+    let asked = g.click("ann", Edit::ResetAll.action());
+    let out = g.click("ann", button(&asked, "Reset them"));
     let all = [Panel::Dedi, Panel::Tiles, Panel::Live, Panel::Local].map(|p| shown(&out, p));
     assert_eq!(all, [false, false, true, true]);
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Tiles, .. })), "gone from the screen");

@@ -63,6 +63,8 @@ impl Mode {
 struct Choice {
     word: &'static str,
     title: &'static str,
+    /// Any other number up to this one may be written. 0 only has the values.
+    most: i32,
     /// The values and how each one is written, from the smallest.
     values: &'static [(i32, &'static str)],
     usual: i32,
@@ -76,6 +78,7 @@ const CHOICES: [Choice; 6] = [
     Choice {
         word: "limit",
         title: "Points to win",
+        most: 10_000,
         values: &[
             (10, "10"),
             (20, "20"),
@@ -95,6 +98,7 @@ const CHOICES: [Choice; 6] = [
     Choice {
         word: "points",
         title: "Points of a round",
+        most: 1_000,
         values: &[(0, "10, 6, 4, 3, 2, 1"), (1, "25, 18, 15, 12, 10..."), (2, "25, 20, 16, 13, 11...")],
         usual: 0,
         modes: BOTH,
@@ -102,6 +106,7 @@ const CHOICES: [Choice; 6] = [
     Choice {
         word: "rounds",
         title: "Rounds per track",
+        most: 0,
         values: &[(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (7, "7"), (8, "8"), (9, "9"), (10, "10")],
         usual: 5,
         modes: CUP,
@@ -109,6 +114,7 @@ const CHOICES: [Choice; 6] = [
     Choice {
         word: "winners",
         title: "Winners",
+        most: 0,
         values: &[(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5")],
         usual: 3,
         modes: CUP,
@@ -116,6 +122,7 @@ const CHOICES: [Choice; 6] = [
     Choice {
         word: "warmup",
         title: "Warm-up rounds",
+        most: 0,
         values: &[(0, "None"), (1, "1"), (2, "2"), (3, "3")],
         usual: 0,
         modes: BOTH,
@@ -123,6 +130,7 @@ const CHOICES: [Choice; 6] = [
     Choice {
         word: "timeout",
         title: "Time to finish after the first",
+        most: 0,
         // 1 follows the length of the track.
         values: &[
             (1, "Automatic"),
@@ -142,7 +150,58 @@ const CHOICES: [Choice; 6] = [
 const POINTS: [&[i32]; 3] =
     [&[10, 6, 4, 3, 2, 1], &[25, 18, 15, 12, 10, 8, 6, 4, 2, 1], &[25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]];
 
+/// Places of a round that get points.
+const MOST_PLACES: usize = 50;
+
+/// `10 8 6` or `10,8,6`
+fn read_points(text: &str, most: i32) -> Option<Vec<i32>> {
+    let words = text.split([' ', ',']).filter(|w| !w.is_empty());
+    let points: Option<Vec<i32>> = words.map(|w| w.parse().ok().filter(|p| (0..=most).contains(p))).collect();
+    points.filter(|p| (2..=MOST_PLACES).contains(&p.len()))
+}
+
+/// What was chosen for a setting.
+#[derive(Debug, Clone, PartialEq)]
+enum Chosen {
+    Number(i32),
+    Points(Vec<i32>),
+}
+
 impl Choice {
+    fn read(&self, text: &str) -> Option<Chosen> {
+        let known = |n: &i32| self.values.iter().any(|v| v.0 == *n) || (1..=self.most).contains(n);
+        match text.trim().parse::<i32>().ok() {
+            // Of the points, a number alone is one of the lists.
+            Some(n) if self.word == "points" => self.values.iter().any(|v| v.0 == n).then_some(Chosen::Number(n)),
+            Some(n) => Some(n).filter(known).map(Chosen::Number),
+            None if self.word == "points" => read_points(text, self.most).map(Chosen::Points),
+            None => None,
+        }
+    }
+
+    fn shown(&self, chosen: &Chosen) -> String {
+        match chosen {
+            Chosen::Number(n) => {
+                self.values.iter().find(|v| v.0 == *n).map_or_else(|| n.to_string(), |v| v.1.to_owned())
+            }
+            Chosen::Points(points) => {
+                let first: Vec<_> = points.iter().take(6).map(i32::to_string).collect();
+                first.join(", ") + if points.len() > 6 { "..." } else { "" }
+            }
+        }
+    }
+
+    /// One step up or down. Points somebody wrote come after the lists.
+    fn step(&self, chosen: &Chosen, up: bool, own: Option<Chosen>) -> Option<Chosen> {
+        let number = Chosen::Number;
+        match chosen {
+            Chosen::Number(n) if up => self.values.iter().find(|v| v.0 > *n).map(|v| number(v.0)).or(own),
+            Chosen::Number(n) => self.values.iter().rfind(|v| v.0 < *n).map(|v| number(v.0)),
+            Chosen::Points(_) if up => None,
+            Chosen::Points(_) => self.values.last().map(|v| number(v.0)),
+        }
+    }
+
     /// The setting it is kept under.
     fn setting(&self, mode: Mode) -> String {
         format!("mode {} {}", mode.word(), self.word)
@@ -163,14 +222,44 @@ impl Session {
             }
     }
 
-    fn mode_value(&self, mode: Mode, choice: &Choice) -> usize {
-        let name = choice.setting(mode);
-        let saved = match self.mode_changes.get(&name) {
-            Some(value) => Some(*value),
-            None => self.choice(&name).and_then(|v| v.parse().ok()),
+    fn saved_mode(&self, name: &str, choice: &Choice) -> Option<Chosen> {
+        choice.read(&self.mode_changes.get(name).cloned().or_else(|| self.choice(name))?)
+    }
+
+    fn save_mode(&mut self, name: &str, chosen: &Chosen) {
+        let value = match chosen {
+            Chosen::Number(n) => n.to_string(),
+            Chosen::Points(points) => points.iter().map(i32::to_string).collect::<Vec<_>>().join(","),
         };
-        let place = |value: i32| choice.values.iter().position(|v| v.0 == value);
-        saved.and_then(place).or_else(|| place(choice.usual)).unwrap_or(0)
+        self.mode_changes.insert(name.to_owned(), value.clone());
+        self.choose(name, value);
+    }
+
+    fn mode_value(&self, mode: Mode, choice: &Choice) -> Chosen {
+        self.saved_mode(&choice.setting(mode), choice).unwrap_or(Chosen::Number(choice.usual))
+    }
+
+    /// The points somebody wrote last.
+    fn own_points(&self, mode: Mode, choice: &Choice) -> Option<Chosen> {
+        self.saved_mode(&format!("{} own", choice.setting(mode)), choice)
+    }
+
+    /// `+`, `-`, `write` or a value. False when it means nothing.
+    fn change_mode(&mut self, mode: Mode, choice: &Choice, change: &str) -> bool {
+        let now = self.mode_value(mode, choice);
+        let name = choice.setting(mode);
+        let next = match change {
+            "+" | "-" => choice.step(&now, change == "+", self.own_points(mode, choice)).unwrap_or(now),
+            _ => match choice.read(change) {
+                Some(chosen) => chosen,
+                None => return false,
+            },
+        };
+        if matches!(next, Chosen::Points(_)) {
+            self.save_mode(&format!("{name} own"), &next);
+        }
+        self.save_mode(&name, &next);
+        true
     }
 
     /// `[ta|rounds|cup]`, then `start` or a setting with `+` or `-`.
@@ -182,14 +271,18 @@ impl Session {
         match split(rest) {
             ("now", _) => return self.start_mode(login, mode, true),
             ("next", _) => return self.start_mode(login, mode, false),
-            (what, step) => {
-                if let Some(choice) = CHOICES.iter().find(|c| c.word == what && c.modes.contains(&mode)) {
-                    let place = self.mode_value(mode, choice);
-                    let place = if step == "-" { place.saturating_sub(1) } else { place + 1 };
-                    let value = choice.values[place.min(choice.values.len() - 1)].0;
-                    let name = choice.setting(mode);
-                    self.mode_changes.insert(name.clone(), value);
-                    self.choose(&name, value.to_string());
+            ("", _) if mode.word() == word.to_lowercase() || word.is_empty() => {}
+            (what, change) => {
+                let Some(choice) = CHOICES.iter().find(|c| c.word == what && c.modes.contains(&mode)) else {
+                    return self.refuse(login, "Use /mode ta, rounds or cup");
+                };
+                let example = if what == "points" { "10 8 6 5 4 3 2 1" } else { "250" };
+                if change == "write" && choice.most > 0 {
+                    let prefix = format!("admin mode {} {what}", mode.word());
+                    return self.help_write(login, choice.title.to_owned(), choice.title, example, prefix);
+                }
+                if !self.change_mode(mode, choice, change) {
+                    return self.refuse(login, format!("{} must be like {example}!", choice.title));
                 }
             }
         }
@@ -201,16 +294,21 @@ impl Session {
         let mut rows: Vec<Row> = vec![vec![cell("Mode of this track"), cell(self.mode().title()), cell(""), cell("")]];
         rows.push(vec![]);
         for choice in CHOICES.iter().filter(|c| c.modes.contains(&mode)) {
-            let place = self.mode_value(mode, choice);
+            let value = self.mode_value(mode, choice);
+            let own = self.own_points(mode, choice);
             let change = |sign: &str, possible: bool| match possible {
                 true => button(format!("$o{sign}"), format!("admin mode {} {} {sign}", mode.word(), choice.word)),
                 false => cell(""),
             };
             rows.push(vec![
                 cell(choice.title),
-                cell(choice.values[place].1),
-                change("-", place > 0),
-                change("+", place + 1 < choice.values.len()),
+                cell(choice.shown(&value)),
+                change("-", choice.step(&value, false, None).is_some()),
+                change("+", choice.step(&value, true, own).is_some()),
+                match choice.most {
+                    0 => cell(""),
+                    _ => button("Write", format!("admin mode {} {} write", mode.word(), choice.word)),
+                },
             ]);
         }
         rows.resize(9, vec![]);
@@ -220,13 +318,24 @@ impl Session {
             rows.push(vec![button("End this round", "admin endround"), cell("")]);
         }
         let lines = rows.len();
-        let window = OpenWindow::new("Game mode", ("Icons128x128_1", "Race"), &[0.42, 0.34, 0.12, 0.12], rows);
+        let window = OpenWindow::new("Game mode", ("Icons128x128_1", "Race"), &[0.38, 0.32, 0.09, 0.09, 0.12], rows);
         self.open(login, window.rows_per_page(lines).tabs(modes.map(tab).to_vec()));
     }
 
     fn start_mode(&mut self, login: &str, mode: Mode, now: bool) {
         for choice in CHOICES.iter().filter(|c| c.modes.contains(&mode)) {
-            let value = choice.values[self.mode_value(mode, choice)].0;
+            let value = match self.mode_value(mode, choice) {
+                Chosen::Number(n) if choice.word != "points" => n,
+                points => {
+                    let points = match points {
+                        Chosen::Number(n) => POINTS[n as usize].to_vec(),
+                        Chosen::Points(points) => points,
+                    };
+                    let points = points.into_iter().map(Value::Int).collect();
+                    self.call("SetRoundCustomPoints", vec![Value::Array(points), true.into()]);
+                    continue;
+                }
+            };
             let method = match (choice.word, mode) {
                 ("limit", Mode::Cup) => "SetCupPointsLimit",
                 ("limit", _) => "SetRoundPointsLimit",
@@ -234,12 +343,7 @@ impl Session {
                 ("winners", _) => "SetCupNbWinners",
                 ("warmup", Mode::Cup) => "SetCupWarmUpDuration",
                 ("warmup", _) => "SetAllWarmUpDuration",
-                ("timeout", _) => "SetFinishTimeout",
-                _ => {
-                    let points = POINTS[value as usize].iter().map(|&p| Value::Int(p)).collect();
-                    self.call("SetRoundCustomPoints", vec![Value::Array(points), true.into()]);
-                    continue;
-                }
+                _ => "SetFinishTimeout",
             };
             self.call(method, vec![value.into()]);
         }

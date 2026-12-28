@@ -26,6 +26,7 @@ pub enum Panel {
     ServerName,
     Live,
     Admin,
+    Compare,
 }
 
 /// Left, top, width and height. The screen goes from -64 to 64, and from 48 at
@@ -49,7 +50,7 @@ const NEXT_COLUMN: i32 = 180;
 const LISTS_END: i32 = -280;
 
 impl Panel {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -64,6 +65,7 @@ impl Panel {
         Self::ServerName,
         Self::Live,
         Self::Admin,
+        Self::Compare,
     ];
 
     /// The lists of records. They stand below each other until they are moved.
@@ -78,7 +80,8 @@ impl Panel {
             Slot::DediRecords => Self::Dedi,
             Slot::TmxRecords => Self::Tmx,
             Slot::Times => Self::Times,
-            Slot::Counter | Slot::Compare => Self::Counter,
+            Slot::Counter => Self::Counter,
+            Slot::Compare => Self::Compare,
             Slot::Menu => Self::Menu,
             Slot::Tiles | Slot::Clock => Self::Tiles,
             Slot::Vote => Self::Vote,
@@ -104,7 +107,8 @@ impl Panel {
             Self::Dedi => &[Slot::DediRecords],
             Self::Tmx => &[Slot::TmxRecords],
             Self::Times => &[Slot::Times],
-            Self::Counter => &[Slot::Counter, Slot::Compare],
+            Self::Counter => &[Slot::Counter],
+            Self::Compare => &[Slot::Compare],
             Self::Menu => &[Slot::Menu],
             Self::Tiles => &[Slot::Tiles, Slot::Clock],
             Self::Vote => &[Slot::Vote],
@@ -124,6 +128,7 @@ impl Panel {
             Self::Tmx => "TMX Records",
             Self::Times => "Best times",
             Self::Counter => "Checkpoint",
+            Self::Compare => "Compared time",
             Self::Menu => "Menu",
             Self::Tiles => "Server tiles",
             Self::Vote => "Vote",
@@ -168,7 +173,8 @@ impl Panel {
             Self::Karma => (48.9, 32.5, 15.1, 10.75),
             Self::Local | Self::Rpg | Self::Dedi | Self::Tmx => (48.9, 21.35, 15.1, 21.3),
             Self::Times => (53.5, -28.75, 9.9, 12.0),
-            Self::Counter => GapLook::Classic.area(),
+            Self::Counter => (-8.0, -34.1, 16.0, 4.0),
+            Self::Compare => GapLook::Classic.area(),
             Self::Menu => (-64.2, 47.8, 14.2, 2.1),
             Self::Tiles => (-63.9, 45.3, 18.7, 6.5),
             Self::Vote => (-64.4, 28.6, 19.2, 5.7),
@@ -193,7 +199,7 @@ pub struct Place {
     /// A list that was moved no longer follows the others.
     pub moved: bool,
     pub hidden: bool,
-    /// Not a place: how the counter looks, which says how large it is.
+    /// Not a place: how the compared time looks, which says how large it is.
     pub look: GapLook,
 }
 
@@ -236,7 +242,7 @@ impl Place {
 
     /// The room it takes before the player moves it.
     fn usual_area(self, panel: Panel) -> Area {
-        if panel == Panel::Counter { self.look.area() } else { panel.area() }
+        if panel == Panel::Compare { self.look.area() } else { panel.area() }
     }
 
     fn area(self, panel: Panel) -> Area {
@@ -607,7 +613,7 @@ impl Editor {
             label(page, (x + 8.3, -12.0, BOX + 0.2), 4.0, &value, MIDDLE);
             Self::button(page, (x + 10.3, -10.2, 2.6), "$o+", Edit::Resize(size, 1));
         }
-        if panel == Panel::Counter {
+        if panel == Panel::Compare {
             let text = format!("Look: $fd0{}", place.look.title());
             Self::button(page, (17.0, -10.2, 16.0), &text, Edit::Look);
         }
@@ -615,7 +621,7 @@ impl Editor {
             Self::button(page, (1.0, -13.5, 10.0), "Remove", Edit::Toggle(panel));
         }
         Self::button(page, (17.0, -13.5, 10.0), "Reset", Edit::Reset);
-        Self::button(page, (WIDTH - 11.0, -13.5, 10.0), "Back", Edit::Back);
+        Self::button(page, (WIDTH - 11.0, -13.5, 10.0), "Done", Edit::Back);
         page.close("frame");
     }
 }
@@ -640,13 +646,13 @@ mod tests {
     }
 
     #[test]
-    fn every_look_of_the_counter_stays_on_the_screen() {
+    fn every_look_of_the_compared_time_stays_on_the_screen() {
         for look in GapLook::ALL {
-            let usual = Place { look, ..Panel::Counter.usual() };
-            for place in [usual.dropped(Panel::Counter, 0), usual.dropped(Panel::Counter, 255), usual] {
+            let usual = Place { look, ..Panel::Compare.usual() };
+            for place in [usual.dropped(Panel::Compare, 0), usual.dropped(Panel::Compare, 255), usual] {
                 let mut place = place;
-                (0..6).for_each(|_| place = place.resized(Panel::Counter, Size::All, 1));
-                let (x, y, width, height) = place.area(Panel::Counter);
+                (0..6).for_each(|_| place = place.resized(Panel::Compare, Size::All, 1));
+                let (x, y, width, height) = place.area(Panel::Compare);
                 assert!(x >= -64.5 && x + width <= 64.1 && y <= 48.1 && y - height >= -48.1, "{look:?} {place:?}");
             }
         }

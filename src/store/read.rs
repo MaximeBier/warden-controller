@@ -333,6 +333,12 @@ impl Reader {
         self.list(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).into_iter().collect()
     }
 
+    /// The tracks a server has now.
+    pub fn uids_of(&self, server: &str) -> HashSet<String> {
+        let sql = "SELECT m.uid FROM server_maps m JOIN servers s ON s.id = m.server_id WHERE s.key = ?1";
+        self.list(sql, [server], |r| r.get(0)).into_iter().collect()
+    }
+
     pub fn queue(&self, server: &str) -> Vec<(String, String)> {
         self.list(
             "SELECT q.uid, q.login FROM queue q JOIN servers s ON s.id = q.server_id WHERE s.key = ?1 ORDER BY q.position",

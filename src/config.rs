@@ -144,6 +144,12 @@ pub struct Server {
     pub other_servers: String,
     #[serde(default = "yes")]
     pub hold_map: bool,
+    /// Minutes a track lasts in Time Attack. Without it, a track has no end.
+    #[serde(default)]
+    pub time_limit: u32,
+    /// Minutes that `/extend` adds.
+    #[serde(default = "default_extension")]
+    pub extension: u32,
     /// Choose a track of the week.
     #[serde(default = "yes")]
     pub weekly_track: bool,
@@ -265,6 +271,10 @@ fn default_user() -> String {
 fn default_discord() -> String {
     "https://discord.com/api/v10".into()
 }
+fn default_extension() -> u32 {
+    30
+}
+
 fn default_match_settings() -> String {
     "MatchSettings/warden.txt".into()
 }
@@ -279,6 +289,10 @@ impl Config {
     }
 
     /// Whether another server has the same choices as this one.
+    pub fn open_servers(&self) -> Vec<String> {
+        self.servers.iter().filter(|s| s.access == Access::Open).map(|s| s.key.clone()).collect()
+    }
+
     pub fn shares_settings(&self, server: &Server) -> bool {
         server.settings_from.is_some() || self.servers.iter().any(|s| s.settings_from.as_ref() == Some(&server.key))
     }

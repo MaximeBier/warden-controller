@@ -1,4 +1,4 @@
-//! Vote to skip the map, the only vote there is.
+//! Votes to skip the map, or to stay on it longer. One at a time.
 
 use std::collections::BTreeMap;
 
@@ -8,6 +8,8 @@ pub const DURATION: i64 = 60;
 pub struct Vote {
     pub started_by: String,
     pub ends_at: i64,
+    /// To stay on the map, not to skip it.
+    pub extends: bool,
     ballots: BTreeMap<String, bool>,
 }
 
@@ -18,8 +20,13 @@ pub enum Outcome {
 }
 
 impl Vote {
-    pub fn new(login: &str, now: i64) -> Self {
-        Self { started_by: login.into(), ends_at: now + DURATION, ballots: BTreeMap::from([(login.into(), true)]) }
+    pub fn new(login: &str, now: i64, extends: bool) -> Self {
+        Self {
+            started_by: login.into(),
+            ends_at: now + DURATION,
+            extends,
+            ballots: BTreeMap::from([(login.into(), true)]),
+        }
     }
 
     /// Returns false when nothing changed.
@@ -63,7 +70,7 @@ mod tests {
 
     #[test]
     fn more_than_half_of_the_voters_is_needed() {
-        let mut vote = Vote::new("a", 0);
+        let mut vote = Vote::new("a", 0, false);
         assert_eq!(vote.outcome(&["a"], 0), Some(Outcome::Passed));
         assert_eq!(vote.outcome(&["a", "b"], 0), None);
         vote.cast("b", false);

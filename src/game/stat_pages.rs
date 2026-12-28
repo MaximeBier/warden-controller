@@ -440,7 +440,8 @@ impl<'a> Look<'a> {
     }
 
     fn unfinished(&self) -> Table {
-        let done: HashSet<usize> = self.of_player().map(|f| f.map).collect();
+        let mut done: HashSet<usize> = self.of_player().map(|f| f.map).collect();
+        done.extend(self.facts.rpg.iter().filter(|r| Some(r.1) == self.who).map(|r| r.0));
         let mine = |t: &&crate::store::facts::TimeOn| {
             Some(t.player) == self.who && t.driving >= 60 && self.here[t.map] && !done.contains(&t.map)
         };
@@ -775,9 +776,12 @@ impl<'a> Look<'a> {
     }
 
     fn by_stars(&self) -> Table {
-        let done: HashSet<usize> = self.of_player().map(|f| f.map).collect();
+        // Times driven here, and those of tmrpg.com.
+        let mut done: HashSet<usize> = self.of_player().map(|f| f.map).collect();
+        done.extend(self.facts.rpg.iter().filter(|r| Some(r.1) == self.who).map(|r| r.0));
         let mut stars: BTreeMap<i64, (usize, usize, usize)> = BTreeMap::new();
-        let by_anybody: HashSet<usize> = self.facts.finishes.iter().map(|f| f.map).collect();
+        let rpg = self.facts.rpg.iter().map(|r| r.0);
+        let by_anybody: HashSet<usize> = self.facts.finishes.iter().map(|f| f.map).chain(rpg).collect();
         for (map, track) in self.facts.tracks.iter().enumerate().filter(|(map, _)| self.here[*map]) {
             let Some(n) = track.stars else { continue };
             let known = stars.entry(n).or_default();

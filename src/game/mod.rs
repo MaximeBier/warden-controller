@@ -14,6 +14,7 @@ mod donate;
 mod hud;
 mod ignore;
 pub mod karma;
+mod limit;
 mod menu;
 pub mod mode;
 mod news;

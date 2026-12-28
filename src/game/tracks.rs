@@ -14,7 +14,7 @@ use super::{
 use crate::store::{MapFacts, Write};
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 };
 
 /// The numbers of the maps in `/list`: their UIDs, one per line.
@@ -248,13 +248,17 @@ impl Order {
 impl Session {
     /// Saves the maps of the server that are new, and asks for the lengths the
     /// list of the game server leaves out.
-    /// The game server moves a map in its list each time one is chosen. The numbers
-    /// of `/list` only change when a map comes or goes.
-    fn in_order(&mut self, mut maps: Vec<MapInfo>) -> Vec<MapInfo> {
+    /// Most stars first. The game server moves a map in its list each time one is
+    /// chosen, but the numbers of `/list` only change when a map comes or goes, or
+    /// when its stars do.
+    fn in_order(&mut self, mut maps: Vec<MapInfo>, known: &HashMap<String, MapFacts>) -> Vec<MapInfo> {
         let before = self.store.setting(&self.settings.key, MAP_ORDER).unwrap_or_default();
         let places: HashMap<&str, usize> = before.lines().zip(0..).collect();
-        // New ones come last, as the game server gives them.
-        maps.sort_by_key(|m| places.get(m.uid.as_str()).copied().unwrap_or(usize::MAX));
+        // Among those with as many stars, new ones come last, as the game server gives them.
+        maps.sort_by_key(|m| {
+            let stars = known.get(&m.uid).and_then(|f| f.stars).unwrap_or(-1);
+            (Reverse(stars), places.get(m.uid.as_str()).copied().unwrap_or(usize::MAX))
+        });
         let order = maps.iter().map(|m| m.uid.as_str()).collect::<Vec<_>>().join("\n");
         if order != before && !maps.is_empty() {
             self.save(Write::Setting { server: self.settings.key.clone(), name: MAP_ORDER.into(), value: order });
@@ -274,7 +278,7 @@ impl Session {
                 files.push(map.file.clone());
             }
         }
-        self.maps = self.in_order(maps);
+        self.maps = self.in_order(maps, &known);
         self.tell_maps();
         if !files.is_empty() {
             self.act(super::session::Action::ReadMaps { files });
@@ -331,6 +335,9 @@ impl Session {
             };
             facts.entry(self.map.uid.clone()).or_default().rpg_read = true;
         }
+        // Whoever has a place on tmrpg.com finished the track, wherever that was.
+        let done = |uid: &String| finished.contains_key(uid) || rpg.contains_key(uid);
+        let done: HashSet<String> = self.maps.iter().map(|m| m.uid.clone()).filter(done).collect();
         let local = finished.iter().map(|(uid, &(_, rank))| (uid.clone(), rank as usize)).collect();
         let ranks = Ranks { rpg, local };
         let mut found: Vec<Track> = self
@@ -338,7 +345,7 @@ impl Session {
             .iter()
             .zip(1..)
             .map(|(m, number)| (number, m, facts.get(&m.uid).cloned().unwrap_or_default()))
-            .filter(|(_, m, f)| query.accepts(m, f, finished.contains_key(&m.uid), driven.contains(&m.uid)))
+            .filter(|(_, m, f)| query.accepts(m, f, done.contains(&m.uid), driven.contains(&m.uid)))
             .collect();
         query.order.sort(&mut found, &ranks);
         let of_local = matches!(query.order, Order::WorstLocal | Order::BestLocal);
