@@ -16,6 +16,7 @@ mod ignore;
 pub mod karma;
 mod menu;
 pub mod mode;
+mod news;
 mod prefix;
 pub mod rank;
 pub mod records;
@@ -33,6 +34,7 @@ mod welcome;
 mod windows;
 
 pub use hud::ServerDetails;
+pub use news::News;
 pub use session::{Action, BillResult, Input, Session, Settings, TmxResult};
 
 use crate::rpc::Value;

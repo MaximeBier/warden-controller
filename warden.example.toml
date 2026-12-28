@@ -31,6 +31,17 @@ chat_days = 30
 # [dashboard]
 # socket = "data/warden.sock"
 
+# Tells a Discord server what happens: arrivals, personal bests, the chat, and
+# everything else in a channel that only its owner sees. Warden makes the
+# channels, which may then be renamed or moved, and offers /thisweek and
+# /nextweek to the owner. It calls Discord: nothing is open to the Internet.
+# deploy/warden-discord-token writes the file with the token of the bot.
+# [discord]
+# token_file = "discord-token"
+# Numbers of Discord, only for a server or a bot that somebody else made.
+# guild = "123456789012345678"
+# owner = "123456789012345678"
+
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.
 [log]
@@ -94,6 +105,10 @@ weekly_track = true
 # week. All messages then pass through Warden: use deploy/warden.service, which
 # gives the chat back to the game server if Warden ends in any way.
 # chat_prefix = true
+
+# What everybody may read on Discord: "all", "records", or "hidden" for the
+# owner alone. Without it, "all" for an open server and "hidden" for members.
+# discord = "all"
 
 # Another choice than [tmrpg] send, for this server only.
 # tmrpg_send = true

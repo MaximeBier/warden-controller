@@ -2,6 +2,8 @@
 # Local configuration and data never go in the repository.
 /warden.toml
 /data
+/discord-token
+/discord.json
 *.db
 *.db-*
 *.sql

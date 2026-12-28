@@ -35,6 +35,8 @@ pub struct Config {
     pub log: Log,
     /// Without it, the dashboard only shows things.
     pub dashboard: Option<Dashboard>,
+    /// Without it, nothing ever goes to Discord.
+    pub discord: Option<Discord>,
     pub servers: Vec<Server>,
 }
 
@@ -43,6 +45,30 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct Dashboard {
     pub socket: PathBuf,
+}
+
+/// Tells a Discord server what happens. Warden calls Discord, never the other way.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Discord {
+    /// Holds the token of the bot, and nothing else. It may come later than Warden.
+    pub token_file: PathBuf,
+    /// Number of the Discord server. Otherwise the one of the owner that has the bot.
+    pub guild: Option<String>,
+    /// Number of the only account whose commands count. Otherwise whoever made the bot.
+    pub owner: Option<String>,
+    #[serde(default = "default_discord")]
+    pub api: String,
+}
+
+/// What everybody on Discord may read of a game server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shown {
+    All,
+    Records,
+    /// Only the owner, in the hidden channel, and not the chat.
+    Hidden,
 }
 
 /// The detailed log, in a file. The main events also go to the standard output.
@@ -125,6 +151,8 @@ pub struct Server {
     /// A symbol for the rank of players before their name in the chat.
     #[serde(default)]
     pub chat_prefix: bool,
+    /// Without it, `all` for an open server, `hidden` for one of members.
+    pub discord: Option<Shown>,
     /// Only players who finished the map once may rate it.
     #[serde(default)]
     pub vote_needs_finish: bool,
@@ -150,6 +178,13 @@ pub struct WeeklyPrizes {
 impl Server {
     pub fn sends_rpg(&self, tmrpg: &Tmrpg) -> bool {
         self.tmrpg_send.unwrap_or(tmrpg.send)
+    }
+
+    pub fn shown_on_discord(&self) -> Shown {
+        self.discord.unwrap_or(match self.access {
+            Access::Open => Shown::All,
+            Access::Members => Shown::Hidden,
+        })
     }
 }
 
@@ -217,6 +252,9 @@ fn default_address() -> String {
 }
 fn default_user() -> String {
     "SuperAdmin".into()
+}
+fn default_discord() -> String {
+    "https://discord.com/api/v10".into()
 }
 fn default_match_settings() -> String {
     "MatchSettings/warden.txt".into()
@@ -292,6 +330,18 @@ mod tests {
             let sends: Vec<_> = config.servers.iter().map(|s| s.sends_rpg(&config.tmrpg)).collect();
             assert_eq!(sends, [all, true, false]);
         }
+    }
+
+    #[test]
+    fn a_private_server_stays_hidden_on_discord() {
+        let shown = |more: &str| {
+            let text =
+                format!("database = \"w.db\"\nmaster_admins = []\n[[servers]]\nkey = \"a\"\npassword = \"x\"\n{more}");
+            Config::parse(&text).unwrap().servers[0].shown_on_discord()
+        };
+        assert_eq!(shown(""), Shown::All);
+        assert_eq!(shown("access = \"members\""), Shown::Hidden);
+        assert_eq!(shown("access = \"members\"\ndiscord = \"records\""), Shown::Records);
     }
 
     #[test]

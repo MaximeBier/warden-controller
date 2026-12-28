@@ -1,0 +1,38 @@
+#!/bin/sh
+# Gives Warden the token of the Discord bot, then shows the page that adds the
+# bot to a server. The token is neither shown nor kept anywhere else.
+#   warden-discord-token FILE [USER]
+set -eu
+file=${1:?"Usage: warden-discord-token FILE [USER]"}
+user=${2:-$(stat -c %U "$(dirname "$file")")}
+
+printf 'Paste the token of the bot, then press Enter (nothing shows): '
+trap 'stty echo' EXIT INT TERM
+stty -echo
+IFS= read -r token
+stty echo
+trap - EXIT INT TERM
+echo
+
+token=$(printf %s "$token" | tr -d '[:space:]')
+# The first part of a token is the number of the bot.
+number=${token%%.*}
+while [ $((${#number} % 4)) -ne 0 ]; do number="$number="; done
+number=$(printf %s "$number" | tr '_-' '/+' | base64 -d 2>/dev/null | tr -d '\0' || true)
+case "$token:$number" in
+*.*.*:) number= ;;
+*.*.*:*[!0-9]*) number= ;;
+*.*.*:*) ;;
+*) number= ;;
+esac
+if [ -z "$number" ]; then
+	echo 'This is not the token of a bot. Copy it again with "Reset Token", on the page "Bot".' >&2
+	exit 1
+fi
+
+umask 077
+printf '%s\n' "$token" >"$file.part"
+chown "$user" "$file.part"
+mv "$file.part" "$file"
+echo 'Saved. Now add the bot to your server with this page:'
+echo "https://discord.com/oauth2/authorize?client_id=$number&scope=bot+applications.commands&permissions=3088"

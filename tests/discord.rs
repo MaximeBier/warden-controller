@@ -1,0 +1,350 @@
+//! Warden and a stand-in for Discord: its requests, and its open connection.
+
+#[allow(dead_code)]
+mod support;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+use support::{FakeServer, web};
+use tokio::{net::TcpListener, sync::broadcast, sync::mpsc, sync::watch, task::JoinHandle};
+use tokio_tungstenite::tungstenite::{
+    Message,
+    protocol::{CloseFrame, frame::coding::CloseCode},
+};
+use warden::{
+    config::Config,
+    discord,
+    server::{self, Shared},
+    store::Store,
+};
+
+const TOKEN: &str = "very.secret.token";
+
+#[derive(Clone)]
+struct FakeDiscord {
+    api: String,
+    requests: support::Requests,
+    /// Answers of the messages: 0 when they are taken.
+    status: Arc<AtomicU32>,
+    /// What bots say on the open connection.
+    heard: Arc<Mutex<Vec<Value>>>,
+    say: broadcast::Sender<Message>,
+}
+
+impl FakeDiscord {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gateway = format!("ws://{}", listener.local_addr().unwrap());
+        let status = Arc::new(AtomicU32::new(0));
+        let (made, failing, resume) = (AtomicUsize::new(100), status.clone(), gateway.clone());
+        let (api, requests) = web(move |request, _| {
+            let answer = match request {
+                "GET /applications/@me" => json!({ "id": "1", "owner": { "id": "42" }, "team": null }),
+                "GET /users/@me" => json!({ "id": "2" }),
+                // The first one belongs to somebody else, who added the bot too.
+                "GET /users/@me/guilds" => json!([{ "id": "10" }, { "id": "11" }]),
+                "GET /guilds/10" => json!({ "id": "10", "owner_id": "666" }),
+                "GET /guilds/11" => json!({ "id": "11", "owner_id": "42" }),
+                "GET /guilds/11/channels" => {
+                    let made = made.load(Ordering::SeqCst);
+                    (100..made).map(|id| json!({ "id": id.to_string() })).collect()
+                }
+                "POST /guilds/11/channels" => json!({ "id": made.fetch_add(1, Ordering::SeqCst).to_string() }),
+                "GET /gateway/bot" => json!({ "url": gateway }),
+                r if r.starts_with("POST /channels/") => match failing.load(Ordering::SeqCst) as u16 {
+                    0 => json!({ "id": "9" }),
+                    429 => return (429, br#"{"retry_after":0.3,"message":"slow down"}"#.to_vec()),
+                    status => return (status, vec![]),
+                },
+                r if r.starts_with("PUT /applications/1/guilds/11/commands") => json!([]),
+                r if r.starts_with("POST /interactions/") => return (204, vec![]),
+                r if r.starts_with("PATCH /webhooks/1/") => json!({}),
+                _ => return (404, br#"{"message":"Unknown"}"#.to_vec()),
+            };
+            (200, answer.to_string().into_bytes())
+        })
+        .await;
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let say = broadcast::channel(100).0;
+        let fake = Self { api, requests, status, heard, say };
+        let accept = fake.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (fake, resume) = (accept.clone(), resume.clone());
+                tokio::spawn(async move { fake.serve(stream, resume).await });
+            }
+        });
+        fake
+    }
+
+    async fn serve(&self, stream: tokio::net::TcpStream, resume: String) {
+        let mut say = self.say.subscribe();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let text = |v: Value| Message::text(v.to_string());
+        let _ = socket.send(text(json!({ "op": 10, "d": { "heartbeat_interval": 300 } }))).await;
+        loop {
+            tokio::select! {
+                message = socket.next() => {
+                    let Some(Ok(Message::Text(message))) = message else { return };
+                    let message: Value = serde_json::from_str(&message).unwrap();
+                    self.heard.lock().unwrap().push(message.clone());
+                    let answer = match message["op"].as_i64().unwrap() {
+                        2 if message["d"]["token"] != TOKEN => {
+                            let frame = CloseFrame { code: CloseCode::from(4004), reason: "Authentication failed.".into() };
+                            let _ = socket.close(Some(frame)).await;
+                            return;
+                        }
+                        2 => json!({ "op": 0, "s": 1, "t": "READY",
+                            "d": { "session_id": "sitting", "resume_gateway_url": resume } }),
+                        6 => json!({ "op": 0, "s": 8, "t": "RESUMED", "d": {} }),
+                        _ => json!({ "op": 11 }),
+                    };
+                    let _ = socket.send(text(answer)).await;
+                }
+                Ok(message) = say.recv() => {
+                    let _ = socket.send(message).await;
+                }
+            }
+        }
+    }
+
+    /// Bodies of the requests that begin like this.
+    fn asked(&self, request: &str) -> Vec<Value> {
+        let requests = self.requests.lock().unwrap();
+        let of = requests.iter().filter(|(r, _)| r.starts_with(request));
+        of.map(|(_, body)| serde_json::from_slice(body).unwrap_or(Value::Null)).collect()
+    }
+
+    /// Everything said in a channel: 100 is the category, then joins, records, chat and logs.
+    fn lines(&self, channel: u32) -> String {
+        let all = self.asked(&format!("POST /channels/{channel}/"));
+        all.iter().map(|b| b["content"].as_str().unwrap().to_owned() + "\n").collect()
+    }
+
+    fn count(&self, op: i64) -> usize {
+        self.heard.lock().unwrap().iter().filter(|m| m["op"] == op).count()
+    }
+
+    fn command(&self, id: &str, user: &str, kind: i64, name: &str, options: Value) {
+        let event = json!({ "op": 0, "s": 7, "t": "INTERACTION_CREATE", "d": {
+            "id": id, "token": "answers", "type": kind, "guild_id": "11",
+            "member": { "user": { "id": user } }, "data": { "name": name, "options": options }
+        }});
+        self.say.send(Message::text(event.to_string())).unwrap();
+    }
+}
+
+struct Running {
+    shared: Arc<Shared>,
+    stop: watch::Sender<bool>,
+    task: JoinHandle<()>,
+    discord: JoinHandle<()>,
+}
+
+impl Running {
+    fn start(config: &str) -> Self {
+        let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warden=debug").try_init();
+        let config = Config::parse(config).unwrap();
+        let (store, _) = Store::start(&config.database).unwrap();
+        let shared = Arc::new(Shared::new(config, store).unwrap());
+        let (stop, stopped) = watch::channel(false);
+        let discord = tokio::spawn(discord::run(shared.clone()));
+        let all = shared.clone();
+        let task = tokio::spawn(async move {
+            let (ask, _asked) = mpsc::channel(1);
+            let mut servers = tokio::task::JoinSet::new();
+            for s in all.config.servers.clone() {
+                servers.spawn(server::run(all.clone(), s, stopped.clone(), ask.clone()));
+            }
+            while let Some(end) = servers.join_next().await {
+                end.unwrap().unwrap();
+            }
+        });
+        Self { shared, stop, task, discord }
+    }
+
+    async fn stop(self) {
+        self.stop.send(true).unwrap();
+        self.task.await.unwrap();
+        self.shared.discord.finish().await;
+        self.shared.store.flush();
+        self.discord.abort();
+    }
+}
+
+fn config(dir: &Path, api: &str, servers: &[(&FakeServer, &str)]) -> String {
+    let mut text = format!(
+        "database = {:?}\nmaster_admins = [\"boss\"]\n[tmrpg]\nread = false\n[discord]\ntoken_file = {:?}\napi = \"{api}\"\n",
+        dir.join("w.db"),
+        dir.join("token")
+    );
+    for (i, (s, more)) in servers.iter().enumerate() {
+        text += &format!("[[servers]]\nkey = \"s{i}\"\naddress = \"{}\"\npassword = \"secret\"\n{more}\n", s.address);
+    }
+    text
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..300 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timeout: {what}");
+}
+
+#[tokio::test]
+async fn an_evening_on_discord() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), format!("{TOKEN}\n")).unwrap();
+    let (open, private) =
+        (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let fake = FakeDiscord::start().await;
+    let text = config(dir.path(), &fake.api, &[(&open, ""), (&private, "access = \"members\"\nweekly_track = false")]);
+    let warden = Running::start(&text);
+    until("ready", || fake.count(2) == 1).await;
+
+    // It made its channels, the last one hidden, in the server of its owner.
+    let made = fake.asked("POST /guilds/11/channels");
+    let names: Vec<_> = made.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Warden", "joins", "records", "chat", "logs"]);
+    assert!(made[1..].iter().all(|c| c["parent_id"] == "100"));
+    let denied = |c: &Value| {
+        let rights = c["permission_overwrites"].as_array().unwrap();
+        rights.iter().find(|o| o["id"] == "11").unwrap()["deny"].clone()
+    };
+    assert_eq!([denied(&made[1]), denied(&made[4])], ["2048", "1024"], "nobody writes, nobody sees");
+    let commands = &fake.asked("PUT /applications/1/guilds/11/commands")[0];
+    assert_eq!(commands[0]["name"], "thisweek");
+    assert_eq!(commands[0]["options"].as_array().unwrap().len(), 1, "only one server has a track of the week");
+
+    let reader = warden.shared.store.reader().unwrap();
+    until("names", || reader.server_names().values().filter(|n| *n == "My server").count() == 2).await;
+    open.join("ann");
+    private.join("boss");
+    private.expect("ChatSendServerMessage", "boss joined").await;
+    private.join("bob");
+    until("arrival", || fake.lines(101).contains("**ann** joined **My server** for the first time.")).await;
+    open.chat("ann", "@everyone *hi*");
+    open.chat("ann", "/pm bob s3cret");
+    private.chat("bob", "between us");
+    for s in [&open, &private] {
+        let who = if s.address == open.address { "ann" } else { "bob" };
+        for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+            s.checkpoint(who, i as i32, time);
+        }
+        s.finish(who, &[10_000, 20_000, 30_000]);
+    }
+    until("chat", || !fake.lines(103).is_empty()).await;
+    until("record", || !fake.lines(102).is_empty()).await;
+    until("logs", || fake.lines(104).contains("**bob** finished **Map 1 & co**")).await;
+    assert_eq!(fake.lines(103), "**ann**: @\u{200b}everyone \\*hi\\*\n");
+    assert_eq!(fake.lines(102), "**ann** finished **Map 1 & co** in **30.00**: 1. Local\n");
+    assert!([101, 102, 103].iter().all(|c| !fake.lines(*c).contains("bob")), "the private server stays private");
+    assert!(fake.lines(104).contains("/pm") && !fake.lines(104).contains("s3cret"));
+    assert!(!fake.lines(104).contains("between us"));
+    for message in fake.asked("POST /channels/") {
+        assert_eq!(message["allowed_mentions"], json!({ "parse": [] }));
+        assert_eq!(message["flags"], 4);
+    }
+
+    // The track of the week, chosen from a part of its name.
+    let words = |w: &str| json!([{ "name": "track", "value": w, "focused": true }]);
+    fake.command("i1", "42", 4, "thisweek", words("map 2"));
+    until("choices", || !fake.asked("POST /interactions/i1/").is_empty()).await;
+    let choices = fake.asked("POST /interactions/i1/")[0]["data"]["choices"].clone();
+    assert_eq!(choices, json!([{ "name": "Map 2 & co (author)", "value": "uid:uid2" }]));
+    fake.command("i2", "42", 2, "thisweek", words("uid:uid2"));
+    open.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
+    until("answer", || fake.asked("PATCH /webhooks/1/").len() == 1).await;
+    assert!(fake.asked("PATCH /webhooks/1/")[0]["content"].as_str().unwrap().contains("Map 2 & co"));
+    until("in the logs", || fake.lines(104).contains("/admin thisweek Map 2 & co (Discord)")).await;
+    // Several tracks, and somebody else.
+    fake.command("i3", "42", 2, "nextweek", words("map"));
+    until("answer", || fake.asked("PATCH /webhooks/1/").len() == 2).await;
+    assert!(fake.asked("PATCH /webhooks/1/")[1]["content"].as_str().unwrap().starts_with("Several tracks"));
+    fake.command("i4", "666", 2, "nextweek", words("uid:uid3"));
+    until("refusal", || !fake.asked("POST /interactions/i4/").is_empty()).await;
+    assert!(fake.asked("POST /interactions/i4/")[0]["data"]["content"].as_str().unwrap().starts_with("Only the owner"));
+    fake.command("i5", "666", 4, "nextweek", words("map"));
+    until("no choices", || !fake.asked("POST /interactions/i5/").is_empty()).await;
+    assert_eq!(fake.asked("POST /interactions/i5/")[0]["data"]["choices"], json!([]));
+
+    // Discord closes the connection: the same sitting goes on.
+    fake.say.send(Message::text(r#"{"op":7,"d":null}"#)).unwrap();
+    until("resumed", || fake.count(6) == 1).await;
+    let resumed = fake.heard.lock().unwrap().iter().find(|m| m["op"] == 6).unwrap()["d"].clone();
+    assert_eq!((&resumed["session_id"], &resumed["seq"]), (&json!("sitting"), &json!(7)));
+    until("signs of life", || fake.count(1) > 2).await;
+
+    // The last words leave before Warden does, and the channels are found again.
+    warden.stop().await;
+    assert!(fake.lines(104).contains("Warden stops"));
+    let warden = Running::start(&text);
+    until("second start", || fake.count(2) == 2).await;
+    assert_eq!(fake.asked("POST /guilds/11/channels").len(), 5);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn the_game_goes_on_when_discord_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let fake = FakeDiscord::start().await;
+    let warden = Running::start(&config(dir.path(), &fake.api, &[(&game, "")]));
+    until("ready", || fake.count(2) == 1).await;
+    game.join("ann");
+    until("arrival", || !fake.lines(101).is_empty()).await;
+
+    // Nothing is said twice, and nothing is lost.
+    fake.status.store(503, Ordering::SeqCst);
+    let tried = fake.asked("POST /channels/103/").len();
+    game.chat("ann", "one");
+    until("a try", || fake.asked("POST /channels/103/").len() > tried).await;
+    game.chat("ann", "/juke 2");
+    game.expect("ChatSendServerMessage", "added to the jukebox by").await;
+    fake.status.store(429, Ordering::SeqCst);
+    game.chat("ann", "two");
+    let tried = fake.asked("POST /channels/103/").len();
+    until("another try", || fake.asked("POST /channels/103/").len() > tried).await;
+    fake.status.store(0, Ordering::SeqCst);
+    until("both", || fake.lines(103).contains("two")).await;
+    let sent = fake.asked("POST /channels/103/");
+    let of = |word: &str| -> Vec<_> {
+        sent.iter().filter(|m| m["content"].as_str().unwrap().contains(word)).map(|m| m["nonce"].clone()).collect()
+    };
+    let one = of("one");
+    assert!(one.len() >= 2 && one.iter().all(|n| *n == one[0]), "the same message has the same number");
+    assert!(of("two").iter().all(|n| *n != one[0]));
+
+    // It does not answer at all while Warden stops.
+    fake.status.store(503, Ordering::SeqCst);
+    let start = std::time::Instant::now();
+    warden.stop().await;
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[tokio::test]
+async fn a_token_may_come_late_and_a_wrong_one_is_tried_once() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), "wrong.token").unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let fake = FakeDiscord::start().await;
+    let warden = Running::start(&config(dir.path(), &fake.api, &[(&game, "")]));
+    until("refused", || fake.count(2) == 1).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!((fake.count(2), fake.asked("GET /applications/@me").len()), (1, 1));
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "ann joined").await;
+    warden.stop().await;
+}

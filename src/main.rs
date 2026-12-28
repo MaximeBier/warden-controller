@@ -12,8 +12,8 @@ use tokio::{
 };
 use warden::{
     config::Config,
-    dashboard,
-    game::activity::Kind,
+    dashboard, discord,
+    game::{News, activity::Kind},
     log::{Logger, take_problems},
     server::{self, Shared},
     store::{self, Store, Write, import},
@@ -114,9 +114,10 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     }
     let config = &shared.config;
     tokio::spawn(dashboard::listen(shared.clone()));
+    tokio::spawn(discord::run(shared.clone()));
     tokio::spawn(forget_old(shared.store.clone(), i64::from(config.activity_days), i64::from(config.chat_days)));
     if config.activity_days > 0 {
-        tokio::spawn(keep_problems(shared.store.clone()));
+        tokio::spawn(keep_problems(shared.clone()));
     }
     if let Some(folder) = shared.config.backups.clone() {
         tokio::spawn(daily_backup(shared.clone(), folder));
@@ -144,6 +145,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     let _ = stop.send(true);
     let _ = tokio::time::timeout(Duration::from_secs(5), async { while servers.join_next().await.is_some() {} }).await;
     shared.desks.finish().await;
+    shared.discord.finish().await;
     // Everything queued is written before the process ends.
     shared.store.flush();
     drop(writer);
@@ -161,8 +163,8 @@ async fn forget_old(store: Store, activity_days: i64, chat_days: i64) {
     }
 }
 
-/// Shows the problems of Warden in `/logs`.
-async fn keep_problems(store: Store) {
+/// Shows the problems of Warden in `/logs`, and where Discord has them.
+async fn keep_problems(shared: Arc<Shared>) {
     const AGAIN: i64 = 600;
     let mut told: HashMap<String, i64> = HashMap::new();
     loop {
@@ -173,12 +175,16 @@ async fn keep_problems(store: Store) {
             let same: String = text.chars().filter(|c| !c.is_ascii_digit()).collect();
             if told.insert(same.clone(), now).is_none() {
                 let failure = if error { "Error" } else { "Warning" }.to_owned();
-                store.write(Write::Activity {
+                let text: String = text.chars().take(300).collect();
+                let (login, name) = (String::new(), String::new());
+                let news = News::Log { login, name, text: text.clone(), failure: failure.clone() };
+                shared.discord.tell(None, now, news);
+                shared.store.write(Write::Activity {
                     server: None,
                     at: now,
                     kind: Kind::Warden,
                     login: String::new(),
-                    text: text.chars().take(300).collect(),
+                    text,
                     failure,
                 });
             }

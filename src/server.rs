@@ -4,9 +4,14 @@
 use crate::{
     config::{self, Access, Config},
     dashboard::Desks,
+    discord::Discord,
     game::{
         Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
-        Settings, TmxResult, dashboard::Reply, mode::Mode, replays::TmxRun, spectator_status,
+        Settings, TmxResult,
+        dashboard::{Origin, Reply},
+        mode::Mode,
+        replays::TmxRun,
+        spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
@@ -46,11 +51,13 @@ pub struct Shared {
     pub http: reqwest::Client,
     pub tmx_url: String,
     pub desks: Desks,
+    pub discord: Discord,
 }
 
 impl Shared {
     pub fn new(config: Config, store: Store) -> Result<Self> {
-        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into(), desks: Desks::default() })
+        let discord = Discord::new(config.discord.is_some());
+        Ok(Self { config, store, http: services::http()?, tmx_url: tmx::URL.into(), desks: Desks::default(), discord })
     }
 }
 
@@ -81,6 +88,7 @@ pub async fn run(
         share_karma: server.karma.is_some(),
         activity_days: shared.config.activity_days,
         keep_chat: shared.config.chat_days > 0,
+        news: shared.config.discord.is_some(),
         section_limits: shared.config.sections.clone(),
         match_settings: server.match_settings.clone(),
     };
@@ -135,10 +143,10 @@ pub async fn run(
     {
         tracing::warn!(server = server.key, "the chat was not given back to the game server: {e:#}");
     }
-    runner.session.handle(now(), Input::Stopping).into_iter().for_each(|action| {
-        if let Action::Save(write) = action {
-            runner.shared.store.write(write);
-        }
+    runner.session.handle(now(), Input::Stopping).into_iter().for_each(|action| match action {
+        Action::Save(write) => runner.shared.store.write(write),
+        Action::News(news) => runner.shared.discord.tell(Some(&server.key), now(), news),
+        _ => {}
     });
     not_live(&runner.shared.store);
     Ok(())
@@ -255,7 +263,11 @@ impl Runner {
                 Some(request) = desk.recv() => {
                     self.requests += 1;
                     self.replies.insert(self.requests, request.reply);
-                    Input::Dashboard { id: self.requests, by: request.by, command: request.command }
+                    let (id, by, command) = (self.requests, request.by, request.command);
+                    match request.origin {
+                        Origin::Dashboard => Input::Dashboard { id, by, command },
+                        Origin::Discord => Input::Discord { id, by, command },
+                    }
                 }
                 _ = tick.tick() => Input::Tick,
                 _ = minute.tick() => {
@@ -603,6 +615,7 @@ impl Runner {
             }
             Action::SendReplay { uid, login, time } => self.save_replay(client, uid, login, time),
             Action::Save(write) => self.shared.store.write(write),
+            Action::News(news) => self.shared.discord.tell(Some(&self.server.key), now(), news),
             Action::ReadCoppers => {
                 let client = client.clone();
                 self.answer(async move {
