@@ -58,6 +58,12 @@ impl Session {
 
     pub(super) fn arrange(&mut self, login: &str, answer: i64) {
         let Some(edit) = Edit::read(answer) else { return };
+        if edit == Edit::Open {
+            return match self.players.get(login).is_some_and(|p| p.editing.is_some()) {
+                true => self.stop_arranging(login),
+                false => self.start_arranging(login),
+            };
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         // A late click, when it is over.
         let Some(picked) = player.editing else { return };
@@ -71,10 +77,13 @@ impl Session {
                 }
                 self.show_panels(login);
             }
-            (Edit::Hide, Some(panel)) if panel.may_hide() => match panel.extra() {
-                Some(extra) => self.toggle_extra(login, extra),
-                None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
-            },
+            (Edit::Toggle(panel), _) if panel.may_hide() => {
+                player.editing = Some(None);
+                match panel.extra() {
+                    Some(extra) => self.toggle_extra(login, extra),
+                    None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
+                }
+            }
             (Edit::Drop(square), Some(panel)) => self.change_place(login, panel, |p| p.dropped(panel, square)),
             (Edit::Nudge(right, up), Some(panel)) => self.change_place(login, panel, |p| p.nudged(panel, right, up)),
             (Edit::Resize(steps), Some(panel)) => self.change_place(login, panel, |p| p.resized(panel, steps)),

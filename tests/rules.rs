@@ -2558,10 +2558,20 @@ fn each_player_arranges_their_own_panels() {
     assert_eq!(place(&editor(&out).unwrap(), Panel::Map), moved);
     let larger = map_of(&g.click("ann", find(Edit::Resize(1))), "ann").unwrap();
     assert_eq!(larger.scale, 110);
-    let out = g.click("ann", find(Edit::Hide));
+    let out = g.click("ann", find(Edit::Toggle(Panel::Map)));
+    assert!(editor(&out).unwrap().picked.is_none(), "back to the list");
     assert!(map_of(&out, "ann").is_none());
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Map, .. })));
-    g.click("ann", find(Edit::Hide));
+    g.click("ann", find(Edit::Toggle(Panel::Map)));
+    // One that is off by default is added the same way. The keys of a vote need its panel.
+    let out = g.click("ann", find(Edit::Toggle(Panel::Tiles)));
+    assert!(out.iter().any(|a| matches!(a, Action::Show { view: View::Tiles(_), .. })));
+    assert!(!place(&editor(&out).unwrap(), Panel::Tiles).hidden);
+    let out = g.click("ann", find(Edit::Toggle(Panel::Vote)));
+    assert!(!place(&editor(&out).unwrap(), Panel::Vote).hidden);
+    // The button next to the menu closes it, and opens it.
+    g.click("ann", find(Edit::Open));
+    assert!(editor(&g.click("ann", find(Edit::Open))).is_some());
     let out = g.click("ann", find(Edit::Done));
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Editor, .. })));
     // Kept for the next visit, and for this player only.

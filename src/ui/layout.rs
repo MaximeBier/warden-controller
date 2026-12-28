@@ -70,6 +70,10 @@ impl Panel {
         })
     }
 
+    fn index(self) -> i64 {
+        Self::ALL.iter().position(|p| *p == self).unwrap_or(0) as i64
+    }
+
     pub fn slots(self) -> &'static [Slot] {
         match self {
             Self::Map => &[Slot::Map],
@@ -120,7 +124,7 @@ impl Panel {
             Self::Records => (48.9, 21.35, 15.1, 43.0),
             Self::Times => (53.5, -28.75, 9.9, 12.0),
             Self::Counter => (-8.0, -34.1, 16.0, 8.0),
-            Self::Menu => (-64.2, 47.8, 7.7, 2.1),
+            Self::Menu => (-64.2, 47.8, 14.2, 2.1),
             Self::Tiles => (-63.9, 45.3, 18.7, 6.5),
             Self::Vote => (-64.4, 28.6, 19.2, 5.7),
             Self::ServerName => (-64.4, 22.7, 21.0, 2.2),
@@ -247,11 +251,14 @@ pub enum Edit {
     Drop(i64),
     Nudge(i32, i32),
     Resize(i32),
-    Hide,
+    /// Adds or removes it.
+    Toggle(Panel),
     Reset,
     Back,
     ResetAll,
     Done,
+    /// The button that is always there: opens the screen, or closes it.
+    Open,
 }
 
 impl Edit {
@@ -262,18 +269,19 @@ impl Edit {
         Self::Nudge(1, 0),
         Self::Resize(-1),
         Self::Resize(1),
-        Self::Hide,
         Self::Reset,
         Self::Back,
         Self::ResetAll,
         Self::Done,
+        Self::Open,
     ];
 
-    fn action(self) -> i64 {
+    pub fn action(self) -> i64 {
         let first = *action::EDIT.start();
         match self {
             Self::Drop(square) => first + 100 + square,
-            Self::Pick(panel) => first + 50 + Panel::ALL.iter().position(|p| *p == panel).unwrap_or(0) as i64,
+            Self::Pick(panel) => first + 50 + panel.index(),
+            Self::Toggle(panel) => first + 75 + panel.index(),
             _ => first + Self::BUTTONS.iter().position(|b| *b == self).unwrap_or(0) as i64,
         }
     }
@@ -282,13 +290,17 @@ impl Edit {
         let n = usize::try_from(answer - action::EDIT.start()).ok()?;
         match n {
             0..50 => Self::BUTTONS.get(n).copied(),
-            50..100 => Panel::ALL.get(n - 50).map(|p| Self::Pick(*p)),
+            50..75 => Panel::ALL.get(n - 50).map(|p| Self::Pick(*p)),
+            75..100 => Panel::ALL.get(n - 75).map(|p| Self::Toggle(*p)),
             _ => Some(n as i64 - 100).filter(|s| *s < COLUMNS * LINES).map(Self::Drop),
         }
     }
 }
 
 const FRONT: f32 = 20.0;
+/// The box with the buttons: how high it is, and its width.
+const BOX: f32 = FRONT + 3.0;
+const WIDTH: f32 = 44.0;
 
 /// A plain rectangle.
 fn fill(page: &mut Page, (x, y, z): (f32, f32, f32), (width, height): (f32, f32), colour: &str) {
@@ -342,15 +354,10 @@ pub fn grid() -> String {
 impl Editor {
     pub fn draw(&self) -> String {
         let mut page = Page::new(Slot::Editor);
-        for &(panel, place) in &self.panels {
+        for &(panel, place) in self.panels.iter().filter(|(_, place)| !place.hidden) {
             let (x, y, width, height) = place.area(panel);
             let area = (x.max(-SIDE), y, width.min(SIDE - x), height);
-            let picked = self.picked == Some(panel);
-            let colour = match (picked, place.hidden) {
-                (true, _) => "fd0f",
-                (_, true) => "f44c",
-                _ => "fffc",
-            };
+            let colour = if self.picked == Some(panel) { "fd0f" } else { "fffc" };
             outline(&mut page, area, colour);
             // Once one is picked, they only show the room they take.
             if self.picked.is_some() {
@@ -358,52 +365,77 @@ impl Editor {
             }
             let (colours, size) = (["000b", "fd08"], (area.2, height));
             target(&mut page, (area.0, y, FRONT), size, Edit::Pick(panel).action(), colours);
-            let name = if place.hidden { format!("{} (hidden)", panel.title()) } else { panel.title().to_owned() };
             let look = Label { align: "center", colour, ..Label::default() };
             let middle = (area.0 + area.2 / 2.0, y - height / 2.0, FRONT + 1.0);
-            label(&mut page, middle, area.2 - 0.6, &format!("$s{name}"), look);
+            label(&mut page, middle, area.2 - 4.4, &format!("$s{}", panel.title()), look);
+            if panel.may_hide() {
+                let (left, action) = (area.0 + area.2 - 2.0, Edit::Toggle(panel).action());
+                target(&mut page, (left, y, FRONT + 2.0), (2.0, 2.0), action, ["600d", "f00f"]);
+                let look = Label { align: "center", ..Label::default() };
+                label(&mut page, (left + 1.0, y - 1.0, FRONT + 2.1), 1.8, "$ox", look);
+            }
         }
-        self.toolbar(&mut page);
+        match self.picked.and_then(|p| self.panels.iter().find(|(panel, _)| *panel == p)) {
+            Some(&(panel, place)) => Self::change_box(&mut page, panel, place),
+            None => self.list_box(&mut page),
+        }
         page.finish()
     }
 
     /// In the middle, where no panel is.
-    fn toolbar(&self, page: &mut Page) {
-        const WIDTH: f32 = 44.0;
-        let front = |z: f32| FRONT + 2.0 + z;
-        page.open("frame", &[("posn", &format!("{} 8 0", -WIDTH / 2.0))]);
-        quad(page, (0.0, 0.0, front(0.0)), (WIDTH, 10.4), ("Bgs1InRace", "BgWindow1"), None);
-        quad(page, (0.5, -0.5, front(0.1)), (WIDTH - 1.0, 3.0), ("Bgs1InRace", "BgTitle2"), None);
-        let picked = self.picked.and_then(|p| self.panels.iter().find(|(panel, _)| *panel == p));
-        let title = picked.map_or("Click a panel to change it.".to_owned(), |(panel, _)| {
-            format!("$fd0{}$fff: click its new place.", panel.title())
-        });
-        top_label(page, (1.6, -1.1, front(0.2)), WIDTH - 3.0, &title, Label { size: 2, ..Label::default() });
-        let mut button = |x: f32, width: f32, text: &str, edit: Edit| {
-            quad(page, (x, -5.0, front(0.1)), (width, 3.6), ("Bgs1InRace", "NavButton"), Some(edit.action()));
-            let look = Label { align: "center", ..Label::default() };
-            label(page, (x + width / 2.0, -6.8, front(0.2)), width - 0.8, text, look);
-        };
-        let Some((panel, place)) = picked else {
-            button(1.5, 13.0, "Reset all", Edit::ResetAll);
-            button(29.5, 13.0, "Done", Edit::Done);
-            page.close("frame");
-            return;
-        };
-        button(14.2, 2.6, "$o-", Edit::Resize(-1));
-        button(21.0, 2.6, "$o+", Edit::Resize(1));
-        if panel.may_hide() {
-            button(24.4, 5.8, if place.hidden { "Show" } else { "Hide" }, Edit::Hide);
-        }
-        button(30.4, 5.8, "Reset", Edit::Reset);
-        button(36.4, 6.4, "Back", Edit::Back);
-        let arrows = [("ArrowPrev", -1, 0), ("ArrowUp", 0, 1), ("ArrowDown", 0, -1), ("ArrowNext", 1, 0)];
-        for (i, (icon, right, up)) in arrows.into_iter().enumerate() {
-            let action = Some(Edit::Nudge(right, up).action());
-            quad(page, (1.4 + 3.0 * i as f32, -5.2, front(0.1)), (3.0, 3.2), ("Icons64x64_1", icon), action);
-        }
+    fn open_box(page: &mut Page, height: f32, title: &str) {
+        page.open("frame", &[("posn", &format!("{} 14 0", -WIDTH / 2.0))]);
+        quad(page, (0.0, 0.0, BOX), (WIDTH, height), ("Bgs1InRace", "BgWindow1"), None);
+        quad(page, (0.5, -0.5, BOX + 0.1), (WIDTH - 1.0, 3.0), ("Bgs1InRace", "BgTitle2"), None);
+        top_label(page, (1.6, -1.1, BOX + 0.2), WIDTH - 3.0, title, Label { size: 2, ..Label::default() });
+    }
+
+    fn button(page: &mut Page, (x, y, width): (f32, f32, f32), text: &str, edit: Edit) {
+        quad(page, (x, y, BOX + 0.1), (width, 3.6), ("Bgs1InRace", "NavButton"), Some(edit.action()));
         let look = Label { align: "center", ..Label::default() };
-        label(page, (18.9, -6.8, front(0.2)), 4.0, &format!("{}%", place.scale), look);
+        label(page, (x + width / 2.0, y - 1.8, BOX + 0.2), width - 0.8, text, look);
+    }
+
+    /// Every panel there is, to add or to remove.
+    fn list_box(&self, page: &mut Page) {
+        const COLUMNS: usize = 3;
+        const LINE: f32 = 3.0;
+        let panels: Vec<_> = self.panels.iter().filter(|(panel, _)| panel.may_hide()).collect();
+        let bottom = -4.4 - panels.len().div_ceil(COLUMNS) as f32 * LINE;
+        Self::open_box(page, 5.4 - bottom, "Click a panel to move it, a name to add or remove it.");
+        for (i, (panel, place)) in panels.into_iter().enumerate() {
+            let width = (WIDTH - 2.0) / COLUMNS as f32;
+            let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, -4.2 - (i / COLUMNS) as f32 * LINE);
+            let action = Some(Edit::Toggle(*panel).action());
+            quad(page, (x, y, BOX + 0.1), (width - 0.3, LINE - 0.1), ("Bgs1InRace", "NavButton"), action);
+            let (light, colour) = if place.hidden { ("a00f", "999f") } else { ("0c0f", "ffff") };
+            fill(page, (x + 1.1, y - 1.0, BOX + 0.2), (0.9, 0.9), light);
+            let look = Label { colour, ..Label::default() };
+            label(page, (x + 3.0, y - LINE / 2.0, BOX + 0.2), width - 3.8, panel.title(), look);
+        }
+        Self::button(page, (1.0, bottom, 13.0), "Reset all", Edit::ResetAll);
+        Self::button(page, (WIDTH - 14.3, bottom, 13.0), "Done", Edit::Done);
+        page.close("frame");
+    }
+
+    fn change_box(page: &mut Page, panel: Panel, place: Place) {
+        Self::open_box(page, 9.4, &format!("$fd0{}$fff: click its new place.", panel.title()));
+        let y = -4.6;
+        for (i, (icon, right, up)) in
+            [("ArrowPrev", -1, 0), ("ArrowUp", 0, 1), ("ArrowDown", 0, -1), ("ArrowNext", 1, 0)].into_iter().enumerate()
+        {
+            let action = Some(Edit::Nudge(right, up).action());
+            quad(page, (1.4 + 3.0 * i as f32, y - 0.2, BOX + 0.1), (3.0, 3.2), ("Icons64x64_1", icon), action);
+        }
+        Self::button(page, (14.2, y, 2.6), "$o-", Edit::Resize(-1));
+        let look = Label { align: "center", ..Label::default() };
+        label(page, (18.9, y - 1.8, BOX + 0.2), 4.0, &format!("{}%", place.scale), look);
+        Self::button(page, (21.0, y, 2.6), "$o+", Edit::Resize(1));
+        if panel.may_hide() {
+            Self::button(page, (24.0, y, 7.0), "Remove", Edit::Toggle(panel));
+        }
+        Self::button(page, (31.2, y, 5.8), "Reset", Edit::Reset);
+        Self::button(page, (37.2, y, 5.8), "Back", Edit::Back);
         page.close("frame");
     }
 }
@@ -437,7 +469,9 @@ mod tests {
     #[test]
     fn every_click_is_read_back() {
         let drops = (0..COLUMNS * LINES).map(Edit::Drop);
-        for edit in Edit::BUTTONS.into_iter().chain(Panel::ALL.map(Edit::Pick)).chain(drops) {
+        for edit in
+            Edit::BUTTONS.into_iter().chain(Panel::ALL.map(Edit::Pick)).chain(Panel::ALL.map(Edit::Toggle)).chain(drops)
+        {
             assert_eq!(Edit::read(edit.action()), Some(edit));
             assert!(action::EDIT.contains(&edit.action()));
         }

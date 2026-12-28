@@ -385,6 +385,10 @@ fn menu() -> String {
     quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), ("Bgs1InRace", "NavButton"), Some(action::MENU));
     quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "Manialink"), None);
     label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
+    let edit = Some(layout::Edit::Open.action());
+    quad(&mut page, (7.9, 0.0, 0.0), (6.3, 2.1), ("Bgs1InRace", "NavButton"), edit);
+    quad(&mut page, (8.6, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "NewTrack"), None);
+    label(&mut page, (10.6, -1.05, 0.1), 3.2, "$sEdit", Label::default());
     page.close("frame");
     page.finish()
 }
