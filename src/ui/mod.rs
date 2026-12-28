@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size};
+pub use skin::find_pictures_at;
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
 /// From [`action::DYNAMIC`] on, numbers belong to the open window.
@@ -429,19 +430,23 @@ pub struct Cell {
 pub trait Theme: Sync {
     fn name(&self) -> &'static str;
     fn draw(&'static self, view: &View) -> String;
+    /// Without the pictures it needs, it is not there.
+    fn is_ready(&self) -> bool {
+        true
+    }
 }
 
 static THEMES: [&dyn Theme; 6] =
     [&classic::Classic, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &skin::PARCHMENT, &compact::Compact];
 
-/// Themes a player can choose. The first one is the default. The last
-/// two are not finished, so they are not offered yet.
-pub fn themes() -> &'static [&'static dyn Theme] {
-    &THEMES[..4]
+/// Themes a player can choose. The first one is the default. Those with pictures
+/// were not seen in the game yet: only master admins may try them.
+pub fn themes(all: bool) -> impl Iterator<Item = &'static dyn Theme> {
+    THEMES[..if all { 5 } else { 4 }].iter().copied().filter(|t| t.is_ready())
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {
-    THEMES.iter().copied().find(|t| t.name().eq_ignore_ascii_case(name)).unwrap_or(THEMES[0])
+    THEMES.iter().copied().find(|t| t.name().eq_ignore_ascii_case(name) && t.is_ready()).unwrap_or(THEMES[0])
 }
 
 /// What each player currently has on screen.

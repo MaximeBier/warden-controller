@@ -1042,7 +1042,8 @@ impl Session {
                 }
             }
             "style" => {
-                let Some(theme) = ui::themes().iter().find(|t| t.name().eq_ignore_ascii_case(value)) else {
+                let all = self.can(login, Right::ServerSettings);
+                let Some(theme) = ui::themes(all).find(|t| t.name().eq_ignore_ascii_case(value)) else {
                     return self.warden_window(login);
                 };
                 self.save(Write::Preference { login: login.into(), name: "theme".into(), value: theme.name().into() });
@@ -1110,8 +1111,7 @@ impl Session {
             command: format!("warden style {}", t.name()),
             selected: player.theme == t.name(),
         };
-        // Nothing to choose from while there is only one.
-        let styles = ui::themes().iter().filter(|_| ui::themes().len() > 1).map(style).collect();
+        let styles = ui::themes(self.can(login, Right::ServerSettings)).map(|t| style(&t)).collect();
         let window = OpenWindow::new("Warden", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows);
         self.open(login, window.tabs(styles));
     }

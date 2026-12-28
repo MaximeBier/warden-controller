@@ -46,6 +46,9 @@ fn main() -> Result<()> {
     match args[..] {
         [] | ["run"] => {
             let log = Logger::start(&config.log, &config.database)?;
+            if let Some(address) = &config.theme_pictures {
+                warden::ui::find_pictures_at(address);
+            }
             let result = tokio::runtime::Runtime::new()?.block_on(run(config, &path, &log));
             if let Err(e) = &result {
                 tracing::error!("{e:#}");

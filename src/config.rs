@@ -28,6 +28,9 @@ pub struct Config {
     pub chat_days: u32,
     #[serde(default)]
     pub sections: Limits,
+    /// The address of the folder with the pictures of the themes. The game of
+    /// each player reads them there, without https.
+    pub theme_pictures: Option<String>,
     #[serde(default)]
     pub log: Log,
     /// Without it, the dashboard only shows things.
@@ -233,6 +236,8 @@ impl Config {
         keys.dedup();
         ensure!(keys.len() == config.servers.len(), "two servers have the same key");
         ensure!(config.sections.hide <= 100, "[sections] needs hide <= 100");
+        let http = config.theme_pictures.as_ref().is_none_or(|a| a.starts_with("http://"));
+        ensure!(http, "theme_pictures starts with http://, the game cannot read https");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
         for prizes in config.servers.iter().filter_map(|s| s.weekly_prizes.as_ref()) {
             ensure!((1..=3).contains(&prizes.coppers.len()), "weekly_prizes needs one to three amounts of coppers");

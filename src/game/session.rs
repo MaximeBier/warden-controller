@@ -29,7 +29,7 @@ use crate::{
     store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
     ui::{
         BestTimes, GapLook, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action,
-        themes,
+        theme,
     },
 };
 use std::{
@@ -842,7 +842,7 @@ impl Session {
             rank: self.rank_of(&info.login),
             gap_look: preferences.get("gap").and_then(|v| GapLook::named(v)).unwrap_or_default(),
             flash: None,
-            theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
+            theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
             stack: Vec::new(),
             places: Panel::ALL
                 .into_iter()

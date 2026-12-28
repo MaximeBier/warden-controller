@@ -61,6 +61,10 @@ fn centred(scale: f32, colour: &'static str) -> Label {
 /// Lighter than the panels, with a border.
 const FRAME: (&str, &str) = ("Bgs1InRace", "NavButton");
 
+/// The line of the player and the counter, in a skin only.
+pub(super) const OWN: (&str, &str) = ("BgsPlayerCard", "BgActivePlayerName");
+pub(super) const BANNER: (&str, &str) = ("BgsPlayerCard", "BgActivePlayerCard");
+
 /// What stands on the scenery has the background of a panel in a skin, where
 /// buttons are only a little lighter than what is behind them.
 fn outside(skin: Dress) -> (&'static str, &'static str) {
@@ -73,8 +77,11 @@ fn counter(skin: Dress, counter: Counter) -> String {
     let count = format!("$o{}{total}", counter.passed);
     let mut page = Page::dressed(Slot::Counter, skin);
     page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised)))]);
-    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), outside(skin), None);
-    let lines = [("-0.65", 0.6, "fc0f", "CHECKPOINT"), ("-1.8", 0.9, "ddef", &*count)];
+    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), if skin.is_some() { BANNER } else { FRAME }, None);
+    // The picture behind them is dark in every theme.
+    page.raw = skin.is_some_and(|s| s.pictures);
+    let below = if page.raw { ("-1.65", 0.8) } else { ("-1.8", 0.9) };
+    let lines = [("-0.65", 0.6, "fc0f", "CHECKPOINT"), (below.0, below.1, "ddef", &*count)];
     for (y, scale, colour, text) in lines {
         page.add(
             "label",
@@ -201,7 +208,9 @@ const BEYOND: f32 = 1.0;
 /// A panel on the right side of the screen, with its title bar.
 fn side_panel(page: &mut Page, y: f32, (width, height): (f32, f32), icon: (&str, &str), title: &str, action: i64) {
     page.open("frame", &[("posn", &format!("{PANEL_X} {y} 0"))]);
-    quad(page, (0.0, 0.0, 0.01), (width, height), PANEL, None);
+    // Its torn edge has to stay on the screen.
+    let paper = if page.skin().is_some_and(|s| s.pictures) { width - 0.85 } else { width };
+    quad(page, (0.0, 0.0, 0.01), (paper, height), PANEL, None);
     quad(page, (0.4, -0.36, 0.1), (width - 0.8, 2.0), TITLE, None);
     // Not the bar itself: the game lights it up, but may keep the click.
     click_area(page, (0.4, -0.36), (width - 0.8, 2.0), action, hover(page.skin()));
@@ -247,10 +256,9 @@ pub(super) fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (
 fn record_list(page: &mut Page, width: f32, list: &RecordList) {
     let size = (width, layout::list_height(list.rows.len()));
     side_panel(page, LOCALS_Y, size, ("Icons128x128_1", "Rankings"), &list.title, list.action);
-    if let Some(skin) = page.skin() {
+    if page.skin().is_some() {
         if let Some(i) = list.rows.iter().position(|r| r.own) {
-            let (place, size) = (format!("0.4 {:.2} 0.05", -2.7 - i as f32 * 1.8), format!("{:.2} 1.9", width - 0.8));
-            page.add("quad", &[("posn", &place), ("sizen", &size), ("bgcolor", &skin.own)]);
+            quad(page, (0.4, -2.7 - i as f32 * 1.8, 0.05), (width - 0.8, 1.9), OWN, None);
         }
     } else {
         shades(page, width, list);
@@ -1046,6 +1054,7 @@ mod tests {
                 raised: true,
             })
         };
+        super::super::find_pictures_at("http://a.b/themes");
         for page in [0, 1, 2] {
             let views = [
                 View::Admin(vec![AdminButton { icon: ("Icons64x64_1", "Refresh"), action: 50 }]),

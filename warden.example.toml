@@ -20,6 +20,11 @@ activity_days = 30
 # 0 keeps nothing.
 chat_days = 30
 
+# Where the pictures of the parchment theme are: the folder that contains
+# "parchment". The game of each player reads them there, so it is a public
+# address, and http only. Without it, this theme is not offered.
+# theme_pictures = "http://example.org/themes"
+
 # Lets the dashboard do a few things in the name of a master admin, such as
 # adding a track or lifting a ban. Only the owner and the group of this file may
 # use it. Without this part, the dashboard only shows what happens.

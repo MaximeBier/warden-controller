@@ -115,6 +115,17 @@ impl Drawing<'_> {
         self.page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
     }
 
+    /// What the text stands on.
+    fn sheet(&mut self, place: (f32, f32, f32), size: (f32, f32), colour: &str) {
+        match self.skin.sheet(place, size) {
+            Some(paper) => {
+                let attributes: Vec<_> = paper.iter().map(|(key, v)| (*key, v as &dyn std::fmt::Display)).collect();
+                self.page.add("quad", &attributes);
+            }
+            None => self.fill(place, size, colour),
+        }
+    }
+
     fn write(&mut self, (x, y): (f32, f32), width: f32, text: &str, look: Label) {
         label(&mut self.page, (x, y, 0.2), width, &format!("{}{text}", self.shadow), look);
     }
@@ -151,14 +162,14 @@ impl Drawing<'_> {
     }
 
     fn one_line(&mut self, width: f32, height: f32) {
-        self.fill((0.0, 0.0, 0.0), (width, height), self.skin.window);
+        self.sheet((0.0, 0.0, 0.0), (width, height), self.skin.window);
         self.write((0.7, -1.6), 5.2, &self.line.reference, self.small("left"));
         self.middle((width / 2.0, -1.55), 7.0);
         self.write((width - 0.7, -1.6), 5.2, &self.count(), self.small("right"));
     }
 
     fn ribbon(&mut self, width: f32, height: f32) {
-        self.fill((0.0, 0.0, 0.0), (width, height), self.skin.window);
+        self.sheet((0.0, 0.0, 0.0), (width, height), self.skin.window);
         self.write((1.0, -1.5), 19.0, &format!("{}  {}", self.line.reference, self.name()), self.small("left"));
         self.middle((width / 2.0, -1.5), 9.0);
         let last = match self.line.comparison {
@@ -182,7 +193,7 @@ impl Drawing<'_> {
     fn edge(&mut self, width: f32) {
         self.pieces((0.0, 0.0), (width, 0.75));
         let left = self.tag(width);
-        self.fill((left, -1.3, 0.0), (TAG, 5.0), self.skin.window);
+        self.sheet((left, -1.3, 0.0), (TAG, 5.0), self.skin.window);
         self.middle((left + TAG / 2.0, -2.95), TAG - 1.0);
         let text = format!("{}   {}", self.line.reference, self.count());
         self.write((left + TAG / 2.0, -5.1), TAG - 1.0, &text, Label { scale: 0.85, ..self.small("center") });
@@ -210,7 +221,7 @@ impl Drawing<'_> {
     }
 
     fn table(&mut self, width: f32, height: f32) {
-        self.fill((0.0, 0.0, 0.0), (width, height), self.skin.panel);
+        self.sheet((0.0, 0.0, 0.0), (width, height), self.skin.panel);
         let title = Label { colour: self.skin.title, ..Label::default() };
         self.write((1.2, -1.2), 13.0, &format!("$oChasing {}", self.line.reference), title);
         self.write((width - 0.8, -1.2), 5.0, &self.count(), self.small("right"));

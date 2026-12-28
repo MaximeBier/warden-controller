@@ -1,8 +1,17 @@
 //! Other materials for the classic look: the same panels at the same places, with
-//! plain colours instead of the backgrounds of the game. No picture to download.
+//! plain colours or pictures instead of the backgrounds of the game.
 
 use super::{Theme, View, classic};
 use crate::game::text;
+use std::sync::OnceLock;
+
+/// Where the pictures of the themes are, with a slash at the end.
+static PICTURES: OnceLock<String> = OnceLock::new();
+
+/// Once, when the program starts. Themes made of pictures are not there without it.
+pub fn find_pictures_at(address: &str) {
+    let _ = PICTURES.set(format!("{}/", address.trim_end_matches('/')));
+}
 
 /// Colours are `rgba` with one hexadecimal digit each, as the game wants them.
 /// Empty means nothing is drawn.
@@ -10,8 +19,6 @@ pub struct Skin {
     pub name: &'static str,
     pub panel: &'static str,
     pub window: &'static str,
-    /// Around both.
-    border: &'static str,
     /// Behind a title, and the line below it.
     head: &'static str,
     line: &'static str,
@@ -34,6 +41,9 @@ pub struct Skin {
     /// dark background, below it on a light one.
     light: bool,
     brightness: f32,
+    /// Drawn with pictures, in a folder of this name. `panel` and `window` are
+    /// only for what has no picture.
+    pub pictures: bool,
     /// Of the run against another one: ahead, behind, not driven yet.
     pub faster: &'static str,
     pub slower: &'static str,
@@ -46,22 +56,22 @@ pub static PARCHMENT: Skin = Skin {
     name: "parchment",
     panel: "edaf",
     window: "edaf",
-    border: "741f",
     head: "",
-    line: "821f",
+    line: "",
     title: "821f",
     ink: "321f",
     dim: "754f",
     top: "821f",
     own: "821f",
     own_ink: "fecf",
-    button: "9634",
+    button: "9632",
     chosen: "321f",
     chosen_ink: "fecf",
     hover: "fff6",
     votes: ["255f", "821f", "fecf"],
     light: true,
     brightness: 4.0,
+    pictures: true,
     faster: "147f",
     slower: "a11f",
     to_come: "3213",
@@ -72,7 +82,6 @@ const DARK: Skin = Skin {
     name: "smoke",
     panel: "111a",
     window: "111c",
-    border: "",
     head: "",
     line: "",
     title: "ffff",
@@ -88,6 +97,7 @@ const DARK: Skin = Skin {
     votes: ["3a6d", "d43d", "ffff"],
     light: false,
     brightness: 10.0,
+    pictures: false,
     faster: "5bff",
     slower: "f65f",
     to_come: "fff3",
@@ -131,9 +141,91 @@ impl Theme for Skin {
     fn draw(&'static self, view: &View) -> String {
         classic::draw(Some(self), view)
     }
+
+    fn is_ready(&self) -> bool {
+        !self.pictures || PICTURES.get().is_some()
+    }
 }
 
+/// The sheets of paper, lines and buttons which are drawn: the size each is made
+/// for, in units of the screen. The nearest one is stretched.
+const PICTURES_OF: [(&str, f32, f32); 37] = [
+    ("paper-14_95x8_7", 14.95, 8.7),
+    ("paper-14_95x10_75", 14.95, 10.75),
+    ("paper-14_95x14_1", 14.95, 14.1),
+    ("paper-14_95x17_7", 14.95, 17.7),
+    ("paper-14_95x21_3", 14.95, 21.3),
+    ("paper-14_95x26_7", 14.95, 26.7),
+    ("paper-21x5_9", 21.0, 5.9),
+    ("paper-21x9_5", 21.0, 9.5),
+    ("paper-21x12_2", 21.0, 12.2),
+    ("paper-21x14_9", 21.0, 14.9),
+    ("paper-21x20_3", 21.0, 20.3),
+    ("paper-10_4x8", 10.4, 8.0),
+    ("paper-28x4_2", 28.0, 4.2),
+    ("paper-54x3_5", 54.0, 3.5),
+    ("paper-19_6x3_2", 19.6, 3.2),
+    ("paper-16x2_3", 16.0, 2.3),
+    ("paper-9x2_3", 9.0, 2.3),
+    ("paper-6_4x2_1", 6.4, 2.1),
+    ("paper-4_6x6_5", 4.6, 6.5),
+    ("paper-12x5", 12.0, 5.0),
+    ("window-78x47", 78.0, 47.0),
+    ("window-78x35", 78.0, 35.0),
+    ("window-78x23", 78.0, 23.0),
+    ("window-100x44", 100.0, 44.0),
+    ("window-54x30", 54.0, 30.0),
+    ("rule-15", 14.95, 0.85),
+    ("rule-21", 21.0, 0.85),
+    ("rule-76", 76.0, 0.85),
+    ("own-14", 14.15, 1.9),
+    ("own-20", 20.2, 1.9),
+    ("own-76", 76.0, 2.5),
+    ("button-12", 12.3, 2.7),
+    ("chosen-12", 12.3, 2.7),
+    ("button-7", 7.0, 2.4),
+    ("chosen-7", 7.0, 2.4),
+    ("button-2", 2.1, 1.7),
+    ("chosen-2", 2.1, 1.7),
+];
+
+/// Drawn with ink. The game keeps its own icon for the others.
+const ICONS: [&str; 31] = [
+    "ArrowFastNext",
+    "ArrowFastPrev",
+    "ArrowFirst",
+    "ArrowGreen",
+    "ArrowLast",
+    "ArrowNext",
+    "ArrowPrev",
+    "ArrowRed",
+    "Browse",
+    "Buddies",
+    "Camera",
+    "Challenge",
+    "ClipPlay",
+    "ClipRewind",
+    "Close",
+    "LoadTrack",
+    "Manialink",
+    "NewTrack",
+    "Options",
+    "Outbox",
+    "Podium",
+    "ProfileAdvanced",
+    "Race",
+    "Rankings",
+    "Refresh",
+    "ScoreReplay",
+    "Statistics",
+    "ToolLeague1",
+    "TrackInfo",
+    "Trophy",
+    "Warmup",
+];
+
 type Attributes = Vec<(&'static str, String)>;
+type Tags = Vec<(&'static str, Attributes)>;
 
 fn value<'a>(attributes: &'a Attributes, key: &str) -> Option<&'a str> {
     attributes.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str())
@@ -143,9 +235,56 @@ fn numbers(text: Option<&str>) -> Vec<f32> {
     text.unwrap_or("").split(' ').filter_map(|n| n.parse().ok()).collect()
 }
 
+/// A place on the screen, in units from the left and the top. Windows use older
+/// ones: 64 times larger, and from the right.
+struct Area {
+    left: f32,
+    top: f32,
+    /// As written, because windows may leave it out.
+    depth: Option<String>,
+    width: f32,
+    height: f32,
+    old: bool,
+}
+
+impl Area {
+    fn of(attributes: &Attributes) -> Self {
+        let old = value(attributes, "size").is_some();
+        let (at, room) = if old { ("pos", "size") } else { ("posn", "sizen") };
+        let (place, size) = (numbers(value(attributes, at)), numbers(value(attributes, room)));
+        let nth = |list: &[f32], i: usize| list.get(i).copied().unwrap_or(0.0) * if old { 64.0 } else { 1.0 };
+        let (width, height) = (nth(&size, 0), nth(&size, 1));
+        let before = |key| match value(attributes, key) {
+            Some("center") => 0.5,
+            Some("right" | "bottom") => 1.0,
+            _ => 0.0,
+        };
+        Self {
+            left: nth(&place, 0) * if old { -1.0 } else { 1.0 } - width * before("halign"),
+            top: nth(&place, 1) + height * before("valign"),
+            depth: value(attributes, at).and_then(|p| p.split(' ').nth(2)).map(str::to_owned),
+            width,
+            height,
+            old,
+        }
+    }
+
+    fn with(&self, image: String) -> Attributes {
+        let Self { left, top, width, height, .. } = *self;
+        let (at, room, unit) = if self.old { ("pos", "size", 64.0) } else { ("posn", "sizen", 1.0) };
+        let depth = self.depth.as_ref().map(|d| format!(" {d}")).unwrap_or_default();
+        let left = if self.old { -left / unit } else { left };
+        vec![
+            (at, format!("{left:.4} {:.4}{depth}", top / unit)),
+            (room, format!("{:.4} {:.4}", width / unit, height / unit)),
+            ("image", image),
+        ]
+    }
+}
+
 impl Skin {
     /// What the page gets instead of a tag of the classic look.
-    pub(super) fn dress(&self, name: &str, mut attributes: Attributes, raw: bool) -> Vec<(&'static str, Attributes)> {
+    pub(super) fn dress(&self, name: &str, mut attributes: Attributes, raw: bool) -> Tags {
         match name {
             "label" | "format" => {
                 if !raw {
@@ -158,11 +297,26 @@ impl Skin {
                 _ if value(&attributes, "actionkey").is_some() => vec![("quad", attributes)],
                 (Some("BgsPlayerCard"), Some("BgRacePlayerName")) => self.title(attributes, 0.14),
                 (Some("Bgs1InRace"), Some("BgTitle2")) => self.title(attributes, 0.003),
-                (Some("BgsPlayerCard"), Some(_)) => self.surface(attributes, self.panel),
-                (Some("Bgs1InRace"), Some("BgWindow1")) => self.surface(attributes, self.window),
+                (Some(a), Some(b)) if (a, b) == classic::OWN => self.surface(attributes, self.own, Some("own")),
+                (Some(a), Some(b)) if (a, b) == classic::BANNER => self.surface(attributes, self.panel, Some("ribbon")),
+                (Some("BgsPlayerCard"), Some(_)) => self.surface(attributes, self.panel, Some("paper")),
+                (Some("Bgs1InRace"), Some("BgWindow1")) => self.surface(attributes, self.window, Some("window")),
                 (Some("Bgs1InRace"), Some("BgList")) => vec![],
-                (Some("Bgs1InRace"), Some("BgButtonSmall")) => self.surface(attributes, self.chosen),
-                (Some("Bgs1InRace"), Some(_)) => self.surface(attributes, self.button),
+                (Some("Bgs1InRace"), Some("BgButtonSmall")) => self.surface(attributes, self.chosen, Some("chosen")),
+                (Some("Bgs1InRace"), Some(_)) => self.surface(attributes, self.button, Some("button")),
+                // An empty place of the classic look.
+                (_, Some("StarGold")) if self.pictures => vec![],
+                (_, Some(icon)) if self.pictures => {
+                    let name = ICONS.contains(&icon).then(|| format!("icon-{icon}"));
+                    vec![("quad", name.map_or(attributes.clone(), |name| self.icon(&name, attributes)))]
+                }
+                _ if self.pictures => {
+                    // The cups of ManiaKarma.
+                    if let Some((_, image)) = attributes.iter_mut().find(|(key, _)| *key == "image") {
+                        *image = self.picture(if image.contains("gold") { "icon-cup-won" } else { "icon-cup-left" });
+                    }
+                    vec![("quad", attributes)]
+                }
                 _ => vec![("quad", attributes)],
             },
         }
@@ -212,43 +366,91 @@ impl Skin {
         digits.into_iter().map(|d| format!("{:x}", new(d).round() as u8)).collect()
     }
 
-    /// Plain, or a button which the game lights up under the mouse.
-    fn surface(&self, mut attributes: Attributes, colour: &str) -> Vec<(&'static str, Attributes)> {
-        attributes.retain(|(key, _)| !matches!(*key, "style" | "substyle"));
-        if value(&attributes, "action").or(value(&attributes, "url")).is_some() {
-            let hover = self.hover.into();
-            attributes.extend([
-                ("focusareacolor1", colour.into()),
-                ("focusareacolor2", hover),
-                ("text", " ".to_owned()),
-            ]);
-            return vec![("label", attributes)];
-        }
-        let big = colour == self.panel || colour == self.window;
-        if !big || self.border.is_empty() {
-            attributes.push(("bgcolor", colour.into()));
-            return vec![("quad", attributes)];
-        }
-        let mut inside = attributes.clone();
-        // Windows count from the right, 64 times larger.
-        let old = value(&attributes, "size").is_some();
-        let (right, edge, front) = if old { (-1.0, 1.0 / 64.0, -0.01) } else { (1.0, 1.0, 0.005) };
-        let size = numbers(value(&attributes, if old { "size" } else { "sizen" }));
-        let mut at = numbers(value(&attributes, if old { "pos" } else { "posn" }));
-        at.resize(3, 0.0);
-        inside.retain(|(key, _)| !matches!(*key, "pos" | "posn" | "size" | "sizen"));
-        let place = format!("{:.4} {:.4} {:.3}", at[0] + right * 0.15 * edge, at[1] - 0.2 * edge, at[2] + front);
-        let room = format!("{:.4} {:.4}", size[0] - 0.3 * edge, size[1] - 0.4 * edge);
-        inside.extend([
-            (if old { "pos" } else { "posn" }, place),
-            (if old { "size" } else { "sizen" }, room),
-            ("bgcolor", colour.into()),
-        ]);
-        attributes.push(("bgcolor", self.border.into()));
-        vec![("quad", attributes), ("quad", inside)]
+    fn picture(&self, name: &str) -> String {
+        format!("{}{}/{name}.png", PICTURES.get().map_or("", String::as_str), self.name)
     }
 
-    fn title(&self, mut attributes: Attributes, thin: f32) -> Vec<(&'static str, Attributes)> {
+    /// Plain, or a button which the game lights up under the mouse.
+    fn surface(&self, mut attributes: Attributes, colour: &str, picture: Option<&str>) -> Tags {
+        attributes.retain(|(key, _)| !matches!(*key, "style" | "substyle"));
+        let is_button = value(&attributes, "action").or(value(&attributes, "url")).is_some();
+        let picture = picture.filter(|_| self.pictures);
+        let mut out = match picture.and_then(|p| self.paper(&attributes, p)) {
+            Some(quad) => vec![("quad", quad)],
+            None if is_button => vec![],
+            None => {
+                attributes.push(("bgcolor", colour.into()));
+                return vec![("quad", attributes)];
+            }
+        };
+        if is_button {
+            let plain = if out.is_empty() { colour } else { "0000" };
+            attributes.extend([
+                ("focusareacolor1", plain.to_owned()),
+                ("focusareacolor2", self.hover.into()),
+                ("text", " ".to_owned()),
+            ]);
+            out.push(("label", attributes));
+        }
+        out
+    }
+
+    /// A panel at this place, in a theme with pictures.
+    pub(super) fn sheet(&self, (x, y, z): (f32, f32, f32), (width, height): (f32, f32)) -> Option<Attributes> {
+        let place = vec![("posn", format!("{x} {y} {z}")), ("sizen", format!("{width} {height}"))];
+        self.pictures.then(|| self.paper(&place, "paper")).flatten()
+    }
+
+    /// Sheets go a little beyond the place itself, with their torn edges. None for
+    /// a line of a list, which is no button to look at.
+    fn paper(&self, attributes: &Attributes, group: &str) -> Option<Attributes> {
+        let place = Area::of(attributes);
+        if group == "button" && (place.width > place.height * 8.0 || place.old && place.height < 3.0) {
+            return None;
+        }
+        if group == "ribbon" {
+            return Some(place.with(self.picture(group)));
+        }
+        let far = |w: f32, h: f32| (place.width / w).ln().abs() + (place.height / h).ln().abs();
+        let (name, w, h) = *PICTURES_OF
+            .iter()
+            .filter(|(name, ..)| name.starts_with(group))
+            .min_by(|a, b| far(a.1, a.2).total_cmp(&far(b.1, b.2)))?;
+        let edge = if matches!(group, "paper" | "window") { (0.614, 0.846) } else { (0.0, 0.0) };
+        let (x, y) = (edge.0 * place.width / w, edge.1 * place.height / h);
+        let whole = Area {
+            left: place.left - x,
+            top: place.top + y,
+            width: place.width + 2.0 * x,
+            height: place.height + 2.0 * y,
+            ..place
+        };
+        Some(whole.with(self.picture(name)))
+    }
+
+    fn icon(&self, name: &str, mut attributes: Attributes) -> Attributes {
+        /// The width of a square of this height on a wide screen.
+        const SQUARE: f32 = 0.726;
+        let place = Area::of(&attributes);
+        let height = place.height * 0.64;
+        let width = height * SQUARE;
+        let left = place.left + (place.width - width) / 2.0;
+        let top = place.top - (place.height - height) / 2.0;
+        let new = Area { left, top, width, height, ..place }.with(self.picture(name));
+        attributes.retain(|(key, _)| {
+            !matches!(*key, "style" | "substyle" | "halign" | "valign") && new.iter().all(|(k, _)| k != key)
+        });
+        attributes.extend(new);
+        attributes
+    }
+
+    fn title(&self, mut attributes: Attributes, thin: f32) -> Tags {
+        if self.pictures {
+            let bar = Area::of(&attributes);
+            // Drawn in the middle of its picture, on the bottom of the bar.
+            let line = Area { top: bar.top - bar.height + 0.4, height: 0.85, ..bar };
+            return self.paper(&line.with(String::new()), "rule").map(|line| ("quad", line)).into_iter().collect();
+        }
         attributes.retain(|(key, _)| !matches!(*key, "style" | "substyle"));
         let mut out = Vec::new();
         if !self.head.is_empty() {
@@ -283,5 +485,28 @@ mod tests {
         assert_eq!(SMOKE.readable("ff0"), "ff0");
         let text = text::recoloured("$o$fffA$zB$$fff", "321", |c| PARCHMENT.readable(c));
         assert_eq!(text, "$o$321A$z$321B$$fff");
+    }
+
+    #[test]
+    fn a_sheet_of_paper_fits_the_place() {
+        let paper = |at: &'static str, place: &str, room: &'static str, size: &str| {
+            let attributes = vec![(at, place.to_owned()), (room, size.to_owned())];
+            PARCHMENT.paper(&attributes, "paper").unwrap()
+        };
+        let panel = paper("posn", "10 20 0.1", "sizen", "14.95 21.3");
+        assert_eq!(value(&panel, "posn"), Some("9.3860 20.8460 0.1"));
+        assert_eq!(value(&panel, "sizen"), Some("16.1780 22.9920"));
+        assert!(value(&panel, "image").unwrap().ends_with("parchment/paper-14_95x21_3.png"));
+        // In a window, more to the left is a larger number.
+        let window = paper("pos", "0.5 0.25", "size", "0.4375 0.065625");
+        assert_eq!(value(&window, "pos"), Some("0.5096 0.2632"));
+        assert_eq!(value(&window, "size"), Some("0.4567 0.0921"));
+    }
+
+    #[test]
+    fn lines_of_a_list_are_not_drawn_as_buttons() {
+        let button = |size: &str| vec![("posn", "0 0 0".to_owned()), ("sizen", size.to_owned())];
+        assert!(PARCHMENT.paper(&button("9 2.5"), "button").is_some());
+        assert!(PARCHMENT.paper(&button("35 3"), "button").is_none());
     }
 }
