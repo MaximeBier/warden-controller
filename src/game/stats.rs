@@ -265,9 +265,13 @@ impl Session {
     /// On the tracks of the server now, or on all.
     fn placings(&self, rpg: bool, all: bool) -> Vec<Placings> {
         let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
+        self.placings_on(rpg, |uid| all || here.contains(uid))
+    }
+
+    fn placings_on(&self, rpg: bool, there: impl Fn(&str) -> bool) -> Vec<Placings> {
         let mut players: HashMap<String, Placings> = HashMap::new();
         for Placing { uid, login, nickname, rank } in self.store.placings(rpg) {
-            if !all && !here.contains(uid.as_str()) || !rpg && rank > LOCAL_TOP {
+            if !there(&uid) || !rpg && rank > LOCAL_TOP {
                 continue;
             }
             let p = players.entry(login).or_insert_with_key(|login| Placings {
@@ -405,31 +409,25 @@ impl Session {
         self.open(login, window);
     }
 
-    /// `/stats bob`
-    fn player_stats(&mut self, login: &str, who: &str) {
-        let Some(who) = self.somebody(login, who) else { return };
-        let here = self.players.get(&who);
-        let known = self.store.player(&who);
+    /// Numbers of a player on the tracks of one server, or on all.
+    fn numbers(&self, who: &str, server: Option<&str>) -> Vec<(&'static str, String)> {
         let mut spent = Spent::default();
-        let tracks = self.store.maps_played(Some(&who), self.stats_server(login), usize::MAX);
+        let tracks = self.store.maps_played(Some(who), server, usize::MAX);
         tracks.iter().for_each(|m| spent += m.spent);
-        spent += here.map_or(Spent::default(), |p| self.time_lately(p));
-        let (records, runs) = self.store.finishes(&who, self.stats_server(login));
-        let own =
-            |rpg| self.placings(rpg, self.wants_all(login)).into_iter().find(|p| p.login == who).unwrap_or_default();
+        if server.is_none_or(|s| s == self.settings.key) {
+            spent += self.players.get(who).map_or(Spent::default(), |p| self.time_lately(p));
+        }
+        let (records, runs) = self.store.finishes(who, server);
+        let uids = server.filter(|s| *s != self.settings.key).map(|s| self.store.uids_of(s));
+        let there = |uid: &str| match (&uids, server) {
+            (Some(uids), _) => uids.contains(uid),
+            (None, Some(_)) => self.find_map(uid).is_some(),
+            (None, None) => true,
+        };
+        let own = |rpg| self.placings_on(rpg, there).into_iter().find(|p| p.login == who).unwrap_or_default();
         let medals = |p: &Placings| p.medals.map(|n| n.to_string()).join(" / ");
         let local = own(false);
         let mut rows = vec![
-            ("Player", self.name_of(&who)),
-            ("Login", who.clone()),
-            (
-                "Last online",
-                match (here, known) {
-                    (Some(_), _) => "Now".into(),
-                    (_, Some(p)) => text::ago(self.now - p.last_seen),
-                    _ => "-".into(),
-                },
-            ),
             ("Time driving", text::duration(spent.driving)),
             ("Time spectating", text::duration(spent.watching)),
             ("Tracks played", tracks.len().to_string()),
@@ -443,7 +441,41 @@ impl Session {
             rows.push(("RPG records", rpg.ranked.to_string()));
             rows.push(("RPG 1st / 2nd / 3rd", medals(&rpg)));
         }
-        let mut rows: Vec<Row> = rows.into_iter().map(|(name, value)| vec![cell(name), cell(value)]).collect();
+        rows
+    }
+
+    /// `/stats bob`
+    fn player_stats(&mut self, login: &str, who: &str) {
+        let Some(who) = self.somebody(login, who) else { return };
+        let online = match (self.players.get(&who), self.store.player(&who)) {
+            (Some(_), _) => "Now".into(),
+            (_, Some(p)) => text::ago(self.now - p.last_seen),
+            _ => "-".into(),
+        };
+        // Several open servers have a column each, and one for everything.
+        let open = &self.settings.open_servers;
+        let names = self.store.server_names();
+        let mut columns: Vec<(String, Option<&str>)> = Vec::new();
+        if open.len() > 1 {
+            let name = |key: &String| names.get(key).map_or_else(|| key.clone(), |n| text::plain(n).trim().to_owned());
+            columns.extend(open.iter().map(|key| (name(key), Some(key.as_str()))));
+            columns.push(("All".into(), None));
+        } else {
+            columns.push((String::new(), self.stats_server(login)));
+        }
+        let numbers: Vec<_> = columns.iter().map(|(_, server)| self.numbers(&who, *server)).collect();
+        let several = columns.len() > 1;
+        let mut rows: Vec<Row> = [("Player", self.name_of(&who)), ("Login", who.clone()), ("Last online", online)]
+            .map(|(name, value)| vec![cell(name), cell(value)])
+            .into();
+        if several {
+            rows.iter_mut().for_each(|row| row.resize(columns.len() + 1, cell("")));
+            let names = columns.iter().map(|(name, _)| cell(format!("$ff0{name}")));
+            rows.push([cell("")].into_iter().chain(names).collect());
+        }
+        for (i, (name, _)) in numbers[0].iter().enumerate() {
+            rows.push([cell(*name)].into_iter().chain(numbers.iter().map(|n| cell(&n[i].1))).collect());
+        }
         // The other pages about this player, beside.
         if let Some(facts) = self.scoped_facts(login) {
             let look = Look::new(self, &facts, login, &who);
@@ -454,7 +486,12 @@ impl Session {
             }
         }
         let name = format!("Statistics of {}", self.plain_name(&who));
-        let window = self.statistics(login, &name, &[0.42, 0.46, 0.34], &[], rows);
+        let widths = match several {
+            true => [&[0.36][..], &vec![0.27; columns.len()], &[0.32]].concat(),
+            false => vec![0.42, 0.46, 0.34],
+        };
+        let window = self.statistics(login, &name, &widths, &[], rows);
+        let window = if several { window.width(MENU_WIDTH) } else { window };
         self.open(login, window);
     }
 }

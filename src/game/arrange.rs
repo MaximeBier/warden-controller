@@ -1,6 +1,11 @@
 //! `/w edit`: each player moves, resizes and hides their own panels.
 
-use super::{hud::Extra, rank::Rank, session::Session};
+use super::{
+    hud::Extra,
+    rank::Rank,
+    session::Session,
+    windows::{OpenWindow, Row, button, cell},
+};
 use crate::{
     store::Write,
     ui::{Edit, Editor, GapLook, Panel, Place, Slot, View},
@@ -75,14 +80,8 @@ impl Session {
             (Edit::Back, _) => player.editing = Some(None),
             (Edit::Done, _) => return self.stop_arranging(login),
             (Edit::ResetAll, _) => {
-                let changed = |e: &Extra| player.extras.contains(e) != e.by_default();
-                let changed: Vec<_> = Extra::ALL.into_iter().filter(changed).collect();
-                for panel in std::mem::take(&mut player.places).into_keys() {
-                    self.keep_place(login, panel);
-                }
-                self.choose_gap_look(login, GapLook::Classic);
-                changed.into_iter().for_each(|extra| self.toggle_extra(login, extra));
-                self.show_panels(login);
+                self.stop_arranging(login);
+                return self.ask_reset(login);
             }
             (Edit::Toggle(panel), _) if panel.may_hide() => {
                 player.editing = Some(None);
@@ -102,7 +101,7 @@ impl Session {
             (Edit::Resize(what, steps), Some(panel)) => {
                 self.change_place(login, panel, |p| p.resized(panel, what, steps));
             }
-            (Edit::Look, Some(Panel::Counter)) => {
+            (Edit::Look, Some(Panel::Compare)) => {
                 let next = player.gap_look.next();
                 self.choose_gap_look(login, next);
             }
@@ -113,6 +112,40 @@ impl Session {
             _ => {}
         }
         self.show_editor(login);
+    }
+
+    /// Panels that are not as they usually are.
+    fn changed_panels(&self, login: &str) -> Vec<Panel> {
+        let Some(player) = self.players.get(login) else { return Vec::new() };
+        let look = |panel| panel == Panel::Compare && player.gap_look != GapLook::Classic;
+        let place = |panel: Panel| player.places.get(&panel).is_some_and(|p| *p != panel.usual());
+        let extra = |panel: Panel| panel.extra().is_some_and(|e| player.extras.contains(&e) != e.by_default());
+        Panel::ALL.into_iter().filter(|&p| place(p) || extra(p) || look(p)).collect()
+    }
+
+    fn ask_reset(&mut self, login: &str) {
+        let changed = self.changed_panels(login);
+        if changed.is_empty() {
+            self.start_arranging(login);
+            return self.refuse(login, "No panel was changed!");
+        }
+        let mut rows: Vec<Row> = vec![vec![cell("Reset these panels:")]];
+        rows.extend(changed.chunks(2).map(|two| two.iter().map(|p| cell(p.title())).collect()));
+        rows.extend([vec![], vec![button("Reset them", "warden reset"), button("Cancel", "warden edit")]]);
+        let window = OpenWindow::new("Reset all?", ("Icons64x64_1", "TrackInfo"), &[0.5, 0.5], rows);
+        self.open(login, window.passing());
+    }
+
+    pub(super) fn reset_panels(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        let changed = |e: &Extra| player.extras.contains(e) != e.by_default();
+        let changed: Vec<_> = Extra::ALL.into_iter().filter(changed).collect();
+        for panel in std::mem::take(&mut player.places).into_keys() {
+            self.keep_place(login, panel);
+        }
+        self.choose_gap_look(login, GapLook::Classic);
+        changed.into_iter().for_each(|extra| self.toggle_extra(login, extra));
+        self.start_arranging(login);
     }
 
     pub(super) fn change_place(&mut self, login: &str, panel: Panel, change: impl Fn(Place) -> Place) {

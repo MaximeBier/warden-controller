@@ -234,8 +234,26 @@ impl Session {
         if !viewer.spectator {
             return Some(viewer);
         }
-        let watched = viewer.watching?;
-        self.players.values().find(|p| p.id == watched && !p.spectator)
+        if let Some(watched) = viewer.watching {
+            return self.players.values().find(|p| p.id == watched && !p.spectator);
+        }
+        // The game server may not say whom, right after a relaunch: with a
+        // single driver there is no doubt.
+        if !viewer.watching_unknown {
+            return None;
+        }
+        let mut drivers = self.players.values().filter(|p| !p.spectator);
+        drivers.next().filter(|_| drivers.next().is_none())
+    }
+
+    /// What the run a player sees is compared with. A spectator may choose a
+    /// record; otherwise it is the one of the driver.
+    fn shown_reference<'a>(&'a self, viewer: &'a Player, driver: &'a Player) -> Option<&'a Reference> {
+        match viewer.target {
+            Target::Off => None,
+            Target::Next => driver.reference.as_ref(),
+            Target::Own | Target::Main(_) | Target::Rank(..) => viewer.reference.as_ref(),
+        }
     }
 
     /// Chooses the reference again, except in the middle of a run.
@@ -267,10 +285,9 @@ impl Session {
 
     /// For the player and everybody watching them.
     pub(super) fn show_compare(&mut self, login: &str) {
-        let Some(player) = self.players.get(login) else { return };
-        let id = player.id;
         self.show_line(login);
-        let watch = |p: &&Player| p.spectator && p.watching == Some(id) && p.login != login;
+        let watch =
+            |p: &&Player| p.spectator && p.login != login && self.driver(p).is_some_and(|driver| driver.login == login);
         let watchers: Vec<String> = self.players.values().filter(watch).map(|p| p.login.clone()).collect();
         for watcher in watchers {
             self.show_line(&watcher);
@@ -291,9 +308,10 @@ impl Session {
         let look = viewer.gap_look;
         let flashes = driver.flash.is_some_and(|until| until > self.now);
         let passed = run.len().min(total.unwrap_or(usize::MAX));
-        let line = driver.reference.as_ref().filter(|_| viewer.target != Target::Off).map(|r| {
+        let line = self.shown_reference(viewer, driver).map(|r| {
+            let asked = if viewer.target == Target::Next { driver } else { viewer };
             let comparison = match run.len().checked_sub(1) {
-                _ if r.checkpoints.is_empty() && self.may_come(&driver.login, driver.target) => Comparison::Loading,
+                _ if r.checkpoints.is_empty() && self.may_come(&asked.login, asked.target) => Comparison::Loading,
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
@@ -341,7 +359,7 @@ impl Session {
         player.gap_look = look;
         self.save(Write::Preference { login: login.into(), name: "gap".into(), value: look.title().to_lowercase() });
         // Each look has its own place.
-        self.change_place(login, Panel::Counter, |p| Place { right: 0, up: 0, moved: false, ..p });
+        self.change_place(login, Panel::Compare, |p| Place { right: 0, up: 0, moved: false, ..p });
     }
 
     // ---- command ----------------------------------------------------------
@@ -478,7 +496,7 @@ impl Session {
         let viewer = &self.players[login];
         let driver = self.driver(viewer).unwrap_or(viewer);
         let target = viewer.target;
-        let reference = driver.reference.clone().filter(|_| target != Target::Off);
+        let reference = self.shown_reference(viewer, driver).cloned();
 
         let mut choices = vec![("Next", Target::Next), ("My best", Target::Own)];
         for (source, name) in SOURCES.into_iter().zip(["RPG 1", "Dedi 1", "Local 1"]) {

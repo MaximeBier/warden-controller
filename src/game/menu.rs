@@ -149,7 +149,11 @@ impl Session {
 
     /// Whether this server has what the command is about.
     pub(super) fn is_here(&self, command: &Command) -> bool {
-        self.settings.weekly_track || !matches!(command.names[0], "week" | "thisweek" | "nextweek")
+        match command.names[0] {
+            "week" | "thisweek" | "nextweek" => self.settings.weekly_track,
+            "extend" => self.settings.time_limit > 0,
+            _ => true,
+        }
     }
 
     fn help_home(&mut self, login: &str) {

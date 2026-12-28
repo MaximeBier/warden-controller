@@ -608,7 +608,7 @@ fn vote(skin: Dress, panel: &VotePanel) -> String {
     quad(&mut page, (0.0, 0.0, 0.0), (19.2, 5.7), PANEL, None);
     quad(&mut page, (0.4, -0.36, 0.1), (18.4, 2.0), TITLE, None);
     quad(&mut page, (0.7, -0.4, 0.2), (1.9, 1.9), ("Icons64x64_1", "ClipPlay"), None);
-    panel_title(&mut page, 7.8, "Skip this track?");
+    panel_title(&mut page, 7.8, if panel.extends { "Extend this track?" } else { "Skip this track?" });
     let count = format!("{}/{}  {} s", panel.yes, panel.needed, panel.left);
     top_label(&mut page, (18.3, -0.55, 0.2), 5.2, &count, Label { align: "right", ..Label::default() });
     if !panel.may_vote {
@@ -1108,7 +1108,7 @@ mod tests {
                 run(page, Comparison::Unavailable),
                 run(page, Comparison::ToBeat(1)),
                 run(page, Comparison::Gap(Gap { total: 61_000, section: -10 })),
-                View::Vote(VotePanel { yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
+                View::Vote(VotePanel { extends: false, yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
                 View::Window(Window {
                     title: "A & \"B\" <c>".into(),
                     icon: ("BgRaceScore2", "Podium"),

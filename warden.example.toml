@@ -69,8 +69,10 @@ send = false
 # fill_ranks = true
 
 [[servers]]
-# Short name of this server in the database. Never change it afterwards.
+# Short name of this server in the database. To change it later, write the one
+# before in old_key: records, settings and Discord channels stay.
 key = "rpg"
+# old_key = "test"
 address = "127.0.0.1:5000"
 user = "SuperAdmin"
 # "env:NAME" reads the password from an environment variable.
@@ -86,6 +88,11 @@ other_servers = ""
 # Go back to the map when the game server changes it by itself, every 4 hours.
 # With nobody there, the map starts again just before that instead.
 hold_map = true
+
+# Minutes a track lasts in Time Attack, 0 for no end. Players are told 10
+# minutes and 1 minute before, and may vote with /extend for more minutes.
+time_limit = 0
+extension = 30
 
 # Only let players rate a map after they finished it once.
 vote_needs_finish = false

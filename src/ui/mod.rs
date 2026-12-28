@@ -316,6 +316,8 @@ pub struct KarmaPanel {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VotePanel {
+    /// To stay on the track, not to skip it.
+    pub extends: bool,
     pub yes: usize,
     pub needed: usize,
     /// Seconds left, in steps.

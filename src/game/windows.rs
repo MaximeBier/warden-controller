@@ -6,6 +6,7 @@
 use super::{
     Remote, Session,
     checkpoints::times_command,
+    commands::WARDEN,
     compare::{Source, compare_command},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
@@ -393,6 +394,8 @@ impl Session {
             Some(self.players_list(login))
         } else if window.title == RANKS {
             self.ranks_list(login)
+        } else if window.title == WARDEN {
+            Some(self.warden_list(login))
         } else {
             return self.put(login, window);
         };
@@ -668,6 +671,7 @@ impl Session {
                 own += lately;
             }
         }
+        let left = self.time_left().map(|left| ("Time left", text::duration(left + 59)));
         let mut rows = vec![
             ("Name", text::colored(&m.name)),
             ("Author", m.author.clone()),
@@ -681,6 +685,7 @@ impl Session {
         let rank = rpg.and_then(|b| b.of(login)).map(|(rank, _)| rank.to_string());
         let first = rpg.and_then(|b| b.best()).filter(|r| r.login != login);
         let gap = best.zip(first).map(|(own, first)| text::gap(i64::from(own) - i64::from(first.time)));
+        rows.extend(left);
         rows.extend([
             ("Last played", self.last_driven.map_or_else(none, |at| text::ago(self.now - at))),
             ("Driven by all", text::duration(all.driving)),

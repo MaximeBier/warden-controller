@@ -69,7 +69,13 @@ impl FakeDiscord {
                 "GET /guilds/11" => json!({ "id": "11", "owner_id": "42" }),
                 "GET /guilds/11/channels" => {
                     let made = made.load(Ordering::SeqCst);
-                    (90..made).map(|id| json!({ "id": id.to_string() })).collect()
+                    // Two of the first ones still have a name with an old key.
+                    let name = |id| match id {
+                        90 => "long",
+                        93 => "chat-long",
+                        _ => "renamed",
+                    };
+                    (90..made).map(|id| json!({ "id": id.to_string(), "name": name(id) })).collect()
                 }
                 "POST /guilds/11/channels" => json!({ "id": made.fetch_add(1, Ordering::SeqCst).to_string() }),
                 "GET /gateway/bot" => json!({ "url": gateway }),
@@ -80,7 +86,7 @@ impl FakeDiscord {
                 },
                 r if r.starts_with("PUT /applications/1/guilds/11/commands") => json!([]),
                 r if r.starts_with("POST /interactions/") => return (204, vec![]),
-                r if r.starts_with("PATCH /webhooks/1/") => json!({}),
+                r if r.starts_with("PATCH /webhooks/1/") || r.starts_with("PATCH /channels/") => json!({}),
                 _ => return (404, br#"{"message":"Unknown"}"#.to_vec()),
             };
             (200, answer.to_string().into_bytes())
@@ -165,6 +171,26 @@ impl FakeDiscord {
     fn intents(&self) -> Vec<Value> {
         let heard = self.heard.lock().unwrap();
         heard.iter().filter(|m| m["op"] == 2).map(|m| m["d"]["intents"].clone()).collect()
+    }
+
+    fn answers(&self) -> Vec<String> {
+        let all = self.asked("PATCH /webhooks/1/");
+        all.iter().map(|a| a["content"].as_str().unwrap().to_owned()).collect()
+    }
+
+    /// The answer to the owner. The tracks may still be read, for a minute at most.
+    async fn this_week(&self, track: &str) -> String {
+        for _ in 0..80 {
+            let answered = self.answers().len();
+            self.command("w1", "42", 2, "thisweek", json!([{ "name": "track", "value": track }]));
+            until("answer", || self.answers().len() > answered).await;
+            let answer = self.answers().pop().unwrap();
+            if !answer.contains("still being read") {
+                return answer;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        panic!("the tracks are never read");
     }
 
     fn command(&self, id: &str, user: &str, kind: i64, name: &str, options: Value) {
@@ -304,15 +330,14 @@ async fn an_evening_on_discord() {
     until("choices", || !fake.asked("POST /interactions/i1/").is_empty()).await;
     let choices = fake.asked("POST /interactions/i1/")[0]["data"]["choices"].clone();
     assert_eq!(choices, json!([{ "name": "Map 2 & co (author)", "value": "uid:uid2" }]));
-    fake.command("i2", "42", 2, "thisweek", words("uid:uid2"));
+    assert!(fake.this_week("uid:uid2").await.contains("Map 2 & co"));
     open.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
-    until("answer", || fake.asked("PATCH /webhooks/1/").len() == 1).await;
-    assert!(fake.asked("PATCH /webhooks/1/")[0]["content"].as_str().unwrap().contains("Map 2 & co"));
     until("in the logs", || fake.lines(105).contains("/admin thisweek Map 2 & co (Discord)")).await;
     // Several tracks, and somebody else.
+    let answered = fake.answers().len();
     fake.command("i3", "42", 2, "nextweek", words("map"));
-    until("answer", || fake.asked("PATCH /webhooks/1/").len() == 2).await;
-    assert!(fake.asked("PATCH /webhooks/1/")[1]["content"].as_str().unwrap().starts_with("Several tracks"));
+    until("answer", || fake.answers().len() > answered).await;
+    assert!(fake.answers()[answered].starts_with("Several tracks"));
     fake.command("i4", "666", 2, "nextweek", words("uid:uid3"));
     until("refusal", || !fake.asked("POST /interactions/i4/").is_empty()).await;
     assert!(fake.asked("POST /interactions/i4/")[0]["data"]["content"].as_str().unwrap().starts_with("Only the owner"));
@@ -429,6 +454,27 @@ async fn channels_that_were_shared_go_to_the_first_server() {
 }
 
 #[tokio::test]
+async fn a_server_with_a_new_key_keeps_its_channels() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let before = json!({ "guild": "11", "channels": { "category-long": "90", "joins-long": "91", "records-long": "92",
+        "chat-long": "93", "category": "94", "logs": "95" } });
+    std::fs::write(dir.path().join("discord.json"), before.to_string()).unwrap();
+    let one = FakeServer::start(dir.path().to_owned()).await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let text = config(dir.path(), &fake.api, &[(&one, "old_key = \"long\"\ndiscord_name = \"Long RPG\"")]);
+    let warden = Running::start(&text);
+    until("ready", || fake.count(2) == 1).await;
+    assert!(fake.asked("POST /guilds/11/channels").is_empty(), "nothing is made again");
+    assert_eq!(fake.asked("PATCH /channels/90"), [json!({ "name": "Long RPG" })]);
+    assert_eq!(fake.asked("PATCH /channels/93"), [json!({ "name": "chat-s0" })]);
+    assert_eq!(fake.asked("PATCH /channels/").len(), 2, "names given by hand stay");
+    one.join("ann");
+    until("arrival", || fake.lines(91).contains("**ann**")).await;
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn servers_have_their_names_there() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("token"), TOKEN).unwrap();
@@ -457,7 +503,7 @@ async fn without_the_right_to_read_the_rest_works() {
         assert_eq!(fake.intents(), intents);
         game.join("ann");
         until("arrival", || !fake.lines(101).is_empty()).await;
-        fake.command("i1", "42", 2, "thisweek", json!([{ "name": "track", "value": "uid:uid2" }]));
+        fake.this_week("uid:uid2").await;
         game.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
         warden.stop().await;
     }

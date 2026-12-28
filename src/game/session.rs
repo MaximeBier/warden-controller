@@ -11,6 +11,7 @@ use super::{
     hud::{Extra, Hud, ServerDetails},
     ignore,
     karma::{self, STEPS, SharedKarma},
+    limit::Limit,
     mode::Mode,
     news::{News, words},
     rank::{Rank, Right},
@@ -52,7 +53,7 @@ const IDLE_TO_SPECTATOR: i64 = 30 * 60;
 /// Without activity for this long, a player at the start no longer counts in votes.
 const IDLE_IN_VOTES: i64 = 10 * 60;
 /// A map change is expected for this long after it was asked for.
-const CHANGE_WINDOW: i64 = 180;
+pub(super) const CHANGE_WINDOW: i64 = 180;
 /// A map change waits at most this long for the race to be on.
 const CHANGE_WAIT: i64 = 30;
 /// Where the time of the last change is saved.
@@ -92,8 +93,14 @@ pub struct Settings {
     pub other_servers: String,
     /// Go back to the map when the game server changes it by itself.
     pub hold_map: bool,
+    /// Minutes a track lasts in Time Attack. 0 has no end.
+    pub time_limit: u32,
+    /// Minutes that a vote adds.
+    pub extension: u32,
     /// Choose a track of the week.
     pub weekly_track: bool,
+    /// The open servers. A player has statistics for each of them.
+    pub open_servers: Vec<String>,
     /// The server whose buttons, modes and characters this one has. Without it, its own.
     pub settings_from: Option<String>,
     /// Several servers have the same: another one may change them.
@@ -460,6 +467,8 @@ pub(super) struct Player {
     pub finished: bool,
     pub id: i64,
     pub watching: Option<i64>,
+    /// They were already there when Warden came, and it was not said whom they watch.
+    pub watching_unknown: bool,
     pub target: Target,
     /// The run `/compare` uses now.
     pub reference: Option<Reference>,
@@ -473,6 +482,24 @@ pub(super) struct Player {
     /// Those it was opened from, the first one first.
     pub windows_before: Vec<OpenWindow>,
     windows_opened: i64,
+}
+
+fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, Place> {
+    let place = |p: Panel| Some((p, Place::parse(preferences.get(&p.preference())?)?));
+    let mut places: BTreeMap<Panel, Place> = Panel::ALL.into_iter().filter_map(place).collect();
+    // Both were one panel at first.
+    if let Some(&together) = places.get(&Panel::Counter) {
+        let other_look = preferences.get("gap").is_some_and(|look| look != "classic");
+        let alone = !places.contains_key(&Panel::Compare);
+        if alone {
+            places.insert(Panel::Compare, together);
+            // It was the place of that look, not of the counter.
+            if other_look {
+                places.remove(&Panel::Counter);
+            }
+        }
+    }
+    places
 }
 
 impl Player {
@@ -550,9 +577,10 @@ pub struct Session {
     /// UIDs of the maps played before this one, latest last.
     history: Vec<String>,
     pub(super) vote: Option<Vote>,
-    pub(super) no_vote_before: i64,
+    /// To skip a track, and to extend it.
+    no_vote_before: [i64; 2],
     /// When Warden last asked for a map change.
-    change_asked: Option<i64>,
+    pub(super) change_asked: Option<i64>,
     going_back: bool,
     pub(super) racing: bool,
     /// From the end of the map until the next one begins.
@@ -560,7 +588,8 @@ pub struct Session {
     /// Calls for a map change, kept until the race is on.
     waiting: Vec<Call>,
     held_at: i64,
-    race_since: i64,
+    pub(super) race_since: i64,
+    pub(super) limit: Limit,
     /// Tracks whose RPG ranks are still to be read, and when the next one may be.
     unranked: Option<Vec<String>>,
     next_ranks: i64,
@@ -579,7 +608,7 @@ pub struct Session {
     /// The next one, when it was chosen since the start.
     pub(super) week_choice: Option<String>,
     /// Settings of `/mode` changed since the start.
-    pub(super) mode_changes: HashMap<String, i32>,
+    pub(super) mode_changes: HashMap<String, String>,
     /// Those the game can show, once changed.
     pub(super) characters: Option<String>,
     /// What the statistics are made of, and when it was last asked for.
@@ -657,7 +686,8 @@ impl Session {
             maps: Vec::new(),
             history: Vec::new(),
             vote: None,
-            no_vote_before: 0,
+            no_vote_before: [0; 2],
+            limit: Limit::default(),
             change_asked: None,
             going_back: false,
             racing: true,
@@ -809,11 +839,7 @@ impl Session {
     pub(super) fn show(&mut self, login: &str, view: View) {
         if let Some(player) = self.players.get(login) {
             let slot = view.slot();
-            let mut place = Panel::of(slot).map_or_else(Place::default, |p| player.place_now(p));
-            // The counter stays where it is while something else shows the gap.
-            if slot == Slot::Counter && place.look != GapLook::Classic {
-                place = Place { hidden: place.hidden, ..Place::default() };
-            }
+            let place = Panel::of(slot).map_or_else(Place::default, |p| player.place_now(p));
             if place.hidden {
                 return self.hide(login, slot);
             }
@@ -876,8 +902,10 @@ impl Session {
         if !same_map {
             self.open_map(map);
         }
+        self.resume_limit();
         for info in players {
             let mut player = self.new_player(info);
+            player.watching_unknown = player.spectator && player.watching.is_none();
             // Take up the run in progress. It is confirmed at the finish.
             let known = before.remove(&player.login);
             if let Some(old) = &known {
@@ -904,6 +932,11 @@ impl Session {
             self.fetch_pictures(&login);
             self.settle(&login);
         }
+        // Whoever they watch may have come later in the list.
+        for (login, watching) in self.watchers() {
+            tracing::info!("{login} watches {watching:?} at the start");
+            self.show_compare(&login);
+        }
         let what = if std::mem::replace(&mut self.begun, true) {
             "Connected to the game server again"
         } else {
@@ -919,6 +952,10 @@ impl Session {
         self.confirm(ranking, true);
     }
 
+    fn watchers(&self) -> Vec<(String, Option<i64>)> {
+        self.players.values().filter(|p| p.spectator).map(|p| (p.login.clone(), p.watching)).collect()
+    }
+
     fn new_player(&self, info: PlayerInfo) -> Player {
         let mut preferences = self.store.preferences(&info.login);
         Player {
@@ -928,10 +965,7 @@ impl Session {
             redraws: Vec::new(),
             theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
             stack: Vec::new(),
-            places: Panel::ALL
-                .into_iter()
-                .filter_map(|p| Some((p, Place::parse(preferences.get(&p.preference())?)?)))
-                .collect(),
+            places: places(&preferences),
             editing: None,
             extras: Extra::ALL
                 .into_iter()
@@ -955,6 +989,7 @@ impl Session {
             finished: false,
             id: info.id,
             watching: info.watching,
+            watching_unknown: false,
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             reference: None,
             awaits_times: None,
@@ -1070,6 +1105,7 @@ impl Session {
         let player = self.players.get_mut(login).unwrap();
         let view_changed = (player.spectator, player.watching) != (spectator, watching);
         player.watching = watching;
+        player.watching_unknown = false;
         if player.spectator != spectator {
             player.spectator = spectator;
             player.forget_run();
@@ -1473,6 +1509,7 @@ impl Session {
             self.remember_change(0);
         }
         let previous = std::mem::take(&mut self.map);
+        self.limit.goes_on = previous.uid == map.uid && (!asked || self.limit.goes_on);
         let queued = self.queue.iter().find(|q| q.uid == map.uid).map(|q| format!("chosen by {}", q.login));
         let reasons: Vec<_> = self.change_reason.take().into_iter().chain(queued).collect();
         let reasons = if reasons.is_empty() { String::new() } else { format!(" ({})", reasons.join(", ")) };
@@ -1574,8 +1611,15 @@ impl Session {
         self.change_map(file);
     }
 
+    fn map_after(&self) -> Option<String> {
+        let place = self.maps.iter().position(|m| m.uid == self.map.uid)?;
+        Some(self.maps[(place + 1) % self.maps.len()].file.clone())
+    }
+
     fn change_map(&mut self, file: Option<String>) {
         self.end_vote();
+        // The game server would take the same one again.
+        let file = file.or_else(|| self.limit.again.then(|| self.map_after()).flatten());
         let choose = file.map(|file| Call::new("ChooseNextChallenge", vec![file.into()]));
         self.request_change(choose.into_iter().chain([Call::new("NextChallenge", self.cup_goes_on())]).collect());
     }
@@ -1591,7 +1635,8 @@ impl Session {
 
     fn race_began(&mut self) {
         self.race_since = self.now;
-        if self.settings.hold_map {
+        self.begin_limit();
+        if self.settings.hold_map || self.settings.time_limit > 0 {
             let (server, name) = (self.settings.key.clone(), RACE_BEGAN.to_owned());
             self.save(Write::Setting { server, name, value: self.now.to_string() });
         }
@@ -1606,6 +1651,7 @@ impl Session {
             // Tried again later if the game server refuses.
             self.race_since += HOLD_PAUSE;
             self.change_reason = Some("again, to stay on it".into());
+            self.limit.goes_on = true;
             self.replay_map();
         }
     }
@@ -1975,23 +2021,26 @@ impl Session {
         if voters.is_empty() { self.players.keys().map(String::as_str).collect() } else { voters }
     }
 
-    pub(super) fn start_vote(&mut self, login: &str) {
-        if self.vote.is_some() {
-            return self.cast(login, true);
+    pub(super) fn start_vote(&mut self, login: &str, extends: bool) {
+        match &self.vote {
+            Some(vote) if vote.extends == extends => return self.cast(login, true),
+            Some(_) => return self.refuse(login, "There is already another vote!"),
+            None => {}
         }
-        if self.now < self.no_vote_before {
-            let wait = self.no_vote_before - self.now;
+        let wait = self.no_vote_before[usize::from(extends)] - self.now;
+        if wait > 0 {
             return self.refuse(login, format!("Next vote available in {wait} seconds!"));
         }
         if !self.voters().contains(&login) {
             return self.refuse(login, "Spectators not allowed to start votes!");
         }
-        self.vote = Some(Vote::new(login, self.now));
-        self.note(Kind::Vote, login, "Asked to skip the track");
+        self.vote = Some(Vote::new(login, self.now, extends));
+        let what = if extends { "extend" } else { "skip" };
+        self.note(Kind::Vote, login, format!("Asked to {what} the track"));
         if self.voters().len() > 1 {
             let name = self.name_of(login);
             let keys = format!("{HIGHLIGHT}F5{VOTE}: yes, {HIGHLIGHT}F6{VOTE}: no.");
-            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to skip this track. {keys}"));
+            self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to {what} this track. {keys}"));
         }
         self.refresh_vote();
     }
@@ -2014,25 +2063,31 @@ impl Session {
         let voters = self.voters();
         let (yes, needed) = vote.count(&voters);
         let may_vote = voters.contains(&login);
-        let panel = VotePanel { yes, needed, left: vote.left(self.now), own: vote.of(login), may_vote };
+        let panel =
+            VotePanel { extends: vote.extends, yes, needed, left: vote.left(self.now), own: vote.of(login), may_vote };
         self.show(login, View::Vote(panel));
     }
 
     fn refresh_vote(&mut self) {
         let Some(vote) = &self.vote else { return };
         let (yes, needed) = vote.count(&self.voters());
-        let asked_by = vote.started_by.clone();
+        let (asked_by, extends) = (vote.started_by.clone(), vote.extends);
+        let what = if extends { "extend" } else { "skip" };
         match vote.outcome(&self.voters(), self.now) {
             Some(Outcome::Passed) => {
                 self.say(format!("{VOTE}Vote Passed!"));
-                self.keep(Kind::Vote, "", &format!("Vote to skip passed, {yes}/{needed}"), "");
+                self.keep(Kind::Vote, "", &format!("Vote to {what} passed, {yes}/{needed}"), "");
+                if extends {
+                    self.end_vote();
+                    return self.extend();
+                }
                 self.change_reason = Some(format!("vote of {asked_by}"));
                 self.next_map();
             }
             Some(Outcome::Failed) => {
                 self.say(format!("{VOTE}Vote Failed!"));
-                self.keep(Kind::Vote, "", &format!("Vote to skip failed, {yes}/{needed}"), "");
-                self.no_vote_before = self.now + VOTE_PAUSE;
+                self.keep(Kind::Vote, "", &format!("Vote to {what} failed, {yes}/{needed}"), "");
+                self.no_vote_before[usize::from(extends)] = self.now + VOTE_PAUSE;
                 self.end_vote();
             }
             None => {
@@ -2086,6 +2141,7 @@ impl Session {
             self.send_waiting();
         }
         self.stay_on_map();
+        self.check_limit();
         self.fill_ranks();
         self.read_choices();
         for login in std::mem::take(&mut self.release) {

@@ -103,6 +103,11 @@ fn main() -> Result<()> {
 async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     let commit = option_env!("GITHUB_SHA").map_or("local", |c| &c[..c.len().min(7)]);
     tracing::info!("Warden {} ({commit}) starts", env!("CARGO_PKG_VERSION"));
+    for server in &config.servers {
+        if let Some(old) = &server.old_key {
+            store::rename_server(&config.database, old, &server.key)?;
+        }
+    }
     let (store, writer) = Store::start(&config.database)?;
     let (stop, stopped) = watch::channel(false);
     let (restart, mut restart_asked) = mpsc::channel(1);

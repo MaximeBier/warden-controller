@@ -86,7 +86,7 @@ impl Command {
 
 const PLAYER: Param = choose("Player", Pick::Players);
 const REASON: Param = write("Reason", "being rude").or("No reason");
-const WARDEN: &str = "Warden";
+pub(super) const WARDEN: &str = "Warden";
 const LENGTHS: &[(&str, &str)] = &[
     ("1 hour", "1"),
     ("3 hours", "3"),
@@ -202,7 +202,8 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 .asks(&[choose("Track", Pick::Tracks).or("Show the jukebox")]),
             player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)
                 .asks(&[choose("Track", Pick::Jukebox)]),
-            player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.start_vote(l)),
+            player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.start_vote(l, false)),
+            player(&["extend"], "", "Starts a vote to stay longer on this track", |s, l, _| s.ask_to_extend(l)),
             player(&["y", "yes"], "", "Votes Yes (F5)", |s, l, _| s.cast(l, true)),
             player(&["n", "no"], "", "Votes No (F6)", |s, l, _| s.cast(l, false)),
         ],
@@ -271,11 +272,12 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(
                 &["warden", "w"],
-                "[edit|live|tiles|server|shortcuts|reminders]",
+                "[edit|style|gap|live|tiles|server|shortcuts|reminders]",
                 "Changes your Warden settings",
                 Session::warden,
             ),
             player(&["cplive"], "", "Shows or hides Checkpoints Live", |s, l, _| s.switch_live(l)),
+            player(&["welcome"], "", "Shows what is special about this server", |s, l, _| s.welcome_window(l)),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
@@ -310,13 +312,21 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             // This one and the deletion of a record ask by themselves.
             admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map)
                 .asks(&[choose("Track", Pick::Tracks).or("This track")]),
-            admin(&["nextweek"], "<number>", "Chooses the next track of the week", Right::ServerSettings, |s, l, a| {
-                s.choose_week(l, a, false)
-            })
+            admin(
+                &["nextweek"],
+                "[number|auto]",
+                "Chooses the next track of the week",
+                Right::ServerSettings,
+                |s, l, a| s.choose_week(l, a, false),
+            )
             .asks(&[choose("Track", Pick::Tracks)]),
-            admin(&["thisweek"], "<number>", "Changes the track of this week", Right::ServerSettings, |s, l, a| {
-                s.choose_week(l, a, true)
-            })
+            admin(
+                &["thisweek"],
+                "[number|auto]",
+                "Changes the track of this week",
+                Right::ServerSettings,
+                |s, l, a| s.choose_week(l, a, true),
+            )
             .asks(&[choose("Track", Pick::Tracks)]),
             admin(
                 &["delsec"],
@@ -466,12 +476,41 @@ impl Session {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),
             _ => match find(PLAYER_COMMANDS, name).filter(|(_, c)| self.is_here(c)) {
+                Some((_, command)) if self.is_misused(login, command, arguments) => {
+                    self.refuse(login, format!("Use /{name} {}", command.arguments));
+                }
                 Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
                 None if find(ADMIN_COMMANDS, name).is_some() => self.admin_command(login, line),
                 None => self.refuse(login, "Unknown command!"),
             },
         }
+    }
+
+    /// Words these commands do not know. The others say so themselves.
+    fn is_misused(&self, login: &str, command: &Command, arguments: &str) -> bool {
+        let (first, rest) = split(arguments);
+        let is = |words: &[&str]| words.iter().any(|w| w.eq_ignore_ascii_case(first));
+        let extra = |word: &str| Extra::ALL.iter().any(|e| e.word() == word);
+        let known = match command.names[0] {
+            _ if first.is_empty() => true,
+            "gap" => GapLook::named(arguments).is_some(),
+            "karma" => is(&["details", "totals"]),
+            "week" => is(&["winners", "leaderboard"]),
+            "top100" | "topsums" | "toprecs" => is(&["local", "rpg"]),
+            "warden" => match first {
+                "style" => rest.is_empty() || self.theme_named(login, rest).is_some(),
+                "gap" => rest.is_empty() || GapLook::named(rest).is_some(),
+                "panels" => rest.is_empty() || extra(rest),
+                _ => extra(first) || is(&["relaunch", "f7", "edit", "reset", "shortcuts", "reminders"]),
+            },
+            _ => true,
+        };
+        !known
+    }
+
+    fn theme_named(&self, login: &str, name: &str) -> Option<&'static dyn ui::Theme> {
+        ui::themes(self.can(login, Right::ServerSettings)).find(|t| t.name().eq_ignore_ascii_case(name))
     }
 
     /// Never the text of a private message, nor what may be one with a wrong name.
@@ -497,14 +536,14 @@ impl Session {
             return;
         };
         let Some(short) = command.shortest() else { return };
-        if !admin && short.len() >= name.len() || command.right.is_some_and(|r| !self.can(login, r)) {
+        if !admin && short.len() >= name.len() || !self.allows(login, command) {
             return;
         }
         if self.players.get(login).is_some_and(|p| !p.shortcuts_hidden) {
             self.tell(
                 login,
                 format!(
-                    "Shortcut for {HIGHLIGHT}/{}{name}{MESSAGE}: {HIGHLIGHT}/{short}{MESSAGE}. Turn off shortcut reminders: {HIGHLIGHT}/w reminders{MESSAGE}.",
+                    "Shortcut for {HIGHLIGHT}/{}{name}{MESSAGE}: {HIGHLIGHT}/{short}{MESSAGE}. All shortcuts: {HIGHLIGHT}/w shortcuts{MESSAGE}. Turn off shortcut reminders: {HIGHLIGHT}/w reminders{MESSAGE}.",
                     if admin { "admin " } else { "" }
                 ),
             );
@@ -1070,6 +1109,7 @@ impl Session {
             // The button that does the same as the key.
             "f7" => self.toggle_panels(login),
             "edit" => self.start_arranging(login),
+            "reset" => self.reset_panels(login),
             "shortcuts" => self.shortcuts_window(login),
             "reminders" => {
                 let Some(player) = self.players.get_mut(login) else { return };
@@ -1083,8 +1123,7 @@ impl Session {
                 }
             }
             "style" => {
-                let all = self.can(login, Right::ServerSettings);
-                let Some(theme) = ui::themes(all).find(|t| t.name().eq_ignore_ascii_case(value)) else {
+                let Some(theme) = self.theme_named(login, value) else {
                     return self.warden_window(login);
                 };
                 self.save(Write::Preference { login: login.into(), name: "theme".into(), value: theme.name().into() });
@@ -1098,10 +1137,9 @@ impl Session {
             "gap" => match GapLook::named(value) {
                 Some(look) => {
                     self.choose_gap_look(login, look);
-                    // Chosen from the comparison, that window comes back by itself.
-                    let before = self.players.get(login).and_then(|p| p.windows_before.last());
-                    if before.is_some_and(|w| w.title == WARDEN) {
-                        self.refresh_warden_window(login);
+                    // It stays there, to try the others.
+                    if self.click.is_some() {
+                        self.gap_window(login);
                     }
                 }
                 None => self.gap_window(login),
@@ -1129,7 +1167,7 @@ impl Session {
         let mut rows = vec![vec![button("Shortcut reminders", "warden reminders"), cell(state)], vec![]];
         let groups = PLAYER_COMMANDS.iter().map(|g| (g, "")).chain(ADMIN_COMMANDS.iter().map(|g| (g, "admin ")));
         for (group, admin) in groups {
-            for command in group.commands.iter().filter(|c| c.right.is_none_or(|r| self.can(login, r))) {
+            for command in group.commands.iter().filter(|c| self.allows(login, c)) {
                 let Some(short) = command.shortest() else { continue };
                 let name = command.names[0];
                 if !admin.is_empty() || short.len() < name.len() {
@@ -1149,7 +1187,7 @@ impl Session {
             vec![button(format!("{mark}{}", look.title()), command)]
         };
         let rows = GapLook::ALL.map(row).into();
-        self.open(login, OpenWindow::new("Checkpoint gap", ("Icons128x128_1", "Options"), &[1.0], rows).passing());
+        self.open(login, OpenWindow::new("Checkpoint gap", ("Icons128x128_1", "Options"), &[1.0], rows));
     }
 
     fn warden_window(&mut self, login: &str) {
@@ -1157,6 +1195,11 @@ impl Session {
         if ui::themes(self.can(login, Right::ServerSettings)).any(|t| t.has_pictures()) {
             self.show(login, ui::View::Pictures);
         }
+        let window = self.warden_list(login);
+        self.open(login, window);
+    }
+
+    pub(super) fn warden_list(&self, login: &str) -> OpenWindow {
         let player = &self.players[login];
         let mut rows = vec![
             vec![cell(concat!("Warden Controller ", env!("CARGO_PKG_VERSION")))],
@@ -1179,8 +1222,7 @@ impl Session {
             selected: player.theme == t.name(),
         };
         let styles = ui::themes(self.can(login, Right::ServerSettings)).map(|t| style(&t)).collect();
-        let window = OpenWindow::new(WARDEN, ("Icons128x128_1", "Options"), &[0.5, 0.5], rows);
-        self.open(login, window.tabs(styles));
+        OpenWindow::new(WARDEN, ("Icons128x128_1", "Options"), &[0.5, 0.5], rows).tabs(styles)
     }
 }
 

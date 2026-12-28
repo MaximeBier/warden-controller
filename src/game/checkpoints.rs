@@ -365,10 +365,11 @@ impl Session {
         let moderates = self.can(login, Right::Moderate);
         match arguments {
             "" => self.sections_window(login, moderates),
+            "ideal" => self.ideal_times(login),
             "hidden" if moderates => self.hidden_sections(login),
             section => match self.read_section(section) {
                 Some(section) => self.section_window(login, section, moderates),
-                None => self.refuse(login, "Use /secrecs or /secrecs 5"),
+                None => self.refuse(login, "Use /secrecs, /secrecs 5 or /secrecs ideal"),
             },
         }
     }
@@ -421,6 +422,43 @@ impl Session {
         };
         let window = OpenWindow::new(format!("Section {name}"), RECORDS_ICON, columns, rows).wide().heading(heading);
         self.open(login, self.section_tabs(window, hidden, Some(section)));
+    }
+
+    /// `/secrecs ideal`: the best sections of each player together.
+    fn ideal_times(&mut self, login: &str) {
+        let (judged, people) = self.judged();
+        let sections = judged.shown.iter().map(|t| t.section + 1).max().unwrap_or_default();
+        let count = self.map.checkpoints.map_or(sections, |n| n as usize);
+        let mut sums: BTreeMap<usize, (usize, u32)> = BTreeMap::new();
+        for time in &judged.shown {
+            let (sections, sum) = sums.entry(time.who).or_default();
+            *sections += 1;
+            *sum += time.time;
+        }
+        // Without a time in each section, there is nothing to compare.
+        let mut sums: Vec<(u32, usize)> =
+            sums.into_iter().filter(|(_, (n, _))| *n == count).map(|(who, (_, sum))| (sum, who)).collect();
+        sums.sort_unstable();
+        let Some(&(first, _)) = sums.first() else {
+            return self.tell(login, "No player has a time in every section!");
+        };
+        let row = |(i, &(time, who)): (usize, &(u32, usize))| -> Row {
+            let (who, nickname) = &people[who];
+            let m = if who == login { IN_WINDOW } else { "" };
+            vec![
+                cell(format!("{m}{}.", i + 1)),
+                cell(text::colored(nickname)),
+                cell(format!("{m}{who}")),
+                cell(format!("{m}{}", text::time(time))),
+                if i == 0 { cell("") } else { gap(i64::from(time) - i64::from(first)) },
+            ]
+        };
+        let rows = sums.iter().enumerate().map(row).collect();
+        let title = format!("Ideal Times on {}", text::plain(&self.map.name));
+        let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.4, 0.32, 0.2, 0.2], rows)
+            .wide()
+            .heading(&["Rank", "Player", "Login", "Time", "Gap"]);
+        self.open(login, window);
     }
 
     fn hidden_sections(&mut self, login: &str) {
@@ -518,13 +556,14 @@ impl Session {
             rows.push(button_row(row, &format!("secrecs {number}")));
         }
         if count.is_none_or(|n| n == rows.len()) {
-            rows.push(vec![
+            let row = vec![
                 cell(""),
                 cell("Ideal time"),
                 cell(text::time(ideal)),
                 cell(mine.map_or_else(|| "--".into(), text::time)),
                 mine.map_or_else(|| cell(""), |mine| gap(i64::from(mine) - i64::from(ideal))),
-            ]);
+            ];
+            rows.push(button_row(row, "secrecs ideal"));
         }
         let title = format!("Section Records on {}", text::plain(&self.map.name));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)

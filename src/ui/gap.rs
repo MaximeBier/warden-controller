@@ -64,7 +64,7 @@ impl GapLook {
     /// Where it is until the player moves it.
     pub(super) fn area(self) -> Area {
         match self {
-            Self::Classic => (-8.0, -34.1, 16.0, 8.0),
+            Self::Classic => (-8.0, -38.2, 16.0, 3.9),
             Self::Line => (-9.8, -39.0, 19.6, 3.2),
             Self::Ribbon => (-27.0, 48.0, 54.0, 3.5),
             Self::Edge => (EDGE.0, 48.0, EDGE.1, 6.3),
