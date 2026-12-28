@@ -1,0 +1,99 @@
+//! `/w edit`: each player moves, resizes and hides their own panels.
+
+use super::{hud::Extra, rank::Rank, session::Session};
+use crate::{
+    store::Write,
+    ui::{Edit, Editor, Panel, Place, Slot, View},
+};
+
+impl Panel {
+    /// The panels with a setting of their own.
+    fn extra(self) -> Option<Extra> {
+        match self {
+            Self::Tiles => Some(Extra::Tiles),
+            Self::Live => Some(Extra::Live),
+            Self::ServerName => Some(Extra::ServerName),
+            _ => None,
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn start_arranging(&mut self, login: &str) {
+        self.close_window(login);
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.editing = Some(None);
+        if player.panels_hidden {
+            self.toggle_panels(login);
+        }
+        self.show_editor(login);
+    }
+
+    fn show_editor(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let Some(picked) = player.editing else { return };
+        let panels = Panel::ALL
+            .into_iter()
+            .filter(|&panel| panel != Panel::Admin || player.rank > Rank::Player)
+            .map(|panel| {
+                let place = player.places.get(&panel).copied().unwrap_or_default();
+                let off = panel.extra().is_some_and(|extra| !player.extras.contains(&extra));
+                (panel, Place { hidden: place.hidden || off, ..place })
+            })
+            .collect();
+        if picked.is_some() {
+            self.show(login, View::Grid);
+        } else {
+            self.hide(login, Slot::Grid);
+        }
+        self.show(login, View::Editor(Editor { panels, picked }));
+    }
+
+    fn stop_arranging(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.editing = None;
+        self.hide(login, Slot::Editor);
+        self.hide(login, Slot::Grid);
+    }
+
+    pub(super) fn arrange(&mut self, login: &str, answer: i64) {
+        let Some(edit) = Edit::read(answer) else { return };
+        let Some(player) = self.players.get_mut(login) else { return };
+        // A late click, when it is over.
+        let Some(picked) = player.editing else { return };
+        match (edit, picked) {
+            (Edit::Pick(panel), _) => player.editing = Some(Some(panel)),
+            (Edit::Back, _) => player.editing = Some(None),
+            (Edit::Done, _) => return self.stop_arranging(login),
+            (Edit::ResetAll, _) => {
+                for panel in std::mem::take(&mut player.places).into_keys() {
+                    self.keep_place(login, panel);
+                }
+                self.show_panels(login);
+            }
+            (Edit::Hide, Some(panel)) if panel.may_hide() => match panel.extra() {
+                Some(extra) => self.toggle_extra(login, extra),
+                None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
+            },
+            (Edit::Drop(square), Some(panel)) => self.change_place(login, panel, |p| p.dropped(panel, square)),
+            (Edit::Nudge(right, up), Some(panel)) => self.change_place(login, panel, |p| p.nudged(panel, right, up)),
+            (Edit::Resize(steps), Some(panel)) => self.change_place(login, panel, |p| p.resized(panel, steps)),
+            (Edit::Reset, Some(panel)) => self.change_place(login, panel, |_| Place::default()),
+            _ => {}
+        }
+        self.show_editor(login);
+    }
+
+    fn change_place(&mut self, login: &str, panel: Panel, change: impl Fn(Place) -> Place) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        let place = player.places.entry(panel).or_default();
+        *place = change(*place);
+        self.keep_place(login, panel);
+        self.show_panels(login);
+    }
+
+    fn keep_place(&mut self, login: &str, panel: Panel) {
+        let place = self.players[login].places.get(&panel).copied().unwrap_or_default();
+        self.save(Write::Preference { login: login.into(), name: panel.preference(), value: place.save() });
+    }
+}

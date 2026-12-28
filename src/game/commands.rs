@@ -8,7 +8,7 @@ use super::{
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
-    windows::{OpenWindow, RANKS, Row, button, cell},
+    windows::{OpenWindow, RANKS, Row, Tab, button, cell},
 };
 use crate::{store::Write, ui};
 
@@ -220,7 +220,12 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Settings",
         commands: &[
-            player(&["warden", "w"], "[live|tiles|server|shortcuts]", "Changes your Warden settings", Session::warden),
+            player(
+                &["warden", "w"],
+                "[edit|live|tiles|server|shortcuts]",
+                "Changes your Warden settings",
+                Session::warden,
+            ),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
@@ -975,6 +980,7 @@ impl Session {
             "relaunch" => self.command(login, "admin relaunch"),
             // The button that does the same as the key.
             "f7" => self.toggle_panels(login),
+            "edit" => self.start_arranging(login),
             "shortcuts" => {
                 let Some(player) = self.players.get_mut(login) else { return };
                 player.shortcuts_hidden = !player.shortcuts_hidden;
@@ -1020,6 +1026,7 @@ impl Session {
             vec![cell(concat!("Warden Controller ", env!("CARGO_PKG_VERSION")))],
             vec![],
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
+            vec![button("Move and resize panels", "warden edit"), cell("")],
         ];
         for extra in Extra::ALL {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };
@@ -1027,18 +1034,18 @@ impl Session {
         }
         let state = if player.shortcuts_hidden { "Off" } else { "$0f0On" };
         rows.push(vec![button("Shortcut reminders", "warden shortcuts"), cell(state)]);
-        // Nothing to choose from while there is only one.
-        for theme in ui::themes().iter().filter(|_| ui::themes().len() > 1) {
-            let mark = if player.theme == theme.name() { " (in use)" } else { "" };
-            rows.push(vec![
-                button(format!("Style: {}{mark}", theme.name()), format!("warden style {}", theme.name())),
-                cell(""),
-            ]);
-        }
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }
-        self.open(login, OpenWindow::new("Warden", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows));
+        let style = |t: &&'static dyn ui::Theme| Tab {
+            text: text::capitalised(t.name()),
+            command: format!("warden style {}", t.name()),
+            selected: player.theme == t.name(),
+        };
+        // Nothing to choose from while there is only one.
+        let styles = ui::themes().iter().filter(|_| ui::themes().len() > 1).map(style).collect();
+        let window = OpenWindow::new("Warden", ("Icons128x128_1", "Options"), &[0.5, 0.5], rows);
+        self.open(login, window.tabs(styles));
     }
 }
 

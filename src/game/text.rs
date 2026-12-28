@@ -88,6 +88,11 @@ fn codes(s: &str) -> impl Iterator<Item = Code<'_>> {
     })
 }
 
+pub fn capitalised(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
 /// The text alone, without colours, styles and links. Safe to show again.
 pub fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

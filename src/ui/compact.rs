@@ -21,6 +21,7 @@ impl Theme for Compact {
             View::Counter(c) => counter(*c),
             View::Compare(line) => compare(line),
             View::Records(r) => records(r),
+            View::Times(_) => Page::new(Slot::Times).finish(),
             View::Map(_)
             | View::Game { .. }
             | View::Karma(_)
@@ -31,6 +32,8 @@ impl Theme for Compact {
             | View::Clock(_)
             | View::ServerName(_)
             | View::Live(_)
+            | View::Editor(_)
+            | View::Grid
             | View::Keys => Classic.draw(view),
         }
     }

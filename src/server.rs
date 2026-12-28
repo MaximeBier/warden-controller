@@ -368,8 +368,8 @@ impl Runner {
             Action::Chat { to: Some(login), text } => {
                 calls.push(Call::new("ChatSendServerMessageToLogin", vec![text.into(), login.into()]));
             }
-            Action::Show { to, theme, view } => {
-                if let Some(page) = self.screens.show(&to, &theme, &view) {
+            Action::Show { to, theme, place, view } => {
+                if let Some(page) = self.screens.show(&to, &theme, place, &view) {
                     self.note_page(&to, view.slot(), page.len());
                     calls.push(display(to, page));
                 }

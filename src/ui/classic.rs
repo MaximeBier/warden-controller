@@ -2,7 +2,7 @@
 
 use super::{
     AdminButton, Cell, Clock, CompareLine, Comparison, Counter, GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager,
-    RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action,
+    RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
 };
@@ -27,12 +27,15 @@ impl Theme for Classic {
             View::Menu => menu(),
             View::Admin(buttons) => admin(buttons),
             View::Records(r) => records(r),
+            View::Times(r) => best_times(r),
             View::Vote(v) => vote(v),
             View::Keys => keys(),
             View::Tiles(t) => tiles(t),
             View::Clock(c) => clock(c),
             View::ServerName(name) => server_name(name),
             View::Live(l) => live(l),
+            View::Editor(e) => e.draw(),
+            View::Grid => layout::grid(),
         }
     }
 }
@@ -111,13 +114,23 @@ fn compare(line: &CompareLine) -> String {
 }
 
 fn records(panel: &RecordsPanel) -> String {
+    let mut page = Page::new(Slot::Records);
+    record_list(&mut page, LOCALS_Y, &panel.locals);
+    if let Some(list) = &panel.main {
+        // Right below, however short the first one is.
+        record_list(&mut page, LOCALS_Y - list_height(&panel.locals) - GAP, list);
+    }
+    page.finish()
+}
+
+fn best_times(panel: &RecordsPanel) -> String {
     let rows = [
         ("PB:", panel.personal, Some(action::OWN_BEST)),
         ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
         ("TMX:", panel.tmx, Some(action::TMX_RECORDS)),
         ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
     ];
-    let mut page = Page::new(Slot::Records);
+    let mut page = Page::new(Slot::Times);
     page.open("frame", &[("posn", &"53.5 -32.7 0")]);
     let label = |page: &mut Page, x: f32, y: f32, align: &str, text: &str, action: Option<i64>| {
         let (pos, size) = (format!("{x} {y} 2"), format!("{} 2", if align == "right" { 4.5 } else { 4.9 }));
@@ -150,11 +163,6 @@ fn records(panel: &RecordsPanel) -> String {
         ],
     );
     page.close("frame");
-    record_list(&mut page, LOCALS_Y, &panel.locals);
-    if let Some(list) = &panel.main {
-        // Right below, however short the first one is.
-        record_list(&mut page, LOCALS_Y - list_height(&panel.locals) - GAP, list);
-    }
     page.finish()
 }
 
@@ -902,7 +910,7 @@ fn window(w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{AdminButton, Cell, Gap, LiveRow, RecordList, RecordRow, Screens};
+    use super::super::{AdminButton, Cell, Editor, Gap, LiveRow, Panel, Place, RecordList, RecordRow, Screens};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -953,6 +961,7 @@ mod tests {
                 }),
                 View::Map(MapPanel { name: "<a>".into(), author: "b&c".into(), author_time: Some(1) }),
                 View::Keys,
+                View::Grid,
                 View::Tiles(Tiles { visitors: 657, tracks: 921, players: (40, 40), spectators: (0, 16) }),
                 View::Clock(Clock { time: "21:21".into(), zone: "UTC+1".into(), beat: 7 }),
                 View::ServerName("$f00A & <b>".into()),
@@ -974,7 +983,11 @@ mod tests {
                         .into(),
                 }),
                 View::Game { map_box: false },
-                View::Records(RecordsPanel { personal: Some(61_230), ..Default::default() }),
+                View::Editor(Editor {
+                    panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),
+                    picked: (page == 1).then_some(Panel::Records),
+                }),
+                View::Times(RecordsPanel { personal: Some(61_230), ..Default::default() }),
                 View::Records(RecordsPanel {
                     main: Some(list("RPG & co")),
                     locals: list("Local"),
@@ -1024,14 +1037,14 @@ mod tests {
     #[test]
     fn panels_are_sent_once() {
         let mut screens = Screens::default();
-        let panel = |time| View::Records(RecordsPanel { tmx: Some(time), ..Default::default() });
-        assert!(screens.show("a", "classic", &panel(1000)).is_some());
-        assert!(screens.show("a", "classic", &panel(1000)).is_none());
-        assert!(screens.show("b", "classic", &panel(1000)).is_some());
-        assert!(screens.show("a", "unknown theme", &panel(2000)).unwrap().contains("2.00"));
+        let panel = |time| View::Times(RecordsPanel { tmx: Some(time), ..Default::default() });
+        assert!(screens.show("a", "classic", Place::default(), &panel(1000)).is_some());
+        assert!(screens.show("a", "classic", Place::default(), &panel(1000)).is_none());
+        assert!(screens.show("b", "classic", Place::default(), &panel(1000)).is_some());
+        assert!(screens.show("a", "unknown theme", Place::default(), &panel(2000)).unwrap().contains("2.00"));
         assert!(screens.hide("a", Slot::Vote).is_none());
-        assert!(screens.hide("a", Slot::Records).is_some());
+        assert!(screens.hide("a", Slot::Times).is_some());
         screens.forget("b");
-        assert!(screens.show("b", "classic", &panel(1000)).is_some());
+        assert!(screens.show("b", "classic", Place::default(), &panel(1000)).is_some());
     }
 }

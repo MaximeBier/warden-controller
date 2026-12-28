@@ -22,7 +22,7 @@ use crate::{
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
     store::{Facts, Live, LivePlayer, Reader, Spent, Write},
-    ui::{MapPanel, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
+    ui::{MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action, themes},
 };
 use std::{
     cell::RefCell,
@@ -30,10 +30,10 @@ use std::{
     sync::Arc,
 };
 
-/// Without activity for this long, a player who is still at the start becomes
-/// a spectator.
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
+/// Without activity for this long, a player who is still at the start becomes
+/// a spectator.
 const IDLE_TO_SPECTATOR: i64 = 30 * 60;
 /// Without activity for this long, a player at the start no longer counts in votes.
 const IDLE_IN_VOTES: i64 = 10 * 60;
@@ -253,6 +253,7 @@ pub enum Action {
     Show {
         to: String,
         theme: String,
+        place: Place,
         view: View,
     },
     Hide {
@@ -322,6 +323,10 @@ pub(super) struct Player {
     /// Without the reminder that a command has a shorter name.
     pub shortcuts_hidden: bool,
     pub panels_hidden: bool,
+    /// Panels this player moved, resized or hid.
+    pub places: BTreeMap<Panel, Place>,
+    /// Arranging the panels, and the one that was clicked.
+    pub editing: Option<Option<Panel>>,
     /// The list of checkpoints is reduced to its title.
     pub live_closed: bool,
     /// Panels that are off until the player asks for them.
@@ -619,8 +624,13 @@ impl Session {
 
     pub(super) fn show(&mut self, login: &str, view: View) {
         if let Some(player) = self.players.get(login) {
+            let slot = view.slot();
+            let place = Panel::of(slot).and_then(|p| player.places.get(&p)).copied().unwrap_or_default();
+            if place.hidden {
+                return self.hide(login, slot);
+            }
             let theme = player.theme.clone();
-            self.act(Action::Show { to: login.to_owned(), theme, view });
+            self.act(Action::Show { to: login.to_owned(), theme, place, view });
         }
     }
 
@@ -718,6 +728,11 @@ impl Session {
         Player {
             rank: self.rank_of(&info.login),
             theme: preferences.remove("theme").unwrap_or_else(|| themes()[0].name().to_owned()),
+            places: Panel::ALL
+                .into_iter()
+                .filter_map(|p| Some((p, Place::parse(preferences.get(&p.preference())?)?)))
+                .collect(),
+            editing: None,
             extras: Extra::ALL
                 .into_iter()
                 .filter(|e| preferences.get(e.preference()).map_or(e.by_default(), |v| v == "on"))
@@ -910,7 +925,7 @@ impl Session {
         // Warden shows the same things at the same place.
         self.show(login, View::Game { map_box: hidden });
         if hidden {
-            for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
+            for slot in [Slot::Records, Slot::Times, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
             self.hide_hud(login);
@@ -969,6 +984,7 @@ impl Session {
             main: self.main_list(player),
             locals: self.record_list("Local Records", action::LOCAL_RECORDS, Source::Local, &self.local, player),
         };
+        self.show(login, View::Times(panel.clone()));
         self.show(login, View::Records(panel));
     }
 
@@ -1170,7 +1186,7 @@ impl Session {
             self.count_play_time(&login);
             self.close_window(&login);
             // The scoreboard comes now.
-            for slot in [Slot::Records, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
+            for slot in [Slot::Records, Slot::Times, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
                 self.hide(&login, slot);
             }
         }
@@ -1730,6 +1746,7 @@ impl Session {
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
             action::VOTE_NO if self.vote.is_some() => self.cast(login, false),
             action::TOGGLE_PANELS => self.toggle_panels(login),
+            n if action::EDIT.contains(&n) => self.arrange(login, n),
             n if (action::ADMIN_BUTTONS..action::ADMIN_BUTTONS + action::ADMIN_MAX as i64).contains(&n) => {
                 self.press_bar(login, n - action::ADMIN_BUTTONS);
             }

@@ -92,6 +92,10 @@ impl Game {
         })
     }
 
+    fn click(&mut self, login: &str, answer: i64) -> Vec<Action> {
+        self.input(Input::Answer { login: login.into(), answer })
+    }
+
     fn input(&mut self, input: Input) -> Vec<Action> {
         let actions = self.session.handle(self.now, input);
         for a in &actions {
@@ -2522,4 +2526,48 @@ fn removing_a_map_warns_when_it_is_on_tmrpg_and_loses_nothing() {
     assert_eq!(known(&g), before);
     g.arrive(2);
     assert!(texts(&g.chat("ann", "/recs"))[0].contains("30.00"));
+}
+
+#[test]
+fn each_player_arranges_their_own_panels() {
+    use warden::ui::{Edit, Editor, Panel, Place, action};
+    let mut g = Game::with(&["ann", "bob"]);
+    let editor = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Editor(e), .. } if to == "ann" => Some(e.clone()),
+            _ => None,
+        })
+    };
+    let place = |e: &Editor, panel| e.panels.iter().find(|(p, _)| *p == panel).unwrap().1;
+    let map_of = |out: &[Action], login: &str| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, place, view: View::Map(_), .. } if to == login => Some(*place),
+            _ => None,
+        })
+    };
+    let find = |wanted: Edit| action::EDIT.clone().find(|&n| Edit::read(n) == Some(wanted)).unwrap();
+    // Nothing happens before the editor is open.
+    assert!(g.click("ann", find(Edit::Pick(Panel::Map))).is_empty());
+    let open = editor(&g.chat("ann", "/w edit")).unwrap();
+    assert!(open.picked.is_none() && open.panels.iter().all(|(p, _)| *p != Panel::Admin));
+    assert!(place(&open, Panel::Tiles).hidden, "off by default");
+    assert_eq!(editor(&g.click("ann", find(Edit::Pick(Panel::Map)))).unwrap().picked, Some(Panel::Map));
+    let out = g.click("ann", find(Edit::Drop(0)));
+    let moved = map_of(&out, "ann").unwrap();
+    assert!(moved.right < -1000 && map_of(&out, "bob").is_none());
+    assert_eq!(place(&editor(&out).unwrap(), Panel::Map), moved);
+    let larger = map_of(&g.click("ann", find(Edit::Resize(1))), "ann").unwrap();
+    assert_eq!(larger.scale, 110);
+    let out = g.click("ann", find(Edit::Hide));
+    assert!(map_of(&out, "ann").is_none());
+    assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Map, .. })));
+    g.click("ann", find(Edit::Hide));
+    let out = g.click("ann", find(Edit::Done));
+    assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Editor, .. })));
+    // Kept for the next visit, and for this player only.
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    assert_eq!(map_of(&g.input(Input::Joined(person("ann"))), "ann"), Some(larger));
+    g.chat("ann", "/w edit");
+    assert_eq!(map_of(&g.click("ann", find(Edit::ResetAll)), "ann"), Some(Place::default()));
 }

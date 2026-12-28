@@ -1,6 +1,7 @@
 //! The rules of the server, without any input or output.
 
 pub mod activity;
+mod arrange;
 mod buttons;
 mod chatlog;
 mod checkpoints;

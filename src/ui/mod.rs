@@ -6,9 +6,12 @@
 
 mod classic;
 mod compact;
+mod layout;
 mod manialink;
 
 use std::collections::HashMap;
+
+pub use layout::{Edit, Editor, Panel, Place};
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
 /// From [`action::DYNAMIC`] on, numbers belong to the open window.
@@ -40,6 +43,8 @@ pub mod action {
     pub const TRACKS: i64 = 40;
     pub const LIVE: i64 = 41;
     pub const TOGGLE_PANELS: i64 = 90;
+    /// Clicks while the panels are being arranged.
+    pub const EDIT: std::ops::RangeInclusive<i64> = 500..=999;
     /// Plus the number of a button for admins.
     pub const ADMIN_BUTTONS: i64 = 50;
     pub const ADMIN_MAX: usize = 10;
@@ -68,6 +73,9 @@ pub enum Slot {
     Clock,
     ServerName,
     Live,
+    Times,
+    Editor,
+    Grid,
 }
 
 impl Slot {
@@ -86,6 +94,9 @@ impl Slot {
             Slot::Clock => 11,
             Slot::ServerName => 12,
             Slot::Live => 13,
+            Slot::Times => 14,
+            Slot::Editor => 15,
+            Slot::Grid => 16,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -104,7 +115,10 @@ pub enum View {
     Compare(CompareLine),
     /// Buttons for those who have a rank.
     Admin(Vec<AdminButton>),
+    /// The lists of records.
     Records(RecordsPanel),
+    /// The best time of each list, at the bottom right.
+    Times(RecordsPanel),
     /// The map being played.
     Map(MapPanel),
     /// The box of the game itself that shows the map at the top right.
@@ -123,6 +137,10 @@ pub enum View {
     ServerName(String),
     /// Checkpoints of everybody.
     Live(Live),
+    /// To arrange the panels.
+    Editor(Editor),
+    /// Behind it, once a panel was clicked: where it can go.
+    Grid,
 }
 
 impl View {
@@ -143,6 +161,9 @@ impl View {
             View::Clock(_) => Slot::Clock,
             View::ServerName(_) => Slot::ServerName,
             View::Live(_) => Slot::Live,
+            View::Times(_) => Slot::Times,
+            View::Editor(_) => Slot::Editor,
+            View::Grid => Slot::Grid,
         }
     }
 }
@@ -390,8 +411,12 @@ pub struct Screens {
 
 impl Screens {
     /// The page to send, or `None` when the player already sees it.
-    pub fn show(&mut self, login: &str, theme: &str, view: &View) -> Option<String> {
+    pub fn show(&mut self, login: &str, theme: &str, place: Place, view: &View) -> Option<String> {
         let page = self::theme(theme).draw(view);
+        let page = match Panel::of(view.slot()) {
+            Some(panel) => place.apply(panel, page),
+            None => page,
+        };
         let shown = self.shown.entry((login.to_owned(), view.slot())).or_default();
         if *shown == page {
             return None;
