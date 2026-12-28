@@ -22,6 +22,8 @@ pub struct GlobalKarma {
     /// From 0 to 100.
     pub karma: usize,
     pub votes: usize,
+    /// How many times each step was chosen, from best to worst.
+    pub counts: [usize; 6],
     /// Votes of the players asked for, from -3 to 3.
     pub players: HashMap<String, i64>,
 }
@@ -243,8 +245,10 @@ fn parse(xml: &str) -> Option<Answer> {
                     let found = e.try_get_attribute(name).ok().flatten()?;
                     Some(found.unescape_value().ok()?.into_owned())
                 };
-                if STEPS.contains(&inside.as_str()) {
-                    answer.karma.votes += attribute("count").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+                if let Some(step) = STEPS.iter().position(|s| *s == inside) {
+                    let count = attribute("count").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+                    answer.karma.counts[step] = count;
+                    answer.karma.votes += count;
                 } else if inside == "player"
                     && let (Some(login), Some(vote)) = (attribute("login"), attribute("vote"))
                     && let Some(vote) = vote.parse().ok().filter(|v| (-3..=3).contains(v) && *v != 0)
@@ -279,7 +283,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(answer.text["status"], "200");
-        assert_eq!(answer.karma, GlobalKarma { karma: 76, votes: 7, players: HashMap::from([("a&b".to_owned(), 3)]) });
+        let players = HashMap::from([("a&b".to_owned(), 3)]);
+        assert_eq!(answer.karma, GlobalKarma { karma: 76, votes: 7, counts: [5, 0, 0, 0, 0, 2], players });
         assert!(parse("<html><p></html>").is_none());
     }
 

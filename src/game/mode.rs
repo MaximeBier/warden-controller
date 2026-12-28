@@ -10,7 +10,7 @@ use super::{
     text::{self, color::*},
     windows::{OpenWindow, Row, Tab, button, cell},
 };
-use crate::{rpc::Value, store::Write};
+use crate::rpc::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -167,7 +167,7 @@ impl Session {
         let name = choice.setting(mode);
         let saved = match self.mode_changes.get(&name) {
             Some(value) => Some(*value),
-            None => self.store.setting(&self.settings.key, &name).and_then(|v| v.parse().ok()),
+            None => self.choice(&name).and_then(|v| v.parse().ok()),
         };
         let place = |value: i32| choice.values.iter().position(|v| v.0 == value);
         saved.and_then(place).or_else(|| place(choice.usual)).unwrap_or(0)
@@ -189,8 +189,7 @@ impl Session {
                     let value = choice.values[place.min(choice.values.len() - 1)].0;
                     let name = choice.setting(mode);
                     self.mode_changes.insert(name.clone(), value);
-                    let server = self.settings.key.clone();
-                    self.save(Write::Setting { server, name, value: value.to_string() });
+                    self.choose(&name, value.to_string());
                 }
             }
         }

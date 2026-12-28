@@ -9,10 +9,7 @@ use super::{
     text::color::{HIGHLIGHT, IN_WINDOW, MESSAGE},
     windows::{OpenWindow, Row, Tab, button, cell},
 };
-use crate::{
-    store::Write,
-    ui::{AdminButton, Icon, Slot, View, action},
-};
+use crate::ui::{AdminButton, Icon, Slot, View, action};
 
 const TITLE: &str = "Admin buttons";
 const SETTING: &str = "admin buttons";
@@ -251,8 +248,23 @@ impl Session {
     }
 
     pub(super) fn load_buttons(&mut self) {
-        let saved = self.store.setting(&self.settings.key, SETTING);
-        self.bar = saved.map_or_else(default, |text| read(&text));
+        self.bar = self.choice(SETTING).map_or_else(default, |text| read(&text));
+    }
+
+    pub(super) fn reload_buttons(&mut self) {
+        let before = write(&self.bar);
+        self.load_buttons();
+        if write(&self.bar) != before {
+            self.show_bars();
+        }
+    }
+
+    fn show_bars(&mut self) {
+        for login in self.logins() {
+            if !self.players[&login].panels_hidden {
+                self.show_bar(&login);
+            }
+        }
     }
 
     /// Those this player may use, or nothing at all.
@@ -337,12 +349,8 @@ impl Session {
                 return self.buttons_window(login);
             }
         }
-        self.save(Write::Setting { server: self.settings.key.clone(), name: SETTING.into(), value: write(&self.bar) });
-        for login in self.logins() {
-            if !self.players[&login].panels_hidden {
-                self.show_bar(&login);
-            }
-        }
+        self.choose(SETTING, write(&self.bar));
+        self.show_bars();
         self.buttons_window(login);
     }
 

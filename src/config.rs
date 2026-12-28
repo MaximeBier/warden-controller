@@ -147,6 +147,9 @@ pub struct Server {
     /// Choose a track of the week.
     #[serde(default = "yes")]
     pub weekly_track: bool,
+    /// Key of the server whose choices this one shares: buttons of admins, modes
+    /// and characters. A change on one is a change on both.
+    pub settings_from: Option<String>,
     /// Coppers for the first of each week. Without it, nobody gets any.
     pub weekly_prizes: Option<WeeklyPrizes>,
     /// Players may give coppers to the game server.
@@ -273,6 +276,11 @@ impl Config {
         Self::parse(&text).with_context(|| format!("in {}", path.display()))
     }
 
+    /// Whether another server has the same choices as this one.
+    pub fn shares_settings(&self, server: &Server) -> bool {
+        server.settings_from.is_some() || self.servers.iter().any(|s| s.settings_from.as_ref() == Some(&server.key))
+    }
+
     pub fn parse(text: &str) -> Result<Self> {
         let config: Self = toml::from_str(text)?;
         ensure!(!config.servers.is_empty(), "at least one [[servers]] section is needed");
@@ -284,6 +292,12 @@ impl Config {
         let http = config.theme_pictures.as_ref().is_none_or(|a| a.starts_with("http://"));
         ensure!(http, "theme_pictures starts with http://, the game cannot read https");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
+        for server in &config.servers {
+            let Some(from) = &server.settings_from else { continue };
+            let found = config.servers.iter().find(|s| s.key == *from && s.key != server.key);
+            let own = found.is_some_and(|s| s.settings_from.is_none());
+            ensure!(own, "settings_from of {} needs the key of another server that has its own settings", server.key);
+        }
         for prizes in config.servers.iter().filter_map(|s| s.weekly_prizes.as_ref()) {
             ensure!((1..=3).contains(&prizes.coppers.len()), "weekly_prizes needs one to three amounts of coppers");
             let sum: u64 = prizes.coppers.iter().copied().map(u64::from).sum();

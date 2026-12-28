@@ -42,6 +42,8 @@ use std::{
 
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
+/// Seconds between two looks at what was chosen on another server.
+const CHOICES_PERIOD: i64 = 5;
 /// Seconds until the pages are sent again, once the game had time to fetch the pictures.
 const REDRAWS: [i64; 2] = [10, 40];
 /// Without activity for this long, a player who is still at the start becomes
@@ -92,6 +94,10 @@ pub struct Settings {
     pub hold_map: bool,
     /// Choose a track of the week.
     pub weekly_track: bool,
+    /// The server whose buttons, modes and characters this one has. Without it, its own.
+    pub settings_from: Option<String>,
+    /// Several servers have the same: another one may change them.
+    pub settings_shared: bool,
     /// A symbol for the rank before each name in the chat.
     pub chat_prefix: bool,
     pub weekly_prizes: WeeklyPrizes,
@@ -558,6 +564,7 @@ pub struct Session {
     /// Tracks whose RPG ranks are still to be read, and when the next one may be.
     unranked: Option<Vec<String>>,
     next_ranks: i64,
+    chosen_at: i64,
     pub(super) replays: ReplaySearch,
     /// Read when somebody asks for the sections of this map, and when that was.
     drives: Option<(String, i64, Drives)>,
@@ -660,6 +667,7 @@ impl Session {
             race_since: 0,
             unranked: None,
             next_ranks: 0,
+            chosen_at: 0,
             release: Vec::new(),
             out: Vec::new(),
         }
@@ -1363,6 +1371,28 @@ impl Session {
     }
 
     /// The ranks of one more track, for `/list`.
+    /// What the master admin chose for this server, or for those that share it.
+    pub(super) fn choice(&self, name: &str) -> Option<String> {
+        self.store.setting(self.settings.settings_from.as_ref().unwrap_or(&self.settings.key), name)
+    }
+
+    pub(super) fn choose(&mut self, name: &str, value: String) {
+        let server = self.settings.settings_from.as_ref().unwrap_or(&self.settings.key).clone();
+        self.chosen_at = self.now;
+        self.save(Write::Setting { server, name: name.into(), value });
+    }
+
+    /// Those made from another server.
+    fn read_choices(&mut self) {
+        // What was chosen here may not be written yet.
+        let recent = self.now - self.chosen_at < CHOICES_PERIOD;
+        if self.settings.settings_shared && !recent && self.now % CHOICES_PERIOD == 0 {
+            self.characters = None;
+            self.mode_changes.clear();
+            self.reload_buttons();
+        }
+    }
+
     fn fill_ranks(&mut self) {
         if !self.settings.fill_ranks || self.now < self.next_ranks {
             return;
@@ -2057,6 +2087,7 @@ impl Session {
         }
         self.stay_on_map();
         self.fill_ranks();
+        self.read_choices();
         for login in std::mem::take(&mut self.release) {
             // Lets the player come back to the track whenever they want.
             self.call("ForceSpectator", vec![login.into(), 0.into()]);
@@ -2111,7 +2142,7 @@ impl Session {
             action::MENU => self.command(login, "help"),
             action::MAP => self.command(login, "map"),
             action::SECTIONS => self.command(login, "secrecs"),
-            action::KARMA => self.karma_window(login),
+            action::KARMA => self.karma_window(login, "details"),
             n if action::KARMA_VOTES.contains(&n) => {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)
             }

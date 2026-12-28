@@ -391,7 +391,11 @@ impl Skin {
         let is_button = value(&attributes, "action").or(value(&attributes, "url")).is_some();
         let picture = picture.filter(|_| self.pictures);
         let mut out = match picture.and_then(|p| self.paper(&attributes, p)) {
-            Some(quad) => vec![("quad", quad)],
+            Some(quad) => {
+                let behind = matches!(picture, Some("paper" | "window" | "own" | "chosen"));
+                let plain = behind.then(|| ("quad", Self::behind(&attributes, colour)));
+                plain.into_iter().chain([("quad", quad)]).collect()
+            }
             None if is_button => vec![],
             None => {
                 attributes.push(("bgcolor", colour.into()));
@@ -408,6 +412,27 @@ impl Skin {
             out.push(("label", attributes));
         }
         out
+    }
+
+    /// Text stays readable until the game has the picture. Torn edges hide this.
+    fn behind(attributes: &Attributes, colour: &str) -> Attributes {
+        const INSIDE: f32 = 0.3;
+        let place = Area::of(attributes);
+        // The older units also go the other way.
+        let back = if place.old { 0.0005 } else { -0.005 };
+        let depth = place.depth.as_deref().and_then(|d| d.parse::<f32>().ok()).unwrap_or(0.0) + back;
+        let plain = Area {
+            left: place.left + INSIDE,
+            top: place.top - INSIDE,
+            depth: Some(format!("{depth:.4}")),
+            width: place.width - 2.0 * INSIDE,
+            height: place.height - 2.0 * INSIDE,
+            ..place
+        };
+        let mut quad = plain.with(String::new());
+        quad.retain(|(key, _)| *key != "image");
+        quad.push(("bgcolor", colour.into()));
+        quad
     }
 
     /// A panel at this place, in a theme with pictures.

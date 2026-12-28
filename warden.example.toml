@@ -97,6 +97,10 @@ match_settings = "MatchSettings/warden.txt"
 # admin may choose it, or it is any track. Without it, its commands are gone.
 weekly_track = true
 
+# Shares the buttons of admins, the settings of the modes and the characters of
+# the server with this key: a change on one is a change on both.
+# settings_from = "public"
+
 # Coppers for the first, the second and the third of the week. The account of
 # the game server pays them, and the fees (5 % and 2 coppers) on top. Master
 # admins get none. weekly_limit: never more than this for one week.

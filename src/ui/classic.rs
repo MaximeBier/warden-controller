@@ -383,6 +383,8 @@ fn karma(skin: Dress, panel: KarmaPanel) -> String {
         "ManiaKarma",
         action::KARMA,
     );
+    // All of it but the votes, which are buttons of their own.
+    click_area(&mut page, (0.4, -2.5), (PANEL_WIDTH - 0.8, 5.9), action::KARMA, hover(skin));
     // The bar follows all servers together, when this one shares its ratings.
     let global = match panel.global {
         Some(GlobalScore::Known { karma, votes }) => (votes > 0).then_some(karma),

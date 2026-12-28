@@ -87,6 +87,8 @@ pub async fn run(
         hold_map: server.hold_map,
         chat_prefix: server.chat_prefix,
         weekly_track: server.weekly_track,
+        settings_from: server.settings_from.clone(),
+        settings_shared: shared.config.shares_settings(&server),
         weekly_prizes: server.weekly_prizes.clone().unwrap_or_default(),
         donations: server.donations,
         rpg: shared.config.tmrpg.read,

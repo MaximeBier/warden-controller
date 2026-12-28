@@ -1293,7 +1293,9 @@ fn players_rate_a_map_they_have_finished() {
         Some(KarmaPanel { karma: Some(30), votes: 2, global: None, own: Some(-2), locked: false })
     );
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
-    assert_eq!(window(&g.chat("bob", "/karma details")).rows.len(), 6);
+    assert_eq!(window(&g.chat("bob", "/karma totals")).rows.len(), 6);
+    assert_eq!(texts(&g.chat("bob", "/karma details")), ["old|bad|-", "$0f0ann|poor|--"]);
+    assert_eq!(texts(&g.chat("bob", "/karma details 2")), ["No votes yet."]);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
     // Without the setting, anybody can vote.
     let mut free = Game::new(settings());
@@ -1363,7 +1365,7 @@ fn ratings_are_shared_only_when_configured() {
     let out = g.input(Input::GlobalKarma { uid: "uid1".into(), result: Err("down".into()) });
     assert_eq!(karma(&out, "ann").unwrap().global, Some(GlobalScore::Unavailable));
     assert_eq!((asked(&g.wait(60)), asked(&g.wait(600))), (0, 1), "not asked in a loop");
-    let global = GlobalKarma { karma: 81, votes: 12, players: [("bob".to_owned(), -1)].into() };
+    let global = GlobalKarma { karma: 81, votes: 12, players: [("bob".to_owned(), -1)].into(), ..Default::default() };
     let out = g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global) });
     let panel = karma(&out, "bob").unwrap();
     assert_eq!(panel.global, Some(GlobalScore::Known { karma: 81, votes: 12 }));
@@ -2625,6 +2627,33 @@ fn ranks_of_tracks_nobody_played_are_read_one_a_minute() {
     g.input(found(2));
     assert_eq!(asked(&g.wait(600)), 0, "each once");
     assert_eq!(g.store.reader().unwrap().rpg_ranks("ann").len(), 2);
+}
+
+#[test]
+fn servers_may_share_the_choices_of_the_master_admin() {
+    let bar = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Admin(buttons), .. } => Some(buttons.len()),
+            _ => None,
+        })
+    };
+    let mut g = Game::new(Settings { settings_shared: true, ..settings() });
+    assert_eq!(bar(&g.start(&["boss"])), Some(6));
+    let mini = Settings { key: "mini".into(), settings_from: Some("test".into()), settings_shared: true, ..settings() };
+    let mini = Session::new(mini, g.store.reader().unwrap());
+    let first = std::mem::replace(&mut g.session, mini);
+    assert_eq!(bar(&g.start(&["boss"])), Some(6));
+    // A change here is one there, and the other way round.
+    assert_eq!(bar(&g.chat("boss", "/buttons remove 0")), Some(5));
+    g.store.flush();
+    let mini = std::mem::replace(&mut g.session, first);
+    assert_eq!(bar(&g.wait(10)), Some(5));
+    g.wait(10);
+    g.chat("boss", "/buttons remove 1");
+    g.store.flush();
+    g.session = mini;
+    assert_eq!(bar(&g.wait(10)), Some(4));
+    assert_eq!(bar(&g.wait(10)), None, "nothing new");
 }
 
 #[test]

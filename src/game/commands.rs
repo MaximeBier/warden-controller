@@ -210,10 +210,11 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Karma",
         commands: &[
-            player(&["karma"], "[details]", "Shows karma for the current track", |s, l, a| {
-                if a.is_empty() { s.tell_karma(l) } else { s.karma_window(l) }
+            player(&["karma"], "[details|totals] [track]", "Shows karma for the current track", |s, l, a| {
+                if a.is_empty() { s.tell_karma(l) } else { s.karma_window(l, a) }
             })
-            .asks(&[choose("Karma", Pick::List(&[("Who voted what", "details")])).or("Karma of this track")]),
+            .asks(&[choose("Karma", Pick::List(&[("Who voted what", "details"), ("Totals", "totals")]))
+                .or("Karma of this track")]),
             player(&["+++"], "", "Votes fantastic", |s, l, _| s.rate(l, 3)),
             player(&["++"], "", "Votes beautiful", |s, l, _| s.rate(l, 2)),
             player(&["+"], "", "Votes good", |s, l, _| s.rate(l, 1)),

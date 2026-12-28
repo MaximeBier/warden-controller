@@ -6,7 +6,6 @@ use super::{
     session::Session,
     windows::{OpenWindow, Row, Tab, button},
 };
-use crate::store::Write;
 
 const SETTING: &str = "characters";
 const PER_ROW: usize = 12;
@@ -34,7 +33,7 @@ impl Session {
     /// `group` shows one, `group code` changes one of its characters.
     pub(super) fn characters(&mut self, login: &str, arguments: &str) {
         let (group, code) = split(arguments);
-        let mut good = self.store.setting(&self.settings.key, SETTING).unwrap_or_default();
+        let mut good = self.choice(SETTING).unwrap_or_default();
         if let Some(known) = &self.characters {
             good.clone_from(known);
         }
@@ -44,8 +43,7 @@ impl Session {
                 false => good.push(c),
             }
             tracing::info!("characters the game shows: {good}");
-            let server = self.settings.key.clone();
-            self.save(Write::Setting { server, name: SETTING.into(), value: good.clone() });
+            self.choose(SETTING, good.clone());
             self.characters = Some(good.clone());
         }
         let chosen = GROUPS.iter().position(|g| g.0.eq_ignore_ascii_case(group)).unwrap_or(0);

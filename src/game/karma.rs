@@ -1,18 +1,20 @@
 //! `/karma`: what players think of the map, in the six steps of ManiaKarma.
 
 use super::{
+    commands::split,
     session::{Action, Session},
     text::{
         self,
         color::{HIGHLIGHT, KARMA, RECORD},
     },
-    windows::{OpenWindow, cell},
+    windows::{OpenWindow, Row, Tab, cell},
 };
 use crate::{
     services::karma::{Delivery, GlobalKarma, KEY},
     store::Write,
     ui::{GlobalScore, KarmaPanel, View},
 };
+use std::collections::HashMap;
 
 /// Seconds before the service is asked again after a failure.
 const PAUSE: i64 = 10 * 60;
@@ -173,25 +175,67 @@ impl Session {
         );
     }
 
-    pub(super) fn karma_window(&mut self, login: &str) {
-        let votes = self.ratings.len();
-        let own = self.ratings.get(login).copied();
-        let rows = STEPS
-            .iter()
-            .map(|&(value, command, name, _)| {
-                let mark = if own == Some(value) { RECORD } else { "" };
-                let count = self.count(value);
-                let percent = (count * 100 + votes / 2).checked_div(votes).unwrap_or(0);
+    /// `/karma details [track]` and `/karma totals [track]`. The service only tells
+    /// how many voted for each step, and the votes of the players who are here.
+    pub(super) fn karma_window(&mut self, login: &str, arguments: &str) {
+        let (page, track) = split(arguments);
+        let here = self.map.uid.clone();
+        let map = if track.is_empty() { Some(self.map.clone()) } else { self.pick_map(login, track) };
+        let Some(map) = map else { return };
+        let known = self.shared_karma.known.as_ref().filter(|_| map.uid == here);
+        let mut votes = if map.uid == here {
+            self.ratings.clone()
+        } else {
+            self.store.ratings(&map.uid).into_iter().collect::<HashMap<_, _>>()
+        };
+        let totals = page.eq_ignore_ascii_case("totals");
+        let rows: Vec<Row> = if totals {
+            let all = votes.len();
+            let count = |value| votes.values().filter(|v| **v == value).count();
+            let row = |(i, &(value, command, name, _)): (usize, &(i64, &str, &str, usize))| {
+                let mark = if votes.get(login) == Some(&value) { RECORD } else { "" };
+                let count = count(value);
+                let percent = (count * 100 + all / 2).checked_div(all).unwrap_or(0);
+                let everywhere = known.map_or_else(|| "--".to_owned(), |g| g.counts[i].to_string());
+                [name.into(), format!("/{command}"), count.to_string(), format!("{percent}%"), everywhere]
+                    .map(|text| cell(format!("{mark}{text}")))
+                    .to_vec()
+            };
+            STEPS.iter().enumerate().map(row).collect()
+        } else {
+            for (player, value) in known.iter().flat_map(|g| &g.players) {
+                votes.entry(player.clone()).or_insert(*value);
+            }
+            let named = |(player, value): (String, i64)| (-value, self.name_of(&player), player);
+            let mut votes: Vec<_> = votes.into_iter().map(named).collect();
+            votes
+                .sort_by_cached_key(|(value, name, player)| (*value, text::plain(name).to_lowercase(), player.clone()));
+            let row = |(value, name, player): (i64, String, String)| {
+                let mark = if player == login { RECORD } else { "" };
+                let step = STEPS.iter().find(|(v, ..)| *v == -value).map_or(("", ""), |s| (s.1, s.2));
                 vec![
-                    cell(format!("{mark}{name}")),
-                    cell(format!("{mark}/{command}")),
-                    cell(format!("{mark}{count}")),
-                    cell(format!("{mark}{percent}%")),
+                    Self::player_cell(&name, &player),
+                    cell(format!("{mark}{}", step.1)),
+                    cell(format!("{mark}{}", step.0)),
                 ]
-            })
-            .collect();
-        let window = OpenWindow::new("ManiaKarma", ("Icons64x64_1", "ToolLeague1"), &[0.4, 0.2, 0.2, 0.2], rows)
-            .heading(&["Track", "Vote", "Votes", "Percent"]);
-        self.open(login, window);
+            };
+            let rows: Vec<Row> = votes.into_iter().map(row).collect();
+            if rows.is_empty() { vec![vec![cell("No votes yet.")]] } else { rows }
+        };
+        let track = if map.uid == here { String::new() } else { format!(" uid:{}", map.uid) };
+        let tab = |text: &str, page: &str, selected| Tab {
+            text: text.into(),
+            command: format!("karma {page}{track}"),
+            selected,
+        };
+        let tabs = vec![tab("Players", "details", !totals), tab("Totals", "totals", totals)];
+        let title = format!("Karma: {}", text::colored(&map.name));
+        let (widths, heading): (&[f32], &[&str]) = if totals {
+            (&[0.28, 0.16, 0.16, 0.18, 0.22], &["Vote", "", "Here", "Percent", "ManiaKarma"])
+        } else {
+            (&[0.55, 0.3, 0.15], &["Player", "Vote", ""])
+        };
+        let window = OpenWindow::new(title, ("Icons64x64_1", "ToolLeague1"), widths, rows);
+        self.open(login, window.heading(heading).tabs(tabs));
     }
 }

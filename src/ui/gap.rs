@@ -119,6 +119,9 @@ impl Drawing<'_> {
     fn sheet(&mut self, place: (f32, f32, f32), size: (f32, f32), colour: &str) {
         match self.skin.sheet(place, size) {
             Some(paper) => {
+                // For as long as the game has not read the picture.
+                let ((x, y, z), (width, height)) = (place, size);
+                self.fill((x + 0.3, y - 0.3, z - 0.005), (width - 0.6, height - 0.6), colour);
                 let attributes: Vec<_> = paper.iter().map(|(key, v)| (*key, v as &dyn std::fmt::Display)).collect();
                 self.page.add("quad", &attributes);
             }
