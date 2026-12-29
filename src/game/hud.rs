@@ -30,10 +30,14 @@ pub enum Extra {
     Tiles,
     Live,
     ServerName,
+    /// While watching somebody.
+    Sectors,
+    /// While driving.
+    OwnSectors,
 }
 
 impl Extra {
-    pub const ALL: [Self; 3] = [Self::Tiles, Self::Live, Self::ServerName];
+    pub const ALL: [Self; 5] = [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::OwnSectors];
 
     /// What follows `/w`.
     pub fn word(self) -> &'static str {
@@ -41,6 +45,8 @@ impl Extra {
             Self::Tiles => "tiles",
             Self::Live => "live",
             Self::ServerName => "server",
+            Self::Sectors => "sectors",
+            Self::OwnSectors => "mysectors",
         }
     }
 
@@ -49,6 +55,8 @@ impl Extra {
             Self::Tiles => "Server tiles",
             Self::Live => "Checkpoints Live",
             Self::ServerName => "Server name",
+            Self::Sectors => "Sectors Live, spectating",
+            Self::OwnSectors => "Sectors Live, driving",
         }
     }
 
@@ -57,12 +65,14 @@ impl Extra {
             Self::Tiles => "panel tiles",
             Self::Live => "panel live",
             Self::ServerName => "panel server",
+            Self::Sectors => "panel sectors",
+            Self::OwnSectors => "panel own sectors",
         }
     }
 
     /// Whether a player who never chose sees it.
     pub fn by_default(self) -> bool {
-        self == Self::Live
+        matches!(self, Self::Live | Self::Sectors)
     }
 
     fn slots(self) -> &'static [Slot] {
@@ -70,6 +80,7 @@ impl Extra {
             Self::Tiles => &[Slot::Tiles, Slot::Clock],
             Self::Live => &[Slot::Live],
             Self::ServerName => &[Slot::ServerName],
+            Self::Sectors | Self::OwnSectors => &[Slot::Sectors],
         }
     }
 }
@@ -221,7 +232,34 @@ impl Session {
         }
     }
 
+    /// The one of the two for what this player is doing.
+    pub(super) fn sectors_of(player: &Player) -> Extra {
+        if player.spectator { Extra::Sectors } else { Extra::OwnSectors }
+    }
+
+    /// On the panel itself.
+    pub(super) fn close_sectors(&mut self, login: &str) {
+        let Some(extra) = self.players.get(login).map(Self::sectors_of) else { return };
+        if self.sees(login, extra) {
+            self.toggle_extra(login, extra);
+            self.tell(login, format!("Sectors Live is off: {HIGHLIGHT}/w {}{MESSAGE}.", extra.word()));
+        }
+    }
+
+    pub(super) fn show_sectors(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let sectors = self.sees(login, Self::sectors_of(player)).then(|| self.sectors(player)).flatten();
+        match sectors {
+            Some(sectors) => self.show(login, View::Sectors(sectors)),
+            None => self.hide(login, Slot::Sectors),
+        }
+    }
+
     fn hide_extra(&mut self, login: &str, extra: Extra) {
+        // The other one stays.
+        if matches!(extra, Extra::Sectors | Extra::OwnSectors) {
+            return self.show_sectors(login);
+        }
         for &slot in extra.slots() {
             self.hide(login, slot);
         }
@@ -239,6 +277,7 @@ impl Session {
             }
         }
         self.show_live(login);
+        self.show_sectors(login);
     }
 
     pub(super) fn hide_hud(&mut self, login: &str) {

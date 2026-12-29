@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{CompareLine, Comparison, Counter, Gap, GapLook, Panel, Place, Slot, Step, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, GapLook, Panel, Place, Sector, Sectors, Slot, Step, View, action},
 };
 
 pub(super) const WINDOW: &str = "Compare";
@@ -296,6 +296,7 @@ impl Session {
 
     fn show_line(&mut self, login: &str) {
         self.refresh_window(login, |w| w.title.starts_with(WINDOW), Self::comparison);
+        self.show_sectors(login);
         let Some(viewer) = self.players.get(login) else { return };
         let Some(driver) = self.driver(viewer) else {
             self.hide(login, Slot::Counter);
@@ -341,6 +342,27 @@ impl Session {
             Some(line) => self.show(login, View::Compare(line)),
             None => self.hide(login, Slot::Compare),
         }
+    }
+
+    /// The last sections of the run a player sees.
+    pub(super) fn sectors(&self, viewer: &Player) -> Option<Sectors> {
+        // This look shows nearly the same, at the same place.
+        let driver = self.driver(viewer).filter(|_| viewer.gap_look != GapLook::Table)?;
+        let reference = self.shown_reference(viewer, driver);
+        let run = driver.progress();
+        let place = viewer.place(Panel::Sectors);
+        let finish = self.map.checkpoints.map(|n| n as usize);
+        let rows = (0..run.len()).rev().take(place.lines as usize).map(|i| Sector {
+            end: if Some(i + 1) == finish { "F".into() } else { (i + 1).to_string() },
+            time: run[i] - i.checked_sub(1).map_or(0, |before| run[before]),
+            gap: reference.and_then(|r| r.gap(run, i)),
+        });
+        Some(Sectors {
+            width: place.width,
+            driver: (driver.login != viewer.login).then(|| driver.name()),
+            reference: reference.map(|r| r.label.clone()),
+            rows: rows.collect(),
+        })
     }
 
     pub(super) fn end_flashes(&mut self) {

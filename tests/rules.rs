@@ -3603,6 +3603,39 @@ fn a_spectator_compares_the_driver_with_the_record_they_chose() {
 }
 
 #[test]
+fn spectators_see_the_last_sectors_of_the_run() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000])]);
+    let shown = |out: &[Action], who: &str| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Sectors(s), .. } if to == who => Some(Some(s.clone())),
+            Action::Hide { to, slot: Slot::Sectors } if to == who => Some(None),
+            _ => None,
+        })
+    };
+    let id = person("ann").id;
+    let watch = Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: Some(id) };
+    let before = shown(&g.input(watch), "bob").flatten().unwrap();
+    assert_eq!((before.driver.as_deref(), before.rows.len()), (Some("$0F0ann"), 0));
+    g.pass("ann", 0, 10_000);
+    let out = g.pass("ann", 1, 19_500);
+    let seen = shown(&out, "bob").flatten().unwrap();
+    let rows: Vec<_> =
+        seen.rows.iter().map(|r| (r.end.as_str(), r.time, r.gap.map(|g| (g.section, g.total)))).collect();
+    assert_eq!(rows, [("2", 9_500, Some((-500, 500))), ("1", 10_000, Some((1_000, 1_000)))]);
+    assert_eq!(seen.reference.as_deref(), Some("RPG 1"));
+    // Off for drivers, and each on its own.
+    assert_eq!(shown(&out, "ann"), Some(None));
+    let own = shown(&g.chat("ann", "/w mysectors"), "ann").flatten().unwrap();
+    assert_eq!((own.driver, own.rows.len()), (None, 2));
+    let out = g.input(Input::Answer { login: "bob".into(), answer: action::SECTORS });
+    assert_eq!(shown(&out, "bob"), Some(None));
+    assert!(said(&out, "Sectors Live is off: /w sectors."));
+    assert!(shown(&g.pass("ann", 2, 31_000), "ann").flatten().is_some());
+    assert!(shown(&g.chat("bob", "/w sectors"), "bob").flatten().is_some());
+}
+
+#[test]
 fn an_ignored_player_is_not_read() {
     let full = |actions: &[Action]| -> Vec<String> {
         let word = |v: &warden::rpc::Value| match v {

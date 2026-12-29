@@ -51,6 +51,7 @@ pub mod action {
     pub const WARDEN: i64 = 42;
     pub const FILM_PAUSE: i64 = 43;
     pub const FILM_STOP: i64 = 44;
+    pub const SECTORS: i64 = 45;
     pub const TOGGLE_PANELS: i64 = 90;
     /// Clicks while the panels are being arranged.
     pub const EDIT: std::ops::RangeInclusive<i64> = 500..=999;
@@ -93,6 +94,7 @@ pub enum Slot {
     Pictures,
     TimeLeft,
     Film,
+    Sectors,
 }
 
 impl Slot {
@@ -121,6 +123,7 @@ impl Slot {
             Slot::Pictures => 21,
             Slot::TimeLeft => 22,
             Slot::Film => 23,
+            Slot::Sectors => 24,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -165,6 +168,7 @@ pub enum View {
     ServerName(String),
     /// Checkpoints of everybody.
     Live(Live),
+    Sectors(Sectors),
     /// To arrange the panels.
     Editor(Editor),
     /// Behind it, once a panel was clicked: where it can go.
@@ -197,6 +201,7 @@ impl View {
             View::Clock(_) => Slot::Clock,
             View::ServerName(_) => Slot::ServerName,
             View::Live(_) => Slot::Live,
+            View::Sectors(_) => Slot::Sectors,
             View::Times(_) => Slot::Times,
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
@@ -411,6 +416,27 @@ pub struct Clock {
     pub time: String,
     pub zone: String,
     pub beat: i64,
+}
+
+/// The last sections of a run against those of a record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sectors {
+    /// 100 is the usual width.
+    pub width: i32,
+    /// Whom the player is watching.
+    pub driver: Option<String>,
+    /// `RPG 1`
+    pub reference: Option<String>,
+    /// The latest first.
+    pub rows: Vec<Sector>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sector {
+    /// The checkpoint at its end, `F` for the finish.
+    pub end: String,
+    pub time: u32,
+    pub gap: Option<Gap>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

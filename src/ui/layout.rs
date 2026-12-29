@@ -28,6 +28,7 @@ pub enum Panel {
     Admin,
     Compare,
     TimeLeft,
+    Sectors,
 }
 
 /// Left, top, width and height. The screen goes from -64 to 64, and from 48 at
@@ -53,7 +54,7 @@ const LISTS_END: i32 = -280;
 pub const TIME_ROOM: i32 = 48;
 
 impl Panel {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -70,6 +71,7 @@ impl Panel {
         Self::Admin,
         Self::Compare,
         Self::TimeLeft,
+        Self::Sectors,
     ];
 
     /// The lists of records. They stand below each other until they are moved.
@@ -93,6 +95,7 @@ impl Panel {
             Slot::Live => Self::Live,
             Slot::Admin => Self::Admin,
             Slot::TimeLeft => Self::TimeLeft,
+            Slot::Sectors => Self::Sectors,
             Slot::Window
             | Slot::Keys
             | Slot::Game
@@ -128,6 +131,7 @@ impl Panel {
             Self::Live => &[Slot::Live],
             Self::Admin => &[Slot::Admin],
             Self::TimeLeft => &[Slot::TimeLeft],
+            Self::Sectors => &[Slot::Sectors],
         }
     }
 
@@ -149,6 +153,7 @@ impl Panel {
             Self::Live => "CP Live",
             Self::Admin => "Admin",
             Self::TimeLeft => "Time left",
+            Self::Sectors => "Sectors Live",
         }
     }
 
@@ -167,11 +172,11 @@ impl Panel {
     }
 
     pub fn may_widen(self) -> bool {
-        self.is_list() || matches!(self, Self::Map | Self::Live)
+        self.is_list() || matches!(self, Self::Map | Self::Live | Self::Sectors)
     }
 
     pub fn has_lines(self) -> bool {
-        self.is_list() || self == Self::Live
+        self.is_list() || matches!(self, Self::Live | Self::Sectors)
     }
 
     /// Before the player changes anything.
@@ -196,6 +201,8 @@ impl Panel {
             Self::Live => (-64.4, 20.0, 21.0, 17.0),
             Self::Admin => (-62.0, -45.6, 24.0, 2.5),
             Self::TimeLeft => (48.9, 21.6, 15.1, 5.0),
+            // Below Checkpoints Live when it is full, above the cameras of the game.
+            Self::Sectors => (-64.4, -4.4, 21.0, 22.2),
         }
     }
 }
@@ -266,6 +273,7 @@ impl Place {
         let width = width * if panel.may_widen() { self.width as f32 / 100.0 } else { 1.0 };
         let height = match panel {
             Panel::Live => 2.0 + 1.8 * self.lines as f32,
+            Panel::Sectors => 4.2 + 1.8 * self.lines as f32,
             _ if panel.is_list() => list_height(self.lines as usize),
             _ => height,
         };

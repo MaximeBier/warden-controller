@@ -45,6 +45,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Clock(c) => clock(skin, c),
         View::ServerName(name) => server_name(skin, name),
         View::Live(l) => live(skin, l),
+        View::Sectors(s) => sectors(skin, s),
         View::Editor(e) => e.draw(),
         View::TimeLeft(t) => time_left(skin, t),
         View::Film(f) => super::film::draw(f),
@@ -634,25 +635,64 @@ fn server_name(skin: Dress, name: &str) -> String {
     page.finish()
 }
 
+/// In the letters of the plugin that Checkpoints Live comes from.
+fn write(page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, text: &str) {
+    let (position, size) = (format!("{x:.2} {y:.2} 0.2"), format!("{width:.1} 2"));
+    page.add(
+        "label",
+        &[
+            ("posn", &position),
+            ("sizen", &size),
+            ("halign", &align),
+            ("valign", &"center"),
+            ("scale", &scale),
+            ("style", &"TextRaceMessage"),
+            ("text", &text),
+        ],
+    );
+}
+
+fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
+    let wide = 21.0 * sectors.width as f32 / 100.0;
+    let height = 4.2 + 1.8 * sectors.rows.len() as f32;
+    let mut page = Page::dressed(Slot::Sectors, skin);
+    page.open("frame", &[("posn", &"-64.4 -4.4 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (wide, height), ("BgsPlayerCard", "BgCard"), None);
+    if skin.is_none() {
+        // Small red and blue numbers are lost on the scenery.
+        let size = format!("{:.2} {:.2}", wide - 0.4, height - 2.3);
+        page.add("quad", &[("posn", &"0.2 -2.1 0.01"), ("sizen", &size), ("bgcolor", &"0006")]);
+    }
+    write(&mut page, 0.4, -0.9, 0.45, "left", 19.0, "$ffeSectors Live");
+    let reference = sectors.reference.as_ref().map(|r| format!("$abcvs $9b1{r}")).unwrap_or_default();
+    let title = match &sectors.driver {
+        Some(name) => format!("{name}$z {reference}"),
+        None => reference,
+    };
+    write(&mut page, 9.2, -0.9, 0.45, "left", (wide - 11.4) / 0.45, &title);
+    quad(&mut page, (wide - 2.0, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SECTORS));
+    let ends = [3.0, 0.4 * wide + 0.3, 0.68 * wide, wide - 1.0];
+    for (x, name) in ends.into_iter().zip(["CP", "Sector", "Gap", "Total"]) {
+        write(&mut page, x, -2.9, 0.36, "right", 12.0, &format!("$abc{name}"));
+    }
+    let (slower, faster) = skin.map_or(("f44", "5bf"), |s| (&s.slower[..3], &s.faster[..3]));
+    let gap = |ms: i64| format!("${}{}", if ms > 0 { slower } else { faster }, text::gap(ms));
+    for (i, row) in sectors.rows.iter().enumerate() {
+        let y = -4.4 - 1.8 * i as f32;
+        write(&mut page, ends[0], y, 0.48, "right", 6.0, &format!("$f93{}", row.end));
+        write(&mut page, ends[1], y, 0.48, "right", 10.9, &format!("$ffc{}", text::time(row.time)));
+        if let Some(g) = row.gap {
+            write(&mut page, ends[2], y, 0.48, "right", 11.0, &gap(g.section));
+            write(&mut page, ends[3], y, 0.48, "right", 12.0, &gap(g.total));
+        }
+    }
+    page.close("frame");
+    page.finish()
+}
+
 /// `Checkpoints Live`, or a small button when it is closed.
 fn live(skin: Dress, live: &Live) -> String {
     let wide = 21.0 * live.width as f32 / 100.0;
-    // The letters of the plugin this list comes from.
-    let write = |page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, text: &str| {
-        let (position, size) = (format!("{x:.2} {y:.2} 0.2"), format!("{width:.1} 2"));
-        page.add(
-            "label",
-            &[
-                ("posn", &position),
-                ("sizen", &size),
-                ("halign", &align),
-                ("valign", &"center"),
-                ("scale", &scale),
-                ("style", &"TextRaceMessage"),
-                ("text", &text),
-            ],
-        );
-    };
     let mut page = Page::dressed(Slot::Live, skin);
     page.open("frame", &[("posn", &"-64.4 20 0")]);
     let button = |page: &mut Page, x: f32, icon: &str| {
@@ -1204,6 +1244,14 @@ mod tests {
                             spectator,
                             watching: spectator.then(|| "<x>".into()),
                         })
+                        .into(),
+                }),
+                View::Sectors(crate::ui::Sectors {
+                    width: 100 + 50 * page as i32,
+                    driver: (page > 0).then(|| "$f00<a>".into()),
+                    reference: (page > 1).then(|| "RPG 1".into()),
+                    rows: [None, Some(Gap { total: 9, section: -10 })]
+                        .map(|gap| super::super::Sector { end: "F".into(), time: 5, gap })
                         .into(),
                 }),
                 View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),

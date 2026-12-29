@@ -2441,6 +2441,7 @@ impl Session {
             action::LIVE => self.toggle_live(login),
             action::FILM_PAUSE => self.pause_film(login),
             action::FILM_STOP => self.stop_film(login),
+            action::SECTORS => self.close_sectors(login),
             n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),

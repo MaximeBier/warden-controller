@@ -33,6 +33,7 @@ impl Theme for Compact {
             | View::Clock(_)
             | View::ServerName(_)
             | View::Live(_)
+            | View::Sectors(_)
             | View::Editor(_)
             | View::Grid
             | View::Image(_)

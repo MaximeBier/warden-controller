@@ -15,6 +15,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Dedi Records | Records de Dedimania | Caché |
 | TMX Records | Records de TMX | Caché |
 | CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote | Montré |
+| Sectors Live | Les dix derniers secteurs de la course regardée : leur temps, l'écart sur chacun avec le record choisi dans `/c`, et l'écart total *(0.27)*. `/w sectors` le règle en spectateur, `/w mysectors` en jouant. Absent avec l'aspect Table, qui montre presque la même chose | Montré en spectateur seulement |
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi | Montré |
 | Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)* | Montré |
