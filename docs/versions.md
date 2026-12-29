@@ -42,7 +42,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Un message privé prévient le joueur dont le temps dans une section est étonnamment rapide : il a peut-être raté un checkpoint. La comparaison se fait avec les courses du serveur et les records du monde.
 - Dans `/secrecs 5`, chacun peut cacher ses propres temps avec « Hide », et les rendre.
-- Sectors Live a le même style que les listes de records.
+- Sectors Live a le même fond que les listes de records.
 - L'image du réglage `logo` est aussi en haut de `/w` et `/welcome`.
 - Avec `refresh_ranks`, les rangs de tmrpg.com sont relus sur les circuits où un record récent est tombé, et sur quelques autres chaque jour.
 - Le numéro TMX d'un circuit est lu dans le nom de son fichier quand il y est.

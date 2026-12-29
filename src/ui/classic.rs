@@ -671,56 +671,34 @@ fn write(page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, t
     );
 }
 
-/// Drawn like the lists of records, on the other side of the screen.
 fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     let wide = 21.0 * sectors.width as f32 / 100.0;
-    let count = sectors.rows.len() as f32;
+    let height = 4.2 + 1.8 * sectors.rows.len() as f32;
     let mut page = Page::dressed(Slot::Sectors, skin);
     page.open("frame", &[("posn", &"-64.4 -4.4 0")]);
-    quad(&mut page, (0.0, 0.0, 0.01), (wide, layout::sectors_height(sectors.rows.len())), PANEL, None);
-    quad(&mut page, (0.4, -0.36, 0.1), (wide - 0.8, 2.0), TITLE, None);
-    quad(&mut page, (0.6, 0.0, 0.2), (2.5, 2.5), ("Icons128x128_1", "Race"), None);
-    panel_title(&mut page, 6.6, "Sectors Live");
-    quad(&mut page, (wide - 2.4, -0.45, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SECTORS));
-    let ends = [2.3, 0.4 * wide, 0.68 * wide, wide - 1.0];
-    if skin.is_none() {
-        // Small red and blue numbers are lost on the scenery.
-        let size = format!("{:.2} {:.1}", wide - 0.8, count * 1.8 + 1.9);
-        page.add("quad", &[("posn", &"0.4 -2.5 0.01"), ("sizen", &size), ("bgcolor", &"0007")]);
-        let lines = [0.4, ends[0] + 0.3, ends[1] + 0.3, wide - 0.4];
-        for (x, colour) in lines.windows(2).zip(["aaa5", "aaa3", "aaa1"]) {
-            page.add(
-                "quad",
-                &[
-                    ("posn", &format!("{:.2} -4.2 0.02", x[0])),
-                    ("sizen", &format!("{:.2} {:.1}", x[1] - x[0], count * 1.8 + 0.2)),
-                    ("bgcolor", &colour),
-                ],
-            );
-        }
-    }
-    let look = |align, colour| Label { align, colour, scale: 0.9, ..Label::default() };
-    let small = |colour| Label { scale: 0.75, ..look("right", colour) };
-    let quiet = skin.map_or("cccf", |s| s.dim);
-    for (x, name) in ends.into_iter().zip(["CP", "Sector", "Gap", "Total"]) {
-        top_label(&mut page, (x, -2.9, 0.2), 5.0, name, small(quiet));
-    }
-    let against = sectors.reference.as_ref().map(|r| format!("vs {r}")).unwrap_or_default();
+    // The background of the lists of records.
+    quad(&mut page, (0.0, 0.0, 0.01), (wide, height), PANEL, None);
+    write(&mut page, 0.4, -0.9, 0.45, "left", 19.0, "$ffeSectors Live");
+    let reference = sectors.reference.as_ref().map(|r| format!("$abcvs $9b1{r}")).unwrap_or_default();
     let title = match &sectors.driver {
-        Some(name) => format!("{name}$z {against}"),
-        None => against,
+        Some(name) => format!("{name}$z {reference}"),
+        None => reference,
     };
-    top_label(&mut page, (wide - 2.7, -0.65, 0.2), wide - 13.0, &title, look("right", "ffff"));
-    let (slower, faster) = skin.map_or(("f44f", "5bff"), |s| (s.slower, s.faster));
+    write(&mut page, 9.2, -0.9, 0.45, "left", (wide - 11.4) / 0.45, &title);
+    quad(&mut page, (wide - 2.0, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SECTORS));
+    let ends = [3.0, 0.4 * wide + 0.3, 0.68 * wide, wide - 1.0];
+    for (x, name) in ends.into_iter().zip(["CP", "Sector", "Gap", "Total"]) {
+        write(&mut page, x, -2.9, 0.36, "right", 12.0, &format!("$abc{name}"));
+    }
+    let (slower, faster) = skin.map_or(("f44", "5bf"), |s| (&s.slower[..3], &s.faster[..3]));
+    let gap = |ms: i64| format!("${}{}", if ms > 0 { slower } else { faster }, text::gap(ms));
     for (i, row) in sectors.rows.iter().enumerate() {
-        let y = -4.6 - 1.8 * i as f32;
-        top_label(&mut page, (ends[0], y, 0.2), 1.7, &row.end, look("right", "ffff"));
-        top_label(&mut page, (ends[1], y, 0.2), 5.0, &text::time(row.time), look("right", "ffff"));
+        let y = -4.4 - 1.8 * i as f32;
+        write(&mut page, ends[0], y, 0.48, "right", 6.0, &format!("$f93{}", row.end));
+        write(&mut page, ends[1], y, 0.48, "right", 10.9, &format!("$ffc{}", text::time(row.time)));
         if let Some(g) = row.gap {
-            for (x, ms) in [(ends[2], g.section), (ends[3], g.total)] {
-                let colour = if ms > 0 { slower } else { faster };
-                top_label(&mut page, (x, y, 0.2), 5.4, &text::gap(ms), look("right", colour));
-            }
+            write(&mut page, ends[2], y, 0.48, "right", 11.0, &gap(g.section));
+            write(&mut page, ends[3], y, 0.48, "right", 12.0, &gap(g.total));
         }
     }
     page.close("frame");
