@@ -33,6 +33,8 @@ button, input { font: inherit; color: inherit; }
 
 header { display: flex; align-items: center; gap: 20px; padding: 0 16px; height: 44px; border-bottom: 1px solid var(--line); }
 header h1 { font-size: 17px; }
+header h1 a { display: flex; align-items: center; gap: 8px; }
+header .logo { display: block; width: 26px; height: 26px; }
 #views { display: flex; align-self: stretch; gap: 18px; }
 #views a { display: flex; align-items: center; color: var(--quiet); border-bottom: 2px solid transparent; }
 #views a[aria-current], :is([data-view="servers"], [data-view="chat"]) #views a[data-to="logs"] { color: var(--text); border-color: var(--text); }
@@ -180,8 +182,11 @@ select { -webkit-appearance: auto; appearance: auto; }
 @media (max-width: 1099px) {
   body { font-size: 16px; }
   header { position: sticky; top: 0; z-index: 1; gap: 14px; padding: 0 12px; background: var(--back); }
-  header h1 { display: none; }
-  #views { gap: 16px; }
+  header { gap: 10px; }
+  header h1 { flex: none; }
+  /* Its name is only read aloud. */
+  header h1 span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #views { gap: 12px; }
   #views .unread { margin-left: 5px; }
   #views a:not([aria-current])[data-to] { color: var(--quiet); border-color: transparent; }
   #news { font-size: 14px; }
@@ -225,6 +230,13 @@ select { -webkit-appearance: auto; appearance: auto; }
   .lines .who:empty, .lines .server:empty { display: none; }
   .lines :is(time, .server) { font-size: 14px; }
 }
+@media (max-width: 385px) {
+  header { gap: 8px; font-size: 15px; }
+  #views { gap: 10px; }
+}
+@media (max-width: 350px) {
+  header h1 { display: none; }
+}
 @media (max-width: 600px) {
   #filters .group:not(.single) { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; }
   #filters .group a + a { border-left: 0; }
@@ -234,5 +246,6 @@ select { -webkit-appearance: auto; appearance: auto; }
 .sign-in { display: grid; place-content: center; min-height: 100vh; min-height: 100svh; padding: 16px; }
 .sign-in > * { display: grid; gap: 8px; width: min(320px, 90vw); }
 .sign-in h1 { font-size: 22px; margin-bottom: 8px; }
+.sign-in .logo { display: block; width: 88px; height: 88px; margin: 0 0 6px -4px; }
 .sign-in button { margin-top: 8px; padding: 9px; background: var(--text); color: var(--back); border: 0; font-weight: 600; cursor: pointer; }
 .sign-in a { text-decoration: underline; }

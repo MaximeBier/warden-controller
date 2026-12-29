@@ -47,6 +47,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Avec `refresh_ranks`, les rangs de tmrpg.com sont relus sur les circuits où un record récent est tombé, et sur quelques autres chaque jour.
 - Le numéro TMX d'un circuit est lu dans le nom de son fichier quand il y est.
 - Base en version 21. Pour revenir à la 0.31, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE maps DROP COLUMN ranks_at`, `DROP TABLE site_activity_asked`, puis `PRAGMA user_version = 20`.
+- Tableau de bord : le logo de Warden dans l'onglet, l'en-tête, la page de connexion, la documentation et l'icône sur l'écran d'accueil d'un téléphone.
 
 ## 0.31.0
 

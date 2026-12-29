@@ -85,6 +85,7 @@ pub fn router(config: &Config, auth: Auth) -> Router {
         .route("/style.css", file("text/css; charset=utf-8", include_bytes!("../assets/style.css")))
         .route("/app.js", file("text/javascript; charset=utf-8", include_bytes!("../assets/app.js")))
         .route("/icon.svg", file("image/svg+xml", include_bytes!("../assets/icon.svg")))
+        .route("/app-icon.png", file("image/png", include_bytes!("../assets/app-icon.png")))
         .route("/manifest.json", file("application/manifest+json", include_bytes!("../assets/manifest.json")))
         .route("/text.woff2", file("font/woff2", include_bytes!("../assets/text.woff2")))
         .route("/text-ext.woff2", file("font/woff2", include_bytes!("../assets/text-ext.woff2")))

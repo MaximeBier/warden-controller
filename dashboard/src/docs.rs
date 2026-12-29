@@ -1,6 +1,7 @@
 //! The documentation of Warden, from the files of `../docs`, as one page with
 //! a table of contents and a search.
 
+use crate::page::logo;
 use maud::{DOCTYPE, Markup, PreEscaped, html};
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd};
 use std::sync::OnceLock;
@@ -244,7 +245,7 @@ pub fn body(home: Option<&str>) -> Markup {
     let groups = groups();
     html! {
         header {
-            @if let Some(home) = home { a.home href=(home) { "Warden" } }
+            @if let Some(home) = home { a.home href=(home) { (logo()) span { "Warden" } } }
             h1 { a href="#readme" { @if home.is_some() { "Documentation" } @else { "Documentation de Warden" } } }
             form #search role="search" {
                 input #q type="search" placeholder="Chercher une commande, un réglage…" aria-label="Chercher" autocomplete="off";
