@@ -1,10 +1,7 @@
 //! What is worth telling outside the game. The rules only say what happened:
 //! who may read it is decided elsewhere, see `discord`.
 
-use super::{
-    session::{Action, Session},
-    text,
-};
+use super::{events::Action, session::Session, text};
 
 /// All texts are plain, but come from players: whoever shows them must not
 /// trust what they hold.

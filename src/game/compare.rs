@@ -5,10 +5,11 @@
 
 use super::{
     MapInfo, Remote,
+    player::Player,
     records::{Leaderboard, Record},
     replays::WAIT,
     run::is_complete,
-    session::{Player, RemoteState, Session},
+    session::{RemoteState, Session},
     text::{
         self,
         color::{AHEAD, BEHIND, HIGHLIGHT, MESSAGE},

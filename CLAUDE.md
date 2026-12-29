@@ -24,6 +24,7 @@ cargo test --locked
 ## Rules of the code
 
 - `src/game` has no input or output. It gets an `Input` and answers with `Action`s, and never waits: files, sites and Discord are done elsewhere.
+- `Session` is one game server. Its methods are in the file of their subject, not in `session.rs`: `people.rs` for who comes and leaves, `driving.rs` for checkpoints and finishes, `rotation.rs` for changes of track, `panels.rs` for the lists on the screen, and so on. The first line of each file says what it is for.
 - Something just saved cannot be read back at once, the database writes on its own. Keep in memory what is needed right away.
 - `/help` and the choice of buttons come from the tables of `src/game/commands.rs`.
 - The database only changes with a new `src/store/upgrade-N.sql`. Never edit one that has been installed. Two open pull requests must not take the same number.

@@ -361,7 +361,7 @@ impl Session {
                     .collect()
             }
             Pick::LocalRecords => {
-                let records = self.local.all().iter().take(super::session::LOCAL_TOP).enumerate();
+                let records = self.local.all().iter().take(super::driving::LOCAL_TOP).enumerate();
                 records
                     .map(|(i, r)| {
                         let text = format!("{}. {}", i + 1, text::colored(&r.nickname));

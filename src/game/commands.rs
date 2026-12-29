@@ -3,10 +3,11 @@
 use super::{
     MapInfo, Remote, ServerDetails,
     activity::Kind,
+    events::{Action, TmxResult},
     hud::Extra,
     menu::{Param, Pick, choose, write},
     rank::{Rank, Right},
-    session::{Action, Queued, Session, TmxResult},
+    session::{Queued, Session},
     text::{self, color::*},
     windows::{Cell, OpenWindow, RANKS, Row, button, cell, link},
 };

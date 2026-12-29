@@ -2,7 +2,8 @@
 
 use super::{
     commands::split,
-    session::{Action, Session},
+    events::Action,
+    session::Session,
     text::{
         self,
         color::{HIGHLIGHT, KARMA, RECORD},

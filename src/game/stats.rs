@@ -2,7 +2,8 @@
 
 use super::{
     Session,
-    session::{Action, LOCAL_TOP},
+    driving::LOCAL_TOP,
+    events::Action,
     stat_pages::{self, Look, PAGES, Page},
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, Row, Tab, button, cell},

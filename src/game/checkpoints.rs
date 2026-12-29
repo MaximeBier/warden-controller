@@ -345,7 +345,7 @@ impl Session {
         let count = self.map.checkpoints.map(|n| n as usize);
         let runs = good.len();
         // The runs going on count too.
-        let on_track = |p: &&super::session::Player| p.run.is_trusted();
+        let on_track = |p: &&super::player::Player| p.run.is_trusted();
         let driving: Vec<_> = self
             .players
             .values()
