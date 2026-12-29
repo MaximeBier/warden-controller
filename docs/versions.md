@@ -43,6 +43,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.34.0
 
 - Le message « New secrec » va aussi aux spectateurs qui regardent le joueur à cet instant.
+- « New secrec » ne compare plus deux sections différentes quand le joueur prend les checkpoints dans un autre ordre.
 - Après une relance au milieu d'un circuit, Warden compte aussi ce qui a été roulé avant. Il ne demande donc plus au serveur de jeu, pour `/secrecs`, une lecture qui arrêterait le jeu plus longtemps que `pause`.
 - La base ne change pas.
 
