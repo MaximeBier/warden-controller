@@ -1,9 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GAME_LINK, GapLook, GlobalScore, Group,
-    KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View, VotePanel,
-    Window, action, gap, layout,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, GapLook,
+    GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft,
+    View, VotePanel, Window, action, gap, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
     skin::{Skin, logo},
@@ -35,7 +35,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Map(map) => current_map(skin, map),
         View::Karma(k) => karma(skin, *k),
         View::Game { map_box, chat } => game(*map_box, *chat),
-        View::Menu => menu(skin),
+        View::Menu(discord) => menu(skin, discord.as_ref()),
         View::Admin(buttons) => admin(skin, buttons),
         View::Records(r) => records(skin, r),
         View::Times(r) => best_times(skin, r),
@@ -555,27 +555,40 @@ fn image(address: &str) -> String {
     page.finish()
 }
 
-fn menu(skin: Dress) -> String {
+fn menu(skin: Dress, discord: Option<&DiscordButton>) -> String {
     let mut page = Page::dressed(Slot::Menu, skin);
     page.open("frame", &[("posn", &"-64.2 47.8 0")]);
     let mut left = 0.0;
-    for (name, width, icon, action) in [
-        ("Warden", 8.8, ("Icons128x128_1", "Options"), action::WARDEN),
-        ("Help", 6.5, ("Icons64x64_1", "TrackInfo"), action::MENU),
-        ("Edit", 6.3, ("Icons128x128_1", "NewTrack"), layout::Edit::Open.action()),
-    ] {
-        quad(&mut page, (left, 0.0, 0.0), (width, 2.1), outside(skin), Some(action));
-        let place = (left + 0.7, -0.1, 0.1);
-        match logo().filter(|_| action == action::WARDEN) {
-            Some(logo) => {
-                let at = format!("{:.2} {:.2} {:.2}", place.0 + 0.1, place.1, place.2);
+    let mut button = |name: &str, width: f32, icon, picture: Option<&str>, target: (&'static str, &dyn Display)| {
+        let (style, substyle) = outside(skin);
+        page.add(
+            "quad",
+            &[
+                ("posn", &format!("{left:.2} 0 0")),
+                ("sizen", &format!("{width} 2.1")),
+                ("style", &style),
+                ("substyle", &substyle),
+                target,
+            ],
+        );
+        match picture {
+            Some(picture) => {
                 // Square on a wide screen.
-                page.add("quad", &[("posn", &at), ("sizen", &"1.45 1.9"), ("image", &logo)]);
+                let at = format!("{:.2} -0.1 0.1", left + 0.8);
+                page.raw = true;
+                page.add("quad", &[("posn", &at), ("sizen", &"1.45 1.9"), ("image", &picture)]);
+                page.raw = false;
             }
-            None => quad(&mut page, place, (1.7, 1.9), icon, None),
+            None => quad(&mut page, (left + 0.7, -0.1, 0.1), (1.7, 1.9), icon, None),
         }
         label(&mut page, (left + 2.7, -1.05, 0.1), width - 3.1, &format!("$s{name}"), Label::default());
         left += width + 0.2;
+    };
+    button("Warden", 8.8, ("Icons128x128_1", "Options"), logo(), ("action", &action::WARDEN));
+    button("Help", 6.5, ("Icons64x64_1", "TrackInfo"), None, ("action", &action::MENU));
+    button("Edit", 6.3, ("Icons128x128_1", "NewTrack"), None, ("action", &layout::Edit::Open.action()));
+    if let Some(discord) = discord {
+        button("Discord", 8.8, ("Icons128x128_1", "Buddies"), discord.picture.as_deref(), ("url", &discord.url));
     }
     page.close("frame");
     page.finish()
@@ -1242,7 +1255,7 @@ mod tests {
         for page in [0, 1, 2] {
             let views = [
                 View::Admin(vec![AdminButton { icon: ("Icons64x64_1", "Refresh"), action: 50 }]),
-                View::Menu,
+                View::Menu(None),
                 View::Karma(KarmaPanel { karma: Some(76), votes: 5, global: None, own: Some(2), locked: false }),
                 View::Karma(KarmaPanel {
                     karma: None,

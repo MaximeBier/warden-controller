@@ -194,7 +194,7 @@ impl Panel {
             Self::Times => (53.5, -28.75, 9.9, 12.0),
             Self::Counter => (-8.0, -34.1, 16.0, 4.0),
             Self::Compare => GapLook::Classic.area(),
-            Self::Menu => (-64.2, 47.8, 22.0, 2.1),
+            Self::Menu => (-64.2, 47.8, 29.6, 2.1),
             Self::Tiles => (-63.9, 45.3, 18.7, 6.5),
             Self::Vote => (-64.4, 28.6, 19.2, 5.7),
             Self::ServerName => (-64.4, 22.7, 21.0, 2.2),

@@ -3727,6 +3727,10 @@ fn players_find_the_discord() {
         let mut cells = window(&out).rows.iter().flatten();
         assert!(cells.any(|c| c.url.as_deref() == Some("http://discord.gg/abc")), "{command}");
     }
+    let out = g.input(Input::Joined(person("bob")));
+    let button =
+        |a: &Action| matches!(a, Action::Show { view: View::Menu(Some(d)), .. } if d.url == "http://discord.gg/abc");
+    assert!(out.iter().any(button));
 }
 
 #[test]

@@ -62,6 +62,8 @@ pub struct Discord {
     /// The address that invites to it. Told to players who ask.
     #[serde(default)]
     pub invite: String,
+    /// The picture on the button that leads there, instead of an icon of the game.
+    pub icon: Option<String>,
     /// Number of the Discord server. Otherwise the one of the owner that has the bot.
     pub guild: Option<String>,
     /// Number of the only account whose commands count. Otherwise whoever made the bot.
@@ -400,6 +402,11 @@ impl Config {
         ensure!(http, "theme_pictures starts with http://, the game cannot read https");
         let http = config.logo.as_ref().is_none_or(|a| a.starts_with("http://"));
         ensure!(http, "logo starts with http://, the game cannot read https");
+        let icon = config.discord.as_ref().and_then(|d| d.icon.as_ref());
+        ensure!(
+            icon.is_none_or(|a| a.starts_with("http://")),
+            "icon in [discord] starts with http://, the game cannot read https"
+        );
         let short = config.servers.iter().flat_map(|s| &s.names).all(|n| n.len() <= MOST_NAME);
         ensure!(short, "the game cuts a name of a server after {MOST_NAME} bytes, its codes included");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");

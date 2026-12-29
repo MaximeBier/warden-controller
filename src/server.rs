@@ -95,6 +95,7 @@ pub async fn run(
         other_servers: server.other_servers.clone(),
         join_message: server.join_message.clone(),
         discord_invite: shared.config.discord.as_ref().map(|d| d.invite.clone()).unwrap_or_default(),
+        discord_icon: shared.config.discord.as_ref().and_then(|d| d.icon.clone()),
         favourite_link: shared.config.favourite_link,
         plain_name: server.plain_name.clone().unwrap_or_default(),
         names: server.names.clone(),

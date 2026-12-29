@@ -158,8 +158,8 @@ pub enum View {
     },
     /// What players think of the map.
     Karma(KarmaPanel),
-    /// Opens the commands.
-    Menu,
+    /// Opens the commands, and Discord when there is one.
+    Menu(Option<DiscordButton>),
     Vote(VotePanel),
     /// Invisible, catches the key that hides the panels.
     Keys,
@@ -194,7 +194,7 @@ impl View {
             View::Map(_) => Slot::Map,
             View::Karma(_) => Slot::Karma,
             View::Game { .. } => Slot::Game,
-            View::Menu => Slot::Menu,
+            View::Menu(_) => Slot::Menu,
             View::Vote(_) => Slot::Vote,
             View::Keys => Slot::Keys,
             View::Tiles(_) => Slot::Tiles,
@@ -497,6 +497,14 @@ pub struct Pager {
     pub column: usize,
     /// First, previous, next and last, unless already there.
     pub actions: [Option<i64>; 4],
+}
+
+/// At the end of the buttons at the top left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiscordButton {
+    pub url: String,
+    /// Its address. Without it, an icon of the game.
+    pub picture: Option<String>,
 }
 
 /// The start of addresses which the game follows itself.

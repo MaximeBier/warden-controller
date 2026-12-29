@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{self, GAME_LINK, GapLook},
+    ui::{self, DiscordButton, GAME_LINK, GapLook},
 };
 
 pub(super) struct Command {
@@ -1266,9 +1266,18 @@ impl Session {
     }
 
     /// Windows only open addresses in http, and Discord sends those to https.
-    pub(super) fn discord_link(&self) -> Option<Cell> {
+    fn discord_address(&self) -> Option<String> {
         let invite = &self.settings.discord_invite;
-        (!invite.is_empty()).then(|| link("Join us on Discord", invite.replacen("https:", "http:", 1)))
+        (!invite.is_empty()).then(|| invite.replacen("https:", "http:", 1))
+    }
+
+    pub(super) fn discord_link(&self) -> Option<Cell> {
+        self.discord_address().map(|url| link("Join us on Discord", url))
+    }
+
+    pub(super) fn discord_button(&self) -> Option<DiscordButton> {
+        let url = self.discord_address()?;
+        Some(DiscordButton { url, picture: self.settings.discord_icon.clone() })
     }
 
     /// Players find the server again in their favourites.

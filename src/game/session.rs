@@ -107,6 +107,8 @@ pub struct Settings {
     pub join_message: String,
     /// The address that invites to Discord. Empty: there is none.
     pub discord_invite: String,
+    /// The address of the picture on its button.
+    pub discord_icon: Option<String>,
     /// Everybody sees the link to the favourites, not only master admins.
     pub favourite_link: bool,
     /// Its name outside the game. Empty: the one it has there.
@@ -1429,7 +1431,7 @@ impl Session {
             };
             self.show(login, View::Map(map));
             self.show_karma(login);
-            self.show(login, View::Menu);
+            self.show(login, View::Menu(self.discord_button()));
             self.show_bar(login);
         }
         self.show_time_left(login);
@@ -1441,7 +1443,8 @@ impl Session {
     pub(super) fn fetch_pictures(&mut self, login: &str) {
         let Some(player) = self.players.get_mut(login) else { return };
         let pictures = crate::ui::theme(&player.theme).has_pictures();
-        if pictures || crate::ui::logo().is_some() {
+        let icon = self.settings.discord_icon.is_some();
+        if pictures || icon || crate::ui::logo().is_some() {
             player.redraws = REDRAWS.map(|wait| self.now + wait).into();
         }
         if pictures {

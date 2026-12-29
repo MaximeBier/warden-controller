@@ -46,6 +46,9 @@ chat_days = 30
 # token_file = "discord-token"
 # The address that invites to it, for /discord, /w and /welcome.
 # invite = "https://discord.gg/..."
+# A square picture for the button that leads there, instead of an icon of the
+# game. A public address, and http only.
+# icon = "http://example.org/discord.png"
 # Numbers of Discord, only for a server or a bot that somebody else made.
 # guild = "123456789012345678"
 # owner = "123456789012345678"

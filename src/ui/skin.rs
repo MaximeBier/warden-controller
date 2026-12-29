@@ -355,9 +355,8 @@ impl Skin {
                     let name = ICONS.contains(&icon).then(|| format!("icon-{icon}"));
                     vec![("quad", name.map_or(attributes.clone(), |name| self.icon(&name, attributes)))]
                 }
-                _ if value(&attributes, "image").is_some_and(|i| logo().is_some_and(|l| i == l)) => {
-                    vec![("quad", attributes)]
-                }
+                // A picture of its own, the same in all themes.
+                _ if raw => vec![("quad", attributes)],
                 _ if self.pictures => {
                     // The cups of ManiaKarma.
                     if let Some((_, image)) = attributes.iter_mut().find(|(key, _)| *key == "image") {

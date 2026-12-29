@@ -26,7 +26,7 @@ impl Theme for Compact {
             | View::Map(_)
             | View::Game { .. }
             | View::Karma(_)
-            | View::Menu
+            | View::Menu(_)
             | View::Admin(_)
             | View::Vote(_)
             | View::Tiles(_)
