@@ -234,16 +234,16 @@ impl Drives {
         }
     }
 
+    /// All times that count since the date, when they were driven, and whether they are too fast.
     /// `count` is the number of sections of the map, when it is known, and `now`
     /// the runs going on.
-    pub fn judge(
+    fn times(
         &self,
-        route: usize,
         count: Option<usize>,
         expected: Option<&[Option<u32>]>,
         limits: &Limits,
         now: &[Driven],
-    ) -> Judged {
+    ) -> HashMap<(usize, usize, u32), (i64, bool)> {
         let mut times: HashMap<(usize, usize, u32), (i64, bool)> = HashMap::new();
         // The same time may come from several runs: a good one is enough.
         let mut add = |key, at, too_fast| match times.entry(key) {
@@ -266,17 +266,57 @@ impl Drives {
         for &(i, time, who) in self.alone.iter().filter(|a| self.since == 0 && count.is_none_or(|n| a.0 < n)) {
             add((who, i, time), 0, too_fast(i, time));
         }
+        times
+    }
 
+    fn why_hidden(&self, key: (usize, usize, u32), too_fast: bool, sure: bool) -> Option<Hidden> {
+        match self.choices.get(&key) {
+            Some(Choice { kept: true, .. }) => None,
+            Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
+            Some(_) => Some(Hidden::ByHand),
+            None => (too_fast && !sure).then_some(Hidden::TooFast),
+        }
+    }
+
+    /// The best time between the two checkpoints of `this` one, which is left out,
+    /// and the number of the section on the fastest route that has it.
+    pub fn best_besides(
+        &self,
+        this: (usize, usize, u32),
+        count: Option<usize>,
+        expected: Option<&[Option<u32>]>,
+        limits: &Limits,
+        now: &[Driven],
+    ) -> Option<(usize, u32)> {
+        let place = *self.places.get(&this)?;
+        let section = self.routes.iter().find_map(|r| r.sections(place).next())?;
+        let same = |route: usize, (key, too_fast): ((usize, usize, u32), bool)| {
+            let (sections, sure) = self.on_route(route, key);
+            self.why_hidden(key, too_fast, sure).is_none()
+                && sections.iter().any(|s| self.routes[route].sections(place).any(|here| here == *s))
+        };
+        let times = self.times(count, expected, limits, now);
+        let others = times.iter().filter(|(key, _)| **key != this).map(|(key, (_, too_fast))| (*key, *too_fast));
+        let best =
+            others.filter(|t| (0..self.routes.len()).any(|route| same(route, *t))).map(|(key, _)| key.2).min()?;
+        Some((section, best))
+    }
+
+    /// What counts on a route, with the same arguments as `times`.
+    pub fn judge(
+        &self,
+        route: usize,
+        count: Option<usize>,
+        expected: Option<&[Option<u32>]>,
+        limits: &Limits,
+        now: &[Driven],
+    ) -> Judged {
+        let times = self.times(count, expected, limits, now);
         let mut best: HashMap<(usize, usize), Time> = HashMap::new();
         let mut hidden = Vec::new();
         for ((who, number, time), (at, too_fast)) in times {
             let (sections, sure) = self.on_route(route, (who, number, time));
-            let why = match self.choices.get(&(who, number, time)) {
-                Some(Choice { kept: true, .. }) => None,
-                Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
-                Some(_) => Some(Hidden::ByHand),
-                None => (too_fast && !sure).then_some(Hidden::TooFast),
-            };
+            let why = self.why_hidden((who, number, time), too_fast, sure);
             for section in sections {
                 let here = Time { section, number, time, who, at };
                 match why {

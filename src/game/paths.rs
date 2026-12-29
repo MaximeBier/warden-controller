@@ -30,6 +30,8 @@ const TRUST: f64 = 4_000.0;
 const PATIENCE: u32 = 3;
 /// Seconds between two questions. Times that come meanwhile share the next one.
 const REST: i64 = 30;
+/// A section time older than this, in milliseconds, is no news any more.
+const OLD: i64 = 2 * REST * 1000;
 /// A run this many percent behind the best record still tells what is fast.
 const GOOD: u64 = 10;
 /// The blue of the original messages about sections.
@@ -53,6 +55,10 @@ pub(super) struct Paths {
     failures: u32,
     /// Player and section: told once that they are very fast there.
     warned: HashSet<(String, usize)>,
+    /// Player, section and time: told that it is the best.
+    told: HashSet<(String, usize, u32)>,
+    /// The same, when it was too fast to be told.
+    doubted: HashSet<(String, usize, u32)>,
     /// Seconds of driving on this track, by all players.
     driven: u32,
     /// How long the last answer took in milliseconds, and `driven` then.
@@ -141,6 +147,9 @@ impl Session {
         // Over the finish line, no checkpoint is missing.
         let last = self.map.checkpoints == Some(section as u32 + 1);
         let too_fast = !last && self.best_known_section(section).is_some_and(|best| is_below(time, best, percent));
+        if too_fast {
+            self.paths.doubted.insert((login.to_owned(), section, time));
+        }
         if !too_fast || !self.paths.warned.insert((login.to_owned(), section)) {
             return too_fast;
         }
@@ -158,12 +167,47 @@ impl Session {
     }
 
     /// The player who beats the best time of a section is told, and whoever watches them. Which way
-    /// they went is not known yet, so it has to be the best on all routes.
+    /// they went is not known yet, so it has to be the best on all routes. When they seem to be on
+    /// another one, `tell_read_records` tells them once their way is read. Where that takes too long,
+    /// nobody does: better no message than a wrong one.
     pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) {
         let known = self.best_sections().iter().filter_map(|route| *route.get(section)?).min();
         let beaten = self.paths.beaten.get(&section).copied();
         let Some(old) = known.into_iter().chain(beaten).min().filter(|old| time < *old) else { return };
+        let far = is_below(time, old, self.settings.section_limits.hide);
+        if self.paths.strayed.contains(login) || far && !self.drives().routes.is_empty() {
+            tracing::debug!("section {} of {login} in {time} is told when their way is known", section + 1);
+            return;
+        }
         self.paths.beaten.insert(section, time);
+        self.paths.told.insert((login.to_owned(), section, time));
+        self.say_section_record(login, section, time, old);
+    }
+
+    /// Now that the ways are known: section times that are the best between the same two
+    /// checkpoints, and were not told at once.
+    fn tell_read_records(&mut self, read: Vec<(String, usize, u32)>) {
+        let limits = self.settings.section_limits.clone();
+        let count = self.map.checkpoints.map(|n| n as usize);
+        for (login, number, time) in read {
+            let key = (login.clone(), number, time);
+            if self.paths.told.contains(&key) || !self.players.contains_key(&login) {
+                continue;
+            }
+            let (_, expected, now) = self.for_judging();
+            let drives = self.drives();
+            let Some(who) = drives.people.iter().position(|(l, _)| *l == login) else { continue };
+            let best = drives.best_besides((who, number, time), count, expected.as_deref(), &limits, &now);
+            // Between these two checkpoints it may not be that fast after all.
+            let doubted = |old| self.paths.doubted.contains(&key) && is_below(time, old, limits.hide);
+            if let Some((section, old)) = best.filter(|(_, old)| time < *old && !doubted(*old)) {
+                self.paths.told.insert(key);
+                self.say_section_record(&login, section, time, old);
+            }
+        }
+    }
+
+    fn say_section_record(&mut self, login: &str, section: usize, time: u32, old: u32) {
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
         tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
         let words = format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time));
@@ -315,6 +359,7 @@ impl Session {
             paths.len(),
             all - unknown
         );
+        let mut read = Vec::new();
         for (number, (path, gates)) in paths.iter().zip(&places).enumerate() {
             let mut sections = Vec::new();
             let (mut from, mut before) = (START, 0);
@@ -330,6 +375,17 @@ impl Session {
             if here && number >= ended && !sections.iter().all(known) {
                 self.paths.strayed.insert(path.login.clone());
             }
+            if here && !self.ending {
+                let recent = self.clock() - path.start - OLD;
+                let drives = self.drives();
+                let who = drives.people.iter().position(|(l, _)| *l == path.login);
+                let new = |(i, time): (usize, u32)| {
+                    i64::from(path.checkpoints[i]) >= recent
+                        && who.is_none_or(|who| !drives.places.contains_key(&(who, i, time)))
+                };
+                let new = sections.iter().map(|&(i, time, ..)| (i, time)).filter(|s| new(*s));
+                read.extend(new.map(|(i, time)| (path.login.clone(), i, time)));
+            }
             if !sections.is_empty() {
                 self.save(Write::SectionPlaces { uid: uid.to_owned(), login: path.login.clone(), sections });
             }
@@ -339,6 +395,7 @@ impl Session {
                 self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time, old });
             }
         }
+        self.tell_read_records(read);
         // A better time came meanwhile, or the finish of a new route.
         let finished = |p: &Path| p.finished && self.paths.strayed.contains(&p.login);
         if here && !self.ending && (self.paths.waiting || self.paths.ended.iter().any(finished)) {

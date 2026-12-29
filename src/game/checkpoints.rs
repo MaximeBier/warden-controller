@@ -329,6 +329,24 @@ impl Session {
 
     /// Section times that count, those that do not, and the players.
     pub(super) fn judged(&mut self, route: usize) -> (Judged, Vec<(String, String)>) {
+        let (runs, expected, now) = self.for_judging();
+        let limits = self.settings.section_limits.clone();
+        let count = self.map.checkpoints.map(|n| n as usize);
+        let drives = self.drives();
+        let judged = drives.judge(route, count, expected.as_deref(), &limits, &now);
+        tracing::debug!(
+            "sections: {} runs, {runs} records with times, sorted: {}, {} shown, {} hidden",
+            drives.runs.len(),
+            expected.is_some(),
+            judged.shown.len(),
+            judged.hidden.len()
+        );
+        (judged, drives.people.clone())
+    }
+
+    /// How many records have times, what they tell to expect in each section, and
+    /// the runs going on.
+    pub(super) fn for_judging(&mut self) -> (usize, Option<Vec<Option<u32>>>, Vec<Driven>) {
         let whole = |s: Source| self.source(s).into_iter().flat_map(|b| b.all()).filter(|r| self.has_times(r));
         // Several runs of the same player would only agree with themselves.
         let mut best: BTreeMap<&str, &Record> = BTreeMap::new();
@@ -340,9 +358,7 @@ impl Session {
         }
         let good: Vec<Vec<u32>> = best.into_values().map(|r| r.checkpoints.clone()).collect();
         let good: Vec<&[u32]> = good.iter().map(Vec::as_slice).collect();
-        let limits = self.settings.section_limits.clone();
-        let expected = expected(&good, &limits);
-        let count = self.map.checkpoints.map(|n| n as usize);
+        let expected = expected(&good, &self.settings.section_limits);
         let runs = good.len();
         // The runs going on count too.
         let on_track = |p: &&super::player::Player| p.run.is_trusted();
@@ -354,19 +370,11 @@ impl Session {
             .collect();
         let at = self.now;
         let drives = self.drives_mut();
-        let now: Vec<Driven> = driving
+        let now = driving
             .into_iter()
             .map(|(login, nickname, checkpoints)| Driven { who: drives.person(&login, &nickname), at, checkpoints })
             .collect();
-        let judged = drives.judge(route, count, expected.as_deref(), &limits, &now);
-        tracing::debug!(
-            "sections: {} runs, {runs} records with times, sorted: {}, {} shown, {} hidden",
-            drives.runs.len(),
-            expected.is_some(),
-            judged.shown.len(),
-            judged.hidden.len()
-        );
-        (judged, drives.people.clone())
+        (runs, expected, now)
     }
 
     pub(super) fn section_name(&self, section: usize) -> String {
