@@ -67,6 +67,19 @@ fn parse(body: &[u8], uid: &str) -> Result<Option<RemoteRecords>> {
     Ok(Some(RemoteRecords { records, stars: answer.stars }))
 }
 
+/// The page that plays the replay of a record. Its file has one of two names,
+/// and the page leaves out the one that does not exist. Nothing is asked here.
+pub fn viewer(uid: &str, login: &str, time: u32) -> Option<String> {
+    // The game only opens addresses in http.
+    let mut page = Url::parse("http://tmviewer.achepta.com/").ok()?;
+    for from in ["tmx", "tmrpg"] {
+        let mut file = Url::parse("https://replays.tmrpg.com/").ok()?;
+        file.path_segments_mut().ok()?.push(uid).push(&format!("{login}_{time}_{from}.Replay.Gbx"));
+        page.query_pairs_mut().append_pair("replay", file.as_str());
+    }
+    Some(page.into())
+}
+
 #[derive(Deserialize)]
 struct UploadUrl {
     url: String,

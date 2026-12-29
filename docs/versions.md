@@ -24,6 +24,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.15.0
 
+- `/rpgrecs` : un bouton « Replay » sur chaque record ouvre la course sur tmviewer.achepta.com.
 - Discord : un salon `roles` où chacun choisit les serveurs qu'il voit, avec `roles = true`. Avant de revenir à la 0.14, relancer avec `roles = false`.
 - Discord : arrivées, records et chat sans notification, avec `silent = true`.
 

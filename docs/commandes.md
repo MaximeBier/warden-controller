@@ -11,7 +11,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | Commande | Autres noms | Effet | Depuis |
 |---|---|---|---|
 | `/recs` | `/records` | Tous les records du circuit | 0.1 |
-| `/rpgrecs` | | Records de tmrpg.com | 0.1 |
+| `/rpgrecs` | | Records de tmrpg.com. « Replay » ouvre la course dans le navigateur *(0.15)* | 0.1 |
 | `/dedirecs` | | Records de Dedimania | 0.1 |
 | `/tmxrecs` | | Records de TMX | 0.1 |
 | `/compare` | `/c`, `/ztrack` | Compare la course avec un record. Sans rien, ouvre la fenêtre de choix. Voir [la liste des choix](records.md#comparer-sa-course) | 0.1 |

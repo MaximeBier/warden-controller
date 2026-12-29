@@ -2274,6 +2274,13 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1)");
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(1, 29_000)])) });
+    // Each record can be watched on the site.
+    let replay = window(&out).rows[0].last().unwrap().url.clone().unwrap();
+    let file = "https%3A%2F%2Freplays.tmrpg.com%2Fuid1%2Fhugo_28000";
+    assert_eq!(
+        replay,
+        format!("http://tmviewer.achepta.com/?replay={file}_tmx.Replay.Gbx&replay={file}_tmrpg.Replay.Gbx")
+    );
     let page = "http://tmrpg.com/maps?map=5";
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1)"));

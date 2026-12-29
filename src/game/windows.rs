@@ -16,7 +16,10 @@ use super::{
         color::{COMPARED, IN_WINDOW},
     },
 };
-use crate::ui::{self, Slot, View, action};
+use crate::{
+    services::tmrpg,
+    ui::{self, Slot, View, action},
+};
 
 const ROWS: usize = 15;
 pub(super) const RECORDS_ICON: ui::Icon = ("BgRaceScore2", "Podium");
@@ -529,7 +532,13 @@ impl Session {
             Some(RemoteState::Ready { stars, .. }) => *stars,
             _ => None,
         };
-        let rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
+        let mut rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
+        if remote == Remote::Rpg {
+            for (row, record) in rows.iter_mut().zip(board.all()) {
+                let page = tmrpg::viewer(&self.map.uid, &record.login, record.time);
+                row.push(page.map_or_else(|| cell(""), |page| link("Replay", page)));
+            }
+        }
         let stars = stars.filter(|&s| s > 0).map(|s| format!(" ({})", s));
         self.show_records(login, name, &stars.unwrap_or_default(), rows, &board);
     }
@@ -561,10 +570,11 @@ impl Session {
         }
         let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
         let title = format!("{name} Records on {}{after}", self.map_link(self.tmrpg_page()));
-        let window = OpenWindow::new(title, RECORDS_ICON, &[0.11, 0.43, 0.42, 0.26], rows)
-            .wide()
-            .heading(&["Rank", "Player", "Login", "Time"])
-            .at_row(own);
+        let (columns, heading): (&[f32], &[&str]) = match rows[0].len() {
+            5 => (&[0.1, 0.42, 0.34, 0.2, 0.16], &["Rank", "Player", "Login", "Time", ""]),
+            _ => (&[0.11, 0.43, 0.42, 0.26], &["Rank", "Player", "Login", "Time"]),
+        };
+        let window = OpenWindow::new(title, RECORDS_ICON, columns, rows).wide().heading(heading).at_row(own);
         self.open(login, window);
     }
 
