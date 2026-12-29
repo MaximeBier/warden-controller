@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.11.0**.
+En service sur les serveurs Warden : **0.12.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.12.0 | 17 | Rien |
 | 0.11.0 | 17 | `join_message`, pour un message aux joueurs qui arrivent |
 | 0.10.0 | 17 | Rien d'obligatoire. `time_limit`, `extension`, `old_key` et `discord_name` sont disponibles |
 | 0.9.0 | 17 | `settings_from`, si des serveurs partagent leurs réglages |
@@ -17,6 +18,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.12.0
+
+- La comparaison reste affichée au départ, avec le dernier écart de la course d'avant.
+- La fenêtre de bienvenue ne s'ouvre plus toute seule dès qu'une commande a été utilisée, et le dit.
+- Sans durée réglée, les joueurs sont prévenus avant le redémarrage que le jeu impose après quatre heures.
 
 ## 0.11.0
 

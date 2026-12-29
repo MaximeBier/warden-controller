@@ -4,7 +4,7 @@
 
 Par défaut, un circuit n'a pas de fin. Il change par un vote, ou quand une personne qui en a le droit le demande.
 
-Le serveur de jeu impose un changement toutes les quatre heures. Warden revient alors sur le même circuit. Si le serveur est vide, il redémarre le circuit un peu avant, après 3 h 50. *(0.6)*
+Le serveur de jeu impose un changement toutes les quatre heures. Warden revient alors sur le même circuit, et prévient les joueurs dix minutes et une minute avant, même sans durée réglée. *(0.12)* Si le serveur est vide, il redémarre le circuit un peu avant, après 3 h 50. *(0.6)*
 
 ## Limite de temps et prolongation
 

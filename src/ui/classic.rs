@@ -116,8 +116,8 @@ fn compare(line: &CompareLine) -> String {
     let (gap, (style, scale)) = match line.comparison {
         Comparison::Loading => ("$s$cccloading...".to_owned(), message),
         Comparison::Unavailable => ("$s$cccno checkpoint times".to_owned(), message),
-        // Like PyXaseco, nothing before the first checkpoint.
-        Comparison::ToBeat(_) => return page.finish(),
+        // Nothing was driven yet: the time to beat.
+        Comparison::ToBeat(time) => (format!("$s$ccc{}", text::time(time)), message),
         Comparison::Gap(gap) => {
             (format!("$s{}{}", if gap.total > 0 { "$f00" } else { "$00f" }, text::gap(gap.total)), chrono)
         }

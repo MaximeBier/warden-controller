@@ -480,8 +480,11 @@ impl Session {
     }
 
     fn run_command(&mut self, login: &str, line: &str, name: &str, arguments: &str) {
-        if matches!(name, "w" | "warden") {
-            self.knows_settings(login);
+        if matches!(name, "close" | "admin" | "ad" | "cps")
+            || find(PLAYER_COMMANDS, name).is_some_and(|(_, c)| self.is_here(c))
+            || find(ADMIN_COMMANDS, name).is_some()
+        {
+            self.knows_commands(login);
         }
         match name {
             "close" => self.close_window(login),

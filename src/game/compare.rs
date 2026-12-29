@@ -310,7 +310,13 @@ impl Session {
         let passed = run.len().min(total.unwrap_or(usize::MAX));
         let line = self.shown_reference(viewer, driver).map(|r| {
             let asked = if viewer.target == Target::Next { driver } else { viewer };
+            // At the start, the end of the run before stays there.
+            let kept = driver.before.as_ref().filter(|_| run.is_empty()).and_then(|(with, run)| {
+                let with = if asked.login == driver.login { with } else { r };
+                Some((with, with.gap(run, run.len().checked_sub(1)?)?))
+            });
             let comparison = match run.len().checked_sub(1) {
+                _ if let Some((_, gap)) = kept => Comparison::Gap(gap),
                 _ if r.checkpoints.is_empty() && self.may_come(&asked.login, asked.target) => Comparison::Loading,
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
@@ -318,6 +324,7 @@ impl Session {
             };
             let steps =
                 run.iter().enumerate().map_while(|(i, &time)| Some(Step { time, gap: r.gap(run, i)? })).collect();
+            let r = kept.map_or(r, |(with, _)| with);
             let (reference, name) = (r.label.clone(), text::colored(&r.nickname));
             CompareLine { reference, name, comparison, passed, total, steps, look, raised }
         });
@@ -407,6 +414,7 @@ impl Session {
         let reference = self.reference(login, target);
         let player = self.players.get_mut(login).unwrap();
         player.target = target;
+        player.before = None;
         player.reference = reference.clone();
         player.awaits_times = None;
         let in_window = player.window.as_ref().is_some_and(|w| w.title.starts_with(WINDOW));

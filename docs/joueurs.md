@@ -4,7 +4,7 @@
 
 Un message annonce chaque arrivée avec le rang, la région et la place au classement du jeu. Un autre annonce les départs avec la durée de la visite. Une nouvelle personne est annoncée comme « New Player ».
 
-Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a pas utilisé `/w`. `/welcome` la rouvre. *(0.10)*
+Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)*
 
 Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pas compter dans les votes.
 

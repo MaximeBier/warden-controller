@@ -921,9 +921,28 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     assert_eq!(&*line.reference, "Dedi 2");
     assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
     assert!(!line.raised, "the lines never move while somebody drives");
-    // Back at the start, the next record is another one.
+    // Back at the start, the last gap stays until the first checkpoint, even if they start again.
+    let ended = Comparison::Gap(Gap { total: -100, section: -200 });
+    for _ in 0..2 {
+        let out = g.input(Input::Finish { login: "ann".into(), time: 0 });
+        let line = compared(&out, "ann").unwrap();
+        assert_eq!((&*line.reference, line.comparison, line.passed), ("Dedi 2", ended, 0));
+        assert_eq!(counter(&out, "ann").unwrap().passed, 0);
+    }
+    // The next record is another one.
+    let line = compared(&g.pass("ann", 0, 9_100), "ann").unwrap();
+    assert_eq!((&*line.reference, line.comparison), ("Dedi 1", Comparison::Gap(Gap { total: 100, section: 100 })));
+    // Same thing for a run that does not end.
     let line = compared(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").unwrap();
-    assert_eq!((&*line.reference, line.comparison, line.raised), ("Dedi 1", Comparison::ToBeat(29_000), false));
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 100 }));
+    // Another choice or another track: nothing to keep.
+    let line = compared(&g.chat("ann", "/c dedi 3"), "ann").unwrap();
+    assert_eq!((&*line.reference, line.comparison), ("Dedi 3", Comparison::ToBeat(30_000)));
+    g.pass("ann", 0, 9_100);
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+    g.arrive(2);
+    let line = compared(&g.remote(Remote::Dedimania, vec![record("x", &[9_000, 19_000, 29_000])]), "ann");
+    assert!(line.is_none_or(|l| !matches!(l.comparison, Comparison::Gap(_))));
 }
 
 #[test]
@@ -3097,7 +3116,7 @@ fn averages_only_count_the_tracks_a_player_finished() {
 }
 
 #[test]
-fn the_welcome_comes_back_until_the_player_knows_the_settings() {
+fn the_welcome_comes_back_until_the_player_uses_a_command() {
     let mut g = Game::with(&["ann"]);
     g.input(Input::Server(ServerDetails { name: "$f00Warden RPG".into(), ..Default::default() }));
     let visit = |g: &mut Game| {
@@ -3107,12 +3126,12 @@ fn the_welcome_comes_back_until_the_player_knows_the_settings() {
     };
     let out = visit(&mut g);
     assert_eq!(window(&out).title, "Welcome to Warden RPG!");
-    let list = button(&out, "/list");
-    assert!(window(&g.click("eve", list)).title.starts_with("Tracks"));
+    assert!(said(&g.chat("eve", "/nothing"), "Unknown command!"));
+    g.chat("eve", "hello");
     let out = visit(&mut g);
     // A click on it counts as the command.
-    let settings = window(&out).rows.iter().find(|r| !r.is_empty() && r[0].text == "/w").unwrap()[0].action.unwrap();
-    assert_eq!(window(&g.click("eve", settings)).title, "Warden");
+    let list = button(&out, "/list");
+    assert!(window(&g.click("eve", list)).title.starts_with("Tracks"));
     assert!(window_after(&visit(&mut g), "eve").is_none());
     assert_eq!(window(&g.chat("eve", "/welcome")).title, "Welcome to Warden RPG!");
 }
@@ -3144,6 +3163,20 @@ fn a_track_ends_unless_a_vote_extends_it() {
     assert!(said(&g.wait(3_001), "ends in 10 minutes"), "the time goes on");
     assert!(said(&g.wait(540), "ends in 1 minute"));
     assert_eq!(calls(&g.wait(60)), ["NextChallenge"]);
+}
+
+#[test]
+fn the_restart_of_the_game_is_told_without_a_time_limit() {
+    let mut g = Game::with(&["ann"]);
+    g.input(Input::Racing(true));
+    g.wait(1);
+    assert!(!said(&g.wait(4 * 3600 - 602), "restarts"));
+    assert!(said(&g.wait(1), "The game restarts this track in 10 minutes."));
+    assert!(calls(&g.wait(479)).is_empty());
+    assert_eq!(calls(&g.wait(1)), ["ChooseNextChallenge Challenges/1.Challenge.Gbx"]);
+    assert!(said(&g.wait(60), "The game restarts this track in 1 minute."));
+    // Nothing more: the game server does it.
+    assert!(calls(&g.wait(120)).is_empty());
 }
 
 #[test]

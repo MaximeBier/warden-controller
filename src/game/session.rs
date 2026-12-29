@@ -445,8 +445,8 @@ pub(super) struct Player {
     pub shortcuts_hidden: bool,
     /// Reads the statistics of all servers.
     pub all_stats: bool,
-    /// Used `/w` once, so the welcome window stays away.
-    pub knows_settings: bool,
+    /// Used a command once, so the welcome window stays away.
+    pub knows_commands: bool,
     pub panels_hidden: bool,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
@@ -465,6 +465,8 @@ pub(super) struct Player {
     pub run: Run,
     /// Checkpoints of the run that just ended, until the next one starts.
     pub arrived: Vec<u32>,
+    /// The run before this one, until the first checkpoint, and what it was compared with.
+    pub before: Option<(Reference, Vec<u32>)>,
     /// Over the finish line, until the next start.
     pub finished: bool,
     pub id: i64,
@@ -541,6 +543,7 @@ impl Player {
 
     pub fn forget_run(&mut self) {
         self.run = Run::default();
+        self.before = None;
         self.arrived.clear();
         self.flash = None;
         self.finished = false;
@@ -994,7 +997,7 @@ impl Session {
             live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
             all_stats: false,
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
-            knows_settings: preferences.contains_key(welcome::KNOWS),
+            knows_commands: preferences.contains_key(welcome::KNOWS),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
             nickname: info.nickname,
@@ -1006,6 +1009,7 @@ impl Session {
             counted_from: self.now,
             run: Run::default(),
             arrived: Vec::new(),
+            before: None,
             finished: false,
             id: info.id,
             watching: info.watching,
@@ -1813,6 +1817,7 @@ impl Session {
         let count = self.map.checkpoints;
         let Some(player) = self.players.get_mut(login) else { return };
         let had_checkpoints = !player.run.checkpoints().is_empty();
+        let ended = player.progress().to_vec();
         if time == 0 {
             self.keep_attempt(login);
         }
@@ -1823,7 +1828,12 @@ impl Session {
         }
         match finish {
             Finish::Abandoned => {
-                self.players.get_mut(login).unwrap().forget_run();
+                let player = self.players.get_mut(login).unwrap();
+                // Leaving again before the first checkpoint changes nothing.
+                let before =
+                    if ended.is_empty() { player.before.take() } else { player.reference.clone().zip(Some(ended)) };
+                player.forget_run();
+                player.before = before;
                 self.refresh_compare(login);
             }
             Finish::Valid { time, checkpoints } => {

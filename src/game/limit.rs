@@ -68,7 +68,11 @@ impl Session {
 
     /// Until the track ends, or until the game server starts it again.
     fn next_change(&self) -> Option<(i64, bool)> {
-        let (left, longest) = (self.time_left()?, self.race_since + LONGEST - self.now);
+        let longest = self.race_since + LONGEST - self.now;
+        if self.time_limit() == 0 && self.settings.hold_map && self.mode() == Mode::TimeAttack {
+            return Some((longest, true));
+        }
+        let left = self.time_left()?;
         Some((left.min(longest), left > longest))
     }
 

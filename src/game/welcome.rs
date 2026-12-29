@@ -1,4 +1,4 @@
-//! The window a player sees when they join, until they know `/w`.
+//! The window a player sees when they join, until they use a command.
 
 use super::{
     Session, text,
@@ -17,12 +17,12 @@ const SPECIAL: [(&str, &str); 6] = [
 ];
 const COMMANDS: [(&str, &str); 3] =
     [("w", "Themes and settings"), ("help", "All commands"), ("welcome", "This window again")];
-/// The preference of those who used `/w` once.
+/// The preference of those who used a command once. Only `/w` counted at first.
 pub(super) const KNOWS: &str = "knows w";
 
 impl Session {
     pub(super) fn welcome(&mut self, login: &str) {
-        if self.players.get(login).is_some_and(|p| !p.knows_settings) {
+        if self.players.get(login).is_some_and(|p| !p.knows_commands) {
             self.welcome_window(login);
         }
     }
@@ -34,8 +34,9 @@ impl Session {
         rows.extend(SPECIAL.into_iter().map(row));
         rows.extend([vec![], vec![cell("Click a record to compare your run with it.")], vec![]]);
         rows.extend(COMMANDS.into_iter().map(row));
-        if self.players.get(login).is_some_and(|p| !p.knows_settings) {
-            rows.push(vec![cell(""), cell("$cccShown until you use /w.")]);
+        if self.players.get(login).is_some_and(|p| !p.knows_commands) {
+            rows.push(vec![]);
+            rows.push(vec![cell("$cccUse any command and this window stops opening by itself.")]);
         }
         let title = match text::plain(&self.hud.server.name) {
             name if name.trim().is_empty() => "Welcome!".to_owned(),
@@ -46,10 +47,10 @@ impl Session {
         self.open(login, window.rows_per_page(lines));
     }
 
-    /// The player used `/w`, in any way.
-    pub(super) fn knows_settings(&mut self, login: &str) {
-        let Some(player) = self.players.get_mut(login).filter(|p| !p.knows_settings) else { return };
-        player.knows_settings = true;
+    /// The player used a command, written or with a click.
+    pub(super) fn knows_commands(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login).filter(|p| !p.knows_commands) else { return };
+        player.knows_commands = true;
         self.save(Write::Preference { login: login.into(), name: KNOWS.into(), value: "yes".into() });
     }
 }

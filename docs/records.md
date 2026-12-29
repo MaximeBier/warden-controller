@@ -21,7 +21,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 
 ## Comparer sa course
 
-`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche.
+`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche. Le dernier écart reste affiché au départ, jusqu'au premier checkpoint de la course suivante. *(0.12)*
 
 | Écrire | Compare avec |
 |---|---|
