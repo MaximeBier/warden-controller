@@ -5,6 +5,7 @@ use crate::{
     auth::{Auth, SESSION_IDLE, form_key, same},
     config::{Config, Warden},
     data::{self, Filter, KINDS},
+    docs,
     manage::Desk,
     page::{self, Choice, VIEWS, views},
 };
@@ -74,6 +75,9 @@ pub fn router(config: &Config, auth: Auth) -> Router {
         .route("/sign-in", get(|| async { Redirect::to("/") }).post(sign_in))
         .route("/sign-out", post(sign_out))
         .route("/do", post(act))
+        .route("/docs", get(documentation))
+        .route("/docs.css", file("text/css; charset=utf-8", docs::STYLE.as_bytes()))
+        .route("/docs.js", file("text/javascript; charset=utf-8", docs::SCRIPT.as_bytes()))
         .route("/style.css", file("text/css; charset=utf-8", include_bytes!("../assets/style.css")))
         .route("/app.js", file("text/javascript; charset=utf-8", include_bytes!("../assets/app.js")))
         .route("/icon.svg", file("image/svg+xml", include_bytes!("../assets/icon.svg")))
@@ -222,6 +226,15 @@ async fn home(State(site): State<Arc<Site>>, headers: HeaderMap, Query(asked): Q
     }
     let room = cookie(ROOM, &choice.filter.room.to_string(), SESSION_IDLE);
     (room, [(header::ETAG, tag), (header::CONTENT_TYPE, "text/html; charset=utf-8".into())], content).into_response()
+}
+
+/// What Warden can do. It only changes with the program.
+async fn documentation(State(site): State<Arc<Site>>, headers: HeaderMap) -> Response {
+    let token = token(&headers);
+    if token.is_empty() || !site.auth.signed_in(token, now()) {
+        return Redirect::to("/").into_response();
+    }
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], docs::page()).into_response()
 }
 
 #[derive(Deserialize)]

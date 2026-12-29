@@ -1,0 +1,59 @@
+# Écran et thèmes
+
+Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre et valent sur tous les serveurs de Warden.
+
+## Panneaux
+
+| Panneau | Contenu | Au départ |
+|---|---|---|
+| Current Track | Nom, auteur et durée du circuit | Montré |
+| Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com | Montré |
+| ManiaKarma | Note du circuit et boutons pour voter | Montré |
+| Local Records | Records du serveur | Montré |
+| RPG Records | Records de tmrpg.com, avec les étoiles. Laisse la place à Dedimania si le circuit n'est pas sur tmrpg.com | Montré |
+| Dedi Records | Records de Dedimania | Caché |
+| TMX Records | Records de TMX | Caché |
+| CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote | Montré |
+| Checkpoint | Numéro du checkpoint | Montré |
+| Compared time | Écart avec le record choisi | Montré |
+| Menu | Accès aux fenêtres | Montré |
+| Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure | Caché |
+| Server name | Nom du serveur | Caché |
+| Vote | Vote en cours | Pendant un vote |
+| Admin | Boutons sous le chat | Pour les joueurs avec un rang |
+
+Les listes de records montrent les trois premiers, les lignes autour de la sienne, et la dernière place. *(0.11)* Un trait marque les places qui manquent entre deux lignes. *(0.11)* Dedi Records et TMX Records sont des panneaux à part depuis la 0.3. Checkpoint et Compared time se règlent séparément. *(0.10)*
+
+## Déplacer et agrandir
+
+`/w edit` ouvre l'édition. *(0.2)*
+
+1. Cliquer sur un panneau.
+2. Cliquer une case de la grille pour le placer. Les flèches le déplacent d'un petit pas.
+3. Régler sa taille. Pour les listes, la largeur et le nombre de lignes aussi. *(0.3)*
+4. Finir avec « Done ». *(0.10)*
+
+« Reset » remet le panneau choisi. « Reset all » les remet tous, après avoir montré la liste de ceux qui changent. *(0.10)* Une liste permet d'ajouter ou d'enlever chaque panneau. Celui des votes ne peut pas être caché.
+
+`F7` cache tout, puis remet tout.
+
+## Thèmes
+
+Les onglets de la fenêtre `/w`, ou `/w style smoke`. *(0.4)*
+
+| Thème | Aspect |
+|---|---|
+| classic | Celui de XAseco, avec les fonds du jeu. C'est celui de départ |
+| smoke | Gris sombre et doré |
+| veil | Noir et bleu clair |
+| midnight | Bleu nuit et vert clair |
+| parchment | Papier dessiné. Seulement pour les MasterAdmins, tant qu'il est à l'essai, et si `theme_pictures` est réglé |
+
+Chaque thème sombre a ses boutons : soulignés dans smoke, pleins dans veil, encadrés dans midnight. *(0.10)*
+
+## Fenêtres
+
+- La flèche en haut revient à la fenêtre d'avant.
+- Un nom de joueur ouvre sa fiche, un circuit le met dans la file ou ouvre sa fiche.
+- Trois touches servent partout : `F5` vote oui, `F6` vote non, `F7` cache les panneaux.
+- `/w shortcuts` donne le nom court de chaque commande.

@@ -38,7 +38,8 @@ header h1 { font-size: 17px; }
 #views a[aria-current], :is([data-view="servers"], [data-view="chat"]) #views a[data-to="logs"] { color: var(--text); border-color: var(--text); }
 #news { margin-left: auto; color: var(--bad); }
 button.plain { background: none; border: 0; padding: 8px 0; color: var(--quiet); cursor: pointer; }
-button.plain:hover { color: var(--text); }
+header .docs { color: var(--quiet); }
+button.plain:hover, header .docs:hover { color: var(--text); }
 
 /* Servers */
 article { padding: 12px 16px 14px; border-bottom: 1px solid var(--line); }

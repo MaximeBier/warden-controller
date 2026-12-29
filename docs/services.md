@@ -1,0 +1,31 @@
+# Services externes
+
+Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : Warden réessaie plus tard.
+
+| Service | Reçu | Envoyé | Au départ |
+|---|---|---|---|
+| tmrpg.com | Records, étoiles | Replays des records personnels, si `send` est actif | Lecture seule |
+| Dedimania | Records avec leurs temps intermédiaires | Temps, si `send` est actif | Éteint |
+| TMX | Circuits, récompenses, replays | Rien | Actif |
+| ManiaKarma | Note partagée | Votes des joueurs | Éteint |
+| Discord | Messages et commandes du propriétaire | Ce qui se passe en jeu | Éteint |
+
+## tmrpg.com
+
+- Les records sont lus à chaque circuit. Les étoiles aussi.
+- Avec `fill_ranks`, les rangs de tous les circuits sont lus à l'avance, un circuit par minute et par serveur, une seule fois pour tous. *(0.8)* Sans lui, ils sont connus une fois le circuit joué ici.
+- Pour envoyer les replays, Warden doit tourner sur la machine du serveur de jeu et pouvoir lire son dossier `Tracks`. Seul un meilleur temps est envoyé.
+
+## Dedimania
+
+- Il faut un compte de serveur pour lire les records.
+- `send` doit rester éteint tant que Dedimania n'a pas accepté Warden, qui est un nouveau contrôleur.
+- Les courses de moins de 6 secondes, les circuits de moins de 8 secondes et les comptes sans connexion Internet ne sont pas envoyés.
+
+## TMX
+
+TMX (`tmnf.exchange`) donne les circuits de `/add`, les récompenses, le meilleur temps publié, et les replays où Warden lit les temps intermédiaires qui manquent. `tmx_replays = false` arrête cette lecture.
+
+## ManiaKarma
+
+Avec `[servers.karma]`, la note vient de tous les serveurs inscrits. Le serveur s'y inscrit au premier appel. Son nom, les circuits et le login de chaque votant sont envoyés.

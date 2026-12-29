@@ -1,0 +1,97 @@
+/* The documentation, on the dashboard and as a page of its own. */
+@font-face { font-family: Text; src: url(/text.woff2) format("woff2"); font-weight: 200 900; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --back: light-dark(#ffffff, #1b1c1e);
+  --side: light-dark(#f1f0ed, #131415);
+  --line: light-dark(#d9d7d1, #34363a);
+  --text: light-dark(#1b1c1e, #e6e4df);
+  --quiet: light-dark(#5e5d58, #a3a29d);
+  --code: light-dark(#ebe9e4, #2a2c30);
+  --new: light-dark(#ffd23f, #ffd23f);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 72px; }
+body { margin: 0; background: var(--back); color: var(--text); font: 17px/1.5 Text, "Source Sans 3", system-ui, sans-serif; overflow-x: clip; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+button, input { font: inherit; color: inherit; border-radius: 0; }
+[hidden] { display: none !important; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px 20px; min-height: 60px; padding: 8px max(20px, env(safe-area-inset-left)); background: var(--back); border-bottom: 1px solid var(--line); }
+header a { text-decoration: none; }
+header .home { color: var(--quiet); }
+header h1 { margin: 0; font-size: 19px; font-weight: 700; white-space: nowrap; }
+#search { flex: 1; max-width: 560px; margin-left: auto; }
+#q { width: 100%; min-height: 44px; padding: 6px 12px; background: var(--side); border: 1px solid var(--quiet); -webkit-appearance: none; appearance: none; font-size: 17px; }
+#q::placeholder { color: var(--quiet); opacity: 1; }
+#menu, #copy { min-height: 44px; padding: 6px 14px; background: none; border: 1px solid var(--quiet); cursor: pointer; }
+#menu:hover, #copy:hover { background: var(--code); }
+#menu { display: none; }
+
+.columns { display: grid; grid-template-columns: 290px minmax(0, 1fr); }
+#contents { position: sticky; top: 61px; align-self: start; height: calc(100vh - 61px); overflow-y: auto; padding: 18px 20px 32px; background: var(--side); border-right: 1px solid var(--line); }
+#contents h2 { margin: 18px 0 4px; font-size: 15px; font-weight: 400; color: var(--quiet); }
+#contents h2:first-child { margin-top: 0; }
+#contents ul { margin: 0; padding: 0; list-style: none; }
+#contents a { display: block; padding: 4px 0; text-decoration: none; }
+#contents a:hover { text-decoration: underline; }
+#contents a[aria-current] { font-weight: 700; }
+#contents ul ul { display: none; margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--line); font-size: 15px; }
+#contents a[aria-current] + ul { display: block; }
+#contents ul ul a { padding: 2px 0; color: var(--quiet); }
+#copy { width: 100%; margin-top: 26px; font-size: 15px; }
+
+main { padding: 26px clamp(18px, 4vw, 56px) 96px; }
+main > * { max-width: 980px; }
+article { scroll-margin-top: 80px; }
+article :is(p, ul, ol) { max-width: 44em; }
+article h2 { margin: 0 0 14px; font-size: 36px; line-height: 1.1; font-weight: 700; text-wrap: balance; }
+article h3 { margin: 38px 0 10px; font-size: 23px; line-height: 1.2; font-weight: 700; }
+article h3 a { text-decoration: none; }
+article h3 a:hover { text-decoration: underline; }
+article p { margin: 0 0 12px; }
+article :is(ul, ol) { margin: 0 0 14px; padding-left: 22px; }
+article li { margin: 4px 0; }
+code { padding: 1px 5px; background: var(--code); font: 0.88em/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.version { padding: 1px 6px; border: 1px solid var(--line); color: var(--quiet); font-size: 14px; white-space: nowrap; }
+.version.later { background: var(--new); border-color: var(--new); color: #1b1c1e; font-weight: 600; }
+table { width: 100%; margin: 12px 0 22px; border-collapse: collapse; font-size: 16px; }
+th { padding: 6px 14px 6px 0; text-align: left; font-weight: 400; color: var(--quiet); white-space: nowrap; border-bottom: 1px solid var(--quiet); }
+td { padding: 8px 14px 8px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+td:first-child { width: 24%; }
+#readme table:first-of-type td:first-child { width: 48%; }
+td:is([data-of="Depuis"], [data-of="Rang"], [data-of="Valeur de départ"]) { white-space: nowrap; width: 1%; }
+td:last-child, th:last-child { padding-right: 0; }
+td:first-child code { white-space: nowrap; }
+.found { background: light-dark(#fff1b8, #4a4017); }
+
+#results h2 { margin: 0 0 12px; font-size: 23px; }
+#results a { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); text-decoration: none; }
+#results a:is(:hover, :focus-visible) { background: var(--side); }
+#results span { display: block; color: var(--quiet); font-size: 15px; }
+mark { background: var(--new); color: #1b1c1e; }
+
+@media (max-width: 860px) {
+  html { scroll-padding-top: 118px; }
+  header { flex-wrap: wrap; justify-content: space-between; }
+  #menu { display: block; }
+  #search { order: 3; flex: 1 0 100%; max-width: none; margin: 0; }
+  .columns { display: block; }
+  #contents { position: static; height: auto; border: 0; border-bottom: 1px solid var(--line); }
+  .js #contents:not(.open) { display: none; }
+  #contents a { padding: 8px 0; }
+  article h2 { font-size: 31px; }
+}
+/* A phone shows the lines of a table one under the other. */
+@media (max-width: 640px) {
+  thead { display: none; }
+  table, tbody { display: block; }
+  tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  td, #readme table:first-of-type td:first-child, td:first-child, td:is([data-of="Depuis"], [data-of="Rang"], [data-of="Valeur de départ"]) { display: block; width: auto; padding: 2px 0; border: 0; white-space: normal; }
+  td:empty { display: none; }
+  .of-2 td:first-child, td:first-child { font-weight: 600; }
+  td:is([data-of="Autres noms"], [data-of="Rang"], [data-of="Depuis"], [data-of="Valeur de départ"], [data-of="Base"], [data-of="Au départ"])::before { content: attr(data-of) " : "; color: var(--quiet); }
+}

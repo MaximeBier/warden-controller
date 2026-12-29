@@ -1,0 +1,83 @@
+# Records et comparaison
+
+## Quels records
+
+Warden montre quatre classements pour chaque circuit.
+
+| Classement | Contenu |
+|---|---|
+| Local | Les temps faits sur les serveurs de Warden. Tous sont gardés, les 100 premiers sont annoncés à tout le monde |
+| RPG | Les records de tmrpg.com, avec les étoiles du circuit |
+| Dedimania | Les 30 premiers de Dedimania |
+| TMX | Les meilleurs replays publiés sur TMX |
+
+Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)*
+
+## Annonces
+
+Un seul message annonce un temps pour tous les classements à la fois, par exemple : premier record local et troisième record RPG, avec le gain. Un record égalé est annoncé aussi.
+
+Tout le monde voit le message si le temps entre dans les 100 premiers du serveur ou dans un classement externe. Sinon, seul son auteur le voit.
+
+## Comparer sa course
+
+`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche.
+
+| Écrire | Compare avec |
+|---|---|
+| `/c next` | Le record juste devant le sien. C'est le choix de départ |
+| `/c me` | Son propre meilleur temps |
+| `/c 1` | Le premier sur tmrpg.com, ou sur Dedimania si lui seul a des temps intermédiaires |
+| `/c rpg 3` | Le troisième sur tmrpg.com |
+| `/c dedi 2` | Le deuxième sur Dedimania |
+| `/c local 5` | Le cinquième du serveur |
+| `/c tmx 1` | Le premier sur TMX |
+| `/c off` | Rien |
+
+- `/c` seul ouvre la fenêtre de comparaison : tous les checkpoints, et les mêmes choix en onglets.
+- Le choix reste d'un circuit à l'autre et après une relance de Warden.
+- Cliquer sur un record fait la même chose. Un second clic arrête.
+- En spectateur, l'écart affiché est celui du pilote suivi. Avec un choix à soi, c'est ce choix qui compte. *(0.10)*
+
+Les records de tmrpg.com n'ont pas de temps intermédiaires. Warden retrouve la même course ailleurs : sur Dedimania, dans les records locaux, ou dans un replay de TMX, même si le joueur y a un autre compte. Quand elle n'existe nulle part, Warden le dit.
+
+## Façons de montrer l'écart
+
+`/gap`, `/w gap`, ou le bouton « Look » pendant l'édition de l'écran. *(0.4)*
+
+| Nom | Aspect |
+|---|---|
+| Classic | Un petit cadre au-dessus du temps, comme dans XAseco. C'est l'aspect de départ |
+| Line | Une ligne fine juste au-dessus du temps |
+| Ribbon | Un ruban en haut de l'écran, avec un morceau par checkpoint |
+| Edge | Les mêmes morceaux tout au bord de l'écran, avec une étiquette qui avance |
+| Table | Les cinq derniers checkpoints dans un tableau |
+| Flash | L'écart en grand, pendant quatre secondes environ |
+
+La fenêtre reste ouverte après un choix, pour comparer les aspects. *(0.10)*
+
+## Tous les temps intermédiaires
+
+`/cptms` montre les records en lignes et les checkpoints en colonnes. Des boutons changent de classement (Local, RPG, Dedi, TMX) et de vue :
+
+- **Times** : le temps à chaque checkpoint ;
+- **Sections** : le temps entre deux checkpoints ;
+- **Gaps** : l'écart avec le premier.
+
+Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sienne et un bouton pour s'y comparer. `/cptms rpg 3` y va directement.
+
+## Meilleur temps de chaque section
+
+`/secrecs` ou `/s`. Une section est la partie entre deux checkpoints. Les courses non finies comptent aussi.
+
+- Chaque ligne donne le meilleur temps, son auteur, son propre temps et l'écart.
+- La ligne « Ideal time » additionne les meilleurs temps de toutes les sections. Un clic, ou `/s ideal`, ouvre le classement des temps idéaux de chaque joueur. Il faut un temps dans chaque section pour y être. *(0.10)*
+- `/s 5` montre tous les joueurs sur la section 5.
+
+Un temps peut venir d'un raccourci. Warden cache de lui-même les temps beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord sur ce qui est rapide. Il ne supprime jamais rien : un modérateur voit ces temps avec « Hidden » et peut les rendre, ou en cacher d'autres avec `/delsec`. Les seuils se règlent dans [`[sections]`](reglages.md#sections).
+
+## Rien ne se perd
+
+- Une course en cours continue pendant une relance de Warden.
+- Un temps fait pendant l'absence de Warden est repris dans le classement du serveur de jeu.
+- Les temps à envoyer à tmrpg.com et à Dedimania attendent sur le disque jusqu'à leur envoi.

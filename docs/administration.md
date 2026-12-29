@@ -1,0 +1,58 @@
+# Administration
+
+Les commandes sont dans la page [Commandes](commandes.md#administrer-les-circuits). Cette page explique comment elles marchent.
+
+## Rangs
+
+Chaque rang a les droits des rangs en dessous.
+
+| Rang | Peut en plus |
+|---|---|
+| Player | Toutes les commandes de joueur |
+| Friend | Entrer à tout moment sur un serveur de membres, passer un circuit sans vote |
+| Moderator | Gérer la file et les votes, ajouter et retirer des circuits, avertir, renvoyer, rendre muet, interdire |
+| MasterAdmin | Donner et retirer les rangs, supprimer un record, régler le serveur, relancer Warden, lire le journal |
+
+- Les MasterAdmins sont écrits dans `warden.toml`. Les autres rangs se donnent dans le jeu, avec `/friend` et `/mod`.
+- Rangs, interdictions et joueurs muets valent sur tous les serveurs de Warden.
+- Personne ne peut agir sur un rang égal ou plus haut, ni défaire ce qu'un rang plus haut a décidé.
+
+## Renvois et interdictions
+
+`/ban <login>` demande une durée : 1 heure, 3 heures, 1 jour, 1 semaine, 30 jours ou pour toujours. En écrivant la commande, toute durée jusqu'à un an est acceptée.
+
+Une liste noire partagée peut être importée, voir [Installation](installation.md#commandes-du-programme). `/unban` fait une exception pour un joueur de cette liste.
+
+## Boutons sous le chat
+
+Les personnes avec un rang ont une rangée de boutons sous le chat, dix au plus. Au départ : circuit précédent, rejouer, suivant, accepter le vote, annuler le vote, joueurs.
+
+`/buttons` les change : icône, commande, ordre, et rang qui voit chaque bouton. « Allow » donne à un Friend un bouton de Moderator, pour rejouer, gérer la file, les votes ou les circuits, et rien d'autre.
+
+## Modes de jeu
+
+`/mode` *(0.2)* propose Time Attack, Rounds et Cup.
+
+| Réglage | Mode |
+|---|---|
+| Points pour gagner. On peut écrire un nombre jusqu'à 10 000 *(0.10)* | Rounds, Cup |
+| Points de chaque manche : trois listes prêtes, ou la sienne *(0.10)* | Rounds, Cup |
+| Manches par circuit | Cup |
+| Nombre de gagnants | Cup |
+| Manches d'échauffement | Rounds, Cup |
+| Temps pour finir après le premier | Rounds, Cup |
+
+Le mode démarre avec le circuit suivant, ou tout de suite en redémarrant celui en cours. `/endround` termine la manche. Rien n'est envoyé à tmrpg.com ni à Dedimania hors du Time Attack.
+
+## Journal
+
+`/logs` montre les commandes, votes, arrivées, changements de circuit et problèmes des 30 derniers jours. On filtre par sorte, par joueur, par mots, ou seulement les échecs. `/logs kick` cherche un mot. Les messages privés et les mots de passe n'y sont jamais.
+
+## Caractères et images
+
+- `/chars` montre des groupes de caractères spéciaux. On clique ceux que le jeu affiche bien. *(0.2)* Toutes les familles y sont, avec des pages. *(0.10)*
+- `/image http://...` dit si son propre jeu charge une image. *(0.3)* Elle sert avant d'activer un thème à images. Le jeu refuse les adresses en `https`.
+
+## Relancer Warden
+
+`/w relaunch`. Le jeu continue, les courses en cours aussi. Les panneaux reviennent après quelques secondes.
