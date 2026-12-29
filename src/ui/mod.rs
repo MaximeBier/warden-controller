@@ -14,7 +14,7 @@ mod skin;
 use std::collections::HashMap;
 
 pub use gap::GapLook;
-pub use layout::{Edit, Editor, Nudge, Panel, Place, Size};
+pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::find_pictures_at;
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
@@ -198,8 +198,8 @@ impl View {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimeLeft {
     pub text: String,
-    /// The last minute.
-    pub last: bool,
+    /// `fff`, and others when the end is near.
+    pub colour: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

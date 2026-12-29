@@ -86,6 +86,7 @@ pub(super) struct Hud {
     clock_at: (i64, i64),
     /// The time left as everybody sees it.
     time_left: Option<TimeLeft>,
+    timed: bool,
     live: (Option<u32>, Vec<LiveRow>),
     live_at: i64,
 }
@@ -203,14 +204,24 @@ impl Session {
         }
     }
 
-    /// Minutes, then seconds near the end: nothing is sent while it stays the same.
     fn countdown(&self) -> Option<TimeLeft> {
         let left = self.time_left().filter(|_| self.racing)?;
-        let text = if left >= 600 { text::duration(left + 59) } else { format!("{}:{:02}", left / 60, left % 60) };
-        Some(TimeLeft { text, last: left < 60 })
+        let colour = match left {
+            ..60 => "f44",
+            60..300 => "ff4",
+            _ => "fff",
+        };
+        Some(TimeLeft { text: text::countdown(left), colour })
     }
 
     pub(super) fn refresh_time_left(&mut self) {
+        let timed = self.time_left().is_some();
+        if std::mem::replace(&mut self.hud.timed, timed) != timed && self.racing {
+            // The lists make room for it.
+            for login in self.logins() {
+                self.show_records_panel(&login);
+            }
+        }
         let now = self.countdown();
         if self.hud.time_left != now {
             self.hud.time_left = now;

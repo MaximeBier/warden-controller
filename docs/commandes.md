@@ -149,7 +149,8 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/specpassword` | | Mot de passe des spectateurs. Vide : aucun | MasterAdmin | 0.1 |
 | `/maxplayers` | | Nombre de places pour les joueurs | MasterAdmin | 0.1 |
 | `/maxspecs` | | Nombre de places pour les spectateurs | MasterAdmin | 0.1 |
-| `/timelimit` | | Durée d'un circuit en minutes, puis minutes ajoutées par `/extend` : `/timelimit 180 60`. `0` : pas de fin | MasterAdmin | 0.11 |
+| `/timeleft` | | Temps qui reste sur ce circuit seulement : `45` (minutes), `1h30`, `90s`. Sans rien, le donne | Moderator | 0.13 |
+| `/timelimit` | | Durée de tous les circuits en minutes, puis minutes ajoutées par `/extend` : `/timelimit 180 60`. `0` : pas de fin | MasterAdmin | 0.11 |
 | `/relaunch` | | Relance Warden, pas le jeu. S'écrit aussi `/w relaunch` | MasterAdmin | 0.1 |
 | `/buttons` | | Boutons sous le chat | MasterAdmin | 0.1 |
 | `/mode` | | Mode de jeu : Time Attack, Rounds ou Cup | MasterAdmin | 0.2 |

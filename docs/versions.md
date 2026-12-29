@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.12.0**.
+En service sur les serveurs Warden : **0.13.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.13.0 | 17 | Rien |
 | 0.12.0 | 17 | Rien |
 | 0.11.0 | 17 | `join_message`, pour un message aux joueurs qui arrivent |
 | 0.10.0 | 17 | Rien d'obligatoire. `time_limit`, `extension`, `old_key` et `discord_name` sont disponibles |
@@ -18,6 +19,13 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.13.0
+
+- Le temps qui reste est affiché avec les secondes, sous ManiaKarma, comme sur les autres serveurs.
+- `/timeleft` fixe le temps qui reste sur le circuit, pour les modérateurs et administrateurs.
+- `/w edit` : bouton « Done » plus sobre.
+- `/thisweek`, `/nextweek` et `/week` disent quand le serveur n'a pas de circuit de la semaine.
 
 ## 0.12.0
 

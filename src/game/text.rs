@@ -43,6 +43,12 @@ pub fn duration(seconds: i64) -> String {
     if minutes >= 60 { format!("{}h {:02}min", minutes / 60, minutes % 60) } else { format!("{minutes}min") }
 }
 
+/// `01:11:55`, or `11:55` in the last hour.
+pub fn countdown(seconds: i64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 { format!("{h:02}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
+}
+
 /// `5 min ago`, `3 days ago`.
 pub fn ago(seconds: i64) -> String {
     let (count, unit) = match seconds.max(0) {

@@ -10,11 +10,12 @@ Un serveur vide change de circuit tout seul après quatre heures. Warden redéma
 
 Un serveur peut fixer une durée par circuit, en Time Attack. *(0.10)*
 
-- Le temps qui reste est affiché à droite, au-dessus de « Secrecs ». *(0.12)* La commande `/map` le donne aussi.
+- Le temps qui reste est affiché à droite, sous ManiaKarma. Jaune dans les cinq dernières minutes, rouge dans la dernière. *(0.13)* La commande `/map` le donne aussi.
 - Warden prévient dix minutes et une minute avant la fin.
 - `/extend` ajoute des minutes, à tout moment et autant de fois que l'on veut. *(0.11)*
 - Un ami, un modérateur ou un administrateur prolonge tout de suite, sans vote. *(0.11)*
 - Pour les autres, `/extend` lance un vote. Un spectateur peut le lancer aussi. *(0.11)*
+- `/timeleft` fixe le temps qui reste sur ce circuit, même sur un serveur sans limite. *(0.13)*
 - `/timelimit` change la durée sans toucher au fichier de réglages. *(0.11)*
 - Le temps est compté par Warden et continue après une relance.
 

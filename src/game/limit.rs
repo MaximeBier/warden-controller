@@ -9,7 +9,7 @@ use super::{
     mode::Mode,
     rank::Right,
     session::{CHANGE_WINDOW, Session},
-    text::color::*,
+    text::{self, color::*},
 };
 use crate::store::{Reader, Write};
 
@@ -39,6 +39,47 @@ fn long(seconds: i64) -> String {
     if seconds % 3600 == 0 { count(seconds / 3600, "hour") } else { count((seconds + 59) / 60, "minute") }
 }
 
+/// `1 hour 30 minutes`, `90 seconds` as `1 minute 30 seconds`
+fn exactly(seconds: i64) -> String {
+    let parts = [(seconds / 3600, "hour"), (seconds / 60 % 60, "minute"), (seconds % 60, "second")];
+    let words = |(n, unit): (i64, &str)| format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+    parts.into_iter().filter(|(n, _)| *n > 0).map(words).collect::<Vec<_>>().join(" ")
+}
+
+/// Seconds in `45`, `1h30`, `1.5 hours`, `2 min 30`, `90s` or `01:30:00`.
+/// Without a unit, minutes, or what comes after the unit before.
+fn read_time(text: &str) -> Option<i64> {
+    let text = text.trim().to_lowercase().replace(',', ".");
+    let clock: Vec<&str> = text.split(':').collect();
+    if let [h, m, s] = clock[..] {
+        let [h, m, s] = [h, m, s].map(|n| n.trim().parse::<u32>().ok());
+        return in_a_day(f64::from(h?) * 3600.0 + f64::from(m?) * 60.0 + f64::from(s?));
+    }
+    let (mut rest, mut total, mut next) = (text.as_str(), 0.0, Some(60.0));
+    while !rest.is_empty() {
+        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
+        let number: f64 = rest[..end].parse().ok()?;
+        rest = rest[end..].trim_start();
+        let end = rest.find(|c: char| !c.is_alphabetic()).unwrap_or(rest.len());
+        let unit = match &rest[..end] {
+            "" => next?,
+            "h" | "hr" | "hrs" | "hour" | "hours" | "heure" | "heures" => 3600.0,
+            "m" | "mn" | "min" | "mins" | "minute" | "minutes" => 60.0,
+            "s" | "sec" | "secs" | "second" | "seconds" | "seconde" | "secondes" => 1.0,
+            _ => return None,
+        };
+        next = [(3600.0, 60.0), (60.0, 1.0)].into_iter().find(|(u, _)| *u == unit).map(|(_, below)| below);
+        total += number * unit;
+        rest = rest[end..].trim_start();
+    }
+    in_a_day(total)
+}
+
+fn in_a_day(seconds: f64) -> Option<i64> {
+    let seconds = seconds.round();
+    (1.0..=f64::from(MOST) * 60.0).contains(&seconds).then_some(seconds as i64)
+}
+
 /// Minutes of a track, and those that `/extend` adds.
 pub(super) fn chosen_limit(store: &Reader, server: &str) -> Option<(u32, u32)> {
     let saved = store.setting(server, CHOSEN)?;
@@ -47,13 +88,13 @@ pub(super) fn chosen_limit(store: &Reader, server: &str) -> Option<(u32, u32)> {
 }
 
 impl Session {
-    pub(super) fn time_limit(&self) -> i64 {
+    fn time_limit(&self) -> i64 {
         i64::from(self.settings.time_limit) * 60
     }
 
     /// Seconds until the track ends, when it does.
     pub(super) fn time_left(&self) -> Option<i64> {
-        let ends_at = self.limit.ends_at.filter(|_| self.time_limit() > 0 && self.mode() == Mode::TimeAttack)?;
+        let ends_at = self.limit.ends_at.filter(|_| self.mode() == Mode::TimeAttack)?;
         Some((ends_at - self.now).max(0))
     }
 
@@ -68,12 +109,17 @@ impl Session {
     pub(super) fn resume_limit(&mut self) {
         let limit = self.time_limit();
         self.limit = Limit::default();
-        if limit == 0 {
-            return;
-        }
         let saved = self.store.setting(&self.settings.key, TRACK_ENDS);
         let saved = saved.as_deref().and_then(|s| s.split_once(' ')).filter(|(_, uid)| *uid == self.map.uid);
-        let at = saved.and_then(|(at, _)| at.parse().ok()).unwrap_or(self.race_since + limit);
+        let saved = saved.and_then(|(at, _)| at.parse().ok());
+        if limit == 0 {
+            // `/timeleft` may have given it one.
+            if let Some(at) = saved.filter(|at| *at > self.now) {
+                self.end_track_at(at);
+            }
+            return;
+        }
+        let at = saved.unwrap_or(self.race_since + limit);
         let at = if at <= self.now { self.now + GRACE } else { at };
         self.end_track_at(at);
     }
@@ -81,9 +127,17 @@ impl Session {
     /// The race of a track begins.
     pub(super) fn begin_limit(&mut self) {
         let goes_on = std::mem::take(&mut self.limit.goes_on);
-        if self.time_limit() > 0 {
-            let at = self.limit.ends_at.filter(|_| goes_on).unwrap_or(self.now + self.time_limit());
-            self.end_track_at(at);
+        let usual = (self.time_limit() > 0).then(|| self.now + self.time_limit());
+        match self.limit.ends_at.filter(|_| goes_on).or(usual) {
+            Some(at) => self.end_track_at(at),
+            None => self.end_never(),
+        }
+    }
+
+    fn end_never(&mut self) {
+        if self.limit.ends_at.take().is_some() {
+            let (server, name) = (self.settings.key.clone(), TRACK_ENDS.to_owned());
+            self.save(Write::Setting { server, name, value: String::new() });
         }
     }
 
@@ -137,11 +191,31 @@ impl Session {
         self.save(Write::Setting { server, name, value: format!("{limit} {extension}") });
         let who = self.signed(login);
         if limit == 0 {
-            self.limit = Limit::default();
+            self.end_never();
             return self.say(format!("{who} removes the time limit."));
         }
         self.end_track_at((self.race_since + self.time_limit()).max(self.now + GRACE));
         self.say(format!("{who} sets the time limit to {HIGHLIGHT}{}{ADMIN}.", long(self.time_limit())));
+    }
+
+    /// `/timeleft <time>`, of this track only.
+    pub(super) fn choose_time_left(&mut self, login: &str, arguments: &str) {
+        if arguments.is_empty() {
+            return match self.time_left() {
+                Some(left) => self.tell(login, format!("Time left: {HIGHLIGHT}{}{MESSAGE}.", text::countdown(left))),
+                None => self.refuse(login, "This track has no time limit!"),
+            };
+        }
+        if self.mode() != Mode::TimeAttack {
+            return self.refuse(login, "Only in Time Attack!");
+        }
+        let Some(left) = read_time(arguments) else {
+            return self.refuse(login, "You must include a time, like 45, 1h30 or 90s!");
+        };
+        self.end_track_at(self.now + left);
+        let (who, time) = (self.signed(login), exactly(left));
+        self.keep(Kind::Track, login, &format!("Set the time left to {time}"), "");
+        self.say(format!("{who} sets the time left to {HIGHLIGHT}{time}{ADMIN}."));
     }
 
     fn extension(&self) -> i64 {
@@ -156,5 +230,37 @@ impl Session {
     pub(super) fn extend(&mut self) {
         self.add_time();
         self.say(format!("This track lasts {HIGHLIGHT}{}{MESSAGE} longer.", long(self.extension())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_are_read_however_they_are_written() {
+        for (text, seconds) in [
+            ("45", 2700),
+            ("1h", 3600),
+            ("90s", 90),
+            ("1h30", 5400),
+            ("1h 30m", 5400),
+            ("90 min", 5400),
+            ("2 Hours", 7200),
+            ("1.5h", 5400),
+            ("1,5 h", 5400),
+            ("2min30", 150),
+            ("1h 2m 3s", 3723),
+            ("30 seconds", 30),
+            ("01:11:55", 4315),
+        ] {
+            assert_eq!(read_time(text), Some(seconds), "{text}");
+        }
+        for text in
+            ["", "0", "x", "h", "10x", "-5", "90s 3", "1..2", "5000", "1:2:x", "1:30", "4000000000:4000000000:1"]
+        {
+            assert_eq!(read_time(text), None, "{text}");
+        }
+        assert_eq!([5400, 90, 60].map(exactly), ["1 hour 30 minutes", "1 minute 30 seconds", "1 minute"]);
     }
 }

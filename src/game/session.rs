@@ -31,8 +31,8 @@ use crate::{
     services::{dedimania, karma::GlobalKarma},
     store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
     ui::{
-        BestTimes, GapLook, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, View, VotePanel, action,
-        theme,
+        BestTimes, GapLook, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, TIME_ROOM, View,
+        VotePanel, action, theme,
     },
 };
 use std::{
@@ -1296,7 +1296,10 @@ impl Session {
             None if player.editing.is_some() => (*panel, *place, place.lines as usize),
             None => (*panel, Place { hidden: true, ..*place }, 0),
         };
-        let stack = Place::stacked(lists.iter().map(shown));
+        // It is in its usual place, above them.
+        let clock = Some(player.place(Panel::TimeLeft)).filter(|p| !p.hidden && !p.moved && self.time_left().is_some());
+        let lower = clock.map_or(0, |p| TIME_ROOM * p.scale / 100);
+        let stack = Place::stacked(lists.iter().map(shown), lower);
         if let Some(player) = self.players.get_mut(login) {
             player.stack = stack;
         }

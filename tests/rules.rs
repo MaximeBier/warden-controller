@@ -2758,16 +2758,6 @@ fn ranks_read_for_another_server_are_not_read_again() {
 }
 
 #[test]
-fn a_server_without_a_track_of_the_week_does_not_speak_of_it() {
-    let mut g = Game::with(&["boss"]);
-    let out = g.chat("boss", "/week");
-    assert!(said(&out, "Unknown command!"));
-    for command in ["/nextweek 1", "/admin thisweek 1"] {
-        assert!(said(&g.chat("boss", command), "Unknown"), "{command}");
-    }
-}
-
-#[test]
 fn the_dashboard_finds_the_chat_and_who_is_here() {
     let mut g = Game::new(Settings { keep_chat: true, ..settings() });
     g.start(&["ann", "bob", "boss"]);
@@ -3164,36 +3154,53 @@ fn a_track_ends_unless_a_vote_extends_it() {
     assert_eq!(calls(&g.wait(60)), ["NextChallenge"]);
 }
 
+fn time_left(out: &[Action], login: &str) -> Option<(String, &'static str)> {
+    out.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::TimeLeft(t), .. } if to == login => Some((t.text.clone(), t.colour)),
+        _ => None,
+    })
+}
+
 #[test]
 fn the_time_left_is_on_the_screen() {
-    let left = |out: &[Action], login: &str| {
-        out.iter().rev().find_map(|a| match a {
-            Action::Show { to, view: View::TimeLeft(t), .. } if to == login => Some((t.text.clone(), t.last)),
-            _ => None,
-        })
-    };
-    let shown = |text: &str, last| Some((text.to_owned(), last));
+    let shown = |text: &str, colour| Some((text.to_owned(), colour));
     let mut g = Game::new(Settings { time_limit: 60, extension: 60, ..settings() });
     let out = g.start(&["ann", "bob"]);
-    assert_eq!(left(&out, "ann"), shown("1h 00min", false));
-    let out = g.input(Input::Racing(true));
-    assert_eq!(left(&out, "ann"), None, "the same as before");
-    assert_eq!(left(&g.wait(30), "ann"), None, "only once a minute");
-    assert_eq!(left(&g.wait(40), "ann"), shown("59min", false));
-    assert_eq!(left(&g.wait(3_600 - 70 - 599), "bob"), shown("9:59", false));
-    assert_eq!(left(&g.wait(540), "bob"), shown("0:59", true));
+    assert_eq!(time_left(&out, "ann"), shown("01:00:00", "fff"));
+    g.input(Input::Racing(true));
+    let out = g.wait(1);
+    assert_eq!(time_left(&out, "ann"), shown("59:59", "fff"));
+    let out = g.wait(1);
+    assert_eq!(out.len(), 2, "nothing else each second: {out:?}");
+    assert_eq!(time_left(&g.wait(3_600 - 2 - 299), "bob"), shown("04:59", "ff4"));
+    assert_eq!(time_left(&g.wait(240), "bob"), shown("00:59", "f44"));
     g.chat("ann", "/extend");
-    assert_eq!(left(&g.chat("bob", "/y"), "bob"), shown("1h 01min", false));
+    assert_eq!(time_left(&g.chat("bob", "/y"), "bob"), shown("01:00:59", "fff"));
     // After a relaunch, and for those who arrive.
     g.store.flush();
     let limited = Settings { time_limit: 60, extension: 60, ..settings() };
     g.session = Session::new(limited, g.store.reader().unwrap());
-    assert_eq!(left(&g.start(&["ann"]), "ann"), shown("1h 01min", false));
-    assert_eq!(left(&g.input(Input::Joined(person("eve"))), "eve"), shown("1h 01min", false));
+    assert_eq!(time_left(&g.start(&["ann"]), "ann"), shown("01:00:59", "fff"));
+    assert_eq!(time_left(&g.input(Input::Joined(person("eve"))), "eve"), shown("01:00:59", "fff"));
     // Not on the scoreboard, and back with the race.
     let ended = g.input(Input::MapEnded);
     assert!(ended.contains(&Action::Hide { to: "ann".into(), slot: Slot::TimeLeft }));
-    assert_eq!(left(&g.arrive(1), "ann"), shown("1h 01min", false));
+    assert_eq!(time_left(&g.arrive(1), "ann"), shown("01:00:59", "fff"));
+}
+
+/// How much lower than usual the local records are.
+fn lower(out: &[Action]) -> Option<i32> {
+    out.iter().rev().find_map(|a| match a {
+        Action::Show { place, view: View::Records(r), .. } if r.panel == Panel::Local => Some(-place.up),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_time_left_is_changed_in_the_game() {
+    let mut g = Game::with(&["ann", "boss"]);
+    g.input(Input::Racing(true));
+    g.drive("ann", &[9_000, 20_000, 30_000]);
     // Nothing without a limit, not even in the list of panels.
     let editor = |out: &[Action]| {
         out.iter().find_map(|a| match a {
@@ -3201,10 +3208,41 @@ fn the_time_left_is_on_the_screen() {
             _ => None,
         })
     };
-    assert_eq!(editor(&g.chat("ann", "/w edit")), Some(true));
-    let mut g = Game::with(&["ann"]);
-    assert_eq!(left(&g.input(Input::Racing(true)), "ann"), None);
-    assert_eq!(editor(&g.chat("ann", "/w edit")), Some(false));
+    let out = g.chat("ann", "/w edit");
+    assert_eq!((editor(&out), lower(&out)), (Some(false), Some(0)));
+    g.chat("ann", "/w edit");
+    assert!(said(&g.chat("boss", "/timeleft"), "This track has no time limit!"));
+    assert!(!said(&g.chat("ann", "/timeleft 5"), "sets the time left"));
+    assert!(said(&g.chat("boss", "/timeleft soon"), "You must include a time, like 45, 1h30 or 90s!"));
+    let out = g.chat("boss", "/timeleft 1h30");
+    assert!(said(&out, "MasterAdmin boss sets the time left to 1 hour 30 minutes."));
+    assert_eq!(time_left(&out, "ann").unwrap().0, "01:30:00");
+    // The lists make room for it.
+    assert_eq!(lower(&out), Some(48));
+    assert!(said(&g.chat("boss", "/timeleft"), "Time left: 01:30:00."));
+    assert!(said(&g.chat("ann", "/extend"), "is requesting to extend this track"));
+    g.chat("boss", "/cancel");
+    // A moderator may, also after a relaunch.
+    g.chat("boss", "/admin mod ann");
+    g.store.flush();
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    assert_eq!(time_left(&g.start(&["ann"]), "ann").unwrap().0, "01:30:00");
+    assert!(said(&g.chat("ann", "/timeleft 90s"), "Moderator ann sets the time left to 1 minute 30 seconds."));
+    assert!(said(&g.wait(30), "This track ends in 1 minute."));
+    assert_eq!(calls(&g.wait(60)), ["NextChallenge"]);
+    // Only this track.
+    g.input(Input::MapEnded);
+    let out = g.arrive(2);
+    assert_eq!(time_left(&out, "ann"), None);
+    assert_eq!(lower(&out).unwrap_or(0), 0);
+}
+
+#[test]
+fn a_server_without_a_track_of_the_week_says_so() {
+    let mut g = Game::with(&["boss"]);
+    for line in ["/thisweek off", "/nextweek auto", "/week"] {
+        assert!(said(&g.chat("boss", line), "This server has no track of the week!"), "{line}");
+    }
 }
 
 /// Whether Warden acts on the track.

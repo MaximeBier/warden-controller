@@ -110,6 +110,9 @@ const PLACES: Pick = Pick::List(&[
 ]);
 const LIMITS: Pick =
     Pick::List(&[("No limit", "0"), ("30 minutes", "30"), ("1 hour", "60"), ("2 hours", "120"), ("3 hours", "180")]);
+const NO_WEEK: &str = "This server has no track of the week!";
+const TIMES: Pick =
+    Pick::List(&[("5 minutes", "5"), ("15 minutes", "15"), ("30 minutes", "30"), ("1 hour", "1h"), ("2 hours", "2h")]);
 const AMOUNTS: Pick = Pick::List(&[
     ("20", "20"),
     ("50", "50"),
@@ -419,9 +422,17 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             })
             .asks(&[choose("Number", PLACES).or_write("24")]),
             admin(
+                &["timeleft"],
+                "<time>",
+                "Changes how long this track still lasts",
+                Right::DecideVote,
+                Session::choose_time_left,
+            )
+            .asks(&[choose("Time", TIMES).or_write("45, 1h30 or 90s")]),
+            admin(
                 &["timelimit"],
                 "<minutes> [extension]",
-                "Changes how long a track lasts",
+                "Changes how long every track lasts",
                 Right::ServerSettings,
                 Session::choose_limit,
             )
@@ -494,6 +505,7 @@ impl Session {
                     self.refuse(login, format!("Use /{name} {}", command.arguments));
                 }
                 Some((_, command)) => (command.run)(self, login, arguments),
+                None if name == "week" => self.refuse(login, NO_WEEK),
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
                 None if find(ADMIN_COMMANDS, name).is_some() => self.admin_command(login, line),
                 None => self.refuse(login, "Unknown command!"),
@@ -571,9 +583,13 @@ impl Session {
         if name.is_empty() || name == "help" {
             return self.admin_help(login);
         }
-        let Some((_, command)) = find(ADMIN_COMMANDS, &name).filter(|(_, c)| self.is_here(c)) else {
+        let Some((_, command)) = find(ADMIN_COMMANDS, &name) else {
             return self.refuse(login, "Unknown admin command!");
         };
+        if !self.is_here(command) {
+            // Only those of the week depend on the server.
+            return self.refuse(login, NO_WEEK);
+        }
         if !self.allows(login, command) {
             tracing::info!(by = login, "/admin {} refused to a {}", command.names[0], self.rank_of(login).title());
             return self.refuse(login, NO_RIGHT);
