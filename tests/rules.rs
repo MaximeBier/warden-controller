@@ -1782,7 +1782,7 @@ fn ratings_are_shared_only_when_configured() {
 fn the_boxes_of_the_game_make_room_for_the_panels() {
     let boxes = |out: &[Action]| {
         out.iter().rev().find_map(|a| match a {
-            Action::Show { view: View::Game { map_box }, .. } => Some(*map_box),
+            Action::Show { view: View::Game { map_box, .. }, .. } => Some(*map_box),
             _ => None,
         })
     };
@@ -3311,6 +3311,54 @@ fn the_characters_the_game_shows_are_kept() {
     let menu = g.chat("boss", "/chars");
     let family = g.click("boss", button(&menu, "Hexagrams $0f01"));
     assert_eq!(texts(&family).len(), 6);
+}
+
+#[test]
+fn every_character_goes_by_for_a_video() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let film = |out: &[Action]| {
+        out.iter().find_map(|a| match a {
+            Action::Show { to, view: View::Film(f), .. } if to == "boss" => Some((f.page, f.paused)),
+            _ => None,
+        })
+    };
+    let chat = |out: &[Action]| {
+        out.iter().find_map(|a| match a {
+            Action::Show { to, view: View::Game { chat, .. }, .. } if to == "boss" => Some(*chat),
+            _ => None,
+        })
+    };
+    assert!(said(&g.chat("ann", "/chars film"), "required admin rights"));
+    let menu = g.chat("boss", "/chars");
+    let out = g.click("boss", button(&menu, "Film"));
+    assert_eq!((film(&out), chat(&out)), (Some((0, false)), Some(false)));
+    let tick = |g: &mut Game| {
+        g.now += 1;
+        film(&g.input(Input::Tick))
+    };
+    assert_eq!([tick(&mut g), tick(&mut g), tick(&mut g)], [None, Some((1, false)), None]);
+    let press = |answer| Input::Answer { login: "boss".into(), answer };
+    assert_eq!(film(&g.input(press(action::FILM_PAUSE))), Some((1, true)));
+    assert_eq!([tick(&mut g), tick(&mut g), tick(&mut g)], [None; 3]);
+    g.input(press(action::FILM_PAUSE));
+    let out = g.input(press(action::FILM_STOP));
+    assert_eq!(chat(&out), Some(true));
+    assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Film, .. })));
+    // Goes on from there, even after leaving.
+    g.store.flush();
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((1, false)));
+    assert!(said(&g.chat("boss", "/chars film 9999"), "You must include a page from 1 to"));
+    assert_eq!(film(&g.chat("boss", "/chars film 200")), Some((199, false)));
+    g.input(Input::Left { login: "boss".into() });
+    g.input(Input::Joined(person("boss")));
+    g.store.flush();
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((199, false)));
+    // The ideograms and Hangul are only for those who ask.
+    g.chat("boss", "/chars film 132");
+    g.now += 2;
+    assert!(said(&g.input(Input::Tick), "End of the film."));
+    g.store.flush();
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((0, false)));
 }
 
 #[test]

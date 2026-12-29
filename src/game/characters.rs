@@ -127,11 +127,14 @@ fn characters_of(name: &str) -> Option<(&'static str, Vec<char>)> {
 
 impl Session {
     /// The menu, one group with `group`, `group code` to change one of its
-    /// characters, `group page 3` to change a whole page.
+    /// characters, `group page 3` to change a whole page, `film` for all of them.
     pub(super) fn characters(&mut self, login: &str, arguments: &str) {
         let (group, change) = split(arguments);
         if group.is_empty() {
             return self.characters_menu(login);
+        }
+        if group == "film" {
+            return self.film(login, change);
         }
         let Some((name, all)) = characters_of(group) else {
             return self.refuse(login, "Use /chars");
@@ -211,7 +214,8 @@ impl Session {
             &[0.25; COLUMNS],
             (0..lines).map(row).collect(),
         );
-        self.open(login, window.wide());
+        let film = Tab { text: "Film".into(), command: "admin chars film".into(), selected: false };
+        self.open(login, window.wide().actions(vec![film]));
     }
 }
 

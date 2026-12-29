@@ -34,7 +34,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Compare(line) => gap::draw(skin, line),
         View::Map(map) => current_map(skin, map),
         View::Karma(k) => karma(skin, *k),
-        View::Game { map_box } => game(*map_box),
+        View::Game { map_box, chat } => game(*map_box, *chat),
         View::Menu => menu(skin),
         View::Admin(buttons) => admin(skin, buttons),
         View::Records(r) => records(skin, r),
@@ -47,6 +47,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Live(l) => live(skin, l),
         View::Editor(e) => e.draw(),
         View::TimeLeft(t) => time_left(skin, t),
+        View::Film(f) => super::film::draw(f),
         View::Grid => layout::grid(),
         View::Pictures => super::skin::all_pictures(),
         View::Image(address) => image(address),
@@ -789,11 +790,12 @@ fn admin(skin: Dress, buttons: &[AdminButton]) -> String {
 ///
 /// Nothing hides the previous and best times: every other part was tried in the
 /// game, and only `chat` changed anything during a race.
-fn game(map_box: bool) -> String {
+fn game(map_box: bool, chat: bool) -> String {
     let visible = |name: &str, on: bool| format!("<{name} visible=\"{on}\"/>");
     let mut out = String::from("<manialinks><manialink id=\"0\"><line></line></manialink><custom_ui>");
     out += &visible("challenge_info", map_box);
-    for name in ["notice", "net_infos", "chat", "checkpoint_list", "round_scores", "scoretable"] {
+    out += &visible("chat", chat);
+    for name in ["notice", "net_infos", "checkpoint_list", "round_scores", "scoretable"] {
         out += &visible(name, true);
     }
     out + "</custom_ui></manialinks>"
@@ -1202,7 +1204,8 @@ mod tests {
                         .into(),
                 }),
                 View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),
-                View::Game { map_box: false },
+                View::Game { map_box: false, chat: page == 1 },
+                View::Film(crate::ui::Film { page, pages: 9, characters: vec!['&', '<', '★'], paused: page == 1 }),
                 View::Editor(Editor {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),
                     picked: (page == 1).then_some(Panel::Local),

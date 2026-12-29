@@ -15,6 +15,7 @@ pub mod dashboard;
 mod docs;
 mod donate;
 mod door;
+mod film;
 mod hud;
 mod ignore;
 pub mod karma;

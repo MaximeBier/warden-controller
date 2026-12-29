@@ -93,7 +93,14 @@ impl Panel {
             Slot::Live => Self::Live,
             Slot::Admin => Self::Admin,
             Slot::TimeLeft => Self::TimeLeft,
-            Slot::Window | Slot::Keys | Slot::Game | Slot::Editor | Slot::Grid | Slot::Image | Slot::Pictures => {
+            Slot::Window
+            | Slot::Keys
+            | Slot::Game
+            | Slot::Editor
+            | Slot::Grid
+            | Slot::Image
+            | Slot::Pictures
+            | Slot::Film => {
                 return None;
             }
         })

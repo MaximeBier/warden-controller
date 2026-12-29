@@ -50,7 +50,7 @@ Le mode démarre avec le circuit suivant, ou tout de suite en redémarrant celui
 
 ## Caractères et images
 
-- `/chars` montre des groupes de caractères spéciaux. On clique ceux que le jeu affiche bien. *(0.2)* Les familles courantes y sont en entier, avec des pages. *(0.10)* « New » montre quelques exemples des familles rares, sur une page : cocher un exemple ajoute sa famille au menu. « Emoji » essaie les codes au-delà de U+FFFF. *(0.22)*
+- `/chars` montre des groupes de caractères spéciaux. On clique ceux que le jeu affiche bien. *(0.2)* Les familles courantes y sont en entier, avec des pages. *(0.10)* « New » montre quelques exemples des familles rares, sur une page : cocher un exemple ajoute sa famille au menu. « Emoji » essaie les codes au-delà de U+FFFF. *(0.22)* « Film » fait défiler tous les caractères, 132 pages de 2 secondes, pour les lire dans une vidéo de l'écran. `/chars film 57` part de la page 57. *(0.24)*
 - `/image http://...` dit si son propre jeu charge une image. *(0.3)* Elle sert avant d'activer un thème à images. Le jeu refuse les adresses en `https`.
 
 ## Relancer Warden

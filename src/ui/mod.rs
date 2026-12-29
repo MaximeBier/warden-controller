@@ -7,6 +7,7 @@
 mod classic;
 mod compact;
 mod door;
+mod film;
 mod gap;
 mod layout;
 mod manialink;
@@ -48,6 +49,8 @@ pub mod action {
     pub const TRACKS: i64 = 40;
     pub const LIVE: i64 = 41;
     pub const WARDEN: i64 = 42;
+    pub const FILM_PAUSE: i64 = 43;
+    pub const FILM_STOP: i64 = 44;
     pub const TOGGLE_PANELS: i64 = 90;
     /// Clicks while the panels are being arranged.
     pub const EDIT: std::ops::RangeInclusive<i64> = 500..=999;
@@ -89,6 +92,7 @@ pub enum Slot {
     Image,
     Pictures,
     TimeLeft,
+    Film,
 }
 
 impl Slot {
@@ -116,6 +120,7 @@ impl Slot {
             Slot::Image => 20,
             Slot::Pictures => 21,
             Slot::TimeLeft => 22,
+            Slot::Film => 23,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -146,6 +151,7 @@ pub enum View {
     /// The box of the game itself that shows the map at the top right.
     Game {
         map_box: bool,
+        chat: bool,
     },
     /// What players think of the map.
     Karma(KarmaPanel),
@@ -167,6 +173,8 @@ pub enum View {
     Image(String),
     /// Until the track ends.
     TimeLeft(TimeLeft),
+    /// Over everything else.
+    Film(Film),
     /// All pictures of the themes, out of sight: the game fetches them early.
     Pictures,
 }
@@ -195,6 +203,7 @@ impl View {
             View::Image(_) => Slot::Image,
             View::Pictures => Slot::Pictures,
             View::TimeLeft(_) => Slot::TimeLeft,
+            View::Film(_) => Slot::Film,
         }
     }
 }
@@ -205,6 +214,16 @@ pub struct Door {
     pub servers: Vec<(String, String)>,
     /// The same as a text, without servers above.
     pub others: String,
+}
+
+/// Characters to film, see `/chars film`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Film {
+    /// From 0.
+    pub page: usize,
+    pub pages: usize,
+    pub characters: Vec<char>,
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

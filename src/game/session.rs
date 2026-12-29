@@ -507,6 +507,8 @@ pub(super) struct Player {
     /// When the game put them at the start, which is no sign of life. Until
     /// then, nothing: on a new track, or back from the spectators.
     placed_at: Option<i64>,
+    /// Characters going by.
+    pub(super) film: Option<super::film::Showing>,
     pub run: Run,
     /// Checkpoints of the run that just ended, until the next one starts.
     pub arrived: Vec<u32>,
@@ -699,6 +701,7 @@ pub struct Session {
     pub(super) mode_changes: HashMap<String, String>,
     /// Those the game can show, once changed.
     pub(super) characters: Option<String>,
+    pub(super) film_pages: Option<Vec<Vec<char>>>,
     /// What the statistics are made of, and when it was last asked for.
     pub(super) facts: Option<Arc<Facts>>,
     pub(super) facts_asked: i64,
@@ -766,6 +769,7 @@ impl Session {
             last_driven: None,
             chat_history: VecDeque::new(),
             characters: None,
+            film_pages: None,
             week,
             donating: HashSet::new(),
             week_choice: None,
@@ -1112,6 +1116,7 @@ impl Session {
             driven_until: self.now,
             on_the_way: false,
             placed_at: None,
+            film: None,
             run: Run::default(),
             arrived: Vec::new(),
             before: None,
@@ -1216,6 +1221,7 @@ impl Session {
     fn left(&mut self, login: &str) {
         self.keep_attempt(login);
         self.count_play_time(login);
+        self.stop_film(login);
         let Some(player) = self.players.remove(login) else { return };
         self.leaving.remove(login);
         self.route_chat();
@@ -1302,12 +1308,18 @@ impl Session {
 
     // ---- panels -----------------------------------------------------------
 
+    /// What the game itself draws.
+    pub(super) fn show_game(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        self.show(login, View::Game { map_box: player.panels_hidden, chat: player.film.is_none() });
+    }
+
     pub(super) fn show_panels(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
         let hidden = player.panels_hidden;
         self.show(login, View::Keys);
         // Warden shows the same things at the same place.
-        self.show(login, View::Game { map_box: hidden });
+        self.show_game(login);
         if hidden {
             for slot in [Slot::Times, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
@@ -2325,6 +2337,7 @@ impl Session {
         self.read_choices();
         self.watch_door();
         self.end_leaving();
+        self.roll_films();
         for login in std::mem::take(&mut self.release) {
             // Gone, and back at the door.
             if self.door.contains_key(&login) {
@@ -2395,6 +2408,8 @@ impl Session {
             }
             action::TRACKS => self.command(login, "list"),
             action::LIVE => self.toggle_live(login),
+            action::FILM_PAUSE => self.pause_film(login),
+            action::FILM_STOP => self.stop_film(login),
             n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),

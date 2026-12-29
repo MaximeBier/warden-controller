@@ -38,6 +38,7 @@ impl Theme for Compact {
             | View::Image(_)
             | View::Pictures
             | View::TimeLeft(_)
+            | View::Film(_)
             | View::Keys => Classic.draw(view),
         }
     }

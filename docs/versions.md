@@ -35,6 +35,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Le temps de jeu ne s'arrête que pour un joueur sûrement absent : aucun checkpoint dans sa course, et quinze minutes sans signe de vie.
 - Un joueur inactif n'est plus envoyé parmi les spectateurs. `/afk` ne change pas.
 - Quand il n'y a que des spectateurs, le circuit est relancé après 3 h 50, pour que le jeu n'en change pas tout seul.
+- `/chars` : « Film » fait défiler tous les caractères, pour savoir par une vidéo lesquels le jeu dessine.
 
 ## 0.23.0
 
