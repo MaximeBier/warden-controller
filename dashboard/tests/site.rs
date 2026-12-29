@@ -201,6 +201,9 @@ fn the_page_shows_what_happens() {
     assert!(part(&one, "chat").contains("supposed to be") && !part(&one, "chat").contains("take it from"));
     let server = shown("/?server=faw_rpg");
     assert!(!part(&server, "logs").contains("/skip") && part(&server, "logs").contains("TMX replays unavailable"));
+    // The key of a server has changed since this address was kept.
+    let gone = shown("/?server=old_key&view=logs");
+    assert!(part(&gone, "logs").contains("/skip") && !gone.contains("old_key"));
     // A nickname is found without its colours, and words are never SQL.
     assert!(part(&shown("/?q=OLD+hand&room=2"), "chat").contains("evening all"));
     assert!(part(&shown("/?q=%27%29+OR+1%3D1+--"), "logs").contains("Nothing found."));

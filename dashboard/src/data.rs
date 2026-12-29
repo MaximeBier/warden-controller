@@ -232,7 +232,7 @@ pub fn read(path: &Path, filter: &Filter, part: Part) -> Result<Page> {
     };
     let servers = servers(&db).context("the servers cannot be read")?;
     Ok(Page {
-        logs: logs(&db, filter).context("the logs cannot be read")?,
+        logs: logs(&db, filter, &servers).context("the logs cannot be read")?,
         chat: if has(&db, "chat")? {
             Some(chat(&db, filter, &servers).context("the chat cannot be read")?)
         } else {
@@ -404,9 +404,10 @@ fn select(table: &str, failure: &str) -> String {
 }
 
 /// The same choices as `/logs` in the game.
-fn logs(db: &Connection, filter: &Filter) -> Result<Lines> {
+fn logs(db: &Connection, filter: &Filter, servers: &[Server]) -> Result<Lines> {
     let mut query = Query { sql: select("activity", "a.failure"), values: Vec::new() };
-    if !filter.server.is_empty() {
+    // An old address may name a server that has another key now.
+    if servers.iter().any(|s| s.key == filter.server) {
         query.and("(a.server_id IS NULL OR s.key = ??)", filter.server.clone());
     }
     if !filter.kinds.is_empty() {

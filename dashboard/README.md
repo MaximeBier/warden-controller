@@ -50,7 +50,7 @@ Open `http://localhost:8080`. `cargo test` builds its databases with the files o
    chmod 640 DATA/warden.db*
    ```
 
-   The folders above `DATA` must let the group through (`setfacl -m g:warden-read:x FOLDER`). `warden.toml` holds passwords: it stays unreadable for the group.
+   The folders above `DATA` must let the group through (`setfacl -m g:warden-read:x FOLDER`, or without it `chgrp warden-read FOLDER` and `chmod 710 FOLDER`). `warden.toml` holds passwords: it stays unreadable for the group.
 3. The program in `/opt/warden-dashboard`, its configuration in `/etc/warden-dashboard/dashboard.toml`, and `deploy/warden-dashboard.service` in `/etc/systemd/system`.
 4. `deploy/warden-dashboard-password` in `/usr/local/sbin`, executable. The owner runs `warden-dashboard-password` as root and types the password twice. The dashboard refuses to start before that, then opens by itself within a few seconds.
 5. [Caddy](https://caddyserver.com) 2.11.9 or later, with `deploy/Caddyfile`. It gets a certificate of Let's Encrypt for the address of the machine and renews it by itself. These certificates last six days: Caddy must keep running, and port 80 or 443 must stay open.
