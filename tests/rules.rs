@@ -3152,14 +3152,14 @@ fn a_section_is_only_compared_with_the_same_one_on_another_route() {
     let out = g.pass("ann", 1, 15_100);
     assert_eq!(told(&out), [""; 0]);
     assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &second)]))), [""; 0]);
-    // From here on, only what was read counts: this one is the fourth of the first route.
+    // From here on, only what was read counts: this one is the fourth of the first route, and their third.
     g.now += 10;
     assert_eq!(told(&g.pass("ann", 2, 24_900)), [""; 0]);
     g.now += 5;
     assert_eq!(told(&g.pass("ann", 3, 29_900)), [""; 0]);
     g.now += 15;
     let out = g.tick();
-    assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &second)]))), ["ann 4: 9.80 (-0.20)."]);
+    assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &second)]))), ["ann 3: 9.80 (-0.20)."]);
     // The finish makes it a route, with nothing to beat in its own sections.
     g.now += 30;
     let out = g.arrives("ann", 4, 80_000);

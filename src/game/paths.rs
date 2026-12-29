@@ -246,13 +246,15 @@ impl Session {
             let best = drives.best_besides((who, number, time), count, expected.as_deref(), &limits, &now);
             // Between these two checkpoints it may not be that fast after all.
             let doubted = |old| self.paths.doubted.contains(&key) && is_below(time, old, limits.hide);
-            if let Some((section, old)) = best.filter(|(_, old)| time < *old && !doubted(*old)) {
+            if let Some(old) = best.filter(|old| time < *old && !doubted(*old)) {
                 self.paths.told.insert(key);
-                self.say_section_record(&login, section, time, old);
+                self.say_section_record(&login, number, time, old);
             }
         }
     }
 
+    /// `section` is the checkpoint of the run, as the player counts them. It is also the number on
+    /// their route in `/secrecs`, once they finished.
     fn say_section_record(&mut self, login: &str, section: usize, time: u32, old: u32) {
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
         tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
