@@ -164,6 +164,35 @@ fn the_documentation_is_behind_the_password() {
 }
 
 #[test]
+fn the_characters_are_those_ticked_in_the_game() {
+    let site = Site::start(|path| {
+        let db = support::newest(path);
+        support::fill(&db);
+        // Two servers may not have the same list.
+        db.execute_batch(
+            "INSERT INTO settings VALUES (1, 'characters', '「я'), (2, 'characters', '「シ'), (2, 'other', '★')",
+        )
+        .unwrap();
+    });
+    let answer = site.send("GET", "/characters", &[], "");
+    assert_eq!((answer.status, answer.header("Location")), (303, Some("/")));
+    let cookie = site.cookie();
+    let page = site.page(&cookie, "/characters");
+    assert_eq!(page.matches("<button type=\"button\" title=\"U+").count(), 3);
+    for text in [">「<", ">я<", ">シ<"] {
+        assert_eq!(page.matches(text).count(), 1, "{text}");
+    }
+    assert!(!page.contains(" style=\"") && !page.contains("<style") && page.matches("<script").count() == 1);
+    assert!(site.page(&cookie, "/docs").contains("href=\"/characters\""));
+    for file in ["/characters.css", "/characters.js"] {
+        assert_eq!(site.send("GET", file, &[], "").status, 200);
+    }
+    // A Warden from before the settings.
+    let old = Site::start(|path| drop(support::older(path, 5)));
+    assert!(old.page(&old.cookie(), "/characters").contains("/chars"));
+}
+
+#[test]
 fn signing_out_ends_the_session() {
     let site = Site::start(|path| support::fill(&support::newest(path)));
     let cookie = site.cookie();

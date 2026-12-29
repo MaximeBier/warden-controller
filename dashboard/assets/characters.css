@@ -1,0 +1,33 @@
+/* The special characters, after the style of the documentation. */
+#contents { padding-top: 14px; }
+#contents small { color: var(--quiet); font-size: 14px; }
+main { padding-bottom: 0; }
+main > * { max-width: 1180px; }
+main h2 { margin: 0 0 6px; font-size: 25px; line-height: 1.2; }
+main h3 { margin: 16px 0 8px; font-size: 16px; font-weight: 400; color: var(--quiet); }
+main p { max-width: 44em; margin: 0 0 10px; }
+#about { margin-bottom: 34px; }
+.kind, #results { margin-bottom: 42px; scroll-margin-top: 80px; }
+.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 4px; }
+.all button { display: grid; place-items: center; height: 54px; padding: 0; background: var(--side); border: 1px solid transparent; cursor: pointer; font: 27px/1.2 Text, "Segoe UI", "Noto Sans", "Leelawadee UI", "Nirmala UI", "Yu Gothic UI", "Malgun Gothic", system-ui, sans-serif; unicode-bidi: isolate; }
+.all button:hover { background: var(--code); border-color: var(--quiet); }
+.all button.copied { background: var(--new); color: #1b1c1e; }
+.all i { font-style: normal; }
+.over { position: relative; }
+.over i { position: absolute; inset: 0; text-align: center; white-space: nowrap; }
+.beside i { display: inline-block; margin-left: -0.2em; }
+.letter { display: grid; grid-template-columns: 30px minmax(0, 1fr); margin-bottom: 10px; }
+.letter h3 { margin: 0; font-size: 22px; line-height: 54px; }
+
+/* Always at hand, at the bottom of the window. */
+#compose { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px 12px; margin: 0 calc(-1 * clamp(18px, 4vw, 56px)); padding: 10px clamp(18px, 4vw, 56px) max(10px, env(safe-area-inset-bottom)); max-width: none; background: var(--back); border-top: 1px solid var(--quiet); }
+#text { flex: 1; max-width: 560px; min-height: 48px; padding: 4px 12px; background: var(--side); border: 1px solid var(--quiet); font-size: 24px; }
+#compose button { width: auto; min-height: 48px; margin: 0; padding: 6px 14px; background: none; border: 1px solid var(--quiet); font-size: 17px; cursor: pointer; }
+#compose button:hover { background: var(--code); }
+#said { margin: 0; min-width: 9em; color: var(--quiet); white-space: nowrap; }
+@media (max-width: 1100px) {
+  #compose { flex-wrap: wrap; }
+  #compose label { display: none; }
+  #said { flex: 1 0 100%; order: -1; min-height: 1.5em; font-size: 15px; }
+}
+@media (max-width: 860px) { .kind, #results { scroll-margin-top: 130px; } }

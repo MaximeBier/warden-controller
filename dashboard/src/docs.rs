@@ -253,6 +253,10 @@ pub fn body(home: Option<&str>) -> Markup {
         }
         div.columns {
             nav #contents aria-label="Sommaire" {
+                @if home.is_some() {
+                    h2 { "À garder sous la main" }
+                    ul { li { a href="/characters" { "Caractères spéciaux" } } }
+                }
                 @for (title, articles) in &groups {
                     h2 { (title) }
                     ul {

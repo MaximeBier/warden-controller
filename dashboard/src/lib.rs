@@ -1,5 +1,6 @@
 pub mod act;
 pub mod auth;
+pub mod characters;
 pub mod config;
 pub mod data;
 pub mod docs;

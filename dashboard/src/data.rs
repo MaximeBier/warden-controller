@@ -5,7 +5,11 @@
 use crate::nick;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, functions::FunctionFlags, params_from_iter, types::Value};
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    time::Duration,
+};
 
 pub const KINDS: [(&str, &str); 6] = [
     ("command", "Commands"),
@@ -251,6 +255,17 @@ pub fn read(path: &Path, filter: &Filter, part: Part) -> Result<Page> {
         servers,
         player,
     })
+}
+
+/// Those that somebody ticked in `/chars`, on any server.
+pub fn characters(path: &Path) -> Result<HashSet<char>> {
+    let db = open(path).context("the database of Warden cannot be opened")?;
+    if !has(&db, "settings")? {
+        return Ok(HashSet::new());
+    }
+    let mut lists = db.prepare("SELECT value FROM settings WHERE name = 'characters'")?;
+    let lists = lists.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(lists.iter().flat_map(|l| l.chars()).filter(|c| !c.is_whitespace() && !c.is_control()).collect())
 }
 
 fn has(db: &Connection, table: &str) -> Result<bool> {
