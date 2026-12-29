@@ -19,7 +19,11 @@ use tokio::time::sleep;
 const SOON: Duration = Duration::from_secs(5);
 /// The channel with the buttons.
 const DOORS: &str = "roles";
-const TEXT: &str = "**Choose what you see here**\nPress a button to see the channels of a server: who joins, new records and the chat. Press it again to hide them.";
+const TEXT: &str = "**Choose what you see here**\n\
+    Press a button to see the channels of a server: who joins, new records and the game chat. \
+    Press it again to hide them.\n\n\
+    ⚠️ **These channels are very busy.** To keep them quiet, right-click the category of the server, \
+    or hold it on a phone, then choose **Mute Category**.";
 /// Before the key of a server, in a button.
 const SEE: &str = "see:";
 /// Discord shows no more, in rows of five, with no longer names.
@@ -288,9 +292,16 @@ async fn choose(shared: &Shared, home: &Home, interaction: &Value) -> String {
     let has = member["roles"].as_array().is_some_and(|roles| roles.iter().any(|r| *r == role));
     let method = if has { Method::DELETE } else { Method::PUT };
     let path = format!("/guilds/{}/members/{user}/roles/{role}", home.guild);
-    match call(home, method, &path, None).await {
+    let done = call(home, method, &path, None).await;
+    if done.is_ok() {
+        tracing::info!("a member of Discord now {} the channels of {key}", if has { "hides" } else { "sees" });
+    }
+    match done {
         Ok(_) if has => format!("The channels of **{}** are hidden now.", safe(&name)),
-        Ok(_) => format!("You now see the channels of **{}**.", safe(&name)),
+        Ok(_) => format!(
+            "You now see the channels of **{}**. They are very busy: mute them if it gets too much.",
+            safe(&name)
+        ),
         Err(e) => {
             tracing::warn!("Discord: a role was not changed: {e}");
             "This did not work, try again later!".into()
