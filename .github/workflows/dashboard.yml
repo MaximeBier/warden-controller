@@ -2,7 +2,8 @@ name: dashboard
 
 on:
   push:
-    branches: [main]
+    # The documentation changes with each version of Warden.
+    branches: [main, "v*"]
     paths: ["dashboard/**", "docs/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
   pull_request:
     paths: ["dashboard/**", "docs/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
