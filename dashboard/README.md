@@ -23,6 +23,7 @@ Open `http://localhost:8080`. `cargo test` builds its databases with the files o
 | `src/nick.rs` | Colours of names and messages |
 | `src/page.rs` | The pages |
 | `src/manage.rs` | The forms, the tracks and the players |
+| `src/docs.rs` | The documentation of `../docs`, at `/docs`. `cargo run --example docs -- FILE` makes one page of it that needs nothing else |
 | `src/act.rs` | From a form to the socket of Warden |
 | `src/web.rs` | Addresses, headers, cookies |
 | `src/auth.rs` | Password, sessions, wait after wrong passwords |

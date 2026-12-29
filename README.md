@@ -4,6 +4,8 @@ A server controller for TrackMania Nations Forever, built for RPG maps and desig
 
 Status: first version under development. It is tested against a stand-in for the dedicated server, not yet on a real one.
 
+The full documentation, in French, is in [`docs/`](docs/README.md), with an index for AI tools in [`docs/llms.txt`](docs/llms.txt). A test fails when a command, a setting, a statistic or a version is missing there.
+
 ## What it does
 
 - Records with all their checkpoints, a local top 100, and the records of tmrpg.com and Dedimania. One chat message covers all rankings.
@@ -55,6 +57,7 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 | `src/store` | SQLite database, import |
 | `src/services` | tmrpg.com, Dedimania, TMX |
 | `src/discord` | The Discord bot |
+| `docs` | What Warden does, for players and admins |
 | `src/server.rs` | Connects these parts for one game server |
 
 `cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server, the sites (`tests/server.rs`) and Discord (`tests/discord.rs`).

@@ -3,9 +3,9 @@ name: dashboard
 on:
   push:
     branches: [main]
-    paths: ["dashboard/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
+    paths: ["dashboard/**", "docs/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
   pull_request:
-    paths: ["dashboard/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
+    paths: ["dashboard/**", "docs/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
 
 permissions:
   contents: read

@@ -1,0 +1,32 @@
+# Joueurs et chat
+
+## Arrivée
+
+Un message annonce chaque arrivée avec le rang, la région et la place au classement du jeu. Un autre annonce les départs avec la durée de la visite. Une nouvelle personne est annoncée comme « New Player ».
+
+Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a pas utilisé `/w`. `/welcome` la rouvre. *(0.10)*
+
+Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pas compter dans les votes.
+
+## Serveur de membres
+
+Avec `access = "members"`, un inconnu n'entre que si une personne avec un rang est présente. Une fois entré, il n'est jamais renvoyé pour cette raison. Sinon, il reçoit un message avec les autres serveurs où aller.
+
+## Messages
+
+- `/pm <login> <message>` envoie un message privé, `/r <message>` répond au dernier. Ils ne sont écrits dans aucun journal.
+- `/ignore <login>` cache les messages d'un joueur, pour soi seul. *(0.2)*
+- `/chatlog` montre les derniers messages publics.
+- Avec `chat_prefix`, un signe précède chaque nom : anneau rouge pour un MasterAdmin, vert pour un Moderator, cyan pour un Friend, signe doré pour le gagnant de la semaine. *(0.4)*
+
+## Karma
+
+Chaque joueur donne une note au circuit, de `---` à `+++`, dans le chat ou avec les boutons du panneau. Il peut la changer. La note du circuit est la moyenne, de 0 à 100.
+
+- `/karma` donne la note, `/karma details` dit qui a voté quoi. *(0.9)* Un clic n'importe où sur le panneau ouvre la même fenêtre. *(0.9)*
+- Un serveur peut exiger d'avoir fini le circuit avant de voter, avec `vote_needs_finish`.
+- Avec [ManiaKarma](services.md#maniakarma), la note est partagée avec d'autres serveurs. Seuls les totaux et les votes des joueurs présents sont alors connus.
+
+## Dons
+
+Avec `donations = true`, `/donate 100` donne 100 coppers au compte du serveur. *(0.5)* Le jeu demande confirmation au joueur. Le minimum est de 10. À partir de 100, un merci public est envoyé. `/topdons` montre les plus grands donateurs.

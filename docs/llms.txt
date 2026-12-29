@@ -1,0 +1,30 @@
+# Warden
+
+> Contrôleur de serveur pour TrackMania Nations Forever, écrit en Rust, fait pour les circuits RPG et lié à tmrpg.com. Il remplace XAseco et PyXaseco. Cette documentation est en français ; les textes du jeu y sont cités en anglais, tels qu'ils s'affichent.
+
+Conventions : *(0.7)* est la version où une fonction est arrivée ; sans numéro, elle existe depuis la 0.1. La page versions.md dit quelle version est en service. Chaque commande a une ligne dans commandes.md, avec tous ses noms et, pour l'administration, le plus petit rang nécessaire (Friend < Moderator < MasterAdmin). Le code fait foi : `src/game/commands.rs` pour les commandes, `src/game/rank.rs` pour les droits, `src/config.rs` pour les réglages. Un test vérifie que commandes, réglages et statistiques sont tous décrits ici.
+
+## Pour jouer
+
+- [Accueil](README.md): présentation et dix commandes utiles
+- [Commandes](commandes.md): toutes les commandes, leurs autres noms, leur effet, leur rang, leur version
+- [Records et comparaison](records.md): classements, /compare, /gap, /cptms, /secrecs
+- [Circuits et votes](circuits.md): changement de circuit, limite de temps, votes, file, /list, /map
+- [Circuit de la semaine](semaine.md): /week, choix, prix
+- [Écran et thèmes](ecran.md): panneaux, /w edit, thèmes, touches
+- [Statistiques](statistiques.md): toutes les pages de /stats
+- [Joueurs et chat](joueurs.md): arrivée, messages, karma, dons
+
+## Pour gérer
+
+- [Administration](administration.md): rangs, interdictions, boutons, modes, journal
+- [Discord](discord.md): salons, droits, installation du bot
+- [Tableau de bord](tableau-de-bord.md): page web privée
+- [Services externes](services.md): tmrpg.com, Dedimania, TMX, ManiaKarma
+- [Réglages](reglages.md): chaque ligne de warden.toml
+- [Installation et mises à jour](installation.md): programme, import, sauvegardes, retour en arrière
+
+## Pour comprendre
+
+- [Différences avec XAseco](differences.md)
+- [Versions](versions.md): contenu de chaque version, et version en service

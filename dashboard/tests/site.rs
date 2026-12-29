@@ -146,6 +146,24 @@ fn nothing_shows_without_the_password() {
 }
 
 #[test]
+fn the_documentation_is_behind_the_password() {
+    let site = Site::start(|path| support::fill(&support::newest(path)));
+    let answer = site.send("GET", "/docs", &[], "");
+    assert_eq!((answer.status, answer.header("Location")), (303, Some("/")));
+    let cookie = site.cookie();
+    assert!(site.page(&cookie, "/").contains("href=\"/docs\""));
+    let page = site.page(&cookie, "/docs");
+    assert!(page.contains("<article id=\"commandes\"") && page.contains("/kick"));
+    // The security policy of the site refuses a script or a style written in the page.
+    let scripts = page.matches("<script").count();
+    assert_eq!((scripts, page.matches("type=\"text/markdown\"").count(), page.contains("<style")), (2, 1, false));
+    assert!(!page.contains(" style=\""));
+    for file in ["/docs.css", "/docs.js"] {
+        assert_eq!(site.send("GET", file, &[], "").status, 200);
+    }
+}
+
+#[test]
 fn signing_out_ends_the_session() {
     let site = Site::start(|path| support::fill(&support::newest(path)));
     let cookie = site.cookie();
@@ -314,7 +332,9 @@ fn without_warden_the_page_only_shows() {
     let cookie = site.cookie();
     for path in ["/", "/?view=tracks", "/?view=players&player=leo_77"] {
         let page = site.page(&cookie, path);
-        assert!(!page.contains("/do") && !page.contains("view=tracks") && page.contains("<section id=\"logs\""));
+        assert!(
+            !page.contains("action=\"/do\"") && !page.contains("view=tracks") && page.contains("<section id=\"logs\"")
+        );
     }
     assert_eq!(site.act(&cookie, "do=next&server=rpg").status, 404);
 }

@@ -1,0 +1,106 @@
+# Réglages
+
+Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contient des mots de passe : il reste privé.
+
+- `warden check` vérifie le fichier avant de relancer.
+- Un nom inconnu empêche le démarrage. C'est voulu : une faute de frappe se voit tout de suite.
+- Un réglage arrivé avec une version empêche les versions d'avant de démarrer. Le retirer avant de revenir en arrière.
+- Le fichier est lu au démarrage. Seul `level` peut changer sans relance.
+
+## En tête du fichier
+
+| Réglage | Valeur de départ | Effet | Depuis |
+|---|---|---|---|
+| `database` | | Fichier de la base | 0.1 |
+| `backups` | aucune copie | Dossier des copies quotidiennes | 0.1 |
+| `backups_kept` | `14` | Nombre de copies gardées | 0.1 |
+| `master_admins` | | Logins avec tous les droits | 0.1 |
+| `tmx_replays` | `true` | Cherche sur TMX les temps intermédiaires qui manquent | 0.1 |
+| `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
+| `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
+| `theme_pictures` | absent | Adresse publique des images du thème parchment, en `http` | 0.4 |
+
+## `[dashboard]`
+
+| Réglage | Effet | Depuis |
+|---|---|---|
+| `socket` | Fichier par lequel le [tableau de bord](tableau-de-bord.md) demande une action. Absent : il ne fait que montrer | 0.3 |
+
+## `[discord]`
+
+| Réglage | Effet | Depuis |
+|---|---|---|
+| `token_file` | Fichier qui contient le jeton du bot | 0.6 |
+| `guild` | Numéro du serveur Discord. Utile seulement si une autre personne l'a créé | 0.6 |
+| `owner` | Numéro du propriétaire. Utile seulement si une autre personne a créé le bot | 0.6 |
+
+## `[log]`
+
+| Réglage | Valeur de départ | Effet | Depuis |
+|---|---|---|---|
+| `level` | `debug` | Détail : `info`, `debug` ou `trace` | 0.1 |
+| `folder` | à côté de la base | Dossier du journal | 0.1 |
+| `max_mb` | `10` | Taille d'un fichier | 0.1 |
+| `files` | `10` | Nombre de fichiers | 0.1 |
+
+## `[sections]`
+
+Quand cacher un temps de section trop rapide dans `/secrecs`.
+
+| Réglage | Valeur de départ | Effet | Depuis |
+|---|---|---|---|
+| `automatic` | `true` | Cache sans attendre un modérateur | 0.1 |
+| `hide` | `85` | Cache un temps sous ce pourcentage du meilleur temps reconnu | 0.1 |
+| `runs` | `5` | Nombre de joueurs qui doivent être d'accord | 0.1 |
+| `agree` | `5` | Écart entre eux, en pourcentage | 0.1 |
+
+## `[tmrpg]`
+
+| Réglage | Valeur de départ | Effet | Depuis |
+|---|---|---|---|
+| `read` | `true` | Lit les records | 0.1 |
+| `send` | `false` | Envoie les replays | 0.1 |
+| `fill_ranks` | `false` | Lit à l'avance les rangs de tous les circuits | 0.7, à utiliser depuis la 0.8 |
+
+## `[[servers]]`
+
+Un bloc par serveur de jeu.
+
+| Réglage | Valeur de départ | Effet | Depuis |
+|---|---|---|---|
+| `key` | | Nom court du serveur dans la base | 0.1 |
+| `old_key` | absent | Ancien nom court. Warden renomme le serveur et garde tout | 0.10 |
+| `address` | `127.0.0.1:5000` | Adresse XML-RPC du serveur de jeu. Jamais ouverte sur Internet | 0.1 |
+| `user` | `SuperAdmin` | Compte XML-RPC | 0.1 |
+| `password` | | Son mot de passe. `env:NOM` le lit dans une variable | 0.1 |
+| `access` | `open` | `open`, ou `members` pour un [serveur de membres](joueurs.md#serveur-de-membres) | 0.1 |
+| `other_servers` | vide | Texte pour les personnes refusées | 0.1 |
+| `hold_map` | `true` | Reste sur le circuit malgré la limite de quatre heures du jeu | 0.1 |
+| `time_limit` | `0` | Durée d'un circuit en minutes. `0` : pas de fin | 0.10 |
+| `extension` | `30` | Minutes ajoutées par `/extend` | 0.10 |
+| `vote_needs_finish` | `false` | Il faut avoir fini le circuit pour le noter | 0.1 |
+| `match_settings` | `MatchSettings/warden.txt` | Liste des circuits, dans le dossier `Tracks` | 0.1 |
+| `weekly_track` | `true` | [Circuit de la semaine](semaine.md) | 0.3 |
+| `weekly_prizes` | absent | Coppers des premiers : `coppers`, la liste des prix, et `weekly_limit`, le maximum d'une semaine | 0.3 |
+| `settings_from` | absent | Partage les boutons, les modes et les caractères d'un autre serveur, donné par sa `key` | 0.9 |
+| `donations` | `false` | Accepte `/donate`. Il faut un compte United avec quelques coppers | 0.5 |
+| `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |
+| `discord` | selon `access` | Ce que tout le monde lit sur [Discord](discord.md#qui-voit-quoi) | 0.6 |
+| `discord_name` | nom du serveur | Nom sur Discord | 0.10 |
+| `tmrpg_send` | comme `[tmrpg]` | Autre choix que `send` pour ce serveur | 0.1 |
+
+## `[servers.dedimania]`
+
+| Réglage | Valeur de départ | Effet | Depuis |
+|---|---|---|---|
+| `login` | | Compte du serveur | 0.1 |
+| `password` | | Son mot de passe. Dedimania le reçoit sans chiffrement | 0.1 |
+| `nation` | | Pays, en trois lettres | 0.1 |
+| `send` | `false` | Envoie les temps. Attendre l'accord de Dedimania | 0.1 |
+
+## `[servers.karma]`
+
+| Réglage | Effet | Depuis |
+|---|---|---|
+| `url` | Adresse du service ManiaKarma | 0.1 |
+| `nation` | Pays, en trois lettres | 0.1 |

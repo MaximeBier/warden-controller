@@ -1,0 +1,102 @@
+# Versions
+
+En service sur les serveurs Warden : **0.9.0**. La version **0.10.0** est la suivante, puis la **0.11.0**.
+
+La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
+
+| Version | Base | À faire dans `warden.toml` |
+|---|---|---|
+| 0.11.0 | 17 | Rien |
+| 0.10.0 | 17 | Rien d'obligatoire. `time_limit`, `extension`, `old_key` et `discord_name` sont disponibles |
+| 0.9.0 | 17 | `settings_from`, si des serveurs partagent leurs réglages |
+| 0.8.0 | 17 | `fill_ranks`, pour lire les rangs à l'avance |
+| 0.7.0 | 17 | Rien |
+| 0.6.0 | 17 | `[discord]`, pour le bot |
+| 0.5.0 | 17 | `donations`, pour accepter les dons |
+| 0.4.0 | 16 | `theme_pictures` et `chat_prefix`, facultatifs |
+| 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
+| 0.2.0 | 14 | Rien |
+| 0.1.0 | 14 | |
+
+## 0.11.0
+
+- Listes à l'écran : la dernière place reste visible, et un trait marque les places qui manquent.
+- `/recs` et la fenêtre Local Records montrent tous les records du serveur.
+- Tableau de bord : cette documentation, derrière le mot de passe.
+
+## 0.10.0
+
+- **Durée des circuits** : `time_limit`, rappels à dix minutes et à une minute, vote `/extend`.
+- `/cplive` montre ou cache Checkpoints Live.
+- `/s ideal` : classement des temps idéaux.
+- Nouvelle fenêtre de bienvenue, et `/welcome` pour la rouvrir.
+- En spectateur, `/c` suit son propre choix, gardé après une relance.
+- `/w edit` : bouton « Done », confirmation de « Reset all », Checkpoint et Compared time séparés.
+- `/gap` garde sa fenêtre ouverte.
+- `/w shortcuts` ne montre que ce qu'on a le droit de faire. Une commande mal écrite reçoit une réponse.
+- Fiche d'un joueur par serveur.
+- Numéros des circuits par étoiles, de la plus haute à la plus basse. « By stars » compte aussi les circuits finis sur tmrpg.com.
+- `/nextweek auto` et `/thisweek auto`.
+- `/mode` : points de chaque manche au choix.
+- `/chars` : toutes les familles de caractères.
+- Une forme de boutons pour chaque thème sombre. Lignes sans fond dans parchment.
+- Discord : bons noms de serveurs, et `discord_name`.
+- `old_key` change le nom court d'un serveur sans rien perdre.
+
+## 0.9.0
+
+- `settings_from` : deux serveurs partagent boutons, modes et caractères.
+- `/karma details` : qui a voté quoi. Un clic sur le panneau ouvre cette fenêtre.
+- Discord : une catégorie par serveur.
+- Couleur unie derrière les images d'un thème, le temps qu'elles arrivent.
+
+## 0.8.0
+
+- `fill_ranks` : les rangs RPG sont lus une seule fois pour tous les serveurs.
+- Un serveur sans circuit de la semaine n'en montre plus aucune trace.
+- Images des thèmes chargées à l'avance.
+- Correction de l'import des temps de section.
+
+## 0.7.0
+
+- `/s`, nom court de `/secrecs`.
+- Raccourcis plus clairs, et rappels que l'on coupe avec `/w reminders`.
+- Les tableaux de temps s'ouvrent sur le classement qui a des temps.
+- Statistiques pour ce serveur ou pour tous.
+
+## 0.6.0
+
+- Bot Discord : salons, écriture dans le jeu, `/thisweek` et `/nextweek`.
+- Un serveur vide redémarre le circuit avant la limite de quatre heures.
+
+## 0.5.0
+
+- `/donate` et `/topdons`.
+- Fenêtre de bienvenue.
+
+## 0.4.0
+
+- Thèmes smoke, veil, midnight, et parchment à l'essai.
+- `/gap` : cinq nouvelles façons de montrer l'écart.
+- `/list` : tri par son meilleur ou son plus mauvais rang.
+- Signe du rang devant les noms du chat.
+
+## 0.3.0
+
+- Circuit de la semaine : `/week`, `/nextweek`, `/thisweek`, gagnant, classement, coppers facultatifs.
+- Un panneau par classement de records, avec sa largeur et ses lignes.
+- `/image`.
+- Actions depuis le tableau de bord.
+
+## 0.2.0
+
+- `/w edit` : panneaux à déplacer, agrandir et cacher.
+- `/mode` et `/endround` : Rounds et Cup.
+- `/avg` et `/top100`.
+- `/ignore`.
+- `/chars`.
+- Copie de la base vers un autre ordinateur.
+
+## 0.1.0
+
+Première version : records locaux, RPG, Dedimania et TMX, comparaison, temps intermédiaires et de section, liste, file et votes, karma, statistiques, rangs et modération, journal, boutons, import de XAseco, sauvegardes, données pour le tableau de bord.

@@ -4,7 +4,7 @@ on:
   push:
     # A version branch gives a program to install before it is on main.
     branches: [main, "v*"]
-    paths: ["src/**", "tests/**", "Cargo.*", ".github/workflows/build.yml"]
+    paths: ["src/**", "tests/**", "docs/**", "Cargo.*", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:

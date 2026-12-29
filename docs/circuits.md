@@ -1,0 +1,81 @@
+# Circuits et votes
+
+## Quand le circuit change
+
+Par défaut, un circuit n'a pas de fin. Il change par un vote, ou quand une personne qui en a le droit le demande.
+
+Le serveur de jeu impose un changement toutes les quatre heures. Warden revient alors sur le même circuit. Si le serveur est vide, il redémarre le circuit un peu avant, après 3 h 50. *(0.6)*
+
+## Limite de temps et prolongation
+
+Un serveur peut fixer une durée par circuit, en Time Attack. *(0.10)*
+
+- Warden prévient dix minutes et une minute avant la fin.
+- `/extend` lance un vote pour ajouter des minutes. Le temps restant ne dépasse jamais la durée prévue pour un circuit.
+- Le vote est refusé tant qu'il reste trop de temps pour qu'une prolongation serve.
+- Le temps est compté par Warden et continue après une relance.
+
+Voir `time_limit` et `extension` dans les [réglages](reglages.md).
+
+## Votes
+
+`/skip` et `/extend` lancent un vote de 60 secondes. `/y` ou `F5` pour oui, `/n` ou `F6` pour non.
+
+- Il faut plus de la moitié des voix des joueurs en piste et actifs depuis moins de dix minutes. Si personne ne roule, tout le monde vote.
+- Un spectateur ne peut ni lancer un vote ni voter quand quelqu'un roule.
+- Seul sur le serveur, le vote passe tout de suite.
+- Un seul vote à la fois, et une minute d'attente après un vote refusé.
+- Un modérateur peut le faire passer (`/pass`) ou l'annuler (`/cancel`).
+
+## La file
+
+`/juke`, ou un clic sur un circuit dans `/list`. Tout le monde peut y mettre n'importe quel circuit du serveur, à tout moment. `/drop` retire le sien. Sans file, le circuit suivant est celui de la liste du serveur.
+
+Un circuit ajouté avec `/add` entre dans la file de lui-même.
+
+## La liste des circuits
+
+`/list` ou `/l`. Chaque ligne donne le nom, l'auteur, les étoiles et son propre rang sur tmrpg.com. Les boutons « Filter », « Sort » et « Search » font la même chose que les mots écrits.
+
+Sans mot, tous les circuits sont là.
+
+| Mot | Garde |
+|---|---|
+| `nofin` | Les circuits qu'on n'a jamais finis |
+| `finished` | Ceux qu'on a finis |
+| `new` | Ceux qu'on n'a jamais joués |
+| `stars:3` | Ceux de trois étoiles |
+| `len:5-10` | Ceux dont le temps de l'auteur va de 5 à moins de 10 minutes |
+| `karma:60` | Ceux d'au moins 60 de karma |
+| `author:nom` | Ceux d'un auteur, par son login exact |
+| un autre mot | Ceux dont le nom contient ce mot |
+
+Les mots se combinent : `/list nofin stars:3 by:shortest`.
+
+| Tri, après `by:` | Ordre |
+|---|---|
+| `number`, `name`, `author` | Numéro, nom ou auteur |
+| `shortest`, `longest` | Temps de l'auteur |
+| `easiest`, `hardest` | Étoiles |
+| `karma` | Note |
+| `recent`, `oldest` | Dernière fois où le circuit a été joué |
+| `best`, `worst` | Son rang sur tmrpg.com *(0.4)* |
+| `bestlocal`, `worstlocal` | Son rang local *(0.4)* |
+
+`/list best` et `/list worst` sont des raccourcis. *(0.4)*
+
+Les numéros suivent les étoiles, de la plus haute à la plus basse, et ne changent pas quand on trie. *(0.10)*
+
+« Not loaded » veut dire que les rangs de tmrpg.com ne sont pas encore lus pour ce circuit. Voir `fill_ranks` dans les [réglages](reglages.md).
+
+## La fiche du circuit
+
+`/map` donne le temps de l'auteur, les récompenses TMX, la dernière fois où le circuit a été joué, le temps passé dessus par tous et par soi, son propre record, son rang RPG et l'écart avec le premier. Le temps restant s'y ajoute s'il y a une limite. *(0.10)* Deux liens ouvrent la page TMX et la page tmrpg.com.
+
+## Ajouter et retirer
+
+Réservé aux modérateurs.
+
+- `/add <numéro TMX>` télécharge le circuit. S'il n'est pas sur tmrpg.com, Warden demande confirmation.
+- `/remove` retire le circuit en cours, `/remove 12` le numéro 12. Warden demande confirmation, avec un avertissement en rouge si le circuit est sur tmrpg.com. Les temps restent dans la base : ils reviennent si le circuit revient.
+- Le dernier circuit du serveur ne peut pas être retiré.

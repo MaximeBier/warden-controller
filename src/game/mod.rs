@@ -10,6 +10,8 @@ mod checkpoints;
 mod commands;
 mod compare;
 pub mod dashboard;
+#[cfg(test)]
+mod docs;
 mod donate;
 mod hud;
 mod ignore;
