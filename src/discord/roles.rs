@@ -58,10 +58,6 @@ pub async fn keep(shared: &Shared, home: &Home) -> Infallible {
         let end = if wanted { close(shared, home, &servers).await } else { open(shared, home).await };
         match end {
             Ok(()) => done = Some(servers),
-            Err(Trouble::Problem(Problem::Refused(403, _))) => said.warn(format!(
-                "the choice of channels needs the right to manage roles. Allow it with {}",
-                invitation(&home.application, true)
-            )),
             Err(Trouble::Problem(e)) => said.warn(format!("the choice of channels is not ready: {e}")),
             Err(Trouble::Setup(why) | Trouble::NotInvited(why)) => said.warn(why),
         }
@@ -98,7 +94,15 @@ async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Re
     for (key, name) in servers {
         if !known.roles.contains_key(key) {
             let role = json!({ "name": name, "permissions": "0" });
-            let made = call(home, Method::POST, &format!("/guilds/{guild}/roles"), Some(&role)).await?;
+            let made = match call(home, Method::POST, &format!("/guilds/{guild}/roles"), Some(&role)).await {
+                Err(Problem::Refused(403, _)) => {
+                    return Err(Trouble::Setup(format!(
+                        "the choice of channels needs the right to manage roles. Allow it with {}",
+                        invitation(&home.application, true)
+                    )));
+                }
+                made => made?,
+            };
             known.roles.insert(key.clone(), id(&made["id"])?);
             known.save(&path)?;
         }
@@ -156,11 +160,25 @@ async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Re
     }
 
     for (key, _) in servers {
-        for channel in channels(shared, home, &known, key) {
-            // Whoever may see it comes before nobody does.
-            allow(home, &there, &channel, &home.bot, MEMBER, VIEW | SEND, 0).await?;
-            allow(home, &there, &channel, &known.roles[key], ROLE, VIEW, 0).await?;
-            allow(home, &there, &channel, guild, ROLE, 0, VIEW | threads).await?;
+        // The bot only changes in a channel the rights it has in its category,
+        // which may have taken those of the threads from everybody.
+        let (category, rooms) = channels(shared, home, &known, key);
+        if let Some(category) = &category {
+            allow(home, &there, category, &home.bot, MEMBER, VIEW | SEND | threads, 0).await?;
+        }
+        // Whoever may see it comes before nobody does.
+        for channel in &rooms {
+            allow(home, &there, channel, &home.bot, MEMBER, VIEW | SEND, 0).await?;
+            allow(home, &there, channel, &known.roles[key], ROLE, VIEW, 0).await?;
+            match allow(home, &there, channel, guild, ROLE, 0, VIEW | threads).await {
+                // Hidden channels matter more than closed threads.
+                Err(Problem::Refused(403, _)) => allow(home, &there, channel, guild, ROLE, 0, VIEW).await?,
+                done => done?,
+            }
+        }
+        if let Some(category) = &category {
+            allow(home, &there, category, &known.roles[key], ROLE, VIEW, 0).await?;
+            allow(home, &there, category, guild, ROLE, 0, VIEW).await?;
         }
     }
     tracing::info!("the members of Discord choose the servers they see");
@@ -176,8 +194,9 @@ async fn open(shared: &Shared, home: &Home) -> Result<(), Trouble> {
     }
     let there = home.rest.get(&format!("/guilds/{}/channels", home.guild)).await?;
     for server in shared.config.servers.iter().filter(|s| s.shown_on_discord() != Shown::Hidden) {
-        for channel in channels(shared, home, &known, &server.key) {
-            allow(home, &there, &channel, &home.guild, ROLE, VIEW, 0).await?;
+        let (category, rooms) = channels(shared, home, &known, &server.key);
+        for channel in category.iter().chain(&rooms) {
+            allow(home, &there, channel, &home.guild, ROLE, VIEW, 0).await?;
         }
     }
     known.closed = false;
@@ -186,13 +205,13 @@ async fn open(shared: &Shared, home: &Home) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// Those of a server, with their category.
-fn channels(shared: &Shared, home: &Home, known: &Known, key: &str) -> Vec<String> {
+/// The category of a server, and what is in it.
+fn channels(shared: &Shared, home: &Home, known: &Known, key: &str) -> (Option<String>, Vec<String>) {
     let servers = &shared.config.servers;
     let category = servers.iter().find(|s| s.key == key).and_then(|s| known.channels.get(&named(CATEGORY, s)));
     let of = |room: &Room| room.server(servers).is_some_and(|s| s.key == key);
     let rooms = home.rooms.iter().filter(|(room, _)| of(room)).map(|(_, channel)| channel);
-    category.into_iter().chain(rooms).cloned().collect()
+    (category.cloned(), rooms.cloned().collect())
 }
 
 /// Changes these rights of somebody in a channel, and leaves their others.
@@ -215,7 +234,13 @@ async fn allow(
         return Ok(());
     }
     let body = json!({ "type": kind, "allow": then.0.to_string(), "deny": then.1.to_string() });
-    call(home, Method::PUT, &format!("/channels/{channel}/permissions/{who}"), Some(&body)).await.map(|_| ())
+    match call(home, Method::PUT, &format!("/channels/{channel}/permissions/{who}"), Some(&body)).await {
+        Err(Problem::Refused(status, why)) => {
+            let name = channel_now["name"].as_str().unwrap_or(channel);
+            Err(Problem::Refused(status, format!("{why}, for the rights in {name}")))
+        }
+        done => done.map(|_| ()),
+    }
 }
 
 fn message(servers: &[(String, String)]) -> Value {

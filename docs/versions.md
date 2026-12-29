@@ -29,6 +29,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/avg`, `/top100` et l'arrivée d'un joueur montrent le classement de tmrpg.com, avec le score, avec `ranking`.
 - Se comparer à un record RPG lit ses checkpoints dans le replay de tmrpg.com, avec `replays = true`.
 - La base passe en version 18 : un retour à la 0.16 demande la sauvegarde d'avant.
+- Discord : avec `roles`, les salons des serveurs se cachent bien pour ceux qui n'ont pas choisi le serveur.
 
 ## 0.16.0
 

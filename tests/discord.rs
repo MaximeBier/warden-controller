@@ -6,6 +6,7 @@ mod support;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{
         Arc, Mutex,
@@ -13,7 +14,7 @@ use std::{
     },
     time::Duration,
 };
-use support::{FakeServer, web};
+use support::{FakeServer, web_with_bodies};
 use tokio::{net::TcpListener, sync::broadcast, sync::mpsc, sync::watch, task::JoinHandle};
 use tokio_tungstenite::tungstenite::{
     Message,
@@ -27,6 +28,24 @@ use warden::{
 };
 
 const TOKEN: &str = "very.secret.token";
+
+const VIEW: u64 = 1 << 10;
+const SEND: u64 = 1 << 11;
+const WRITE_IN_THREADS: u64 = 1 << 38;
+/// What everybody may do on the stand-in for Discord, and so the bot too.
+const EVERYBODY: u64 = VIEW | SEND | WRITE_IN_THREADS;
+
+/// The rights allowed and denied in a channel, by channel and by who has them.
+type Rights = HashMap<(String, String), (u64, u64)>;
+
+/// A bot only changes the rights that it has itself in the category, or in the
+/// whole server for what is in no category.
+fn may_change(rights: &Rights, category: &str, before: (u64, u64), after: (u64, u64)) -> bool {
+    let of = |who: &str| rights.get(&(category.to_owned(), who.to_owned())).copied().unwrap_or_default();
+    let ((yes, no), (mine, not_mine)) = (of("11"), of("2"));
+    let has = (EVERYBODY & !no | yes) & !not_mine | mine;
+    ((before.0 ^ after.0) | (before.1 ^ after.1)) & !has == 0
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Reading {
@@ -48,6 +67,7 @@ struct FakeDiscord {
     reading: Reading,
     /// Whether it may manage roles.
     roles: Arc<AtomicBool>,
+    rights: Arc<Mutex<Rights>>,
     /// What bots say on the open connection.
     heard: Arc<Mutex<Vec<Value>>>,
     say: broadcast::Sender<Message>,
@@ -61,7 +81,14 @@ impl FakeDiscord {
         let (made, failing, resume) = (AtomicUsize::new(100), status.clone(), gateway.clone());
         let roles = Arc::new(AtomicBool::new(true));
         let (may, given) = (roles.clone(), AtomicUsize::new(500));
-        let (api, requests) = web(move |request, _| {
+        let rights = Arc::new(Mutex::new(Rights::new()));
+        let (all_rights, parents) = (rights.clone(), Mutex::new(HashMap::new()));
+        let (api, requests) = web_with_bodies(move |request, body, _| {
+            let body: Value = serde_json::from_slice(body).unwrap_or_default();
+            let both = |o: &Value| {
+                let number = |name: &str| o[name].as_str().map_or(0, |n| n.parse::<u64>().unwrap());
+                (number("allow"), number("deny"))
+            };
             let answer = match request {
                 "GET /applications/@me" => json!({ "id": "1", "owner": { "id": "42" }, "team": null,
                     "flags": if reading == Reading::Closed { 1 << 18 } else { 1 << 23 } }),
@@ -79,9 +106,27 @@ impl FakeDiscord {
                         93 => "chat-long",
                         _ => "renamed",
                     };
-                    (90..made).map(|id| json!({ "id": id.to_string(), "name": name(id) })).collect()
+                    let rights = all_rights.lock().unwrap();
+                    let of = |id: String| -> Value {
+                        let own = rights.iter().filter(|((channel, _), _)| *channel == id);
+                        own.map(|((_, who), (yes, no))| json!({ "id": who, "allow": yes.to_string(), "deny": no.to_string() }))
+                            .collect()
+                    };
+                    (90..made)
+                        .map(|id| json!({ "id": id.to_string(), "name": name(id), "permission_overwrites": of(id.to_string()) }))
+                        .collect()
                 }
-                "POST /guilds/11/channels" => json!({ "id": made.fetch_add(1, Ordering::SeqCst).to_string() }),
+                "POST /guilds/11/channels" => {
+                    let id = made.fetch_add(1, Ordering::SeqCst).to_string();
+                    for o in body["permission_overwrites"].as_array().into_iter().flatten() {
+                        let who = o["id"].as_str().unwrap().to_owned();
+                        all_rights.lock().unwrap().insert((id.clone(), who), both(o));
+                    }
+                    if let Some(category) = body["parent_id"].as_str() {
+                        parents.lock().unwrap().insert(id.clone(), category.to_owned());
+                    }
+                    json!({ "id": id })
+                }
                 "GET /gateway/bot" => json!({ "url": gateway }),
                 r if r.starts_with("POST /channels/") => match failing.load(Ordering::SeqCst) as u16 {
                     0 => json!({ "id": "9" }),
@@ -90,7 +135,7 @@ impl FakeDiscord {
                 },
                 "GET /guilds/11/roles" => {
                     // Everybody may see, write, and write in threads.
-                    let everybody = json!({ "id": "11", "permissions": (3 << 10 | 1u64 << 38).to_string() });
+                    let everybody = json!({ "id": "11", "permissions": EVERYBODY.to_string() });
                     let made = (500..given.load(Ordering::SeqCst)).map(|id| json!({ "id": id.to_string() }));
                     [everybody].into_iter().chain(made).collect()
                 }
@@ -98,7 +143,19 @@ impl FakeDiscord {
                     return (403, br#"{"message":"Missing Permissions"}"#.to_vec());
                 }
                 "POST /guilds/11/roles" => json!({ "id": given.fetch_add(1, Ordering::SeqCst).to_string() }),
-                r if r.contains("/members/") || r.contains("/permissions/") => return (204, vec![]),
+                r if r.contains("/permissions/") => {
+                    let parts: Vec<_> = r.split('/').collect();
+                    let (channel, who) = (parts[2].to_owned(), parts[4].to_owned());
+                    let mut rights = all_rights.lock().unwrap();
+                    let before = rights.get(&(channel.clone(), who.clone())).copied().unwrap_or_default();
+                    let category = parents.lock().unwrap().get(&channel).cloned().unwrap_or_default();
+                    if !may_change(&rights, &category, before, both(&body)) {
+                        return (403, br#"{"message":"Missing Permissions"}"#.to_vec());
+                    }
+                    rights.insert((channel, who), both(&body));
+                    return (204, vec![]);
+                }
+                r if r.contains("/members/") => return (204, vec![]),
                 r if r.starts_with("PUT /applications/1/guilds/11/commands") => json!([]),
                 r if r.starts_with("POST /interactions/") => return (204, vec![]),
                 r if r.starts_with("PATCH /webhooks/1/") || r.starts_with("PATCH /channels/") => json!({}),
@@ -109,7 +166,7 @@ impl FakeDiscord {
         .await;
         let heard = Arc::new(Mutex::new(Vec::new()));
         let say = broadcast::channel(100).0;
-        let fake = Self { api, requests, status, reading, roles, heard, say };
+        let fake = Self { api, requests, status, reading, roles, rights, heard, say };
         let accept = fake.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -548,10 +605,12 @@ async fn members_choose_the_servers_they_see() {
     assert!(first(&|r| r == "PUT /guilds/11/members/2/roles/500") < first(&hidden), "it tried first");
     for channel in 100..104 {
         let rights = |who: &str| fake.asked(&format!("PUT /channels/{channel}/permissions/{who}")).pop().unwrap();
-        assert_eq!(rights("11"), json!({ "type": 0, "allow": "0", "deny": (1 << 10 | 1u64 << 38).to_string() }));
+        let denied = if channel == 100 { VIEW } else { VIEW | SEND | WRITE_IN_THREADS };
+        assert_eq!(rights("11"), json!({ "type": 0, "allow": "0", "deny": denied.to_string() }));
         assert_eq!(rights("500"), json!({ "type": 0, "allow": "1024", "deny": "0" }));
-        assert_eq!(rights("2"), json!({ "type": 1, "allow": "3072", "deny": "0" }));
     }
+    let bot = json!({ "type": 1, "allow": EVERYBODY.to_string(), "deny": "0" });
+    assert_eq!(fake.asked("PUT /channels/100/permissions/2"), [bot], "in the category only");
     assert!(all().iter().all(|r| !r.starts_with("PUT /channels/105/")), "the logs stay as they are");
 
     // Pressed once, then again, by a member whose other roles stay.
@@ -593,7 +652,24 @@ async fn members_choose_the_servers_they_see() {
     until("open", || std::fs::read_to_string(dir.path().join("discord.json")).unwrap().contains("\"closed\": false"))
         .await;
     let seen = json!({ "type": 0, "allow": "1024", "deny": "0" });
-    assert!((100..104).all(|c| fake.asked(&format!("PUT /channels/{c}/permissions/11")).last() == Some(&seen)));
+    let mut opened = (100..104).map(|c| fake.asked(&format!("PUT /channels/{c}/permissions/11")).pop().unwrap());
+    assert!(opened.all(|o| o["allow"] == seen["allow"]), "all are open");
+    warden.stop().await;
+
+    // 0.15 closed the category first, threads included, and could not go on.
+    let right = |channel: &str, who: &str| (channel.to_owned(), who.to_owned());
+    {
+        let mut rights = fake.rights.lock().unwrap();
+        rights.insert(right("100", "11"), (0, VIEW | WRITE_IN_THREADS));
+        rights.insert(right("100", "2"), (VIEW | SEND, 0));
+        for channel in ["101", "102", "103"] {
+            rights.insert(right(channel, "11"), (0, SEND));
+            rights.remove(&right(channel, "500"));
+        }
+    }
+    let warden = Running::start(&closed);
+    let hidden = |c: &str| fake.rights.lock().unwrap()[&right(c, "11")] == (0, VIEW | SEND | WRITE_IN_THREADS);
+    until("repaired", || ["101", "102", "103"].into_iter().all(hidden)).await;
     warden.stop().await;
 }
 
