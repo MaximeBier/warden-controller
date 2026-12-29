@@ -1025,6 +1025,7 @@ impl Session {
         let same_map = self.map.uid == map.uid;
         self.maps_listed(maps);
         self.load_buttons();
+        self.read_names();
         self.vote = None;
         // It may have been asked just before Warden was relaunched.
         let asked = self.store.setting(&self.settings.key, CHANGE_ASKED).and_then(|at| at.parse().ok());
@@ -1294,6 +1295,7 @@ impl Session {
         }
         self.ranks_at = self.now;
         self.ranks = self.store.ranks();
+        self.read_names();
         let before = std::mem::replace(&mut self.muted, self.store.mutes().into_iter().collect());
         for login in self.logins() {
             match (before.contains_key(&login), self.muted.contains_key(&login)) {

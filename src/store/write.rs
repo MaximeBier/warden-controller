@@ -233,6 +233,11 @@ pub enum Write {
         name: String,
         value: String,
     },
+    /// The same for every server.
+    SharedSetting {
+        name: String,
+        value: String,
+    },
     Preference {
         login: String,
         name: String,
@@ -323,6 +328,9 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::Setting { server, name, value } => {
             let ids = params![server_id(db, server)?, name, value];
             db.execute("INSERT OR REPLACE INTO settings VALUES (?1, ?2, ?3)", ids)?;
+        }
+        Write::SharedSetting { name, value } => {
+            db.execute("INSERT OR REPLACE INTO settings SELECT id, ?1, ?2 FROM servers", params![name, value])?;
         }
         // Everybody on tmrpg.com, best first.
         Write::RpgRanks { uid, logins } => {

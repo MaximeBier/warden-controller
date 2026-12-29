@@ -3402,6 +3402,28 @@ fn the_name_of_the_server_changes_by_itself() {
     let to = out.iter().filter_map(|a| if let Action::Chat { to, .. } = a { Some(to.as_deref()) } else { None });
     assert_eq!(to.collect::<Vec<_>>(), [Some("boss")]);
     assert!(said(&out, "Server name 2/2: two."));
+    // Chosen in the game, for every server.
+    assert!(said(&told.chat("ann", "/names 5"), "You don't have the required admin rights to do that!"));
+    assert!(said(&told.chat("boss", "/w names"), "Server name changes: every 15 minutes. Messages: on."));
+    assert!(said(&told.chat("boss", "/names 0"), "You must include minutes from 1 to 1440, off, tell or quiet!"));
+    told.chat("boss", "/names quiet");
+    let reply = from_dashboard(&mut told, "boss", "/w names 5").1.unwrap();
+    assert_eq!(reply.text, ["Server name changes: every 5 minutes. Messages: off."]);
+    let kept = (0..300).filter(|_| {
+        told.now += 1;
+        let out = told.tick();
+        assert!(!out.iter().any(|a| matches!(a, Action::Chat { .. })));
+        named(&out).is_some()
+    });
+    assert_eq!(kept.count(), 2, "at once, then after its minutes");
+    told.store.flush();
+    told.relaunch(Settings { names: names.clone(), name_minutes: 15, ..settings() });
+    told.start(&["boss"]);
+    assert!(said(&told.chat("boss", "/names"), "Server name changes: every 5 minutes. Messages: off."));
+    told.chat("boss", "/w names off");
+    told.input(Input::Server(ServerDetails { name: "old".into(), ..Default::default() }));
+    told.now += 3600;
+    assert_eq!(named(&told.tick()), None);
     let live = |out: &[Action]| {
         out.iter().find_map(|a| match a {
             Action::Save(Write::Live { live, .. }) => Some(live.name.clone()),

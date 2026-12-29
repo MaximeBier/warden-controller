@@ -39,6 +39,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/chars` : le film attend un clic sur « Start ». Avant, il cachait le chat même quand rien ne s'affichait.
 - Un message avec un emoji, écrit depuis Discord ou le tableau de bord, part sans lui. Le jeu refusait le message entier.
 - `/compare` : les colonnes s'appellent « Current » et « Record », et « My best » devient « PB ». Les deux moitiés sont plus écartées. En spectateur, « Current » est là dès le départ : la fenêtre montrait d'abord le record du joueur regardé.
+- `/names` : durée de chaque nom du serveur, réglable en jeu ou depuis le tableau de bord pour tous les serveurs à la fois.
 - `tell_names` : les MasterAdmin présents sont prévenus de chaque nouveau nom du serveur.
 - `names` : changer de nom ne s'écrit plus dans le journal ordinaire.
 - `/chars` : plus de page « Emoji », le jeu refuse ces codes.

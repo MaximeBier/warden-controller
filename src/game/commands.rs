@@ -438,6 +438,13 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 Session::choose_limit,
             )
             .asks(&[choose("Minutes", LIMITS).or_write("180 60")]),
+            admin(
+                &["names"],
+                "[minutes|off|tell|quiet]",
+                "Changes how often the servers change their name",
+                Right::ServerSettings,
+                Session::choose_names,
+            ),
             admin(&["relaunch"], "", "Relaunches Warden", Right::Restart, |s, l, _| s.restart(l))
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),
@@ -529,7 +536,7 @@ impl Session {
                 "theme" | "style" => rest.is_empty() || self.theme_named(login, rest).is_some(),
                 "gap" => rest.is_empty() || GapLook::named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),
-                _ => extra(first) || is(&["relaunch", "f7", "edit", "reset", "shortcuts", "reminders"]),
+                _ => extra(first) || is(&["relaunch", "names", "f7", "edit", "reset", "shortcuts", "reminders"]),
             },
             _ => true,
         };
@@ -1141,6 +1148,7 @@ impl Session {
         let (what, value) = split(arguments);
         match what {
             "relaunch" => self.command(login, "admin relaunch"),
+            "names" => self.command(login, &format!("admin names {value}")),
             // The button that does the same as the key.
             "f7" => self.toggle_panels(login),
             "edit" => self.start_arranging(login),

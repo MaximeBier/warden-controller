@@ -7,7 +7,10 @@ use super::{
     mode::Mode,
     rank::Rank,
     session::{Action, Player, Session},
-    text::{self, color::MESSAGE},
+    text::{
+        self,
+        color::{HIGHLIGHT, MESSAGE},
+    },
 };
 use crate::{
     store::Write,
@@ -15,6 +18,11 @@ use crate::{
 };
 
 const LIVE_ROWS: usize = 250;
+/// The setting with the minutes of each name, and whether master admins are told.
+const NAMES: &str = "names";
+const TOLD: &str = "tell";
+/// A day.
+const MOST_MINUTES: u32 = 1440;
 
 /// Panels each player may add or take away, with `/w`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -110,9 +118,13 @@ impl Session {
 
     /// One written by an admin stays until the next turn.
     pub(super) fn change_name(&mut self) {
-        let turn = self.now / (60 * i64::from(self.settings.name_minutes.max(1)));
+        let minutes = i64::from(self.settings.name_minutes);
         // Not before the game told its name.
-        if self.settings.names.is_empty() || turn == self.name_turn || self.hud.server.name.is_empty() {
+        if minutes == 0 || self.settings.names.is_empty() || self.hud.server.name.is_empty() {
+            return;
+        }
+        let turn = self.now / (60 * minutes);
+        if turn == self.name_turn {
             return;
         }
         self.name_turn = turn;
@@ -132,6 +144,55 @@ impl Session {
             }
         }
         self.server_details(ServerDetails { name, ..self.hud.server.clone() });
+    }
+
+    /// What was chosen on any server, instead of the settings file.
+    pub(super) fn read_names(&mut self) {
+        let Some(saved) = self.store.setting(&self.settings.key, NAMES) else { return };
+        let (minutes, told) = saved.split_once(' ').unwrap_or((&saved, ""));
+        if let Ok(minutes) = minutes.parse() {
+            (self.settings.name_minutes, self.settings.tell_names) = (minutes, told == TOLD);
+        }
+    }
+
+    /// `/names`
+    pub(super) fn choose_names(&mut self, login: &str, arguments: &str) {
+        if self.settings.names.is_empty() {
+            return self.refuse(login, "This server has a single name!");
+        }
+        let old = (self.settings.name_minutes, self.settings.tell_names);
+        let (minutes, told) = match &*arguments.trim().to_lowercase() {
+            "" => old,
+            "off" => (0, old.1),
+            "tell" => (old.0, true),
+            "quiet" => (old.0, false),
+            n => match n.parse::<u32>().ok().filter(|n| (1..=MOST_MINUTES).contains(n)) {
+                Some(n) => (n, old.1),
+                None => {
+                    return self.refuse(
+                        login,
+                        format!("You must include minutes from 1 to {MOST_MINUTES}, off, tell or quiet!"),
+                    );
+                }
+            },
+        };
+        if (minutes, told) != old {
+            (self.settings.name_minutes, self.settings.tell_names) = (minutes, told);
+            // Not read again before it is written.
+            self.ranks_at = self.now;
+            let value = format!("{minutes} {}", if told { TOLD } else { "quiet" });
+            self.save(Write::SharedSetting { name: NAMES.into(), value });
+        }
+        let pace = match minutes {
+            0 => "never".to_owned(),
+            1 => "every minute".to_owned(),
+            n => format!("every {n} minutes"),
+        };
+        let told = if told { "on" } else { "off" };
+        self.tell(
+            login,
+            format!("Server name changes: {HIGHLIGHT}{pace}{MESSAGE}. Messages: {HIGHLIGHT}{told}{MESSAGE}."),
+        );
     }
 
     fn show_server_name(&mut self, login: &str) {

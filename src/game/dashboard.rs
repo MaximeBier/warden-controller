@@ -47,7 +47,7 @@ impl Origin {
 const FROM_DISCORD: [&str; 2] = ["nextweek", "thisweek"];
 /// What helps the players of a server without being there. The others only
 /// change the screen of the one who writes them, and expect them in the game.
-const FROM_DASHBOARD: [&str; 39] = [
+const FROM_DASHBOARD: [&str; 40] = [
     "extend",
     "timeleft",
     "timelimit",
@@ -81,6 +81,7 @@ const FROM_DASHBOARD: [&str; 39] = [
     "unmod",
     "ranks",
     "name",
+    "names",
     "comment",
     "maxplayers",
     "maxspecs",
@@ -151,7 +152,7 @@ fn named(line: &str) -> (&str, &str) {
     let (name, arguments) = split(line.strip_prefix('/').unwrap_or(line));
     match name.to_lowercase().as_str() {
         "admin" | "ad" => split(arguments),
-        "w" | "warden" if arguments == "relaunch" => (arguments, ""),
+        "w" | "warden" if matches!(split(arguments).0, "relaunch" | "names") => split(arguments),
         _ => (name, arguments),
     }
 }
