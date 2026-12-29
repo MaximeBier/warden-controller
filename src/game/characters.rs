@@ -101,8 +101,6 @@ const GROUPS: &[(&str, Ranges)] = &[
     ("Cherokee", &[(0x13a0, 0x13f5)]),
     ("Runes", &[(0x16a0, 0x16f8)]),
     ("Braille", &[(0x2801, 0x28ff)]),
-    // Longer codes. The game may refuse the whole page.
-    ("Emoji", &[(0x1f600, 0x1f60b), (0x1f3c1, 0x1f3c6), (0x1d400, 0x1d40b)]),
 ];
 /// The best of the others, for names.
 const DECORATION: &str = "Decoration";

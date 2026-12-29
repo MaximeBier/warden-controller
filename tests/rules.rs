@@ -4598,8 +4598,20 @@ fn words_from_discord_are_only_words() {
     assert_eq!(sent, Some("$z$s[Discord] [boss$z$s] hi $$f00all, 5$$."));
     assert!(news(&out).is_empty(), "Discord has it already");
     assert!(texts(&g.chat("ann", "/chatlog")).iter().any(|r| r.contains("boss|hi $$f00all")));
-    let out = g.input(Input::Dashboard { id: 8, by: "boss".into(), command: "say hello.".into() });
-    assert_eq!(news(&out), [News::Chat { name: "boss".into(), text: "hello.".into() }]);
+    let mut say = |text: &str| g.input(Input::Dashboard { id: 8, by: "boss".into(), command: format!("say {text}") });
+    assert_eq!(news(&say("hello.")), [News::Chat { name: "boss".into(), text: "hello.".into() }]);
+    // The game refuses a whole message for one emoji.
+    let reply = |out: &[Action]| {
+        out.iter().find_map(|a| {
+            if let Action::Reply { reply, .. } = a { Some((reply.ok, reply.text.concat())) } else { None }
+        })
+    };
+    let out = say("gg. \u{1f600}");
+    assert_eq!(news(&out), [News::Chat { name: "boss".into(), text: "gg.".into() }]);
+    assert_eq!(reply(&out), Some((true, "Sent without the emojis: the game cannot show them.".into())));
+    let out = say("\u{1f600}");
+    assert!(news(&out).is_empty() && !out.iter().any(|a| matches!(a, Action::Chat { .. })));
+    assert_eq!(reply(&out), Some((false, "The game cannot show emojis!".into())));
 }
 
 #[test]

@@ -343,6 +343,9 @@ fn default_extension() -> u32 {
     30
 }
 
+/// Bytes.
+const MOST_NAME: usize = 75;
+
 fn default_name_minutes() -> u32 {
     20
 }
@@ -381,6 +384,8 @@ impl Config {
         ensure!(http, "theme_pictures starts with http://, the game cannot read https");
         let http = config.logo.as_ref().is_none_or(|a| a.starts_with("http://"));
         ensure!(http, "logo starts with http://, the game cannot read https");
+        let short = config.servers.iter().flat_map(|s| &s.names).all(|n| n.len() <= MOST_NAME);
+        ensure!(short, "the game cuts a name of a server after {MOST_NAME} bytes, its codes included");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
         let mut old: Vec<_> = config.servers.iter().filter_map(|s| s.old_key.as_deref()).collect();
         ensure!(old.iter().all(|k| !k.is_empty() && !keys.contains(k)), "an old_key is still the key of a server");

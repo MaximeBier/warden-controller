@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.25.0**.
+En service sur les serveurs Warden : **0.26.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.26.0 | 19 | Rien |
 | 0.25.0 | 19 | `names`, `name_minutes` et `plain_name`, facultatifs. Le fichier `characters.json`, à côté de la base, est facultatif aussi |
 | 0.24.0 | 19 | Rien |
 | 0.23.0 | 19 | Rien |
@@ -30,6 +31,11 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.26.0
+
+- Un message avec un emoji, écrit depuis Discord ou le tableau de bord, part sans lui. Le jeu refusait le message entier.
+- `/chars` : plus de page « Emoji », le jeu refuse ces codes.
 
 ## 0.25.0
 

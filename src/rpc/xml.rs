@@ -8,7 +8,10 @@ use std::fmt::Write;
 
 const HEADER: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
 
-/// Escapes text for XML and drops the control characters XML cannot carry.
+/// Longer codes, like emojis: the game refuses the whole call that holds one.
+pub const LAST: char = '\u{fffd}';
+
+/// Escapes text for XML and drops what XML or the game cannot carry.
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for c in s.chars() {
@@ -18,7 +21,7 @@ pub fn escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\t' | '\n' | '\r' => out.push(c),
-            c if c < ' ' => {}
+            c if c < ' ' || c > LAST => {}
             c => out.push(c),
         }
     }
@@ -227,6 +230,11 @@ fn scalar(tag: &[u8], text: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_game_refuses_is_dropped() {
+        assert_eq!(escape("a\u{1f600}b\u{1}\u{ffff}★"), "ab★");
+    }
 
     #[test]
     fn values_survive_a_round_trip() {

@@ -8,6 +8,7 @@ use super::{
     session::{Action, Session},
     text,
 };
+use crate::rpc::xml::LAST;
 use serde::Serialize;
 
 /// Where a request comes from.
@@ -170,6 +171,14 @@ impl Session {
         if words.is_empty() {
             return self.refuse(by, "There is nothing to say!");
         }
+        let shown: String = words.chars().filter(|&c| c <= LAST).collect();
+        if shown.trim().is_empty() {
+            return self.refuse(by, "The game cannot show emojis!");
+        }
+        if shown.len() < words.len() {
+            self.tell(by, "Sent without the emojis: the game cannot show them.");
+        }
+        let words = shown.trim();
         if words.starts_with('/') {
             return self.refuse(by, format!("Commands are not possible in the chat of {}!", origin.place()));
         }
