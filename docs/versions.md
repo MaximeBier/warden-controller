@@ -24,6 +24,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - La comparaison reste affichée au départ, avec le dernier écart de la course d'avant.
 - Le temps qui reste sur le circuit est affiché à droite, dans un nouveau panneau « Time left ».
 - `/w edit` : le bouton « Done » est mis en avant.
+- Sur Discord et le tableau de bord, un pseudo avec des lettres hébraïques, arabes ou hindi s'affiche dans l'ordre du jeu.
 - Le choix des caractères dans `/chars` n'est plus noté dans le journal d'activité.
 - La fenêtre de bienvenue ne s'ouvre plus toute seule dès qu'une commande a été utilisée, et le dit.
 - Plus de message ni d'action à l'approche des quatre heures tant que quelqu'un est sur le serveur.
