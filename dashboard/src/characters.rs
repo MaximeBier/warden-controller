@@ -78,6 +78,8 @@ const KINDS: &[Kind] = &[
         parts: &[(
             "",
             &[
+                (0xfe35, 0xfe44),
+                (0xfe59, 0xfe5e),
                 (0x3008, 0x3011),
                 (0x3014, 0x301b),
                 (0x301d, 0x301f),
@@ -104,6 +106,9 @@ const KINDS: &[Kind] = &[
         parts: &[(
             "",
             &[
+                (0xfe30, 0xfe34),
+                (0xfe45, 0xfe58),
+                (0xfe5f, 0xfe6b),
                 (0xb7, 0xb7),
                 (0x30fb, 0x30fb),
                 (0x3001, 0x3003),
@@ -292,8 +297,8 @@ const KINDS: &[Kind] = &[
     Kind {
         id: "ideogrammes",
         title: "Idéogrammes",
-        note: "Seulement ceux qui ont été cochés un par un : le jeu en affiche beaucoup d'autres.",
-        parts: &[("", &[(0x4e00, 0x9fff), (0x2e80, 0x2fd5)])],
+        note: "",
+        parts: &[("", &[(0x4e00, 0x9fff), (0x2e80, 0x2fd5), (0xf900, 0xfaff)])],
     },
     Kind { id: "autres", title: "Autres écritures", note: "", parts: &[("", &[(0, 0x10ffff)])] },
 ];
