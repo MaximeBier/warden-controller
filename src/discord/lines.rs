@@ -1,7 +1,7 @@
 //! What a line looks like in Discord. Names, chat and tracks come from players:
 //! they can neither call anybody, nor change the look of the rest.
 
-use super::Room;
+use super::{Room, letters};
 use crate::{
     config::Shown,
     game::{News, text},
@@ -14,12 +14,12 @@ pub const LONGEST: usize = 1900;
 /// Shows these words as they are.
 pub fn safe(words: &str) -> String {
     let mut out = String::with_capacity(words.len() + 8);
+    let words = letters::on_their_letters(words);
     let mut rest = words.chars().peekable();
     while let Some(c) = rest.next() {
         match c {
             // They break the line, or write it backwards.
-            '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}' => {}
-            c if c.is_control() => {}
+            c if letters::is_hidden(c) => {}
             '\\' | '*' | '_' | '~' | '`' | '|' | '<' | '>' | '[' | ']' | '#' => out.extend(['\\', c]),
             // Nobody is called, even by a client that shows it as a call.
             '@' => out.extend(['@', '\u{200b}']),
@@ -28,7 +28,7 @@ pub fn safe(words: &str) -> String {
             c => out.push(c),
         }
     }
-    out
+    letters::in_their_order(&out)
 }
 
 /// Which server it is about.
@@ -74,7 +74,7 @@ pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Optio
             (Room::Joins(tag.server), format!("{} joined{first}.", bold(name)))
         }
         News::Chat { name, text } if shown == Shown::All => {
-            (Room::Chat(tag.server), format!("{}: {}", bold(name), safe(text)))
+            (Room::Chat(tag.server), format!("{}: {}", bold(name), letters::message(safe(text))))
         }
         News::Joined { .. } | News::Chat { .. } => return None,
         News::Record { name, map, time, gain, ranks } => {
@@ -95,7 +95,7 @@ pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Optio
             (Room::Logs, format!("<t:{at}:T> {of}{who}{}{failure}", clean(text)))
         }
     };
-    Some((room, cut(line)))
+    Some((room, letters::line(cut(line))))
 }
 
 #[cfg(test)]

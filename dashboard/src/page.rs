@@ -95,22 +95,21 @@ fn encode(s: &str) -> String {
 /// A name with its colours. `font` is old, but unlike `style` it needs no
 /// exception in the security policy of the page.
 pub fn name(s: &str) -> Markup {
-    html! {
-        bdi {
-            @for part in nick::parts(s) {
-                @let class = match (part.style.bold, part.style.italic) {
-                    (true, true) => Some("b i"),
-                    (true, false) => Some("b"),
-                    (false, true) => Some("i"),
-                    _ => None,
-                };
-                @match part.style.color {
-                    Some([r, g, b]) => { font color=(format!("#{r:02x}{g:02x}{b:02x}")) class=[class] { (part.text) } }
-                    None => { span class=[class] { (part.text) } }
-                }
+    let parts = html! {
+        @for part in nick::parts(s) {
+            @let class = match (part.style.bold, part.style.italic) {
+                (true, true) => Some("b i"),
+                (true, false) => Some("b"),
+                (false, true) => Some("i"),
+                _ => None,
+            };
+            @match part.style.color {
+                Some([r, g, b]) => { font color=(format!("#{r:02x}{g:02x}{b:02x}")) class=[class] { (part.text) } }
+                None => { span class=[class] { (part.text) } }
             }
         }
-    }
+    };
+    html! { @if nick::is_drawn(s) { bdo dir="ltr" { (parts) } } @else { bdi { (parts) } } }
 }
 
 fn duration(seconds: i64) -> String {
@@ -464,6 +463,7 @@ mod tests {
         let shown = name("$f00<script>$o\"&'").into_string();
         assert!(!shown.contains("<script"), "{shown}");
         assert!(shown.starts_with("<bdi><font color=\"#ff"), "{shown}");
+        assert!(name("הab").into_string().starts_with("<bdo dir=\"ltr\"><span>"));
         let filter = Filter { player: "a&b=<é".into(), words: "x\"y".into(), ..Filter::default() };
         assert_eq!(address(&filter, "logs"), "/?view=logs&player=a%26b%3D%3C%C3%A9&q=x%22y");
         assert_eq!(address(&Filter::default(), "servers"), "/");
