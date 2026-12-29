@@ -4646,3 +4646,28 @@ fn discord_only_chooses_the_track_of_the_week() {
     let saved = g.store.reader().unwrap().weekly_tracks("test", 1);
     assert_eq!(saved[0].uid, "uid2");
 }
+
+#[test]
+fn a_relaunch_knows_who_only_watches() {
+    let mut g = Game::with(&["ann"]);
+    g.store.flush();
+    g.relaunch(settings());
+    let bob = PlayerInfo { spectator: true, ..person("bob") };
+    g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![person("ann"), bob], ranking: vec![] });
+    g.chat("bob", "hi");
+    g.now += 600;
+    let time = |out: &[Action], watching: bool| -> i64 {
+        out.iter()
+            .filter_map(|a| match a {
+                Action::Save(Write::PlayTime { login, spectating, seconds, .. })
+                    if login == "bob" && *spectating == watching =>
+                {
+                    Some(*seconds)
+                }
+                _ => None,
+            })
+            .sum()
+    };
+    let out = g.input(Input::Left { login: "bob".into() });
+    assert_eq!((time(&out, false), time(&out, true)), (0, 600));
+}
