@@ -1,5 +1,6 @@
 //! Web services. Nothing here can block the game.
 
+pub mod activity;
 pub mod dedimania;
 pub mod gbx;
 pub mod karma;

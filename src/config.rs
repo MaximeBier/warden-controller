@@ -118,6 +118,10 @@ pub struct Tmrpg {
     /// Read the ranks of the tracks nobody played here yet, one a minute for each
     /// server. A track on several servers is read once.
     pub fill_ranks: bool,
+    /// Once a day, read the latest records of the site, then the ranks of the
+    /// tracks where something changed. So many others are read again too, the
+    /// oldest first. Ask the owner of the site first.
+    pub refresh_ranks: u32,
     /// Download the replay of a record somebody compares with, for its checkpoints.
     /// Ask the owner of the site first.
     pub replays: bool,
@@ -134,6 +138,7 @@ impl Default for Tmrpg {
             read: true,
             send: false,
             fill_ranks: false,
+            refresh_ranks: 0,
             replays: false,
             replays_url: "https://replays.tmrpg.com".into(),
             upload_hosts: vec!["tmrpg-replays.s3.eu-north-1.amazonaws.com".into()],

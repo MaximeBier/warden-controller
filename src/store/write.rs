@@ -74,6 +74,12 @@ pub enum Write {
         game: Ranking,
         at: i64,
     },
+    ActivityAsked {
+        game: Ranking,
+        at: i64,
+    },
+    /// The numbers of maps on TMX, for those whose number is not known.
+    TmxNumbers(Vec<(String, i64)>),
     MapOnRpg {
         uid: String,
         known: bool,
@@ -348,6 +354,7 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         // Everybody on tmrpg.com, best first.
         Write::RpgRanks { uid, logins } => {
             let map = map_id(db, uid)?;
+            db.execute("UPDATE maps SET ranks_at = unixepoch() WHERE id = ?1", [map])?;
             db.execute("DELETE FROM rpg_ranks WHERE map_id = ?1", [map])?;
             let mut insert = db.prepare_cached("INSERT OR IGNORE INTO rpg_ranks VALUES (?1, ?2, ?3)")?;
             for (login, rank) in logins.iter().zip(1i64..) {
@@ -384,6 +391,15 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::RankingAsked { game, at } => {
             db.execute("INSERT OR REPLACE INTO site_ranking_asked VALUES (?1, ?2)", params![game.key(), at])?;
+        }
+        Write::ActivityAsked { game, at } => {
+            db.execute("INSERT OR REPLACE INTO site_activity_asked VALUES (?1, ?2)", params![game.key(), at])?;
+        }
+        Write::TmxNumbers(numbers) => {
+            let mut update = db.prepare_cached("UPDATE maps SET tmx_id = ?2 WHERE uid = ?1 AND tmx_id IS NULL")?;
+            for (uid, number) in numbers {
+                update.execute(params![uid, number])?;
+            }
         }
         Write::MapOnRpg { uid, known } => {
             db.execute("UPDATE maps SET on_tmrpg = ?2 WHERE uid = ?1", params![uid, known])?;

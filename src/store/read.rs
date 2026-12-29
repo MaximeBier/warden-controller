@@ -91,6 +91,17 @@ pub struct MapFacts {
     pub last_at: Option<i64>,
     /// tmrpg.com was asked for its records.
     pub rpg_read: bool,
+    /// Its number on TMX is known.
+    pub numbered: bool,
+}
+
+/// When the ranks of a map on tmrpg.com were read, 0 if nobody knows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RanksRead {
+    pub uid: String,
+    pub name: String,
+    pub tmx_id: Option<i64>,
+    pub at: i64,
 }
 
 /// Something `/logs` shows.
@@ -485,12 +496,16 @@ impl Reader {
                     (SELECT CAST(round(avg(50 + 20 * r.score - 10 * sign(r.score))) AS INTEGER) FROM ratings r
                      WHERE r.map_id = m.id),
                     (SELECT max(t.last_at) FROM play_time t WHERE t.map_id = m.id AND t.mode = 1),
-                    m.on_tmrpg IS 0 OR EXISTS (SELECT 1 FROM rpg_ranks g WHERE g.map_id = m.id)
+                    m.on_tmrpg IS 0 OR EXISTS (SELECT 1 FROM rpg_ranks g WHERE g.map_id = m.id),
+                    m.tmx_id IS NOT NULL
              FROM maps m",
             [],
             |r| {
                 let (author_time, stars, karma, last_at) = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-                Ok((r.get(0)?, MapFacts { author_time, stars, karma, last_at, rpg_read: r.get(5)? }))
+                Ok((
+                    r.get(0)?,
+                    MapFacts { author_time, stars, karma, last_at, rpg_read: r.get(5)?, numbered: r.get(6)? },
+                ))
             },
         )
         .into_iter()
@@ -689,6 +704,24 @@ impl Reader {
     /// When it was last asked for.
     pub fn ranking_asked(&self, game: Ranking) -> i64 {
         self.one("SELECT at FROM site_ranking_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
+    }
+
+    pub fn activity_asked(&self, game: Ranking) -> i64 {
+        self.one("SELECT at FROM site_activity_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
+    }
+
+    /// Every map, with when its ranks were read.
+    pub fn ranks_read(&self) -> Vec<RanksRead> {
+        self.list("SELECT uid, name, tmx_id, coalesce(ranks_at, 0) FROM maps", [], |r| {
+            Ok(RanksRead { uid: r.get(0)?, name: r.get(1)?, tmx_id: r.get(2)?, at: r.get(3)? })
+        })
+    }
+
+    /// Where the ranks were read the longest ago. With one star only the first ten
+    /// places count, which the latest records already tell.
+    pub fn oldest_ranks(&self) -> Vec<String> {
+        let sql = "SELECT uid FROM maps WHERE on_tmrpg = 1 AND stars IS NOT 1 ORDER BY ranks_at, id LIMIT 50";
+        self.list(sql, [], |r| r.get(0))
     }
 
     /// How many maps a player finished, and how often in all.

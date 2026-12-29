@@ -125,6 +125,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     tokio::spawn(dashboard::listen(shared.clone()));
     tokio::spawn(discord::run(shared.clone()));
     tokio::spawn(services::ranking::keep(shared.clone()));
+    tokio::spawn(services::activity::keep(shared.clone()));
     tokio::spawn(forget_old(shared.store.clone(), i64::from(config.activity_days), i64::from(config.chat_days)));
     if config.activity_days > 0 {
         tokio::spawn(keep_problems(shared.clone()));

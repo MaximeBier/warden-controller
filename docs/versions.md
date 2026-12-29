@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.32.0 | 20 | `warn` et `warn_first` dans `[sections]`, facultatifs |
+| 0.32.0 | 21 | `warn` et `warn_first` dans `[sections]`, `refresh_ranks` dans `[tmrpg]`, facultatifs |
 | 0.31.0 | 20 | `pause_at_end` dans `[sections]`, facultatif |
 | 0.30.0 | 20 | Rien |
 | 0.29.0 | 20 | `icon` dans `[discord]`, `favourite_link`, et `routes` et `pause` dans `[sections]`, facultatifs |
@@ -44,6 +44,9 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Dans `/secrecs 5`, chacun peut cacher ses propres temps avec « Hide », et les rendre.
 - Sectors Live a le même style que les listes de records.
 - L'image du réglage `logo` est aussi en haut de `/w` et `/welcome`.
+- Avec `refresh_ranks`, les rangs de tmrpg.com sont relus sur les circuits où un record récent est tombé, et sur quelques autres chaque jour.
+- Le numéro TMX d'un circuit est lu dans le nom de son fichier quand il y est.
+- Base en version 21. Pour revenir à la 0.31, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE maps DROP COLUMN ranks_at`, `DROP TABLE site_activity_asked`, puis `PRAGMA user_version = 20`.
 
 ## 0.31.0
 

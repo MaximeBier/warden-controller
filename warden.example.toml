@@ -95,6 +95,10 @@ send = false
 # those of the other tracks are read too: each track once for
 # all servers, one a minute for each server.
 # fill_ranks = true
+# Once a day, the latest records of the site tell which tracks changed, and their
+# ranks are read again. So many other tracks a day are read again too, the oldest
+# first. Ask the owner of the site first.
+# refresh_ranks = 40
 # Read the checkpoints of a record from its replay when a player compares with
 # it. Ask the owner of the site first.
 # replays = true

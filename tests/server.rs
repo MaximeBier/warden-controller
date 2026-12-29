@@ -18,7 +18,7 @@ use tokio::{
 };
 use warden::{
     config::Config,
-    game::replays::TmxTrack,
+    game::{MapInfo, replays::TmxTrack},
     rpc::Value,
     server::{self, Shared},
     store::{Store, WeeklyPlace, Write},
@@ -738,4 +738,48 @@ async fn checkpoints_come_from_the_replay_of_the_record_somebody_compares_with()
     until("times saved", || reader.replay_times("uid1", 0).contains(&saved)).await;
     assert!(before == 0 && files() == 1, "one file, and only of this record: {before}, {}", files());
     warden.stop().await;
+}
+
+#[tokio::test]
+async fn ranks_are_read_again_where_the_site_has_news() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "GET /activity/maps?game=tmnf" => (
+            200,
+            br#"[{"map_id":70002,"map_name":"Two","timestamp":4000000000},{"map_id":9,"map_name":"Else","timestamp":4000000000}]"#
+                .to_vec(),
+        ),
+        "GET /api/pyxaseco/maps/new/records" => {
+            (200, br#"{"stars":2,"records":[{"login":"zed","best_score":28000}]}"#.to_vec())
+        }
+        "GET /api/pyxaseco/maps/old/records" => {
+            (200, br#"{"stars":3,"records":[{"login":"yan","best_score":28000}]}"#.to_vec())
+        }
+        _ => (404, vec![]),
+    })
+    .await;
+    let text = config(dir.path(), &site, &[&game], "").replace("[tmrpg]\n", "[tmrpg]\nrefresh_ranks = 86400\n");
+    let text = text.replacen("[[servers]]\n", "[[servers]]\nranking = \"rpg\"\n", 1);
+    let config = Config::parse(&text).unwrap();
+    let (store, _) = Store::start(&config.database).unwrap();
+    for (uid, stars) in [("new", 1), ("old", 3), ("easy", 1)] {
+        let map = MapInfo { uid: uid.into(), name: uid.into(), ..MapInfo::default() };
+        store.write(Write::Map(map));
+        store.write(Write::MapOnRpg { uid: uid.into(), known: true });
+        store.write(Write::MapStars { uid: uid.into(), stars });
+    }
+    store.write(Write::TmxNumbers(vec![("new".into(), 70002)]));
+    store.flush();
+    let shared = Arc::new(Shared::new(config, store.clone()).unwrap());
+    let task = tokio::spawn(warden::services::activity::keep_every(shared, Duration::from_millis(20)));
+    let reader = store.reader().unwrap();
+    until("both read", || reader.rpg_ranks("zed").len() + reader.rpg_ranks("yan").len() == 2).await;
+    task.abort();
+    let asked: Vec<String> = requests.lock().unwrap().iter().map(|(r, _)| r.clone()).collect();
+    // What changed first. With one star, only when it did.
+    assert_eq!(asked[0], "GET /activity/maps?game=tmnf");
+    assert_eq!(asked[1], "GET /api/pyxaseco/maps/new/records");
+    assert!(!asked.iter().any(|r| r.contains("/easy/")));
+    assert_eq!(asked.iter().filter(|r| r.contains("activity")).count(), 1);
 }

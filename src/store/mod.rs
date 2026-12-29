@@ -10,7 +10,8 @@ mod write;
 
 pub use facts::Facts;
 pub use read::{
-    ActivityFilter, Ban, KnownPlayer, MapFacts, OutboxItem, Placing, Played, Prize, Reader, Spent, WeeklyTrack,
+    ActivityFilter, Ban, KnownPlayer, MapFacts, OutboxItem, Placing, Played, Prize, RanksRead, Reader, Spent,
+    WeeklyTrack,
 };
 pub use write::{Live, LivePlayer, WeeklyPlace, Write, apply};
 
@@ -25,7 +26,7 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 20] = [
+const UPGRADES: [&str; 21] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -46,6 +47,7 @@ const UPGRADES: [&str; 20] = [
     include_str!("upgrade-18.sql"),
     include_str!("upgrade-19.sql"),
     include_str!("upgrade-20.sql"),
+    include_str!("upgrade-21.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {

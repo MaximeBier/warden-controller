@@ -278,6 +278,12 @@ impl Session {
                 files.push(map.file.clone());
             }
         }
+        let unnumbered = |m: &&MapInfo| known.get(&m.uid).is_none_or(|f| !f.numbered);
+        let numbers = maps.iter().filter(unnumbered).filter_map(|m| Some((m.uid.clone(), number_of(&m.file)?)));
+        let numbers: Vec<(String, i64)> = numbers.collect();
+        if !numbers.is_empty() {
+            self.save(Write::TmxNumbers(numbers));
+        }
         self.maps = self.in_order(maps, &known);
         self.tell_maps();
         if !files.is_empty() {
@@ -467,9 +473,24 @@ impl Session {
     }
 }
 
+/// The number on TMX at the start of a file, as in `7017614 - Name.Challenge.Gbx`.
+/// Shorter ones only put the files in order.
+fn number_of(file: &str) -> Option<i64> {
+    let (number, _) = file.rsplit(['/', '\\']).next()?.split_once(" - ")?;
+    (number.len() >= 5 && number.bytes().all(|b| b.is_ascii_digit())).then(|| number.parse().ok())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_may_start_with_their_number() {
+        assert_eq!(number_of("Challenges\\RPG\\7017614 - A - b.Challenge.Gbx"), Some(7017614));
+        for file in ["Challenges/017 - A.Challenge.Gbx", "12345.Gbx", "a12345 - b.Gbx"] {
+            assert_eq!(number_of(file), None);
+        }
+    }
 
     #[test]
     fn a_list_can_be_asked_for_again() {
