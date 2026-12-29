@@ -158,7 +158,7 @@ impl Discord {
 fn names(shared: &Shared) -> HashMap<String, String> {
     let theirs = shared.store.reader().map(|r| r.server_names()).unwrap_or_default();
     let name = |s: &config::Server| {
-        let name = s.discord_name.clone().or_else(|| Some(text::plain(theirs.get(&s.key)?).replace("$$", "$")))?;
+        let name = s.plain_name.clone().or_else(|| Some(text::plain(theirs.get(&s.key)?).replace("$$", "$")))?;
         Some(name.trim().to_owned()).filter(|n| !n.is_empty())
     };
     shared.config.servers.iter().filter_map(|s| Some((s.key.clone(), name(s)?))).collect()

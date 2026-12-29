@@ -93,6 +93,7 @@ pub async fn run(
         join_servers: server.join_servers.iter().map(|s| (s.name.clone(), s.login.clone())).collect(),
         other_servers: server.other_servers.clone(),
         join_message: server.join_message.clone(),
+        plain_name: server.plain_name.clone().unwrap_or_default(),
         names: server.names.clone(),
         name_minutes: server.name_minutes,
         hold_map: server.hold_map,

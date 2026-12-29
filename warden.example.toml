@@ -143,8 +143,13 @@ weekly_track = true
 # What everybody may read on Discord: "all", "records", or "hidden" for the
 # owner alone. Without it, "all" for an open server and "hidden" for members.
 # discord = "all"
-# Its name there. Without it, the one of the game server, without its codes.
-# discord_name = "My server"
+# Its name outside the game: on Discord, on the dashboard and in the statistics.
+# Without it, the one of the game server, without its codes.
+# plain_name = "My server"
+
+# Names in the game, that take turns, and the minutes of each.
+# names = ["$f70My server", "$f36My server"]
+# name_minutes = 20
 
 # The ranking of tmrpg.com for /avg and /top100, "rpg" or "mini", read once a
 # day. Ask the owner of the site first.

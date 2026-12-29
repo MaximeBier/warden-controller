@@ -101,6 +101,8 @@ pub struct Settings {
     pub other_servers: String,
     /// Told to each player who joins, when there is one.
     pub join_message: String,
+    /// Its name outside the game. Empty: the one it has there.
+    pub plain_name: String,
     /// They take turns, in the same order at the same time on every server.
     pub names: Vec<String>,
     pub name_minutes: u32,
@@ -2323,7 +2325,10 @@ impl Session {
             spectator: p.spectator,
         };
         let live = Live {
-            name: self.hud.server.name.clone(),
+            name: match &self.settings.plain_name {
+                name if name.is_empty() => self.hud.server.name.clone(),
+                name => name.clone(),
+            },
             map: self.map.uid.clone(),
             map_since: self.map_since,
             max_players: self.hud.server.max_players,

@@ -17,7 +17,7 @@ Un quatrième salon, `logs`, est commun à tous et visible par le propriétaire 
 - Warden crée les salons. On peut ensuite les renommer et les déplacer.
 - Un salon supprimé revient au démarrage suivant de Warden.
 - Le nom des salons finit par la `key` du serveur, par exemple `chat-rpg`.
-- La catégorie porte le nom du serveur, ou celui de `discord_name`. *(0.10)*
+- La catégorie porte le nom du serveur, ou celui de `plain_name`. *(0.10)*
 
 ## Qui voit quoi
 

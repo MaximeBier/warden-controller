@@ -3333,6 +3333,18 @@ fn the_name_of_the_server_changes_by_itself() {
     assert_eq!(named(&g.tick()), None);
     g.now += 100;
     assert_eq!(named(&g.tick()), Some(names[1].clone()));
+    let live = |out: &[Action]| {
+        out.iter().find_map(|a| match a {
+            Action::Save(Write::Live { live, .. }) => Some(live.name.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(live(&g.tick()), Some(names[1].clone()));
+    // Outside the game, its name stays the same.
+    g.relaunch(Settings { names: names.clone(), name_minutes: 15, plain_name: "One".into(), ..settings() });
+    g.start(&["ann"]);
+    g.input(Input::Server(ServerDetails { name: names[1].clone(), ..Default::default() }));
+    assert_eq!(live(&g.tick()).as_deref(), Some("One"));
     // Warden comes back within the same turn.
     g.relaunch(Settings { names: names.clone(), name_minutes: 15, ..settings() });
     g.start(&["ann"]);

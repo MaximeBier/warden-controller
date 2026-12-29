@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.25.0 | 19 | `names` et `name_minutes`, facultatifs. Le fichier `characters.json`, à côté de la base, est facultatif aussi |
+| 0.25.0 | 19 | `names`, `name_minutes` et `plain_name`, facultatifs. Le fichier `characters.json`, à côté de la base, est facultatif aussi |
 | 0.24.0 | 19 | Rien |
 | 0.23.0 | 19 | Rien |
 | 0.22.0 | 19 | Rien |
@@ -36,6 +36,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/chars` : ce que l'on déduit est déjà coché, en jaune. « Page OK » valide la page, « Everything OK » le reste du groupe. « Guesses » réunit tout ce qui reste à valider, en commençant par le moins sûr.
 - `/chars` : « Film » ne montre plus que les caractères dont on ne sait rien, en moins d'une minute.
 - `names` : le nom du serveur peut changer tout seul, toutes les 20 minutes. Éteint par défaut.
+- `plain_name` : un nom simple et fixe partout hors du jeu.
 
 ## 0.24.0
 
