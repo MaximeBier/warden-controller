@@ -272,7 +272,7 @@ fn hover(skin: Dress) -> &'static str {
 }
 
 const HOVER: &str = "fff4";
-/// Before the name of who is on the server.
+/// Next to who is on the server.
 const HERE: (&str, &str) = ("Icons64x64_1", "LvlGreen");
 
 /// Invisible, except for the colour it has under the mouse.
@@ -338,17 +338,19 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
         }
     }
     // Pointers beside the panel: white for the player, red for the record they
-    // compare with, which wins when both are the same.
+    // compare with, which wins when both are the same. A dot for others who are
+    // on the server.
     for (i, row) in list.rows.iter().enumerate() {
         let y = -2.7 - i as f32 * 1.8;
         let (at, size, icon) = match (row.compared, row.own && row.rank.is_some()) {
             // This one has wide borders.
-            (true, _) => ((-2.0, y + 0.45, 0.1), (2.2, 2.9), "ArrowRed"),
-            (_, true) => ((-1.7, y - 0.2, 0.1), (1.6, 1.6), "ArrowNext"),
+            (true, _) => ((-2.0, y + 0.45, 0.1), (2.2, 2.9), ("Icons64x64_1", "ArrowRed")),
+            (_, true) => ((-1.7, y - 0.2, 0.1), (1.6, 1.6), ("Icons64x64_1", "ArrowNext")),
+            _ if row.here => ((-1.5, y - 0.2, 0.1), (1.2, 1.6), HERE),
             _ => continue,
         };
         quad(page, (-1.9, y, 0.05), (2.0, 2.0), PANEL, None);
-        quad(page, at, size, ("Icons64x64_1", icon), None);
+        quad(page, at, size, icon, None);
     }
     let own = list.rows.iter().find(|r| r.own).and_then(|r| r.rank);
     for (i, row) in list.rows.iter().enumerate() {
@@ -377,11 +379,7 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
             plain = skin.own_name_ink();
             name = text::recoloured(&name, &plain[..3], str::to_owned);
         }
-        let dot = if row.here { 1.3 } else { 0.0 };
-        if row.here {
-            quad(page, (6.1, y - 0.05, 0.2), (1.1, 1.4), HERE, None);
-        }
-        top_label(page, (6.1 + dot, y, 0.2), width - BEYOND - 6.3 - button - dot, &name, look("left", plain));
+        top_label(page, (6.1, y, 0.2), width - BEYOND - 6.3 - button, &name, look("left", plain));
         page.raw = false;
         let end = if row.replay.is_some() { BEYOND + button } else { 0.4 };
         if let Some(action) = &row.action {
