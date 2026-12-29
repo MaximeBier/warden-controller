@@ -19,6 +19,34 @@ const LONGEST: u64 = 64 * 1024;
 pub const LENGTHS: [(&str, &str); 6] =
     [("1", "1 hour"), ("3", "3 hours"), ("24", "1 day"), ("168", "1 week"), ("720", "30 days"), ("forever", "Forever")];
 
+/// What the command line proposes. Warden decides what it takes.
+pub const COMMANDS: [(&str, &str); 24] = [
+    ("/extend", "More time on this track"),
+    ("/timeleft", "<time>, like 45, 1h30 or 90s"),
+    ("/timelimit", "<minutes> [extension], for every track"),
+    ("/skip", "Next track, without a vote"),
+    ("/previous", "Back to the track before"),
+    ("/replay", "This track again after this one"),
+    ("/restart", "This track from the start"),
+    ("/pass", "Accept the vote"),
+    ("/cancel", "Stop the vote"),
+    ("/list", "[words], tracks with their numbers"),
+    ("/juke", "<number or name>"),
+    ("/clearqueue", "Empty the queue"),
+    ("/add", "<TMX id>"),
+    ("/players", "Who is there"),
+    ("/warn", "<login>"),
+    ("/kick", "<login> [reason]"),
+    ("/mute", "<login>"),
+    ("/ban", "<login> <hours|forever> [reason]"),
+    ("/bans", "Who is banned"),
+    ("/mod", "<login>"),
+    ("/ranks", "Friends and moderators"),
+    ("/delrec", "<rank>, a local record of this track"),
+    ("/maxplayers", "<number>"),
+    ("/say", "<message>"),
+];
+
 /// A form of the page.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -29,10 +57,8 @@ pub struct Asked {
     /// The player, the track or its number on TMX.
     pub what: String,
     pub length: String,
-    /// A reason, or a message.
+    /// A reason, a message, a time or a whole command.
     pub text: String,
-    /// Said yes to a question of Warden.
-    pub sure: String,
 }
 
 #[derive(Serialize)]
@@ -56,6 +82,8 @@ pub struct Question {
     pub question: String,
     pub warning: String,
     pub yes: String,
+    /// What to ask for instead, to say yes.
+    pub command: String,
 }
 
 impl Answer {
@@ -93,19 +121,22 @@ impl Asked {
         let what = self.what.trim();
         let one_word =
             !what.is_empty() && what.len() <= 100 && !what.contains(|c: char| c.is_whitespace() || c.is_control());
-        let sure = if self.sure == "1" { " confirm" } else { "" };
         let text = line(&self.text, 200);
         match self.r#do.as_str() {
-            "say" if text.is_empty() => Err("Nothing was written."),
-            "say" => Ok(format!("say {text}")),
+            "say" | "run" | "timeleft" if text.is_empty() => Err("Nothing was written."),
+            // Typed like in the game, or the answer to a question.
+            "run" => Ok(text),
+            verb @ ("say" | "timeleft") => Ok(format!("{verb} {text}")),
             "add" => match tmx_id(what) {
-                Some(id) => Ok(format!("add {id}{sure}")),
+                Some(id) => Ok(format!("add {id}")),
                 None => Err("This is not the number or the address of a track of tmnf.exchange."),
             },
-            verb @ ("next" | "relaunch") => Ok(verb.to_owned()),
+            verb @ ("extend" | "relaunch") => Ok(verb.to_owned()),
+            // The page has asked before.
+            verb @ ("next" | "restart") => Ok(format!("{verb} confirm")),
             _ if !one_word => Err("This is not possible."),
             verb @ ("juke" | "drop") => Ok(format!("{verb} uid:{what}")),
-            "remove" => Ok(format!("remove uid:{what}{sure}")),
+            "remove" => Ok(format!("remove uid:{what}")),
             "ban" if LENGTHS.iter().any(|(length, _)| *length == self.length) => {
                 Ok(format!("ban {what} {} {text}", self.length).trim_end().to_owned())
             }
@@ -174,7 +205,11 @@ mod tests {
         assert_eq!(command("ban", "bob", "24", "being\nrude ").as_deref(), Some("ban bob 24 being rude"));
         assert_eq!(command("kick", "bob", "", "").as_deref(), Some("kick bob"));
         assert_eq!(command("say", "", "", "\n hi\r\nall ").as_deref(), Some("say hi  all"));
+        assert_eq!(command("run", "", "", " /extend\n").as_deref(), Some("/extend"));
+        assert_eq!(command("timeleft", "", "", "1h30").as_deref(), Some("timeleft 1h30"));
+        assert_eq!(command("restart", "", "", "").as_deref(), Some("restart confirm"));
         for (verb, what, length) in [
+            ("run", "", ""),
             ("ban", "bob", ""),
             ("ban", "bob", "24 x"),
             ("kick", "", ""),

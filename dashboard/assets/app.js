@@ -8,7 +8,11 @@ const news = document.getElementById("news");
 const parts = ["views", "servers", "logs", "rooms", "list"];
 const older = /[?&](logs|chat)=/.test(location.search);
 /// Where a form is open or being filled, nothing moves.
-const busy = (part) => part.querySelector("details[open], input:focus, select:focus, button:disabled");
+const busy = (part) => part.querySelector(`details[open], input:focus${touch ? "" : ":not(.line:placeholder-shown)"}, select:focus, button:disabled`);
+/// A keyboard on the screen goes away with the field it writes in.
+const touch = matchMedia("(pointer: coarse)").matches;
+/// Answers kept below each server.
+const KEPT = 10;
 let tag = "";
 let timer = 0;
 /// The end of the chat, while older messages are being read.
@@ -35,6 +39,7 @@ async function refresh() {
       if (page) {
         for (const id of parts) {
           const [now, next] = [get(id), page.getElementById(id)];
+          if (now && next) keep(now, next);
           if (now && next && now.innerHTML !== next.innerHTML && !busy(now)) replace(now, next);
         }
         const [now, next] = [get("talk"), page.getElementById("talk")];
@@ -55,13 +60,24 @@ async function refresh() {
   timer = setTimeout(refresh, EVERY);
 }
 
-// Keeps the place in the list and the link in use.
+// The answers are only in this page.
+function keep(now, next) {
+  for (const old of now.querySelectorAll(".answers")) {
+    const place = [...next.querySelectorAll(".answers")].find((a) => a.dataset.server === old.dataset.server);
+    place?.replaceChildren(...old.cloneNode(true).childNodes);
+  }
+}
+
+// Keeps the place in the list and the link or the command line in use.
 function replace(now, next) {
+  const line = document.activeElement?.classList.contains("line") && now.contains(document.activeElement);
+  const server = line && document.activeElement.form.elements.server.value;
   const link = now.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
   const top = now.scrollTop;
   const before = now.scrollHeight;
   now.replaceChildren(...next.childNodes);
   if (top > NEAR) now.scrollTop = top + now.scrollHeight - before;
+  if (line) for (const field of now.querySelectorAll(".line")) if (field.form.elements.server.value === server) return field.focus({ preventScroll: true });
   if (link) for (const a of now.querySelectorAll("a")) if (a.getAttribute("href") === link) return a.focus({ preventScroll: true });
 }
 
@@ -102,11 +118,13 @@ async function say(form, button) {
   if (!field.value.trim() || button.disabled) return;
   button.disabled = true;
   let problem = "";
+  let told = "";
   try {
     const answer = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)) });
     if (answer.status === 401) return location.reload();
     const page = new DOMParser().parseFromString(await answer.text(), "text/html");
     if (!answer.ok || page.querySelector("#note.bad")) problem = page.querySelector("#note.bad p")?.textContent || "Not sent";
+    else told = page.querySelector("#note p")?.textContent || "";
   } catch {
     problem = "Not sent, no answer";
   }
@@ -116,8 +134,56 @@ async function say(form, button) {
     if (above(get("talk"))) follow(waiting);
     await refresh();
   }
-  news.textContent = problem;
+  news.textContent = problem || told;
   field.focus();
+}
+
+// Asks something for one server, and shows the answer below it.
+async function ask(form, button) {
+  if (button.disabled) return;
+  const typed = form.elements.text;
+  const answers = form.closest("article").querySelector(".answers");
+  const opened = form.closest("details")?.querySelector("summary").textContent;
+  const asked = form.classList.contains("do-run") ? typed.value : [opened ?? (button.ariaLabel || button.textContent), typed?.value].filter(Boolean).join(" ");
+  button.disabled = true;
+  let note = null;
+  let problem = "";
+  try {
+    const answer = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)) });
+    if (answer.status === 401) return location.reload();
+    note = new DOMParser().parseFromString(await answer.text(), "text/html").getElementById("note");
+    if (!answer.ok) problem = "Not sent";
+  } catch {
+    problem = "No answer. Look at the logs to know if it was done.";
+  }
+  button.disabled = false;
+  const item = document.createElement("li");
+  const title = document.createElement("b");
+  // The answer to a question stands for the question.
+  const question = form.closest(".answers li");
+  title.textContent = question ? question.firstChild.textContent : asked;
+  item.append(title);
+  if (note && !problem) {
+    if (note.classList.contains("bad")) item.className = "bad";
+    note.querySelector(".close")?.remove();
+    item.append(...note.childNodes);
+  } else {
+    const text = document.createElement("p");
+    text.textContent = problem || "Done.";
+    if (problem) item.className = "bad";
+    item.append(text);
+  }
+  // Older questions are over.
+  for (const old of answers.querySelectorAll("form")) old.remove();
+  question?.remove();
+  answers.prepend(item);
+  while (answers.children.length > KEPT) answers.lastChild.remove();
+  form.closest("details")?.removeAttribute("open");
+  if (typed && !problem && !item.matches(".bad")) typed.value = "";
+  if (typed?.classList.contains("line")) touch ? typed.blur() : typed.focus();
+  // Warden needs a moment to write what changed.
+  clearTimeout(timer);
+  timer = setTimeout(refresh, 1200);
 }
 
 // The history comes by itself at the top of the chat.
@@ -165,6 +231,9 @@ if (news) {
     if (event.target.classList.contains("do-say")) {
       event.preventDefault();
       say(event.target, button);
+    } else if (event.target.method === "post" && event.target.closest("#servers article")?.querySelector(".answers")) {
+      event.preventDefault();
+      ask(event.target, button);
     } else if (event.target.method === "post") {
       // Once is enough. Not before the form has left.
       setTimeout(() => {

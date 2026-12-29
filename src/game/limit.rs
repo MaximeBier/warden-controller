@@ -21,6 +21,7 @@ const REMINDERS: [i64; 2] = [600, 60];
 const CHOSEN: &str = "time limit";
 /// A day, for the case of a wrong number.
 const MOST: u32 = 1440;
+pub(super) const NO_LIMIT: &str = "This track has no time limit!";
 /// Left when the time was over while Warden was away.
 const GRACE: i64 = 600;
 
@@ -163,7 +164,7 @@ impl Session {
     /// `/extend`
     pub(super) fn ask_to_extend(&mut self, login: &str) {
         if self.time_left().is_none() {
-            return self.refuse(login, "This track has no time limit!");
+            return self.refuse(login, NO_LIMIT);
         }
         if !self.can(login, Right::SkipMap) {
             return self.start_vote(login, true);
@@ -203,7 +204,7 @@ impl Session {
         if arguments.is_empty() {
             return match self.time_left() {
                 Some(left) => self.tell(login, format!("Time left: {HIGHLIGHT}{}{MESSAGE}.", text::countdown(left))),
-                None => self.refuse(login, "This track has no time limit!"),
+                None => self.refuse(login, NO_LIMIT),
             };
         }
         if self.mode() != Mode::TimeAttack {

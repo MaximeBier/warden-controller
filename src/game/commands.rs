@@ -110,7 +110,7 @@ const PLACES: Pick = Pick::List(&[
 ]);
 const LIMITS: Pick =
     Pick::List(&[("No limit", "0"), ("30 minutes", "30"), ("1 hour", "60"), ("2 hours", "120"), ("3 hours", "180")]);
-const NO_WEEK: &str = "This server has no track of the week!";
+pub(super) const NO_WEEK: &str = "This server has no track of the week!";
 const TIMES: Pick =
     Pick::List(&[("5 minutes", "5"), ("15 minutes", "15"), ("30 minutes", "30"), ("1 hour", "1h"), ("2 hours", "2h")]);
 const AMOUNTS: Pick = Pick::List(&[
@@ -718,7 +718,11 @@ impl Session {
             return self.refuse(login, "There is no vote right now!");
         }
         let who = self.signed(login);
-        if pass {
+        if pass && self.vote.as_ref().is_some_and(|v| v.extends) {
+            self.say(format!("{who} passes vote!"));
+            self.end_vote();
+            self.extend();
+        } else if pass {
             self.say(format!("{who} passes vote!"));
             self.change_reason = Some(format!("vote passed by {login}"));
             self.next_map();

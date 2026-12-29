@@ -719,7 +719,9 @@ impl Runner {
                 // The page is read again right after the answer: it must show what changed.
                 tokio::task::spawn_blocking(move || {
                     store.flush();
-                    to.map(|to| to.send(reply))
+                    if let Some(to) = to {
+                        let _ = to.send(reply);
+                    }
                 });
             }
         }

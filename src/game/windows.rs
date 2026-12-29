@@ -154,6 +154,16 @@ impl OpenWindow {
         }
     }
 
+    /// Its rows as text, without the buttons that would do something.
+    pub fn lines(&self) -> Vec<String> {
+        let acts = |c: &&Cell| c.command.as_ref().is_some_and(|c| !c.starts_with("juke ") && !c.starts_with("list "));
+        let words = |row: &Row| {
+            let words = row.iter().filter(|c| !c.text.is_empty() && !acts(c)).map(|c| &*c.text);
+            words.collect::<Vec<_>>().join("$z  ")
+        };
+        self.rows.iter().map(words).filter(|line| !line.is_empty()).collect()
+    }
+
     pub fn wide(mut self) -> Self {
         self.width = WIDE;
         self
@@ -309,6 +319,9 @@ impl OpenWindow {
 impl Session {
     /// Opens a window, with a way back when it comes from a click in another one.
     pub(super) fn open(&mut self, login: &str, window: OpenWindow) {
+        if self.opened_for_dashboard(login, &window) {
+            return;
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         match self.click.as_mut().filter(|c| c.login == login) {
             None => player.windows_before.clear(),
@@ -495,7 +508,7 @@ impl Session {
         yes: &str,
         command: String,
     ) {
-        if self.asked_dashboard(login, question, warning, yes) {
+        if self.asked_dashboard(login, question, warning, yes, &command) {
             return;
         }
         let mut rows = vec![vec![cell(question)]];

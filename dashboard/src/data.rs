@@ -4,7 +4,7 @@
 
 use crate::nick;
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OpenFlags, functions::FunctionFlags, params_from_iter, types::Value};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, functions::FunctionFlags, params_from_iter, types::Value};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -64,6 +64,8 @@ pub struct Server {
     pub track: Option<Track>,
     /// Seconds.
     pub track_for: i64,
+    /// Seconds until the track ends, when Warden says so.
+    pub time_left: Option<i64>,
     pub max_players: i64,
     pub players: Vec<Player>,
     pub queue: Vec<Queued>,
@@ -287,6 +289,7 @@ fn servers(db: &Connection) -> Result<Vec<Server>> {
             state: State::Unknown,
             track: None,
             track_for: 0,
+            time_left: None,
             max_players: 0,
             players: Vec::new(),
             queue: queue(db, id)?,
@@ -325,6 +328,7 @@ fn read_live(db: &Connection, id: i64, server: &mut Server) -> Result<()> {
     let uid: String = r.get(6)?;
     if !uid.is_empty() {
         server.track_for = r.get(3)?;
+        server.time_left = time_left(db, id, &uid)?;
         server.track = Some(Track {
             name: r.get::<_, Option<String>>(7)?.filter(|n| !n.is_empty()).unwrap_or(uid),
             author: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
@@ -349,6 +353,20 @@ fn read_live(db: &Connection, id: i64, server: &mut Server) -> Result<()> {
     })?;
     server.players = players.collect::<rusqlite::Result<_>>()?;
     Ok(())
+}
+
+/// Warden keeps the end of a track with the track it is for.
+fn time_left(db: &Connection, id: i64, uid: &str) -> Result<Option<i64>> {
+    if !has(db, "settings")? {
+        return Ok(None);
+    }
+    let sql = "SELECT value, unixepoch() FROM settings WHERE server_id = ?1 AND name = 'track ends'";
+    let kept = db.query_row(sql, [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).optional()?;
+    let left = kept.and_then(|(value, now)| {
+        let (at, _) = value.split_once(' ').filter(|(_, of)| *of == uid)?;
+        Some(at.parse::<i64>().ok()? - now)
+    });
+    Ok(left.filter(|left| *left > 0))
 }
 
 fn queue(db: &Connection, id: i64) -> Result<Vec<Queued>> {

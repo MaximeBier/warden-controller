@@ -24,9 +24,29 @@ Jamais de messages privés, de mots de passe ni d'adresses IP.
 
 Facultatif *(0.3)*. Il faut `[dashboard]` dans `warden.toml` et `[warden]` dans `dashboard.toml`, avec le même fichier `socket`.
 
-On peut alors écrire dans le chat, ajouter, retirer ou mettre en file un circuit, passer le circuit, avertir, renvoyer, rendre muet ou interdire un joueur, donner ou retirer un rang, et relancer Warden.
+Sous chaque serveur en ligne, dans Servers :
 
-Warden exécute la demande au nom d'un MasterAdmin, avec les mêmes droits et les mêmes messages que dans le jeu. `/logs` marque ces lignes `(dashboard)`. Supprimer un record, changer un mot de passe ou envoyer un message privé n'est pas possible depuis la page.
+| Bouton | Effet |
+|---|---|
+| Extend | Prolonge le circuit tout de suite, comme `/extend` *(0.26)* |
+| Time left | Fixe le temps qui reste : `45`, `1h30` ou `90s` *(0.26)* |
+| Skip, Restart | Passe ou recommence le circuit. La page demande avant : tout le monde perd sa course |
+| Message | Ouvre le chat de ce serveur, pour y écrire |
+| Add a track | Ouvre les circuits, pour en ajouter, en retirer ou en mettre en file |
+
+Players permet d'avertir, renvoyer, rendre muet ou interdire un joueur, et de donner ou retirer un rang. « Relaunch Warden » est en bas de Servers.
+
+## Ligne de commande
+
+*(0.26)* Sous les boutons, un champ accepte une commande comme dans le jeu, avec ses raccourcis : `/extend`, `/juke 12`, `/ban login 24 raison`. La réponse de Warden s'affiche dessous.
+
+- Une liste revient en texte, 40 lignes au plus : `/list rpg`, `/players`, `/bans`, `/ranks`.
+- `/skip` passe le circuit sans vote.
+- `/skip`, `/previous`, `/restart`, `/endround`, `/clearqueue` et `/mode … now` demandent d'abord s'il y a des joueurs. `/remove`, `/delrec` et `/add` demandent comme dans le jeu.
+- Restent dans le jeu : les mots de passe, les messages privés, les votes et tout ce qui n'agit que sur l'écran d'un joueur, comme `/recs` ou `/w`. La page le dit.
+- Un emoji est retiré, le jeu ne sait pas l'afficher.
+
+Warden exécute la demande au nom d'un MasterAdmin, avec les mêmes droits et les mêmes messages que dans le jeu. `/logs` marque ces lignes `(dashboard)`.
 
 ## Protection
 

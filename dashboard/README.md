@@ -58,9 +58,9 @@ Open `http://localhost:8080`. `cargo test` builds its databases with the files o
 
 ## Actions
 
-With a `[warden]` part in `dashboard.toml` and the same socket under `[dashboard]` in `warden.toml`, the page can also do a few things: write in the chat, add, queue or remove a track, skip one, warn, kick, mute or ban a player, give or take a rank, relaunch Warden. Without them, it only shows what happens.
+With a `[warden]` part in `dashboard.toml` and the same socket under `[dashboard]` in `warden.toml`, the page can also do a few things: write in the chat, add, queue or remove a track, extend, skip or restart one, run a command, warn, kick, mute or ban a player, give or take a rank, relaunch Warden. Without them, it only shows what happens.
 
 - The dashboard sends one line to the socket. Warden runs it as a command typed in the game by this master admin: same rights, same messages to everybody, same `/logs`, with `(dashboard)` beside it. The database stays read-only here.
-- Warden accepts a short list of commands from there, and only in the name of a master admin. Passwords, private messages and the deletion of records are not on it.
+- Warden accepts a list of commands from there (`FROM_DASHBOARD` in `src/game/dashboard.rs`), and only in the name of a master admin. Passwords and private messages are not on it. The deletion of a record, and what ends the runs of the players there, is asked first.
 - The socket is a file, never an address: nothing of it reaches the network. Its folder gives it the group that reads the database, so **this group can act as the master admin**. Nobody else than the dashboard belongs in it.
 - Put the socket in the folder of the database (`DATA/warden.sock`), then restart Warden and the dashboard.
