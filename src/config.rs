@@ -144,6 +144,9 @@ pub struct Server {
     pub access: Access,
     #[serde(default)]
     pub other_servers: String,
+    /// Told to each player who joins, and to nobody else. Empty: nothing.
+    #[serde(default)]
+    pub join_message: String,
     #[serde(default = "yes")]
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. Without it, a track has no end.

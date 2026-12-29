@@ -460,6 +460,24 @@ fn a_player_who_is_away_watches_until_they_come_back() {
 }
 
 #[test]
+fn only_the_one_who_joins_reads_the_message_for_them() {
+    let words = "Ideas? $l[https://example.org]Discord$l.";
+    let set = Settings { join_message: words.into(), ..settings() };
+    let told = |out: &[Action]| -> Vec<Option<String>> {
+        let to = |a: &Action| match a {
+            Action::Chat { to, text } if text.ends_with(words) => Some(to.clone()),
+            _ => None,
+        };
+        out.iter().filter_map(to).collect()
+    };
+    let mut g = Game::new(set);
+    // Not those who were there when Warden was relaunched.
+    assert!(told(&g.start(&["ann"])).is_empty());
+    assert_eq!(told(&g.input(Input::Joined(person("bob")))), [Some("bob".to_owned())]);
+    assert!(told(&Game::with(&[]).input(Input::Joined(person("bob")))).is_empty());
+}
+
+#[test]
 fn arrivals_show_the_rank() {
     let mut g = Game::with(&[]);
     let out = g.input(Input::Joined(person("boss")));

@@ -84,6 +84,7 @@ pub async fn run(
         master_admins: shared.config.master_admins.clone(),
         members_only: server.access == Access::Members,
         other_servers: server.other_servers.clone(),
+        join_message: server.join_message.clone(),
         hold_map: server.hold_map,
         chat_prefix: server.chat_prefix,
         time_limit: server.time_limit,

@@ -91,6 +91,8 @@ pub struct Settings {
     pub members_only: bool,
     /// Shown to strangers who are sent away.
     pub other_servers: String,
+    /// Told to each player who joins, when there is one.
+    pub join_message: String,
     /// Go back to the map when the game server changes it by itself.
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. 0 has no end.
@@ -1082,6 +1084,9 @@ impl Session {
         self.load_remote();
         self.shared_karma.wanted |= self.settings.share_karma;
         self.refresh_vote();
+        if !self.settings.join_message.is_empty() {
+            self.whisper(&login, self.settings.join_message.clone());
+        }
         self.welcome(&login);
     }
 

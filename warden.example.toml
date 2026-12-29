@@ -85,6 +85,10 @@ access = "open"
 # Shown to the strangers who are sent away.
 other_servers = ""
 
+# Told in the chat to each player who joins, and to nobody else. A link is
+# written $l[https://example.org]its words$l. Empty: nothing.
+join_message = ""
+
 # Go back to the map when the game server changes it by itself, every 4 hours.
 # With nobody there, the map starts again just before that instead.
 hold_map = true

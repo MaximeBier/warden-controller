@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.11.0 | 17 | Rien |
+| 0.11.0 | 17 | `join_message`, pour un message aux joueurs qui arrivent |
 | 0.10.0 | 17 | Rien d'obligatoire. `time_limit`, `extension`, `old_key` et `discord_name` sont disponibles |
 | 0.9.0 | 17 | `settings_from`, si des serveurs partagent leurs réglages |
 | 0.8.0 | 17 | `fill_ranks`, pour lire les rangs à l'avance |
@@ -23,6 +23,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Listes à l'écran : la dernière place reste visible, et un trait marque les places qui manquent.
 - `/afk` : prévient qu'on s'absente et passe en spectateur.
 - `/extend` à tout moment. Sans vote pour les amis, modérateurs et administrateurs, et possible en spectateur.
+- `join_message` : un message dans le chat pour chaque joueur qui arrive.
 - `/timelimit` : durée des circuits réglable en jeu.
 - `/thisweek off` : plus de circuit de la semaine.
 - `/s ideal` montre l'écart entre le record de chacun et son temps idéal.
