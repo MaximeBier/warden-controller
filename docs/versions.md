@@ -38,6 +38,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/discord` donne le lien du Discord. Il est aussi dans `/w` et `/welcome`.
 - `/chars` : le film attend un clic sur « Start ». Avant, il cachait le chat même quand rien ne s'affichait.
 - Un message avec un emoji, écrit depuis Discord ou le tableau de bord, part sans lui. Le jeu refusait le message entier.
+- `/compare` en spectateur : la colonne « Watched » est là dès le départ. Elle montrait d'abord le record du joueur regardé, sous le titre « Record ».
 - `tell_names` : les MasterAdmin présents sont prévenus de chaque nouveau nom du serveur.
 - `names` : changer de nom ne s'écrit plus dans le journal ordinaire.
 - `/chars` : plus de page « Emoji », le jeu refuse ces codes.

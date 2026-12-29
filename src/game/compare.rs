@@ -537,11 +537,14 @@ impl Session {
             })
             .collect();
 
-        // Before the start, the best run of the driver takes the place of the current one.
+        // Before the start, their best run takes the place of the current one. Not that
+        // of a driver they watch: its times would pass for the run to come.
         let mut run = driver.progress().to_vec();
-        let mut mine = if driver.login == login { "Me" } else { "Watched" };
-        if run.is_empty()
-            && let Some(own) = self.reference(&driver.login, Target::Own).filter(|r| !r.checkpoints.is_empty())
+        let own_run = driver.login == login;
+        let mut mine = if own_run { "Me" } else { "Watched" };
+        if own_run
+            && run.is_empty()
+            && let Some(own) = self.reference(login, Target::Own).filter(|r| !r.checkpoints.is_empty())
         {
             run = own.checkpoints;
             mine = "Record";
