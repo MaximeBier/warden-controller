@@ -3022,8 +3022,8 @@ fn players_are_told_of_a_section_that_is_too_fast_and_may_hide_it() {
 }
 
 #[test]
-fn only_the_player_who_beats_a_section_is_told() {
-    let mut g = Game::with(&["ann", "bob"]);
+fn the_player_who_beats_a_section_is_told_and_those_who_watch() {
+    let mut g = Game::with(&["ann", "bob", "cat", "dan", "eve"]);
     let told = |out: &[Action]| chat(out).into_iter().filter(|(_, t)| t.contains("New secrec")).collect::<Vec<_>>();
     // Nothing to beat yet.
     for (i, time) in [9_000, 19_000, 29_000].into_iter().enumerate() {
@@ -3038,9 +3038,16 @@ fn only_the_player_who_beats_a_section_is_told() {
     assert_eq!(told(&g.pass("ann", 1, 19_000)), []);
     let out = told(&g.arrives("ann", 2, 28_900));
     assert!(matches!(&out[..], [(to, t)] if to == "ann" && t.ends_with("sector F: 9.90 (-0.10).")), "{out:?}");
+    // Whoever watches them reads it too, and nobody else.
+    let id = person("ann").id;
+    for (login, watching) in [("cat", Some(id)), ("dan", None), ("eve", Some(person("bob").id))] {
+        g.input(Input::Changed { login: login.into(), nickname: login.into(), spectator: true, watching });
+    }
+    let to: Vec<_> = told(&g.pass("ann", 0, 8_950)).into_iter().map(|(to, _)| to).collect();
+    assert_eq!(to, ["ann", "cat"]);
     // Their own time too, and only one message when it is too fast.
     let out = told(&g.pass("ann", 0, 8_900));
-    assert!(out[0].1.ends_with("sector 1: 8.90 (-0.10)."));
+    assert!(out[0].1.ends_with("sector 1: 8.90 (-0.05)."));
     let out = g.pass("ann", 1, 12_000);
     assert!(said(&out, "unusually fast"));
     assert_eq!(told(&out), []);

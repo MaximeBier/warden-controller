@@ -156,7 +156,7 @@ impl Session {
         true
     }
 
-    /// Only the player who beats the best time of a section is told. Which way
+    /// The player who beats the best time of a section is told, and whoever watches them. Which way
     /// they went is not known yet, so it has to be the best on all routes.
     pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) {
         let known = self.best_sections().iter().filter_map(|route| *route.get(section)?).min();
@@ -165,7 +165,12 @@ impl Session {
         self.paths.beaten.insert(section, time);
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
         tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
-        self.tell(login, format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time)));
+        let words = format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time));
+        self.tell(login, &words);
+        let id = self.players.get(login).map(|p| p.id);
+        for (watcher, _) in self.watchers().into_iter().filter(|(_, watching)| watching.is_some() && *watching == id) {
+            self.tell(&watcher, &words);
+        }
     }
 
     /// In all runs that finished and whose times are known, here or elsewhere.

@@ -1203,7 +1203,7 @@ impl Session {
         self.confirm(ranking, true);
     }
 
-    fn watchers(&self) -> Vec<(String, Option<i64>)> {
+    pub(super) fn watchers(&self) -> Vec<(String, Option<i64>)> {
         self.players.values().filter(|p| p.spectator).map(|p| (p.login.clone(), p.watching)).collect()
     }
 
