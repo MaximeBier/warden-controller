@@ -3,10 +3,12 @@
 //! What would have been told to them, or asked in a window, goes back instead.
 
 use super::{
-    commands::{ADMIN_COMMANDS, NO_RIGHT, PLAYER_COMMANDS, find, split},
+    commands::{ADMIN_COMMANDS, Command, NO_RIGHT, NO_WEEK, PLAYER_COMMANDS, find, split},
+    limit::NO_LIMIT,
     rank::Rank,
     session::{Action, Session},
     text,
+    windows::OpenWindow,
 };
 use crate::rpc::xml::LAST;
 use serde::Serialize;
@@ -33,26 +35,77 @@ impl Origin {
         }
     }
 
-    fn allows(self, command: &str) -> bool {
+    fn allows(self, command: &Command) -> bool {
         match self {
-            Origin::Dashboard => FROM_DASHBOARD.contains(&command),
-            Origin::Discord => FROM_DISCORD.contains(&command),
+            Origin::Dashboard => FROM_DASHBOARD.contains(&command.names[0]),
+            Origin::Discord => FROM_DISCORD.contains(&command.names[0]),
         }
     }
 }
 
-const FROM_DISCORD: [&str; 3] = ["nextweek", "say", "thisweek"];
-/// Nothing else comes from there: neither passwords nor private messages.
-const FROM_DASHBOARD: [&str; 16] = [
-    "add", "remove", "juke", "drop", "next", "relaunch", "warn", "kick", "mute", "unmute", "ban", "unban", "friend",
-    "unfriend", "mod", "unmod",
+/// By the first name of each command.
+const FROM_DISCORD: [&str; 2] = ["nextweek", "thisweek"];
+/// What helps the players of a server without being there. The others only
+/// change the screen of the one who writes them, and expect them in the game.
+const FROM_DASHBOARD: [&str; 39] = [
+    "extend",
+    "timeleft",
+    "timelimit",
+    "next",
+    "previous",
+    "replay",
+    "restart",
+    "pass",
+    "cancel",
+    "list",
+    "juke",
+    "drop",
+    "clearqueue",
+    "add",
+    "remove",
+    "nextweek",
+    "thisweek",
+    "delsec",
+    "delrec",
+    "players",
+    "warn",
+    "kick",
+    "mute",
+    "unmute",
+    "ban",
+    "unban",
+    "bans",
+    "friend",
+    "unfriend",
+    "mod",
+    "unmod",
+    "ranks",
+    "name",
+    "comment",
+    "maxplayers",
+    "maxspecs",
+    "mode",
+    "endround",
+    "relaunch",
 ];
+/// Asked twice, unlike in the game: from afar nobody sees who is driving.
+const LOSSES: [(&str, &str); 6] = [
+    ("next", RUNS),
+    ("previous", RUNS),
+    ("restart", RUNS),
+    ("mode", RUNS),
+    ("endround", RUNS),
+    ("clearqueue", "The tracks that players chose are lost."),
+];
+const RUNS: &str = "Everybody there loses their run.";
+/// Lines of a list that go back.
+const LINES: usize = 40;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Reply {
     pub ok: bool,
     pub text: Vec<String>,
-    /// To be asked again with `confirm` at its end.
+    /// Nothing is done until its command comes.
     pub confirm: Option<Question>,
 }
 
@@ -61,6 +114,8 @@ pub struct Question {
     pub question: String,
     pub warning: String,
     pub yes: String,
+    /// What to ask for instead, to say yes.
+    pub command: String,
 }
 
 impl Reply {
@@ -75,6 +130,8 @@ pub(super) struct Asked {
     by: String,
     pub origin: Origin,
     failed: bool,
+    /// The game would have asked for what is missing.
+    incomplete: bool,
     /// The track of TMX that the reply waits for.
     pub awaits: Option<i64>,
     reply: Reply,
@@ -85,6 +142,31 @@ pub(super) struct Awaited {
     tmx_id: i64,
     id: u64,
     by: String,
+}
+
+/// The command and what follows, however it is written in the game:
+/// `/kick bob`, `/admin kick bob`, `/w relaunch`.
+fn named(line: &str) -> (&str, &str) {
+    let line = line.trim();
+    let (name, arguments) = split(line.strip_prefix('/').unwrap_or(line));
+    match name.to_lowercase().as_str() {
+        "admin" | "ad" => split(arguments),
+        "w" | "warden" if arguments == "relaunch" => (arguments, ""),
+        _ => (name, arguments),
+    }
+}
+
+fn why_not(origin: Origin, command: Option<&Command>) -> String {
+    let why = match command.map(|c| c.names[0]) {
+        _ if origin == Origin::Discord => "This is not possible from Discord!",
+        None => "Unknown command!",
+        Some("password" | "specpassword" | "pm" | "reply") => {
+            "Passwords and private messages are only possible in the game!"
+        }
+        Some("y" | "n") => "Only players in the game vote! Use /pass or /cancel to decide.",
+        Some(_) => "This command only works in the game!",
+    };
+    why.to_owned()
 }
 
 impl Session {
@@ -109,7 +191,8 @@ impl Session {
 
     fn begin_request(&mut self, id: u64, by: &str, origin: Origin) {
         let by = by.to_owned();
-        self.asked = Some(Asked { id, by, origin, failed: false, awaits: None, reply: Reply::default() });
+        self.asked =
+            Some(Asked { id, by, origin, failed: false, incomplete: false, awaits: None, reply: Reply::default() });
     }
 
     fn end_request(&mut self) {
@@ -122,36 +205,55 @@ impl Session {
     }
 
     fn remote_command(&mut self, by: &str, origin: Origin, line: &str) {
-        let (name, arguments) = split(line);
+        let drawn: String = line.chars().filter(|&c| c <= LAST).collect();
+        let (name, arguments) = named(&drawn);
+        let name = name.to_lowercase();
         if self.rank_of(by) != Rank::MasterAdmin {
             tracing::warn!("{} asked for {name} in the name of {by}, who is not a master admin", origin.name());
             return self.refuse(by, NO_RIGHT);
         }
-        if name == "say" {
-            return self.say_as(by, origin, arguments);
+        let pictures = drawn != line;
+        if pictures && arguments.is_empty() {
+            return self.refuse(by, "The game cannot show emojis!");
         }
+        if name == "say" {
+            self.say_as(by, origin, arguments);
+        } else {
+            self.run_remote(by, origin, &name, arguments);
+        }
+        if let Some(asked) = self.asked.as_mut().filter(|a| pictures && !a.failed) {
+            asked.reply.text.push("Sent without the emojis: the game cannot show them.".into());
+        }
+    }
+
+    fn run_remote(&mut self, by: &str, origin: Origin, name: &str, arguments: &str) {
+        // `/skip` is a vote in the game, where they would take part in it.
         let known = find(ADMIN_COMMANDS, name).map(|c| (c.1, true));
         let known = known.or_else(|| find(PLAYER_COMMANDS, name).map(|c| (c.1, false)));
-        let Some((command, admin)) = known.filter(|(c, _)| origin.allows(name) && self.is_here(c)) else {
-            return self.refuse(by, format!("This is not possible from {}!", origin.place()));
+        let Some((command, admin)) = known.filter(|(c, _)| origin.allows(c)) else {
+            return self.refuse(by, why_not(origin, known.map(|k| k.0)));
         };
-        // In the game, these would open a window to choose from.
-        let clear = match name {
-            "nextweek" | "thisweek" if arguments == "auto" => true,
-            "thisweek" if arguments == "off" => true,
-            "juke" | "drop" | "remove" | "nextweek" | "thisweek" => arguments.starts_with("uid:"),
-            "ban" => {
-                let length = split(split(arguments).1).0;
-                length == "forever" || length.parse::<i64>().is_ok()
-            }
-            _ => true,
-        };
-        if !clear {
+        if !self.is_here(command) {
+            return self.refuse(by, if command.names[0] == "extend" { NO_LIMIT } else { NO_WEEK });
+        }
+        let chosen = || ["auto", "off"].contains(&arguments) || arguments.starts_with("uid:");
+        if origin == Origin::Discord && !chosen() {
             return self.refuse(by, "This command is not complete!");
         }
+        let line = format!("{name} {arguments}");
+        if let Some(question) = self.doubt(origin, command, &line) {
+            if let Some(asked) = &mut self.asked {
+                asked.reply.confirm = Some(question);
+            }
+            return;
+        }
+        // The game knows no such word for them.
+        let asks = LOSSES.iter().any(|(name, _)| *name == command.names[0]);
+        let arguments = arguments.strip_suffix("confirm").filter(|_| asks).map_or(arguments, str::trim_end);
+        let line = format!("{name} {arguments}");
         tracing::info!(by, "/{line} from {}", origin.place());
-        let line = if admin { format!("admin {line}") } else { line.to_owned() };
-        self.recorded(by, &line, |s| {
+        let line = if admin { format!("admin {line}") } else { line };
+        self.recorded(by, line.trim_end(), |s| {
             if admin {
                 s.note_admin_command();
             }
@@ -159,11 +261,31 @@ impl Session {
                 return s.refuse(by, NO_RIGHT);
             }
             (command.run)(s, by, arguments);
-            let silent = |a: &Asked| a.reply.text.is_empty() && a.reply.confirm.is_none();
-            if s.asked.as_ref().is_some_and(silent) {
+            let Some(asked) = &s.asked else { return };
+            if asked.incomplete {
+                return s.refuse(by, format!("This command is not complete! Use /{name} {}", command.arguments));
+            }
+            if asked.reply.text.is_empty() && asked.reply.confirm.is_none() && asked.awaits.is_none() {
                 s.refuse(by, "There was nothing to change!");
             }
         });
+    }
+
+    /// What to ask first, for a command that takes something from the players there.
+    fn doubt(&self, origin: Origin, command: &Command, line: &str) -> Option<Question> {
+        let (_, warning) = LOSSES.iter().find(|(name, _)| *name == command.names[0])?;
+        let last = line.split_whitespace().last()?;
+        // A mode only takes effect at once with `now`.
+        let harmless = command.names[0] == "mode" && last != "now";
+        if origin == Origin::Discord || self.players.is_empty() || last == "confirm" || harmless {
+            return None;
+        }
+        Some(Question {
+            question: command.sure.unwrap_or("Restart this track in another mode").to_owned(),
+            warning: (*warning).to_owned(),
+            yes: "Yes".to_owned(),
+            command: format!("{} confirm", line.trim_end()),
+        })
     }
 
     /// The same as if they wrote it in the game.
@@ -171,14 +293,6 @@ impl Session {
         if words.is_empty() {
             return self.refuse(by, "There is nothing to say!");
         }
-        let shown: String = words.chars().filter(|&c| c <= LAST).collect();
-        if shown.trim().is_empty() {
-            return self.refuse(by, "The game cannot show emojis!");
-        }
-        if shown.len() < words.len() {
-            self.tell(by, "Sent without the emojis: the game cannot show them.");
-        }
-        let words = shown.trim();
         if words.starts_with('/') {
             return self.refuse(by, format!("Commands are not possible in the chat of {}!", origin.place()));
         }
@@ -214,13 +328,39 @@ impl Session {
     }
 
     /// Whether the question went there instead of a window in the game.
-    pub(super) fn asked_dashboard(&mut self, login: &str, question: &str, warning: Option<&str>, yes: &str) -> bool {
+    pub(super) fn asked_dashboard(
+        &mut self,
+        login: &str,
+        question: &str,
+        warning: Option<&str>,
+        yes: &str,
+        command: &str,
+    ) -> bool {
         let Some(asked) = self.request_of(login) else { return false };
         asked.reply.confirm = Some(Question {
             question: text::plain(question),
             warning: warning.map(text::plain).unwrap_or_default(),
             yes: yes.to_owned(),
+            command: command.to_owned(),
         });
+        true
+    }
+
+    /// Whether a window went there as text. One that only shows what a command
+    /// has done stays in the game.
+    pub(super) fn opened_for_dashboard(&mut self, login: &str, window: &OpenWindow) -> bool {
+        let Some(asked) = self.request_of(login).filter(|a| a.reply.text.is_empty()) else { return false };
+        if window.passing {
+            asked.incomplete = true;
+            return true;
+        }
+        let lines = window.lines();
+        let more = lines.len().saturating_sub(LINES);
+        asked.reply.text.push(text::plain(&window.title));
+        asked.reply.text.extend(lines.iter().take(LINES).map(|l| text::plain(l)));
+        if more > 0 {
+            asked.reply.text.push(format!("and {more} more"));
+        }
         true
     }
 }

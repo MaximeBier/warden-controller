@@ -28,8 +28,8 @@ chat_days = 30
 # A square picture for the button of Warden, instead of an icon of the game.
 # logo = "http://example.org/logo.png"
 
-# Lets the dashboard do a few things in the name of a master admin, such as
-# adding a track or lifting a ban. Only the owner and the group of this file may
+# Lets the dashboard run commands in the name of a master admin, such as
+# extending a track or lifting a ban. Only the owner and the group of this file may
 # use it. Without this part, the dashboard only shows what happens.
 # [dashboard]
 # socket = "data/warden.sock"

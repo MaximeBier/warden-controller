@@ -386,10 +386,10 @@ fn an_action_goes_to_warden_and_its_answer_shows() {
     assert!(address.starts_with("/?view=tracks&room=2&note="), "{address}");
     let page = site.page(&cookie, address);
     let note = part(&page, "note");
-    assert!(note.contains("not on tmrpg.com?") && note.contains("name=\"sure\" value=\"1\""));
+    assert!(note.contains("not on tmrpg.com?") && note.contains("name=\"text\" value=\"add 12 confirm\""));
     // Without the number of the answer, it is gone.
     assert!(!site.page(&cookie, "/?view=tracks&room=2").contains("id=\"note\""));
-    site.act(&cookie, "server=rpg&do=add&what=12&sure=1");
+    site.act(&cookie, "server=rpg&do=run&text=add+12+confirm");
     assert_eq!(asked.try_recv().unwrap()["command"], "add 12 confirm");
 
     let refused = site.act(&cookie, "server=rpg&do=kick&what=old_hand&text=rude");
@@ -421,7 +421,36 @@ fn only_the_forms_of_the_page_do_something() {
     assert!(asked.try_recv().is_err());
     let answer = site.act(&cookie, "server=rpg&do=next&back=%0D%0ASet-Cookie:a%3Db//evil.example");
     assert!(answer.header("location").unwrap().starts_with("/?Set-Cookiea=bevil.example&note="));
-    assert_eq!(asked.try_recv().unwrap()["command"], "next");
+    assert_eq!(asked.try_recv().unwrap()["command"], "next confirm");
+}
+
+#[test]
+fn each_server_has_buttons_and_a_command_line() {
+    let (site, asked) = Site::acting();
+    let cookie = site.cookie();
+    let page = site.page(&cookie, "/");
+    let servers = part(&page, "servers");
+    assert!(servers.contains("25 min left"));
+    assert_eq!(servers.matches(" left</span>").count(), 1, "the other end is of another track");
+    // The third server is down.
+    for text in ["value=\"extend\"", "value=\"restart\"", "placeholder=\"/command\"", "class=\"answers\""] {
+        assert_eq!(servers.matches(text).count(), 2, "{text}");
+    }
+    let run = |form: &str| {
+        let answer = site.act(&cookie, &format!("server=rpg&{form}"));
+        let page = site.page(&cookie, answer.header("location").unwrap());
+        (asked.try_recv().ok().map(|a| a["command"].as_str().unwrap().to_owned()), part(&page, "note").to_owned())
+    };
+    let (command, note) = run("do=extend");
+    assert!(command.as_deref() == Some("extend") && note.contains("extend."));
+    assert_eq!(run("do=timeleft&text=1h30").0.as_deref(), Some("timeleft 1h30"));
+    assert_eq!(run("do=restart").0.as_deref(), Some("restart confirm"));
+    let (command, note) = run("do=run&text=%2Flist+rpg%0A");
+    assert!(command.as_deref() == Some("/list rpg") && note.contains("Rusted Sky"));
+    assert!(run("do=run&text=%2Fskip").1.contains("value=\"skip confirm\""));
+    assert!(run("do=run&text=%2Fstats").1.contains("only works in the game"));
+    assert_eq!(site.act(&cookie, "server=rpg&do=run&text=++").status, 303);
+    assert!(asked.try_recv().is_err());
 }
 
 #[test]

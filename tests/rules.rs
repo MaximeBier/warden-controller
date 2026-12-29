@@ -4057,13 +4057,14 @@ fn the_dashboard_acts_for_a_master_admin_who_is_away() {
     assert!(!ask(&mut g, "juke uid:uid2").1.ok);
     assert!(ask(&mut g, "drop uid:uid2").1.ok);
     assert!(!ask(&mut g, "drop uid:uid2").1.ok);
-    assert!(calls(&ask(&mut g, "next").0).iter().any(|c| c.starts_with("NextChallenge")));
+    assert!(calls(&ask(&mut g, "next confirm").0).iter().any(|c| c.starts_with("NextChallenge")));
 
     // A question comes back instead of a window, and nothing is done yet.
     let (out, reply) = ask(&mut g, "remove uid:uid3");
     assert!(calls(&out).is_empty() && !reply.ok);
-    assert_eq!(reply.confirm.unwrap().yes, "Remove");
-    assert!(ask(&mut g, "remove uid:uid3 confirm").1.ok);
+    let question = reply.confirm.unwrap();
+    assert_eq!(question.yes, "Remove");
+    assert!(ask(&mut g, &question.command).1.ok);
 
     // Everything is in the logs, with where it came from.
     let filter = ActivityFilter { kinds: &["admin"], player: "", failed: false, words: "dashboard", before: 0 };
@@ -4080,12 +4081,18 @@ fn the_dashboard_may_not_do_everything() {
         ("ann", "say hello"),
         ("", "next"),
         ("boss", "password secret"),
-        ("boss", "admin kick ann"),
+        ("boss", "/admin password secret"),
         ("boss", "pm ann secret"),
+        ("boss", "/PM ann secret"),
         ("boss", "delrec 1"),
         ("boss", "ban ann"),
-        ("boss", "remove"),
-        ("boss", "juke map"),
+        ("boss", "remove 99"),
+        ("boss", "thisweek"),
+        ("boss", "y"),
+        ("boss", "warden edit"),
+        ("boss", "recs"),
+        ("boss", "help"),
+        ("boss", "nothing"),
         ("boss", "kick nobody"),
         ("boss", "kick boss"),
         ("boss", "say /admin password secret"),
@@ -4099,6 +4106,62 @@ fn the_dashboard_may_not_do_everything() {
         assert!(calls(&out).is_empty() && chat(&out).is_empty(), "{command}");
         assert!(!out.iter().any(|a| matches!(a, Action::Show { .. })), "{command}");
     }
+}
+
+#[test]
+fn a_command_from_the_dashboard_is_written_like_in_the_game() {
+    let limited = Settings { time_limit: 60, extension: 30, activity_days: 30, ..settings() };
+    let mut g = Game::new(limited);
+    g.start(&["ann"]);
+    let ask = |g: &mut Game, command: &str| {
+        let (out, reply) = from_dashboard(g, "boss", command);
+        (out, reply.unwrap())
+    };
+    let first = |reply: &Reply| reply.text.first().cloned().unwrap_or_default();
+    let (out, reply) = ask(&mut g, "/extend");
+    assert!(reply.ok && said(&out, "MasterAdmin boss extends this track by 30 minutes."));
+    assert!(ask(&mut g, "/Admin TimeLeft 45").1.ok);
+    assert_eq!(first(&ask(&mut g, "timeleft").1), "Time left: 45:00.");
+    // One is alone with a track of this name, the others come as a list.
+    assert!(said(&ask(&mut g, "/juke map 2").0, "Map 2 was added to the jukebox"));
+    let (out, reply) = ask(&mut g, "/juke map");
+    assert!(reply.ok && chat(&out).is_empty());
+    assert_eq!(reply.text[..2], ["Tracks: 3", "1  Map 1  author  --  Not loaded"]);
+    assert_eq!(
+        first(&ask(&mut g, "/ban ann").1),
+        "This command is not complete! Use /ban <login> [hours|forever] [reason]"
+    );
+    assert_eq!(first(&ask(&mut g, "/stats").1), "This command only works in the game!");
+    assert_eq!(first(&ask(&mut g, "/extends").1), "MasterAdmin boss extends this track by 30 minutes.");
+
+    // What ends the runs of others is asked first, and only for them.
+    for command in ["/skip", "/res", "/prev", "/mode rounds now", "/cjb"] {
+        let (out, reply) = ask(&mut g, command);
+        assert!(calls(&out).is_empty() && chat(&out).is_empty() && !reply.ok, "{command}");
+        assert!(reply.confirm.unwrap().command.ends_with(" confirm"), "{command}");
+    }
+    assert!(calls(&ask(&mut g, "res confirm").0).iter().any(|c| c.starts_with("ChallengeRestart")));
+    let filter = ActivityFilter { kinds: &["admin"], player: "", failed: false, words: "dashboard", before: 0 };
+    let logs = g.store.reader().unwrap().activity("test", &filter, 100);
+    assert_eq!(logs[0].text, "/admin res (dashboard)");
+    g.input(Input::Left { login: "ann".into() });
+    assert!(ask(&mut g, "/skip").1.ok, "nobody is there to lose anything");
+
+    // The game refuses a whole call for one emoji.
+    let (out, reply) = ask(&mut g, "/name Warden \u{1f600}");
+    assert!(calls(&out).iter().any(|c| c == "SetServerName Warden"));
+    assert!(reply.ok && reply.text.last().unwrap().starts_with("Sent without the emojis"));
+}
+
+#[test]
+fn a_vote_to_extend_may_be_passed() {
+    let mut g = Game::new(Settings { time_limit: 60, extension: 30, ..settings() });
+    g.start(&["ann", "bob", "cat", "boss"]);
+    g.chat("ann", "/extend");
+    let out = g.chat("boss", "/pass");
+    assert!(calls(&out).is_empty(), "the track goes on");
+    assert!(said(&out, "passes vote!") && said(&out, "This track lasts 30 minutes longer."));
+    assert!(said(&g.chat("boss", "/pass"), "There is no vote right now!"));
 }
 
 #[test]
@@ -4641,10 +4704,11 @@ fn discord_only_chooses_the_track_of_the_week() {
         let (out, reply) = ask(by, command);
         assert!(!reply.ok && chat(&out).is_empty() && calls(&out).is_empty(), "{command}");
     }
+    let chosen = |g: &Game| g.store.reader().unwrap().weekly_tracks("test", 1)[0].uid.clone();
+    assert_eq!(chosen(&g), "uid2");
     let (_, reply) = from_dashboard(&mut g, "boss", "thisweek uid:uid1");
-    assert!(!reply.unwrap().ok);
-    let saved = g.store.reader().unwrap().weekly_tracks("test", 1);
-    assert_eq!(saved[0].uid, "uid2");
+    assert!(reply.unwrap().ok);
+    assert_eq!(chosen(&g), "uid1");
 }
 
 #[test]

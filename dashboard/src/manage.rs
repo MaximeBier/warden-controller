@@ -1,7 +1,7 @@
 //! The parts of the page that do something: forms, tracks and players.
 
 use crate::{
-    act::{Answer, Asked, LENGTHS},
+    act::{Answer, Asked, COMMANDS, LENGTHS},
     data::{Listed, Page, Person, SHOWN, Server, State, Tracks},
     nick,
     page::{Choice, name},
@@ -62,8 +62,8 @@ pub fn note(choice: &Choice) -> Markup {
                     (nick::plain(&question.question)) "?"
                     @if !question.warning.is_empty() { " " strong { (nick::plain(&question.warning)) } }
                 }
-                (form(choice, &asked.server, &asked.r#do, &asked.what, html! {
-                    input type="hidden" name="sure" value="1";
+                (form(choice, &asked.server, "run", "", html! {
+                    input type="hidden" name="text" value=(question.command);
                     button.main { (question.yes) }
                 }))
             }
@@ -77,12 +77,43 @@ pub fn on_server(server: &Server, choice: &Choice) -> Markup {
     html! {
         @if choice.desk.is_some() && server.state == State::Online {
             div.acts {
-                a.act href=(choice.view("tracks", |f| f.room = server.id)) { "Add a track" }
-                (careful(choice, &server.key, "next", "", "Skip track", html! {
+                (button(choice, &server.key, "extend", "", "Extend"))
+                (careful(choice, &server.key, "timeleft", "", "Time left", html! {
+                    label { "This track ends in"
+                        input type="text" name="text" maxlength="20" required placeholder="45, 1h30 or 90s" autocomplete="off" autocapitalize="none";
+                    }
+                    button.main { "Change" }
+                }))
+                (careful(choice, &server.key, "next", "", "Skip", html! {
                     p { "Everybody there loses their run." }
                     button.main { "Skip this track" }
                 }))
+                (careful(choice, &server.key, "restart", "", "Restart", html! {
+                    p { "Everybody there loses their run." }
+                    button.main { "Restart this track" }
+                }))
             }
+            div.acts {
+                a.act href=(choice.view("chat", |f| f.room = server.id)) { "Message" }
+                a.act href=(choice.view("tracks", |f| f.room = server.id)) { "Add a track" }
+            }
+            @let title = format!("Command for {}", nick::plain(&server.name));
+            (form(choice, &server.key, "run", "", html! {
+                input.line type="text" name="text" maxlength="200" required placeholder="/command" aria-label=(title) list="commands"
+                    autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send";
+                button { "Run" }
+            }))
+            // Filled by the page itself, which keeps the last answers.
+            ul.answers data-server=(server.key) aria-live="polite" {}
+        }
+    }
+}
+
+/// For the command lines of all servers.
+pub fn commands(choice: &Choice) -> Markup {
+    html! {
+        @if choice.desk.is_some() {
+            datalist #commands { @for (name, help) in COMMANDS { option value=(name) { (help) } } }
         }
     }
 }

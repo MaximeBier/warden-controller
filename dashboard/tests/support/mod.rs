@@ -87,6 +87,11 @@ pub fn fill(db: &Connection) {
         )
         .unwrap();
     }
+    db.execute(
+        "INSERT INTO settings VALUES (1, 'track ends', (?1 + 1500) || ' m1'), (2, 'track ends', (?1 + 900) || ' m1')",
+        [now],
+    )
+    .unwrap();
     for (server, position, uid, login) in [(1, 0, "m5", "leo_77"), (2, 0, "m3", "nokturn"), (2, 1, "m6", "maria.k")] {
         db.execute("INSERT INTO queue VALUES (?1, ?2, ?3, ?4)", params![server, position, uid, login]).unwrap();
     }
@@ -213,10 +218,17 @@ pub fn pretend(socket: &Path, mut heard: impl FnMut(serde_json::Value) + Send + 
             let done = |text: &str| serde_json::json!({ "ok": true, "text": [text] });
             let answer = match command.split(' ').collect::<Vec<_>>()[..] {
                 ["add", id] => {
-                    serde_json::json!({ "confirm": { "question": format!("Track {id} is not on tmrpg.com"), "yes": "Add" } })
+                    let question = format!("Track {id} is not on tmrpg.com");
+                    serde_json::json!({ "confirm": { "question": question, "yes": "Add", "command": format!("add {id} confirm") } })
                 }
                 ["remove", _] => serde_json::json!({ "confirm": {
-                    "question": "Remove Redwood Descent from the server", "warning": "This track is on tmrpg.com!", "yes": "Remove" } }),
+                    "question": "Remove Redwood Descent from the server", "warning": "This track is on tmrpg.com!", "yes": "Remove", "command": "remove uid:n1 confirm" } }),
+                ["/skip"] => serde_json::json!({ "confirm": {
+                    "question": "Skip this track", "warning": "Everybody there loses their run.", "yes": "Yes", "command": "skip confirm" } }),
+                ["/stats"] => serde_json::json!({ "text": ["This command only works in the game!"] }),
+                ["/list", ..] => {
+                    serde_json::json!({ "ok": true, "text": ["Tracks: 2", "3  Ember Works II  nokturn", "6  Rusted Sky  leo_77"] })
+                }
                 ["add", ..] => done("MasterAdmin $fffBoss$z adds track: Night Harbour."),
                 ["juke", ..] => done("Track was added to the jukebox by $fffBoss$z."),
                 ["kick", "old_hand", ..] => serde_json::json!({ "text": ["Old Hand is a Moderator!"] }),

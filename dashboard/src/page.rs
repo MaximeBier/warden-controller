@@ -197,6 +197,7 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
                     (sign_out(form_key))
                 }
                 (manage::note(choice))
+                (manage::commands(choice))
                 main {
                     section #servers aria-label="Servers" {
                         @if page.servers.is_empty() { p.empty { "Warden has not looked after a server yet." } }
@@ -266,6 +267,7 @@ fn one_server(server: &Server, choice: &Choice) -> Markup {
                         p.track {
                             (name(&track.name))
                             span.quiet { " by " (nick::plain(&track.author)) ", for " (duration(server.track_for)) }
+                            @if let Some(left) = server.time_left { span.left { (duration(left + 59)) " left" } }
                         }
                     }
                     @if server.players.is_empty() { p.quiet { "Nobody is there." } }
