@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.34.0**.
+En service sur les serveurs Warden : **0.35.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.35.0 | 22 | Rien |
 | 0.34.0 | 22 | Rien |
 | 0.33.0 | 22 | Rien |
 | 0.32.0 | 21 | `warn` et `warn_first` dans `[sections]`, `refresh_ranks` dans `[tmrpg]`, facultatifs |
@@ -40,10 +41,14 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
+## 0.35.0
+
+- La base ne change pas.
+
 ## 0.34.0
 
 - Le message « New secrec » va aussi aux spectateurs qui regardent le joueur à cet instant.
-- « New secrec » ne compare plus deux sections différentes quand le joueur prend les checkpoints dans un autre ordre.
+- « New secrec » ne compare plus deux sections différentes quand le joueur prend les checkpoints dans un autre ordre. Une exception : la première section où il quitte une route connue, quand son temps est proche du meilleur.
 - Après une relance au milieu d'un circuit, Warden compte aussi ce qui a été roulé avant. Il ne demande donc plus au serveur de jeu, pour `/secrecs`, une lecture qui arrêterait le jeu plus longtemps que `pause`.
 - La base ne change pas.
 
