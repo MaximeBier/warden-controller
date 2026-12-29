@@ -4,8 +4,10 @@
 //! The same for all, so it is worked out once and sent again only after a change.
 
 use super::{
+    events::Action,
     mode::Mode,
-    session::{Action, Player, Session},
+    player::Player,
+    session::Session,
     text::{
         self,
         color::{HIGHLIGHT, MESSAGE},

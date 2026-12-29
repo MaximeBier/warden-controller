@@ -3,8 +3,9 @@
 
 use super::{
     dashboard::Origin,
+    events::Action,
     news::{News, words},
-    session::{Action, Session},
+    session::Session,
     text::{self, color::SERVER},
     windows::{OpenWindow, cell},
 };

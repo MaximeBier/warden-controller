@@ -8,9 +8,10 @@
 
 use super::{
     checkpoints::ALL_SOURCES,
+    events::Action,
     route::{FINISH, Gate, Path, START, UNKNOWN},
     sections::is_below,
-    session::{Action, Session},
+    session::Session,
     text,
 };
 use crate::store::Write;

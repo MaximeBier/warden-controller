@@ -76,7 +76,7 @@ impl Session {
     }
 
     pub(super) fn roll_films(&mut self) {
-        let showing = |(login, p): (&String, &super::session::Player)| Some((login.clone(), p.film?));
+        let showing = |(login, p): (&String, &super::player::Player)| Some((login.clone(), p.film?));
         for (login, film) in self.players.iter().filter_map(showing).collect::<Vec<_>>() {
             if film.paused || self.now - film.since < PERIOD {
                 continue;

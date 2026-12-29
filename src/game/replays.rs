@@ -14,9 +14,11 @@ use super::{
     Remote,
     checkpoints::Table,
     compare::{Source, Target},
+    events::Action,
+    player::Player,
     records::{Leaderboard, Record},
     run::is_complete,
-    session::{Action, Player, RemoteState, Session},
+    session::{RemoteState, Session},
     text,
 };
 use crate::{

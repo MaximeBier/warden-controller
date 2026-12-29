@@ -7,9 +7,10 @@ use super::{
     MapInfo,
     activity::Kind,
     commands::split,
+    events::{Action, BillResult},
     rank::{Rank, Right},
     records::Record,
-    session::{Action, BillResult, Session},
+    session::Session,
     text::{self, color::*},
     windows::{OpenWindow, Row, Tab, cell},
 };
