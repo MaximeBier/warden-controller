@@ -61,7 +61,7 @@ const CHANGE_ASKED: &str = "change asked";
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
 /// The game server leaves a map by itself after 4 hours of race, whatever its
-/// limits. An empty one starts the map again before that.
+/// limits. It was only seen without players. An empty one starts the map again before that.
 const LONGEST_RACE: i64 = 4 * 3600 - 10 * 60;
 /// Between two tracks whose RPG ranks are read, and after a failure.
 const RANKS_PAUSE: i64 = 60;
@@ -1533,6 +1533,15 @@ impl Session {
             self.remember_change(0);
         }
         let previous = std::mem::take(&mut self.map);
+        if !asked && self.mode() == Mode::TimeAttack && !previous.uid.is_empty() && !self.players.is_empty() {
+            let watching = self.players.values().filter(|p| p.spectator).count();
+            tracing::warn!(
+                "the game server ended {} by itself after {} s, with {} players and {watching} spectators",
+                previous.uid,
+                self.now - self.race_since,
+                self.players.len() - watching,
+            );
+        }
         self.limit.goes_on = previous.uid == map.uid && (!asked || self.limit.goes_on);
         let queued = self.queue.iter().find(|q| q.uid == map.uid).map(|q| format!("chosen by {}", q.login));
         let reasons: Vec<_> = self.change_reason.take().into_iter().chain(queued).collect();
@@ -1635,15 +1644,8 @@ impl Session {
         self.change_map(file);
     }
 
-    fn map_after(&self) -> Option<String> {
-        let place = self.maps.iter().position(|m| m.uid == self.map.uid)?;
-        Some(self.maps[(place + 1) % self.maps.len()].file.clone())
-    }
-
     fn change_map(&mut self, file: Option<String>) {
         self.end_vote();
-        // The game server would take the same one again.
-        let file = file.or_else(|| self.limit.again.then(|| self.map_after()).flatten());
         let choose = file.map(|file| Call::new("ChooseNextChallenge", vec![file.into()]));
         self.request_change(choose.into_iter().chain([Call::new("NextChallenge", self.cup_goes_on())]).collect());
     }

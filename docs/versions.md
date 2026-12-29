@@ -23,7 +23,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - La comparaison reste affichée au départ, avec le dernier écart de la course d'avant.
 - La fenêtre de bienvenue ne s'ouvre plus toute seule dès qu'une commande a été utilisée, et le dit.
-- Sans durée réglée, les joueurs sont prévenus avant le redémarrage que le jeu impose après quatre heures.
+- Plus de message ni d'action à l'approche des quatre heures tant que quelqu'un est sur le serveur.
+- `/extend` peut ajouter plus que la durée réglée du circuit.
 
 ## 0.11.0
 

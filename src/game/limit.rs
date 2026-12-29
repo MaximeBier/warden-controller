@@ -8,22 +8,15 @@ use super::{
     commands::split,
     mode::Mode,
     rank::Right,
-    session::{Action, CHANGE_WINDOW, Session},
+    session::{CHANGE_WINDOW, Session},
     text::color::*,
 };
-use crate::{
-    rpc::Call,
-    store::{Reader, Write},
-};
+use crate::store::{Reader, Write};
 
 /// The track, and when it ends. Kept for the case that Warden is relaunched.
 const TRACK_ENDS: &str = "track ends";
-/// The game server changes the track by itself after this time.
-const LONGEST: i64 = 4 * 3600;
 /// Told to everybody this long before the end.
 const REMINDERS: [i64; 2] = [600, 60];
-/// Before the game server changes the track, to get the same one again.
-const STAY_BEFORE: i64 = 120;
 /// What a master admin chose in the game, before what the configuration says.
 const CHOSEN: &str = "time limit";
 /// A day, for the case of a wrong number.
@@ -38,8 +31,6 @@ pub(super) struct Limit {
     told: i64,
     /// The next race on this track goes on with the time of this one.
     pub goes_on: bool,
-    /// The game server was told to take the same track again.
-    pub again: bool,
 }
 
 /// `1 hour`, `30 minutes`
@@ -66,19 +57,9 @@ impl Session {
         Some((ends_at - self.now).max(0))
     }
 
-    /// Until the track ends, or until the game server starts it again.
-    fn next_change(&self) -> Option<(i64, bool)> {
-        let longest = self.race_since + LONGEST - self.now;
-        if self.time_limit() == 0 && self.settings.hold_map && self.mode() == Mode::TimeAttack {
-            return Some((longest, true));
-        }
-        let left = self.time_left()?;
-        Some((left.min(longest), left > longest))
-    }
-
     fn end_track_at(&mut self, at: i64) {
         self.limit.ends_at = Some(at);
-        self.limit.told = self.next_change().map_or(at - self.now, |(left, _)| left);
+        self.limit.told = at - self.now;
         let (server, name) = (self.settings.key.clone(), TRACK_ENDS.to_owned());
         self.save(Write::Setting { server, name, value: format!("{at} {}", self.map.uid) });
     }
@@ -100,7 +81,6 @@ impl Session {
     /// The race of a track begins.
     pub(super) fn begin_limit(&mut self) {
         let goes_on = std::mem::take(&mut self.limit.goes_on);
-        self.limit.again = false;
         if self.time_limit() > 0 {
             let at = self.limit.ends_at.filter(|_| goes_on).unwrap_or(self.now + self.time_limit());
             self.end_track_at(at);
@@ -110,8 +90,8 @@ impl Session {
     /// Every second.
     pub(super) fn check_limit(&mut self) {
         let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
-        let Some((left, again)) = self.next_change().filter(|_| self.racing && !changing) else { return };
-        if left <= 0 && !again {
+        let Some(left) = self.time_left().filter(|_| self.racing && !changing) else { return };
+        if left <= 0 {
             // Those who want to stay may still win their vote.
             if self.vote.as_ref().is_none_or(|v| !v.extends) {
                 self.change_reason = Some("time limit".into());
@@ -119,18 +99,11 @@ impl Session {
             }
             return;
         }
-        if again && left <= STAY_BEFORE && !std::mem::replace(&mut self.limit.again, true) {
-            self.act(Action::Call(Call::new("ChooseNextChallenge", vec![self.map.file.as_str().into()])));
-        }
         let before = std::mem::replace(&mut self.limit.told, left);
         let now = REMINDERS.into_iter().rfind(|&at| left <= at && before > at);
         let Some(at) = now.filter(|_| !self.players.is_empty()) else { return };
         let when = format!("{HIGHLIGHT}{}{MESSAGE}", long(at));
-        self.say(if again {
-            format!("The game restarts this track in {when}.")
-        } else {
-            format!("This track ends in {when}. {HIGHLIGHT}/extend{MESSAGE} to stay longer.")
-        });
+        self.say(format!("This track ends in {when}. {HIGHLIGHT}/extend{MESSAGE} to stay longer."));
     }
 
     /// `/extend`
@@ -172,7 +145,7 @@ impl Session {
     }
 
     fn extension(&self) -> i64 {
-        (i64::from(self.settings.extension) * 60).min(self.time_limit())
+        i64::from(self.settings.extension) * 60
     }
 
     fn add_time(&mut self) {

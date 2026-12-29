@@ -3148,35 +3148,42 @@ fn a_track_ends_unless_a_vote_extends_it() {
     // Alone, the vote passes at once.
     assert!(said(&g.chat("ann", "/extend"), "This track lasts 1 hour longer."));
     assert!(!said(&g.wait(600), "ends in"));
-    // The game server changes the track after 4 hours: it gets the same one again.
+    // As often as they want, also after the 4 hours of the game server.
     g.wait(3_000);
-    assert!(said(&g.chat("ann", "/extend"), "1 hour longer"));
-    g.wait(1);
-    let out = g.wait(478);
-    assert!(calls(&out).is_empty(), "{:?}", calls(&out));
-    let out = g.wait(1);
-    assert_eq!(calls(&out), ["ChooseNextChallenge Challenges/1.Challenge.Gbx"]);
-    g.wait(119);
+    for _ in 0..3 {
+        assert!(said(&g.chat("ann", "/extend"), "1 hour longer"));
+        g.wait(100);
+    }
+    let out = g.wait(3 * 3600 - 301);
+    assert!(!said(&out, "track") && !changes(&out));
+    assert!(said(&g.wait(1), "ends in 10 minutes"));
+    // The time goes on when the game server starts the race again by itself.
     g.input(Input::MapEnded);
-    g.input(Input::MapBegan(map(1)));
-    g.input(Input::Racing(true));
-    assert!(said(&g.wait(3_001), "ends in 10 minutes"), "the time goes on");
+    g.arrive(1);
     assert!(said(&g.wait(540), "ends in 1 minute"));
     assert_eq!(calls(&g.wait(60)), ["NextChallenge"]);
 }
 
+/// Whether Warden acts on the track.
+fn changes(out: &[Action]) -> bool {
+    calls(out).iter().any(|c| c.contains("Challenge"))
+}
+
 #[test]
-fn the_restart_of_the_game_is_told_without_a_time_limit() {
+fn nothing_happens_after_4_hours_with_somebody() {
     let mut g = Game::with(&["ann"]);
     g.input(Input::Racing(true));
-    g.wait(1);
-    assert!(!said(&g.wait(4 * 3600 - 602), "restarts"));
-    assert!(said(&g.wait(1), "The game restarts this track in 10 minutes."));
-    assert!(calls(&g.wait(479)).is_empty());
-    assert_eq!(calls(&g.wait(1)), ["ChooseNextChallenge Challenges/1.Challenge.Gbx"]);
-    assert!(said(&g.wait(60), "The game restarts this track in 1 minute."));
-    // Nothing more: the game server does it.
-    assert!(calls(&g.wait(120)).is_empty());
+    let out = g.wait(4 * 3600 - 600);
+    assert!(!said(&out, "track") && !changes(&out));
+    // Those who only watch are there too.
+    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: None });
+    for _ in 0..3 {
+        let out = g.wait(600);
+        assert!(!said(&out, "track") && !changes(&out));
+    }
+    // The last one left: nobody loses a run.
+    g.input(Input::Left { login: "ann".into() });
+    assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
 }
 
 #[test]
@@ -3232,12 +3239,12 @@ fn the_time_limit_is_changed_in_the_game() {
     g.input(Input::Racing(true));
     assert!(!said(&g.chat("ann", "/timelimit 60"), "sets the time limit"));
     assert!(said(&g.chat("boss", "/timelimit x"), "You must include minutes"));
-    assert!(said(&g.chat("boss", "/timelimit 60 20"), "MasterAdmin boss sets the time limit to 1 hour."));
+    assert!(said(&g.chat("boss", "/timelimit 60 90"), "MasterAdmin boss sets the time limit to 1 hour."));
     assert!(said(&g.wait(3_000), "ends in 10 minutes"));
     g.store.flush();
     g.session = Session::new(settings(), g.store.reader().unwrap());
     g.start(&["boss"]);
-    assert!(said(&g.chat("boss", "/extend"), "by 20 minutes."));
+    assert!(said(&g.chat("boss", "/extend"), "by 90 minutes."));
     assert!(said(&g.chat("boss", "/timelimit 0"), "removes the time limit."));
     assert!(!calls(&g.wait(4 * 3600)).contains(&"NextChallenge".into()));
 }

@@ -4,14 +4,14 @@
 
 Par défaut, un circuit n'a pas de fin. Il change par un vote, ou quand une personne qui en a le droit le demande.
 
-Le serveur de jeu impose un changement toutes les quatre heures. Warden revient alors sur le même circuit, et prévient les joueurs dix minutes et une minute avant, même sans durée réglée. *(0.12)* Si le serveur est vide, il redémarre le circuit un peu avant, après 3 h 50. *(0.6)*
+Un serveur vide change de circuit tout seul après quatre heures. Warden redémarre alors le circuit un peu avant, après 3 h 50. *(0.6)* Tant que quelqu'un est là, même en spectateur, il ne fait rien. *(0.12)* Si le jeu change quand même tout seul, Warden revient sur le circuit et l'écrit dans son journal.
 
 ## Limite de temps et prolongation
 
 Un serveur peut fixer une durée par circuit, en Time Attack. *(0.10)*
 
 - Warden prévient dix minutes et une minute avant la fin.
-- `/extend` ajoute des minutes, à tout moment. *(0.11)*
+- `/extend` ajoute des minutes, à tout moment et autant de fois que l'on veut. *(0.11)*
 - Un ami, un modérateur ou un administrateur prolonge tout de suite, sans vote. *(0.11)*
 - Pour les autres, `/extend` lance un vote. Un spectateur peut le lancer aussi. *(0.11)*
 - `/timelimit` change la durée sans toucher au fichier de réglages. *(0.11)*
