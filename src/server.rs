@@ -351,8 +351,8 @@ impl Runner {
             match client.call("GetDetailedPlayerInfo", vec![entry.login.as_str().into()]).await {
                 Ok(details) => {
                     // Only the list tells whom a spectator watches.
-                    let (spectator, watching) = (entry.spectator, entry.watching);
-                    players.push(PlayerInfo { spectator, watching, ..PlayerInfo::from_detailed(&details) });
+                    let PlayerInfo { spectator, watching, locked, .. } = entry;
+                    players.push(PlayerInfo { spectator, watching, locked, ..PlayerInfo::from_detailed(&details) });
                 }
                 Err(RpcError::Fault { .. }) => {}
                 Err(e) => return Err(e.into()),
@@ -832,6 +832,7 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
                 spectator,
                 id: p.get("PlayerId").int(),
                 watching,
+                locked: p.get("Flags").int() % 10 == 1,
             }
         })
         .collect())

@@ -51,6 +51,8 @@ const REDRAWS: [i64; 2] = [10, 40];
 /// Without activity for this long, a player who is still at the start becomes
 /// a spectator.
 const IDLE_TO_SPECTATOR: i64 = 30 * 60;
+/// How long the game server may take to make them one.
+const TIME_TO_LEAVE: i64 = 5 * 60;
 /// Without activity for this long, a player at the start no longer counts in votes.
 const IDLE_IN_VOTES: i64 = 10 * 60;
 /// A map change is expected for this long after it was asked for.
@@ -593,6 +595,13 @@ pub(super) struct Queued {
     pub login: String,
 }
 
+/// Sent to the spectators.
+struct Leaving {
+    since: i64,
+    /// By Warden, not by themselves.
+    idle: bool,
+}
+
 pub struct Session {
     pub(super) settings: Settings,
     pub(super) store: Reader,
@@ -673,6 +682,8 @@ pub struct Session {
     live: Option<(i64, Live)>,
     pub(super) hud: Hud,
     pub(super) no_replay_before: i64,
+    /// Forced to spectate since then, and not seen among the spectators yet.
+    leaving: BTreeMap<String, Leaving>,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
     out: Vec<Action>,
@@ -756,6 +767,7 @@ impl Session {
             unranked: None,
             next_ranks: 0,
             chosen_at: 0,
+            leaving: BTreeMap::new(),
             release: Vec::new(),
             out: Vec::new(),
         }
@@ -948,6 +960,11 @@ impl Session {
     }
 
     fn active(&mut self, login: &str) {
+        // Back just in time.
+        if self.leaving.get(login).is_some_and(|l| l.idle) {
+            self.leaving.remove(login);
+            self.release.push(login.to_owned());
+        }
         if let Some(p) = self.players.get_mut(login) {
             p.last_active = self.now;
         }
@@ -977,6 +994,9 @@ impl Session {
         }
         self.resume_limit();
         let (players, waiting) = self.sort_at_start(players);
+        // Warden left before it could set them free.
+        self.leaving.clear();
+        self.release.extend(players.iter().filter(|p| p.locked).map(|p| p.login.clone()));
         for info in players {
             let mut player = self.new_player(info);
             player.watching_unknown = player.spectator && player.watching.is_none();
@@ -1166,6 +1186,7 @@ impl Session {
         self.keep_attempt(login);
         self.count_play_time(login);
         let Some(player) = self.players.remove(login) else { return };
+        self.leaving.remove(login);
         self.route_chat();
         let stay = text::duration(self.now - player.joined_at);
         self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}{MESSAGE}.", player.name()));
@@ -1196,6 +1217,17 @@ impl Session {
         }
         if !nickname.is_empty() {
             self.players.get_mut(login).unwrap().nickname = nickname;
+        }
+        if spectator && let Some(leaving) = self.leaving.remove(login) {
+            self.release.push(login.to_owned());
+            if leaving.idle {
+                let name = self.players[login].name();
+                self.say(format!(
+                    "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}{SERVER}.",
+                    text::duration(IDLE_TO_SPECTATOR)
+                ));
+                self.keep(Kind::Player, login, "Sent to the spectators, not playing", "");
+            }
         }
         if view_changed {
             self.refresh_compare(login);
@@ -2255,6 +2287,7 @@ impl Session {
         self.fill_ranks();
         self.read_choices();
         self.watch_door();
+        self.end_leaving();
         for login in std::mem::take(&mut self.release) {
             // Gone, and back at the door.
             if self.door.contains_key(&login) {
@@ -2281,23 +2314,29 @@ impl Session {
             let player = &self.players[&login];
             let at_start = !player.spectator && player.run.checkpoints().is_empty();
             if at_start && self.now - player.last_active >= IDLE_TO_SPECTATOR {
-                let name = player.name();
-                self.say(format!(
-                    "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}{SERVER}.",
-                    text::duration(IDLE_TO_SPECTATOR)
-                ));
-                self.keep(Kind::Player, &login, "Sent to the spectators, not playing", "");
-                self.make_spectator(&login);
                 // Even if the game server refuses, do not try again every second.
                 self.active(&login);
+                self.make_spectator(&login, true);
             }
         }
     }
 
-    /// Freed a moment later, so that they come back whenever they want.
-    pub(super) fn make_spectator(&mut self, login: &str) {
+    /// Freed once they are one, so that they come back whenever they want.
+    /// Freed before, they would stay on the track.
+    pub(super) fn make_spectator(&mut self, login: &str, idle: bool) {
         self.call("ForceSpectator", vec![login.into(), 1.into()]);
-        self.release.push(login.to_owned());
+        self.leaving.insert(login.to_owned(), Leaving { since: self.now, idle });
+    }
+
+    /// Nobody stays locked when the game server never tells.
+    fn end_leaving(&mut self) {
+        let late = |l: &Leaving| self.now - l.since >= TIME_TO_LEAVE;
+        let late: Vec<String> = self.leaving.iter().filter(|(_, l)| late(l)).map(|(login, _)| login.clone()).collect();
+        for login in late {
+            tracing::warn!("{login} was sent to the spectators, but the game server left them on the track");
+            self.leaving.remove(&login);
+            self.release.push(login);
+        }
     }
 
     // ---- buttons ----------------------------------------------------------

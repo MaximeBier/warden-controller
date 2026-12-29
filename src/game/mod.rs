@@ -98,6 +98,8 @@ pub struct PlayerInfo {
     pub id: i64,
     /// The `id` of the player this spectator watches.
     pub watching: Option<i64>,
+    /// The game server keeps them among the spectators. Only known at the start.
+    pub locked: bool,
 }
 
 /// Reads `SpectatorStatus`: is it a spectator, and of whom?
@@ -117,6 +119,7 @@ impl PlayerInfo {
             spectator: v.get("IsSpectator").bool(),
             id: v.get("PlayerId").int(),
             watching: None,
+            locked: false,
         }
     }
 }

@@ -50,6 +50,7 @@ fn person(login: &str) -> PlayerInfo {
         spectator: false,
         id: login.bytes().map(i64::from).sum(),
         watching: None,
+        locked: false,
     }
 }
 
@@ -446,9 +447,47 @@ fn only_players_stuck_at_the_start_become_spectators() {
     let mut g = Game::with(&["idle", "long"]);
     g.input(Input::Checkpoint { login: "long".into(), time: 1_000, index: 0 });
     assert!(calls(&g.wait(30 * 60 - 1)).is_empty());
-    assert_eq!(calls(&g.wait(1)), ["ForceSpectator idle"]);
-    assert_eq!(calls(&g.wait(1)), ["ForceSpectator idle"], "freed at once");
-    assert!(calls(&g.wait(1)).is_empty());
+    let sent = "IdleSpec player idle after 30min.";
+    let out = g.wait(1);
+    assert_eq!(forced(&out, "idle"), [1]);
+    assert!(!said(&out, "IdleSpec"), "not true yet");
+    // The game server takes its time: freed before, they would stay on the track.
+    assert!(calls(&g.wait(60)).is_empty());
+    assert!(said(&g.input(changed("idle", true)), sent));
+    assert_eq!(forced(&g.wait(1), "idle"), [0]);
+    assert!(calls(&g.wait(600)).is_empty());
+}
+
+/// The place of strangers only frees those it holds itself.
+#[test]
+fn an_idle_player_is_not_freed_by_the_friends_around_them() {
+    let mut g = private_server();
+    g.input(Input::Joined(person("friend")));
+    g.input(Input::Joined(person("stranger")));
+    g.input(Input::Checkpoint { login: "friend".into(), time: 1_000, index: 0 });
+    assert_eq!(forced(&g.wait(30 * 60), "stranger"), [1]);
+    assert!(forced(&g.wait(60), "stranger").is_empty());
+    g.input(changed("stranger", true));
+    assert_eq!(forced(&g.wait(1), "stranger"), [0]);
+}
+
+#[test]
+fn nobody_stays_locked_among_the_spectators() {
+    let mut g = Game::with(&["idle", "back"]);
+    let out = g.wait(30 * 60);
+    assert_eq!((forced(&out, "idle"), forced(&out, "back")), (vec![1], vec![1]));
+    // Came back to the keyboard before the game server did anything.
+    g.chat("back", "hello");
+    assert_eq!(forced(&g.wait(1), "back"), [0]);
+    // The game server never does anything.
+    let out = g.wait(5 * 60);
+    assert_eq!((forced(&out, "idle"), said(&out, "IdleSpec")), (vec![0], false));
+    assert!(forced(&g.wait(20 * 60), "idle").is_empty());
+    // Warden was relaunched in between.
+    let locked = PlayerInfo { spectator: true, locked: true, ..person("idle") };
+    g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![locked, person("back")], ranking: vec![] });
+    let out = g.wait(1);
+    assert_eq!((forced(&out, "idle"), forced(&out, "back")), (vec![0], vec![]));
 }
 
 #[test]
@@ -462,7 +501,9 @@ fn a_player_who_is_away_watches_until_they_come_back() {
     });
     assert!(line.unwrap().ends_with("$iAway From Keyboard!"));
     assert_eq!(calls(&out), ["ForceSpectator ann"]);
-    assert_eq!(calls(&g.wait(1)), ["ForceSpectator ann"], "freed at once");
+    assert!(calls(&g.wait(10)).is_empty(), "the game server did not do it yet");
+    g.input(changed("ann", true));
+    assert_eq!(forced(&g.wait(1), "ann"), [0]);
     // Somebody who watches already stays where they are.
     g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: None });
     let out = g.chat("bob", "/afk");
@@ -618,6 +659,7 @@ fn an_old_release_does_not_free_a_waiting_stranger() {
     g.input(Input::Joined(person("stranger")));
     // Would be freed at the next second.
     assert_eq!(forced(&g.chat("stranger", "/afk"), "stranger"), [1]);
+    g.input(changed("stranger", true));
     for login in ["stranger", "friend"] {
         g.input(Input::Left { login: login.into() });
     }

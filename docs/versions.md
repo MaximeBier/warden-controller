@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.22.0**.
+En service sur les serveurs Warden : **0.23.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.23.0 | 19 | Rien |
 | 0.22.0 | 19 | Rien |
 | 0.21.0 | 19 | `join_servers`, pour un serveur de membres |
 | 0.20.0 | 19 | Rien |
@@ -27,6 +28,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.23.0
+
+- Un joueur inactif, ou qui écrit `/afk`, passe bien spectateur. Warden le libérait une seconde après, parfois avant que le jeu l'ait déplacé : il restait en piste.
 
 ## 0.22.0
 

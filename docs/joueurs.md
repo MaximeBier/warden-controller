@@ -6,7 +6,7 @@ Un message annonce chaque arrivée avec le rang, la région et la place au class
 
 Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)*
 
-Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pas compter dans les votes.
+Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pas compter dans les votes. Il revient jouer quand il veut. Warden ne l'annonce qu'une fois le joueur vraiment spectateur. *(0.23)*
 
 ## Serveur de membres
 

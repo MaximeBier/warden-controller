@@ -69,7 +69,7 @@ impl Session {
         self.act(Action::Chat { to: None, text: format!("$z$s[{name}$z$s] {SERVER}$i{WORDS}") });
         self.keep_chat(login, name, WORDS);
         if !spectator {
-            self.make_spectator(login);
+            self.make_spectator(login, false);
         }
     }
 
