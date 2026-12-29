@@ -21,6 +21,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.11.0
 
 - Listes à l'écran : la dernière place reste visible, et un trait marque les places qui manquent.
+- `/afk` : prévient qu'on s'absente et passe en spectateur.
+- veil : plus de fond noir derrière Checkpoint et Best times.
 - `/recs` et la fenêtre Local Records montrent tous les records du serveur.
 - Tableau de bord : cette documentation, derrière le mot de passe.
 
