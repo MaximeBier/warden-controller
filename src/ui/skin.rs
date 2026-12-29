@@ -418,7 +418,7 @@ impl Skin {
     /// Plain, or a button which the game lights up under the mouse.
     fn surface(&self, mut attributes: Attributes, colour: &str, picture: Option<&str>) -> Tags {
         attributes.retain(|(key, _)| !matches!(*key, "style" | "substyle"));
-        let is_button = ["action", "url", "manialink"].iter().any(|key| value(&attributes, key).is_some());
+        let is_button = value(&attributes, "action").or(value(&attributes, "url")).is_some();
         let on_a_line = is_button && picture == Some("button");
         let picture = picture.filter(|_| self.pictures);
         let mut out = match picture.and_then(|p| self.paper(&attributes, p)) {

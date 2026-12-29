@@ -6,6 +6,7 @@
 
 mod classic;
 mod compact;
+mod door;
 mod gap;
 mod layout;
 mod manialink;
@@ -128,6 +129,8 @@ pub type Icon = (&'static str, &'static str);
 #[derive(Debug, Clone, PartialEq)]
 pub enum View {
     Window(Window),
+    /// In its place, for strangers who wait for a member.
+    Door(Door),
     /// Checkpoints passed, right above the race time.
     Counter(Counter),
     /// The run against another one, above the counter.
@@ -171,7 +174,7 @@ pub enum View {
 impl View {
     pub fn slot(&self) -> Slot {
         match self {
-            View::Window(_) => Slot::Window,
+            View::Window(_) | View::Door(_) => Slot::Window,
             View::Counter(_) => Slot::Counter,
             View::Compare(_) => Slot::Compare,
             View::Admin(_) => Slot::Admin,
@@ -194,6 +197,14 @@ impl View {
             View::TimeLeft(_) => Slot::TimeLeft,
         }
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Door {
+    /// Name and login of the servers where they may play.
+    pub servers: Vec<(String, String)>,
+    /// The same as a text, without servers above.
+    pub others: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]

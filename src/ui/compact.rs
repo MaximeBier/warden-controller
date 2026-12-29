@@ -22,7 +22,8 @@ impl Theme for Compact {
             View::Compare(line) => compare(line),
             View::Records(r) => records(r),
             View::Times(_) => Page::new(Slot::Times).finish(),
-            View::Map(_)
+            View::Door(_)
+            | View::Map(_)
             | View::Game { .. }
             | View::Karma(_)
             | View::Menu

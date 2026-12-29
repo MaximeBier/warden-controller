@@ -28,6 +28,7 @@ type Dress = Option<&'static Skin>;
 pub(super) fn draw(skin: Dress, view: &View) -> String {
     match view {
         View::Window(w) => window(skin, w),
+        View::Door(d) => super::door::draw(skin, d),
         View::Counter(c) => counter(skin, *c),
         View::Compare(line) if line.look == GapLook::Classic => compare(line),
         View::Compare(line) => gap::draw(skin, line),
@@ -1002,8 +1003,6 @@ fn window(skin: Dress, w: &Window) -> String {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
             let target: Option<(&'static str, &dyn Display)> = match (&cell.action, &cell.url) {
                 (Some(action), _) => Some(("action", action)),
-                // The game itself follows this one.
-                (None, Some(url)) if url.starts_with("tmtp://") => Some(("manialink", url)),
                 (None, Some(url)) => Some(("url", url)),
                 (None, None) => None,
             };
@@ -1013,33 +1012,17 @@ fn window(skin: Dress, w: &Window) -> String {
             if let Some(target) = target.filter(|_| first) {
                 let others = row[i + 1..].iter().take_while(|c| same(Some(c))).count();
                 let more: f32 = w.columns.iter().skip(i + 1).take(others).map(|c| c / total * width).sum();
-                let left = 0.015 + x;
-                let place = |depth: f32| format!("-{left:.3} -{:.3} -{depth}", y - 0.013);
-                let size = format!("{:.3} {:.3}", cell_width + more - 0.03, LINE + 0.005);
-                let button: &[(&'static str, &dyn Display)] = &[
-                    ("pos", &place(0.15)),
-                    ("size", &size),
-                    ("halign", &"left"),
-                    ("style", &"Bgs1InRace"),
-                    ("substyle", &"NavButton"),
-                ];
-                // The game followed a link to a server from a label without a style, not from one with. Skins make one of every button.
-                if target.0 == "manialink" && page.skin().is_none() {
-                    page.add("quad", button);
-                    page.add(
-                        "label",
-                        &[
-                            ("pos", &place(0.17)),
-                            ("size", &size),
-                            ("focusareacolor1", &"0000"),
-                            ("focusareacolor2", &HOVER),
-                            target,
-                            ("text", &" "),
-                        ],
-                    );
-                } else {
-                    page.add("quad", &[button, &[target]].concat());
-                }
+                page.add(
+                    "quad",
+                    &[
+                        ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
+                        ("size", &format!("{:.3} {:.3}", cell_width + more - 0.03, LINE + 0.005)),
+                        ("halign", &"left"),
+                        ("style", &"Bgs1InRace"),
+                        ("substyle", &"NavButton"),
+                        target,
+                    ],
+                );
             }
             if let Some(icon) = cell.icon {
                 page.add(
@@ -1201,6 +1184,7 @@ mod tests {
                         })
                         .into(),
                 }),
+                View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),
                 View::Game { map_box: false },
                 View::Editor(Editor {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),

@@ -8,6 +8,7 @@ use super::{
     commands::ban_text,
     compare::{FLASH, RecordButtons, Reference, Source, Target},
     dashboard::{Asked, Awaited, Origin, Reply},
+    door::Waiting,
     hud::{Extra, Hud, ServerDetails},
     ignore,
     karma::{self, STEPS, SharedKarma},
@@ -641,7 +642,7 @@ pub struct Session {
     pub(super) race_since: i64,
     pub(super) limit: Limit,
     /// Strangers who wait for a member. They are not among the players.
-    pub(super) door: BTreeMap<String, PlayerInfo>,
+    pub(super) door: BTreeMap<String, Waiting>,
     /// Tracks whose RPG ranks are still to be read, and when the next one may be.
     unranked: Option<Vec<String>>,
     next_ranks: i64,
@@ -774,9 +775,11 @@ impl Session {
             Input::Donation { login, coppers, result } => self.donated(&login, coppers, result),
             Input::Server(details) => self.server_details(details),
             Input::Joined(info) => self.joined(info),
-            Input::Chat { login, .. } if self.door.contains_key(&login) => self.door_window(&login),
-            Input::Answer { login, answer } if self.door.contains_key(&login) => self.door_answer(&login, answer),
-            Input::Checkpoint { login, .. } | Input::Finish { login, .. } if self.door.contains_key(&login) => {}
+            Input::Chat { login, .. }
+            | Input::Answer { login, .. }
+            | Input::Checkpoint { login, .. }
+            | Input::Finish { login, .. }
+                if self.door.contains_key(&login) => {}
             Input::Changed { login, nickname, spectator, watching } if self.door.contains_key(&login) => {
                 self.door_changed(&login, nickname, spectator, watching);
             }
@@ -1583,6 +1586,7 @@ impl Session {
     }
 
     fn map_began(&mut self, map: MapInfo) {
+        self.door_map_began();
         self.keep_attempts();
         self.racing = false;
         self.ending = false;

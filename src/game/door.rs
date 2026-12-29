@@ -2,21 +2,28 @@
 //! the spectators and may go to another server. They are not among the players:
 //! nothing counts them, and nothing they do is listened to.
 
-use super::{
-    Action, PlayerInfo, Session,
-    activity::Kind,
-    rank::Right,
-    windows::{OpenWindow, Row, cell, link},
-};
+use super::{Action, PlayerInfo, Session, activity::Kind, rank::Right};
 use crate::{
     store::Write,
-    ui::{Place, Slot, action, theme},
+    ui::{Door, Place, Slot, View, theme},
 };
 
 /// Where their logins are saved, for when Warden comes back.
 const AT_THE_DOOR: &str = "at the door";
 /// Asked again this often, as long as the game server lets them play.
 const FORCE_PERIOD: i64 = 5;
+/// Sent away after this long, if it never does. The game may still be loading at first.
+const LONGEST_FORCE: i64 = 60;
+/// Sent away once they came back to the track this often. The game server should refuse it.
+const ESCAPES: u32 = 3;
+
+/// A stranger who waits.
+pub(super) struct Waiting {
+    info: PlayerInfo,
+    /// Since when they are not a spectator.
+    playing_since: i64,
+    escapes: u32,
+}
 
 impl Session {
     /// Strangers have to wait for a member.
@@ -32,7 +39,7 @@ impl Session {
         let login = info.login.clone();
         self.keep(Kind::Player, &login, "Waits for a member", "");
         self.act(Action::ForgetScreen { login: login.clone() });
-        self.door.insert(login.clone(), info);
+        self.door.insert(login.clone(), Waiting { info, playing_since: self.now, escapes: 0 });
         self.save_door();
         self.force_to_watch(&login);
         self.door_window(&login);
@@ -43,38 +50,41 @@ impl Session {
     }
 
     pub(super) fn door_window(&mut self, login: &str) {
-        let mut rows: Vec<Row> = vec![vec![cell("This server is open when a member is online.")]];
-        if !self.settings.join_servers.is_empty() {
-            rows.extend([vec![], vec![cell("Play on another server meanwhile:")]]);
-            let join = |(name, login): &(String, String)| vec![link(format!("Join {name}"), join_link(login))];
-            rows.extend(self.settings.join_servers.iter().map(join));
-        } else if !self.settings.other_servers.is_empty() {
-            rows.extend([vec![], vec![cell(format!("Public servers: {}", self.settings.other_servers))]]);
-        }
-        let lines = rows.len();
-        let mut window =
-            OpenWindow::new("Private server", ("Icons128x128_1", "Browse"), &[1.0], rows).rows_per_page(lines);
-        let view = window.view();
+        let servers = self.settings.join_servers.clone();
+        let view = View::Door(Door { servers, others: self.settings.other_servers.clone() });
         let theme = theme("").name().to_owned();
         self.act(Action::Show { to: login.to_owned(), theme, place: Place::default(), view });
     }
 
-    /// They closed the window, which a word in the chat brings back.
-    pub(super) fn door_answer(&mut self, login: &str, answer: i64) {
-        if answer == action::CLOSE {
-            self.hide(login, Slot::Window);
-        }
-    }
-
     pub(super) fn door_changed(&mut self, login: &str, nickname: String, spectator: bool, watching: Option<i64>) {
-        let Some(info) = self.door.get_mut(login) else { return };
+        let Some(waiting) = self.door.get_mut(login) else { return };
+        let info = &mut waiting.info;
+        if info.spectator && !spectator {
+            waiting.escapes += 1;
+            waiting.playing_since = self.now;
+            tracing::warn!("{login} came back to the track, {} times now, while waiting for a member", waiting.escapes);
+        }
         info.spectator = spectator;
         info.watching = watching;
         if !nickname.is_empty() {
             info.nickname = nickname;
         }
-        if !spectator {
+        if !spectator && waiting.escapes < ESCAPES {
             self.force_to_watch(login);
+        } else if !spectator {
+            self.send_away(login);
+        }
+    }
+
+    fn send_away(&mut self, login: &str) {
+        self.keep(Kind::Player, login, "Sent away, could not be kept among the spectators", "");
+        self.call("Kick", vec![login.into(), "Private server, open when a member is online".into()]);
+    }
+
+    /// The game server is not known to forget it, but costs nothing to remind.
+    pub(super) fn door_map_began(&mut self) {
+        for login in self.door.keys().cloned().collect::<Vec<_>>() {
+            self.force_to_watch(&login);
         }
     }
 
@@ -89,12 +99,17 @@ impl Session {
     pub(super) fn watch_door(&mut self) {
         for login in self.door.keys().cloned().collect::<Vec<_>>() {
             if self.has_to_wait(&login) {
-                if !self.door[&login].spectator && self.now % FORCE_PERIOD == 0 {
-                    self.force_to_watch(&login);
+                let waiting = &self.door[&login];
+                if !waiting.info.spectator && self.now % FORCE_PERIOD == 0 {
+                    if self.now - waiting.playing_since < LONGEST_FORCE {
+                        self.force_to_watch(&login);
+                    } else {
+                        self.send_away(&login);
+                    }
                 }
                 continue;
             }
-            let info = self.door.remove(&login).unwrap();
+            let info = self.door.remove(&login).unwrap().info;
             self.save_door();
             self.hide(&login, Slot::Window);
             self.call("ForceSpectator", vec![login.as_str().into(), 0.into()]);
@@ -114,9 +129,4 @@ impl Session {
         let value = self.door.keys().cloned().collect::<Vec<_>>().join(" ");
         self.save(Write::Setting { server: self.settings.key.clone(), name: AT_THE_DOOR.into(), value });
     }
-}
-
-/// The game leaves this server and joins the other one.
-fn join_link(login: &str) -> String {
-    format!("tmtp://#join={login}")
 }

@@ -522,6 +522,13 @@ fn forced(actions: &[Action], login: &str) -> Vec<i64> {
     calls.collect()
 }
 
+fn waits(actions: &[Action]) -> Option<&View> {
+    actions.iter().find_map(|a| match a {
+        Action::Show { view: view @ View::Door(_), .. } => Some(view),
+        _ => None,
+    })
+}
+
 fn changed(login: &str, spectator: bool) -> Input {
     Input::Changed { login: login.into(), nickname: String::new(), spectator, watching: None }
 }
@@ -533,18 +540,16 @@ fn strangers_wait_for_a_member() {
     assert_eq!(calls(&out), ["ForceSpectator stranger"], "not sent away");
     assert_eq!(forced(&out, "stranger"), [1]);
     assert!(chat(&out).is_empty());
-    let shown = window(&out);
-    assert_eq!(shown.title, "Private server");
-    let join = shown.rows.iter().flatten().find(|c| c.text == "Join Other").unwrap();
-    assert_eq!(join.url.as_deref(), Some("tmtp://#join=other_login"));
-    for name in ["classic", "veil", "smoke", "midnight"] {
-        let page = warden::ui::theme(name).draw(&View::Window(shown.clone()));
+    let shown = waits(&out).expect("a window");
+    for name in ["classic", "veil", "smoke", "midnight", "parchment", "compact"] {
+        let page = warden::ui::theme(name).draw(shown);
         let tag = page.split('<').find(|tag| tag.contains("manialink=\"tmtp://#join=other_login\"")).unwrap();
         // The form that was seen to work in the game.
         assert!(
             tag.starts_with("label ") && tag.contains("focusareacolor2") && !tag.contains("style="),
             "{name}: {tag}"
         );
+        assert!(!page.contains(" action="), "{name}: only links");
     }
 
     let out = g.input(Input::Joined(person("friend")));
@@ -563,28 +568,38 @@ fn strangers_wait_for_a_member() {
 #[test]
 fn nothing_lets_a_waiting_stranger_play() {
     let mut g = private_server();
-    let out = g.input(Input::Joined(person("stranger")));
-    let actions: Vec<i64> = window(&out).rows.iter().flatten().filter_map(|c| c.action).collect();
-    assert!(actions.is_empty(), "only links");
+    g.input(Input::Joined(person("stranger")));
     // The button of the game, or anything else that made them a player.
     assert_eq!(forced(&g.input(changed("stranger", false)), "stranger"), [1]);
-    // The game server refused: asked again.
+    g.input(changed("stranger", true));
+    g.input(Input::Left { login: "stranger".into() });
+    // The game server refused: asked again, for a minute.
+    g.input(Input::Joined(person("stranger")));
     let again: Vec<i64> = (0..10).flat_map(|_| forced(&g.tick(), "stranger")).collect();
     assert_eq!(again, [1, 1]);
+    let kicked: Vec<_> =
+        (0..50).flat_map(|_| g.tick()).filter(|a| calls(std::slice::from_ref(a)) == ["Kick stranger"]).collect();
+    assert_eq!(kicked.len(), 1);
+    g.input(Input::Left { login: "stranger".into() });
+    g.input(Input::Joined(person("stranger")));
     g.input(changed("stranger", true));
     // The chat, with and without commands, and every button.
     for line in ["/afk", "/play", "/w", "/c 1", "/admin next", "/extend", "/yes", "++", "hello"] {
         let out = g.chat("stranger", line);
-        assert!(calls(&out).is_empty() && chat(&out).is_empty(), "{line}");
-        assert_eq!(window(&out).title, "Private server");
+        assert!(out.is_empty(), "{line}");
     }
     for answer in 0..3000 {
         let out = g.click("stranger", answer);
-        assert!(calls(&out).is_empty() && chat(&out).is_empty(), "button {answer}");
+        assert!(out.is_empty(), "button {answer}");
     }
     for _ in 0..600 {
         assert!(forced(&g.tick(), "stranger").is_empty());
     }
+    assert_eq!(forced(&g.input(Input::MapBegan(map(2))), "stranger"), [1]);
+    // Whoever still finds a way is sent away the third time.
+    assert_eq!(calls(&g.input(changed("stranger", false))), ["ForceSpectator stranger"]);
+    g.input(changed("stranger", true));
+    assert_eq!(calls(&g.input(changed("stranger", false))), ["Kick stranger"]);
     // Leaving and coming back.
     g.input(Input::Left { login: "stranger".into() });
     assert_eq!(forced(&g.input(Input::Joined(person("stranger"))), "stranger"), [1]);
@@ -631,7 +646,7 @@ fn a_stranger_still_waits_after_a_relaunch() {
     g.relaunch(members_only());
     let out = g.start(&["stranger"]);
     assert_eq!(forced(&out, "stranger"), [1]);
-    assert_eq!(window(&out).title, "Private server");
+    assert!(waits(&out).is_some());
     // A member is there when Warden comes back.
     g.store.flush();
     g.relaunch(members_only());
