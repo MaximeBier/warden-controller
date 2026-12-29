@@ -5,8 +5,9 @@
 
 use super::{
     mode::Mode,
+    rank::Rank,
     session::{Action, Player, Session},
-    text,
+    text::{self, color::MESSAGE},
 };
 use crate::{
     store::Write,
@@ -116,12 +117,20 @@ impl Session {
         }
         self.name_turn = turn;
         let names = &self.settings.names;
-        let name = names[turn.unsigned_abs() as usize % names.len()].clone();
+        let (step, steps) = (turn.unsigned_abs() as usize % names.len(), names.len());
+        let name = names[step].clone();
         if name == self.hud.server.name {
             return;
         }
         tracing::debug!("new name of the server: {name}");
         self.call("SetServerName", vec![name.as_str().into()]);
+        if self.settings.tell_names {
+            let mut admins = self.logins();
+            admins.retain(|l| self.rank_of(l) == Rank::MasterAdmin);
+            for login in admins {
+                self.tell(&login, format!("Server name {}/{steps}: {name}$z$s{MESSAGE}.", step + 1));
+            }
+        }
         self.server_details(ServerDetails { name, ..self.hud.server.clone() });
     }
 

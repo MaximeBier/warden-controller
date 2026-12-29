@@ -152,6 +152,8 @@ weekly_track = true
 # Names in the game, that take turns, and the minutes of each.
 # names = ["$f70My server", "$f36My server"]
 # name_minutes = 20
+# Tell master admins there each time it changes.
+# tell_names = false
 
 # The ranking of tmrpg.com for /avg and /top100, "rpg" or "mini", read once a
 # day. Ask the owner of the site first.

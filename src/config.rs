@@ -204,6 +204,9 @@ pub struct Server {
     /// Minutes of each of them.
     #[serde(default = "default_name_minutes")]
     pub name_minutes: u32,
+    /// Tells master admins there each time it changes.
+    #[serde(default)]
+    pub tell_names: bool,
     #[serde(default = "yes")]
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. Without it, a track has no end.

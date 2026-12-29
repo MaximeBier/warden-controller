@@ -3393,6 +3393,15 @@ fn the_name_of_the_server_changes_by_itself() {
     assert_eq!(named(&g.tick()), None);
     g.now += 100;
     assert_eq!(named(&g.tick()), Some(names[1].clone()));
+    let telling = Settings { names: names.clone(), name_minutes: 15, tell_names: true, ..settings() };
+    let mut told = Game::new(telling);
+    told.start(&["ann", "boss"]);
+    told.now = g.now;
+    told.input(Input::Server(ServerDetails { name: "old".into(), ..Default::default() }));
+    let out = told.tick();
+    let to = out.iter().filter_map(|a| if let Action::Chat { to, .. } = a { Some(to.as_deref()) } else { None });
+    assert_eq!(to.collect::<Vec<_>>(), [Some("boss")]);
+    assert!(said(&out, "Server name 2/2: two."));
     let live = |out: &[Action]| {
         out.iter().find_map(|a| match a {
             Action::Save(Write::Live { live, .. }) => Some(live.name.clone()),
