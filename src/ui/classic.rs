@@ -264,6 +264,19 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
     } else {
         shades(page, width, list);
     }
+    // Between two lines, some places are not shown.
+    for (i, two) in list.rows.windows(2).enumerate() {
+        if let (Some(above), Some(below)) = (two[0].rank, two[1].rank)
+            && below > above + 1
+        {
+            let at = format!("0.6 {:.2} 0.15", -2.7 - (i + 1) as f32 * 1.8);
+            let size = format!("{:.2} 0.12", width - 1.2);
+            page.add(
+                "quad",
+                &[("posn", &at), ("sizen", &size), ("bgcolor", &page.skin().map_or("fffa", |s| s.gap_line()))],
+            );
+        }
+    }
     // Pointers beside the panel: white for the player, red for the record they
     // compare with, which wins when both are the same.
     for (i, row) in list.rows.iter().enumerate() {

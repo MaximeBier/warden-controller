@@ -10,7 +10,7 @@ use super::{
     compare::{Source, compare_command},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
-    session::{LOCAL_TOP, RemoteState},
+    session::RemoteState,
     text::{
         self,
         color::{COMPARED, IN_WINDOW},
@@ -475,7 +475,7 @@ impl Session {
     }
 
     pub(super) fn records_window(&mut self, login: &str) {
-        let rows = self.record_rows(&self.local, Source::Local, login, LOCAL_TOP);
+        let rows = self.record_rows(&self.local, Source::Local, login, usize::MAX);
         self.show_records(login, "Local", "", rows, &self.local.clone());
     }
 

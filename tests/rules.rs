@@ -1412,7 +1412,7 @@ fn a_player_without_a_record_comes_last_in_the_panel() {
     });
     let rows = panel.unwrap().list.rows;
     let ranks: Vec<_> = rows.iter().map(|r| r.rank).collect();
-    assert_eq!((ranks.len(), ranks[3], ranks[8], ranks[9]), (10, Some(4), Some(9), None));
+    assert_eq!((ranks.len(), ranks[3], ranks[7], ranks[8], ranks[9]), (10, Some(4), Some(8), Some(20), None));
     assert_eq!((rows[9].own, rows[9].time), (true, None));
 }
 

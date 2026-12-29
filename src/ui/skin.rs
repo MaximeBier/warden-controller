@@ -384,6 +384,11 @@ impl Skin {
         }
     }
 
+    /// Between two places that do not follow each other.
+    pub(super) fn gap_line(&self) -> &'static str {
+        if self.light { "821a" } else { "fffa" }
+    }
+
     /// Three digits, as in a `$f00`.
     pub(super) fn readable(&self, colour: &str) -> String {
         let digits: Vec<f32> = colour.chars().filter_map(|c| c.to_digit(16)).map(|d| d as f32).collect();

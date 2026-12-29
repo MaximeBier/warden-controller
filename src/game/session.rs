@@ -484,6 +484,20 @@ pub(super) struct Player {
     windows_opened: i64,
 }
 
+/// Of a list that is too long: the first three, those around the player, and the
+/// last one. Counted from 0.
+fn places_shown(count: usize, own: Option<usize>, lines: usize) -> Vec<usize> {
+    const TOP: usize = 3;
+    if count <= lines {
+        return (0..count).collect();
+    }
+    let last = count - 1;
+    let around = lines.saturating_sub(TOP + 1);
+    let start = own.unwrap_or(0).saturating_sub(around / 2).clamp(TOP, last - around);
+    let end = (lines > TOP).then_some(last);
+    (0..TOP.min(lines)).chain(start..start + around).chain(end).collect()
+}
+
 fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, Place> {
     let place = |p: Panel| Some((p, Place::parse(preferences.get(&p.preference())?)?));
     let mut places: BTreeMap<Panel, Place> = Panel::ALL.into_iter().filter_map(place).collect();
@@ -1330,15 +1344,12 @@ impl Session {
         player: &Player,
         lines: usize,
     ) -> RecordList {
-        const TOP: usize = 3;
         let login = &*player.login;
         // The replays of TMX have no login.
         let missing = board.of(login).is_none() && source != Source::Tmx;
-        let around = lines - TOP - usize::from(missing);
-        let own = board.of(login).map_or(0, |(rank, _)| rank - 1);
-        let last_start = board.all().len().saturating_sub(around).max(TOP);
-        let start = own.saturating_sub(around / 2).clamp(TOP, last_start);
-        let rows = board.all().iter().enumerate().filter(|&(i, _)| i < TOP || (start..start + around).contains(&i));
+        let own = board.of(login).map(|(rank, _)| rank - 1);
+        let shown = places_shown(board.all().len(), own, lines - usize::from(missing));
+        let rows = shown.into_iter().map(|i| (i, &board.all()[i]));
         let row = |(i, r): (usize, &Record)| RecordRow {
             rank: Some(i + 1),
             time: Some(r.time),
@@ -2225,6 +2236,36 @@ impl Session {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::places_shown;
+
+    #[test]
+    fn a_long_list_keeps_its_first_and_last_places() {
+        let ranks = |count, own: Option<usize>, lines| -> Vec<usize> {
+            places_shown(count, own.map(|rank| rank - 1), lines).into_iter().map(|i| i + 1).collect()
+        };
+        assert_eq!(ranks(30, Some(15), 10), [1, 2, 3, 12, 13, 14, 15, 16, 17, 30]);
+        // At the top, at the end, and without a time.
+        assert_eq!(ranks(30, Some(2), 10), [1, 2, 3, 4, 5, 6, 7, 8, 9, 30]);
+        assert_eq!(ranks(30, Some(30), 10), [1, 2, 3, 24, 25, 26, 27, 28, 29, 30]);
+        assert_eq!(ranks(30, Some(29), 10), [1, 2, 3, 24, 25, 26, 27, 28, 29, 30]);
+        assert_eq!(ranks(30, None, 9), [1, 2, 3, 4, 5, 6, 7, 8, 30]);
+        // Short lists, small and large panels.
+        assert_eq!(ranks(4, Some(4), 10), [1, 2, 3, 4]);
+        assert_eq!(ranks(11, Some(6), 10), [1, 2, 3, 4, 5, 6, 7, 8, 9, 11]);
+        assert_eq!(ranks(30, Some(15), 5), [1, 2, 3, 15, 30]);
+        assert_eq!(ranks(30, None, 4), [1, 2, 3, 30]);
+        for (count, lines) in (0..40).flat_map(|count| (3..26).map(move |lines| (count, lines))) {
+            for own in (1..=count).map(Some).chain([None]) {
+                let shown = ranks(count, own, lines);
+                assert!(shown.len() == count.min(lines) && shown.is_sorted_by(|a, b| a < b), "{count} {own:?} {lines}");
+                assert!(lines < 5 || own.is_none_or(|own| shown.contains(&own)));
+            }
         }
     }
 }
