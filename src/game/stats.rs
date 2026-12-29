@@ -7,7 +7,6 @@ use super::{
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, Row, Tab, button, cell},
 };
-use crate::config::Ranking;
 use crate::store::{Facts, Placing, Played, Spent};
 use std::{
     cmp::Reverse,
@@ -460,23 +459,28 @@ impl Session {
         let mut columns: Vec<(String, Option<&str>)> = Vec::new();
         if open.len() > 1 {
             let name = |key: &String| names.get(key).map_or_else(|| key.clone(), |n| text::plain(n).trim().to_owned());
-            columns.extend(open.iter().map(|key| (name(key), Some(key.as_str()))));
+            columns.extend(open.iter().map(|(key, _)| (name(key), Some(key.as_str()))));
             columns.push(("All".into(), None));
         } else {
             columns.push((String::new(), self.stats_server(login)));
         }
-        let numbers: Vec<_> = columns.iter().map(|(_, server)| self.numbers(&who, *server)).collect();
+        let mut numbers: Vec<_> = columns.iter().map(|(_, server)| self.numbers(&who, *server)).collect();
+        // Each ranking of tmrpg.com has its own points: they have no total.
+        let rankings: Vec<_> = match columns.len() {
+            1 => vec![self.settings.ranking],
+            _ => open.iter().map(|&(_, ranking)| ranking).chain([None]).collect(),
+        };
+        if rankings.iter().any(Option::is_some) {
+            for (column, ranking) in numbers.iter_mut().zip(rankings) {
+                let there = ranking.and_then(|game| self.store.ranked(game, &who));
+                let there = there.map_or("-".into(), |(place, points)| format!("{points} (rank {place})"));
+                column.push(("RPG points", there));
+            }
+        }
         let several = columns.len() > 1;
         let mut rows: Vec<Row> = [("Player", self.name_of(&who)), ("Login", who.clone()), ("Last online", online)]
             .map(|(name, value)| vec![cell(name), cell(value)])
             .into();
-        if self.settings.rpg {
-            rows.extend([Ranking::Rpg, Ranking::Mini].map(|game| {
-                let there = self.store.ranked(game, &who);
-                let there = there.map_or("-".into(), |(place, points)| format!("{points} (rank {place})"));
-                vec![cell(format!("{} points", game.name())), cell(there)]
-            }));
-        }
         if several {
             rows.iter_mut().for_each(|row| row.resize(columns.len() + 1, cell("")));
             let names = columns.iter().map(|(name, _)| cell(format!("$ff0{name}")));

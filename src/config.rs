@@ -373,11 +373,13 @@ impl Config {
         Self::parse(&text).with_context(|| format!("in {}", path.display()))
     }
 
-    /// Whether another server has the same choices as this one.
-    pub fn open_servers(&self) -> Vec<String> {
-        self.servers.iter().filter(|s| s.access == Access::Open).map(|s| s.key.clone()).collect()
+    /// With the ranking of tmrpg.com each has.
+    pub fn open_servers(&self) -> Vec<(String, Option<Ranking>)> {
+        let open = self.servers.iter().filter(|s| s.access == Access::Open);
+        open.map(|s| (s.key.clone(), s.ranking.filter(|_| self.tmrpg.read))).collect()
     }
 
+    /// Whether another server has the same choices as this one.
     pub fn shares_settings(&self, server: &Server) -> bool {
         server.settings_from.is_some() || self.servers.iter().any(|s| s.settings_from.as_ref() == Some(&server.key))
     }

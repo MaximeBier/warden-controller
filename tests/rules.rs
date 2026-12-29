@@ -3582,6 +3582,13 @@ fn a_spectator_compares_the_driver_with_the_record_they_chose() {
             _ => None,
         })
     };
+    // The next record is the one of the driver, whatever they compare with. They have none: the last.
+    assert_eq!(line(&g.chat("bob", "/c next")).as_deref(), Some("RPG 2"));
+    g.chat("ann", "/c rpg 1");
+    let out = g.chat("bob", "/c next");
+    assert_eq!(line(&out).as_deref(), Some("RPG 2"));
+    assert!(said(&out, "Comparing with RPG 2"));
+    g.chat("ann", "/c off");
     assert_eq!(line(&g.chat("bob", "/c 1")).as_deref(), Some("RPG 1"));
     assert_eq!(line(&g.pass("ann", 1, 21_000)).as_deref(), Some("RPG 1"));
     // Still there once Warden was relaunched.
@@ -3745,9 +3752,7 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
         ["1.|$F00x|9000|1.50|300", "$ffc2.|$F00ann|$ffc5162|$ffc1.18|$ffc101"]
     );
     let rows = texts(&g.chat("ann", "/stats ann"));
-    for row in ["RPG points|-", "Mini RPG points|5162 (rank 2)"] {
-        assert!(rows.iter().any(|r| r.starts_with(row)), "{rows:?}");
-    }
+    assert_eq!(rows.last().unwrap(), "RPG points|5162 (rank 2)");
     g.input(Input::Left { login: "ann".into() });
     assert!(said(&g.input(Input::Joined(person("ann"))), line));
 }
@@ -4108,14 +4113,21 @@ fn points_of_rounds_are_written_by_hand() {
 
 #[test]
 fn a_player_has_statistics_for_each_open_server() {
-    let mut g = Game::new(Settings { open_servers: vec!["test".into(), "mini".into()], ..settings() });
+    let mut g = Game::new(Settings {
+        open_servers: vec![("test".into(), Some(Ranking::Rpg)), ("mini".into(), Some(Ranking::Mini))],
+        ..settings()
+    });
     g.start(&["ann"]);
     g.store.write(Write::ServerMaps { server: "mini".into(), uids: vec!["uid2".into()] });
+    let (login, nickname) = ("ann".to_owned(), "ann".to_owned());
+    let players = vec![Ranked { login, nickname, points: 40_120, average: 3.1, finished: 390 }];
+    g.store.write(Write::Ranking { game: Ranking::Rpg, players });
     g.drive("ann", &[9_000, 20_000, 30_000]);
     g.store.flush();
     let out = texts(&g.chat("ann", "/stats ann"));
     assert!(out.iter().any(|row| row.starts_with("|$ff0") && row.contains("$ff0All")), "{out:?}");
     assert!(out.iter().any(|row| row.starts_with("Local records|1|0|1")), "{out:?}");
+    assert!(out.last().unwrap().starts_with("RPG points|40120 (rank 1)|-|-"), "{out:?}");
 }
 
 #[test]

@@ -19,6 +19,7 @@ use crate::{
     store::Write,
     ui::{CompareLine, Comparison, Counter, Gap, GapLook, Panel, Place, Sector, Sectors, Slot, Step, View, action},
 };
+use std::borrow::Cow;
 
 pub(super) const WINDOW: &str = "Compare";
 /// Checkpoints on one page of the window, in two halves.
@@ -246,14 +247,23 @@ impl Session {
         drivers.next().filter(|_| drivers.next().is_none())
     }
 
-    /// What the run a player sees is compared with. A spectator may choose a
-    /// record; otherwise it is the one of the driver.
-    fn shown_reference<'a>(&'a self, viewer: &'a Player, driver: &'a Player) -> Option<&'a Reference> {
-        match viewer.target {
-            Target::Off => None,
-            Target::Next => driver.reference.as_ref(),
-            Target::Own | Target::Main(_) | Target::Rank(..) => viewer.reference.as_ref(),
+    /// Whose record this player asks for, and which one. The next record is the
+    /// one of the driver they watch.
+    pub(super) fn asks<'a>(&'a self, viewer: &'a Player) -> (&'a str, Target) {
+        let driver = self.driver(viewer).filter(|_| viewer.target == Target::Next);
+        (&driver.unwrap_or(viewer).login, viewer.target)
+    }
+
+    /// What the run a player sees is compared with. It never depends on the
+    /// record that the driver chose.
+    fn shown_reference<'a>(&'a self, viewer: &'a Player, driver: &'a Player) -> Option<Cow<'a, Reference>> {
+        if viewer.target != Target::Next {
+            return viewer.reference.as_ref().map(Cow::Borrowed);
         }
+        if driver.target == Target::Next {
+            return driver.reference.as_ref().map(Cow::Borrowed);
+        }
+        self.reference(&driver.login, Target::Next).map(Cow::Owned)
     }
 
     /// Chooses the reference again, except in the middle of a run.
@@ -311,15 +321,18 @@ impl Session {
         let flashes = driver.flash.is_some_and(|until| until > self.now);
         let passed = run.len().min(total.unwrap_or(usize::MAX));
         let line = self.shown_reference(viewer, driver).map(|r| {
-            let asked = if viewer.target == Target::Next { driver } else { viewer };
+            let r = &*r;
+            let (asked, target) = self.asks(viewer);
+            let of_driver =
+                viewer.login == driver.login || (viewer.target, driver.target) == (Target::Next, Target::Next);
             // At the start, the end of the run before stays there.
             let kept = driver.before.as_ref().filter(|_| run.is_empty()).and_then(|(with, run)| {
-                let with = if asked.login == driver.login { with } else { r };
+                let with = if of_driver { with } else { r };
                 Some((with, with.gap(run, run.len().checked_sub(1)?)?))
             });
             let comparison = match run.len().checked_sub(1) {
                 _ if let Some((_, gap)) = kept => Comparison::Gap(gap),
-                _ if r.checkpoints.is_empty() && self.may_come(&asked.login, asked.target) => Comparison::Loading,
+                _ if r.checkpoints.is_empty() && self.may_come(asked, target) => Comparison::Loading,
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
@@ -355,12 +368,12 @@ impl Session {
         let rows = (0..run.len()).rev().take(place.lines as usize).map(|i| Sector {
             end: if Some(i + 1) == finish { "F".into() } else { (i + 1).to_string() },
             time: run[i] - i.checked_sub(1).map_or(0, |before| run[before]),
-            gap: reference.and_then(|r| r.gap(run, i)),
+            gap: reference.as_ref().and_then(|r| r.gap(run, i)),
         });
         Some(Sectors {
             width: place.width,
             driver: (driver.login != viewer.login).then(|| driver.name()),
-            reference: reference.map(|r| r.label.clone()),
+            reference: reference.as_ref().map(|r| r.label.clone()),
             rows: rows.collect(),
         })
     }
@@ -507,7 +520,8 @@ impl Session {
             true => format!("Getting {HIGHLIGHT}{}{MESSAGE} checkpoint times...", a.label),
             false => format!("No checkpoint times for {HIGHLIGHT}{}{MESSAGE}.", a.label),
         });
-        let message = match &player.reference {
+        let shown = self.shown_reference(player, self.driver(player).unwrap_or(player));
+        let message = match &shown {
             None => "No record to compare with.".into(),
             Some(r) if r.checkpoints.is_empty() => {
                 format!("No checkpoint times for {HIGHLIGHT}{}{MESSAGE}.", r.label)
@@ -533,7 +547,7 @@ impl Session {
         let viewer = &self.players[login];
         let driver = self.driver(viewer).unwrap_or(viewer);
         let target = viewer.target;
-        let reference = self.shown_reference(viewer, driver).cloned();
+        let reference = self.shown_reference(viewer, driver);
 
         let mut choices = vec![("Next", Target::Next), ("PB", Target::Own)];
         for (source, name) in SOURCES.into_iter().zip(["RPG 1", "Dedi 1", "Local 1"]) {

@@ -116,8 +116,9 @@ pub struct Settings {
     pub extension: u32,
     /// Choose a track of the week.
     pub weekly_track: bool,
-    /// The open servers. A player has statistics for each of them.
-    pub open_servers: Vec<String>,
+    /// The open servers, and the ranking of tmrpg.com each has. A player has
+    /// statistics for each of them.
+    pub open_servers: Vec<(String, Option<Ranking>)>,
     /// The server whose buttons, modes and characters this one has. Without it, its own.
     pub settings_from: Option<String>,
     /// Several servers have the same: another one may change them.

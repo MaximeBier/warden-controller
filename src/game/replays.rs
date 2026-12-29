@@ -327,7 +327,10 @@ impl Session {
         // The very run. The list of TMX comes first: a record that is not on it
         // can only have been sent to the site, so one request is enough.
         let list_first = self.settings.tmx_replays && self.replays.list.is_none() && !self.tmx_failed();
-        let wanted = |p: &Player| self.wanted_of_site(&p.login, p.target);
+        let wanted = |p: &Player| {
+            let (login, target) = self.asks(p);
+            self.wanted_of_site(login, target)
+        };
         let site = self.players.values().filter(|_| !list_first).find_map(wanted);
         if let Some((login, time)) = site {
             self.replays.busy = true;
@@ -339,7 +342,10 @@ impl Session {
         if self.now < self.no_replay_before {
             return;
         }
-        let wanted = self.players.values().find_map(|p| self.wanted_replay(&p.login, p.target));
+        let wanted = self.players.values().find_map(|p| {
+            let (login, target) = self.asks(p);
+            self.wanted_replay(login, target)
+        });
         let uid = self.map.uid.clone();
         if self.replays.list.is_none()
             && (wanted.is_some()

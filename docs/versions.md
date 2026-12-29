@@ -36,7 +36,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.27.0
 
 - Nouveau panneau « Sectors Live » : les dix derniers secteurs, avec l'écart sur chacun et l'écart total. Montré en spectateur, caché en jouant, et réglable séparément pour les deux.
-- La fiche d'un joueur, avec `/stats`, montre ses points sur tmrpg.com, en RPG et en Mini RPG, avec son rang. Le tableau de bord aussi.
+- La fiche d'un joueur, avec `/stats`, montre ses points sur tmrpg.com, avec son rang, en bas de la colonne de chaque serveur. Le tableau de bord aussi.
+- Dans `/c`, « Next » en spectateur donne le record suivant du joueur regardé, ou le dernier s'il n'en a pas, même quand ce joueur se compare à un autre record.
 - Plus de message aux MasterAdmin quand le nom du serveur change : `tell_names` n'a plus d'effet et peut être retiré, `/names tell` et `/names quiet` n'existent plus.
 - Le lien Discord de `/w` et `/welcome` est en http, le seul que le jeu ouvre depuis une fenêtre.
 
