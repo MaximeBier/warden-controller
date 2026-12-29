@@ -169,6 +169,8 @@ pub struct Person {
     pub last_seen: String,
     /// 1 friend, 2 moderator. The dashboard does not know the master admins.
     pub rank: i64,
+    /// Place and points on the rankings of tmrpg.com, for the player looked at.
+    pub points: Vec<(&'static str, Option<(i64, i64)>)>,
     pub ban: Option<Ban>,
     /// By whom.
     pub muted: Option<String>,
@@ -538,11 +540,21 @@ fn persons(db: &Connection, condition: &str, values: &[Value], order: &str) -> R
             first_seen: r.get(2)?,
             last_seen: r.get(3)?,
             rank: r.get(4)?,
+            points: Vec::new(),
             ban: r.get::<_, bool>(5)?.then_some(ban),
             muted: r.get(9)?,
         })
     })?;
     Ok(persons.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Nothing with a Warden older than the rankings.
+fn points(db: &Connection, login: &str) -> Vec<(&'static str, Option<(i64, i64)>)> {
+    let Ok(mut sql) = db.prepare("SELECT place, points FROM site_ranking WHERE game = ?1 AND login = ?2") else {
+        return Vec::new();
+    };
+    let mut there = |game: &str| sql.query_row([game, login], |r| Ok((r.get(0)?, r.get(1)?))).ok();
+    vec![("RPG points", there("tmnf")), ("Mini RPG points", there("tmnf-mini"))]
 }
 
 fn people(db: &Connection, filter: &Filter) -> Result<People> {
@@ -551,7 +563,12 @@ fn people(db: &Connection, filter: &Filter) -> Result<People> {
     let chosen = if filter.player.is_empty() {
         None
     } else {
-        persons(db, "o.login = ?1 COLLATE NOCASE", &[filter.player.clone().into()], "o.login")?.into_iter().next()
+        persons(db, "o.login = ?1 COLLATE NOCASE", &[filter.player.clone().into()], "o.login")?.into_iter().next().map(
+            |mut p| {
+                p.points = points(db, &p.login);
+                p
+            },
+        )
     };
     let names = "coalesce(nullif(p.nickname, ''), o.login)";
     let by_name = format!("searchable({names})");

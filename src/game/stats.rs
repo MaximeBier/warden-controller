@@ -7,6 +7,7 @@ use super::{
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, Row, Tab, button, cell},
 };
+use crate::config::Ranking;
 use crate::store::{Facts, Placing, Played, Spent};
 use std::{
     cmp::Reverse,
@@ -469,6 +470,13 @@ impl Session {
         let mut rows: Vec<Row> = [("Player", self.name_of(&who)), ("Login", who.clone()), ("Last online", online)]
             .map(|(name, value)| vec![cell(name), cell(value)])
             .into();
+        if self.settings.rpg {
+            rows.extend([Ranking::Rpg, Ranking::Mini].map(|game| {
+                let there = self.store.ranked(game, &who);
+                let there = there.map_or("-".into(), |(place, points)| format!("{points} (rank {place})"));
+                vec![cell(format!("{} points", game.name())), cell(there)]
+            }));
+        }
         if several {
             rows.iter_mut().for_each(|row| row.resize(columns.len() + 1, cell("")));
             let names = columns.iter().map(|(name, _)| cell(format!("$ff0{name}")));

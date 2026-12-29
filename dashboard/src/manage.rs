@@ -296,6 +296,10 @@ fn card(p: &Person, page: &Page, choice: &Choice) -> Markup {
                 @if let Some(server) = here { dt { "Now" } dd { "On " (nick::plain(&server.name)) } }
                 @else if !p.last_seen.is_empty() { dt { "Last seen" } dd { (p.last_seen) } }
                 @if !p.first_seen.is_empty() { dt { "First seen" } dd { (p.first_seen) } }
+                @for (name, there) in &p.points {
+                    dt { (name) }
+                    dd { @if let Some((place, points)) = there { (points) " (rank " (place) ")" } @else { "-" } }
+                }
                 @if let Some(ban) = ban(p) { dt { "Banned" } dd.failed { (ban) } }
                 @if let Some(by) = &p.muted { dt { "Muted" } dd.failed { "By " (by) } }
             }

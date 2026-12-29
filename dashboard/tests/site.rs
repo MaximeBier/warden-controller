@@ -480,7 +480,7 @@ fn tracks_and_players_are_found() {
     let all = players("");
     assert!(all.contains("being rude") && all.contains("Forever, by old_hand") && all.contains("By boss"));
     let there = players("player=LEO_77");
-    for text in ["On faw_rpg", "value=\"kick\"", "value=\"ban\"", "Remove friend"] {
+    for text in ["On faw_rpg", "value=\"kick\"", "value=\"ban\"", "Remove friend", "18452 (rank 12)"] {
         assert!(there.contains(text), "{text}");
     }
     let away = players("player=guest_19");

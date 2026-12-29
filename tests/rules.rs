@@ -3747,6 +3747,10 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
         texts(&g.chat("ann", "/top100")),
         ["1.|$F00x|9000|1.50|300", "$ffc2.|$F00ann|$ffc5162|$ffc1.18|$ffc101"]
     );
+    let rows = texts(&g.chat("ann", "/stats ann"));
+    for row in ["RPG points|-", "Mini RPG points|5162 (rank 2)"] {
+        assert!(rows.iter().any(|r| r.starts_with(row)), "{rows:?}");
+    }
     g.input(Input::Left { login: "ann".into() });
     assert!(said(&g.input(Input::Joined(person("ann"))), line));
 }

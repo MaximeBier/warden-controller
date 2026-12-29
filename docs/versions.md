@@ -36,6 +36,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.27.0
 
 - Nouveau panneau « Sectors Live » : les dix derniers secteurs, avec l'écart sur chacun et l'écart total. Montré en spectateur, caché en jouant, et réglable séparément pour les deux.
+- La fiche d'un joueur, avec `/stats`, montre ses points sur tmrpg.com, en RPG et en Mini RPG, avec son rang. Le tableau de bord aussi.
 
 ## 0.26.0
 

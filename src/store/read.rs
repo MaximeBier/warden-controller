@@ -680,6 +680,12 @@ impl Reader {
         })
     }
 
+    /// Place and points of a player on it.
+    pub fn ranked(&self, game: Ranking, login: &str) -> Option<(i64, i64)> {
+        let sql = "SELECT place, points FROM site_ranking WHERE game = ?1 AND login = ?2 ORDER BY place";
+        self.one(sql, [game.key(), login], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
     /// When it was last asked for.
     pub fn ranking_asked(&self, game: Ranking) -> i64 {
         self.one("SELECT at FROM site_ranking_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
