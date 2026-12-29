@@ -45,7 +45,7 @@ Les onglets de la fenêtre `/w`, ou `/w style smoke`. *(0.4)*
 |---|---|
 | classic | Celui de XAseco, avec les fonds du jeu. C'est celui de départ |
 | smoke | Gris sombre et doré |
-| veil | Noir et bleu clair. Sans fond derrière le compteur et Best times *(0.11)* |
+| veil | Noir et turquoise. Sans fond derrière Checkpoint et Best times *(0.11)* |
 | midnight | Bleu nuit et vert clair |
 | parchment | Papier dessiné. Seulement pour les MasterAdmins, tant qu'il est à l'essai, et si `theme_pictures` est réglé |
 

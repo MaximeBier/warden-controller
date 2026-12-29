@@ -61,7 +61,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `/ignore` | | Cache ou montre les messages d'un joueur. Sans login, montre les joueurs ignorés | 0.2 |
 | `/donate` | | Donne des coppers au serveur, si le serveur l'accepte | 0.5 |
 | `/topdons` | | Les 100 plus grands donateurs | 0.5 |
-| `/afk` | | Prévient tout le monde qu'on s'absente, et passe spectateur | 0.11 |
+| `/afk` | | Écrit « Away From Keyboard! » dans le chat et passe en spectateur. On revient jouer quand on veut | 0.11 |
 | `/chatlog` | | Derniers messages du chat public | 0.1 |
 
 ## Statistiques
