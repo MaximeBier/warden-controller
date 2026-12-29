@@ -335,7 +335,11 @@ impl Runner {
         let mut players = Vec::new();
         for entry in player_list(client).await? {
             match client.call("GetDetailedPlayerInfo", vec![entry.login.as_str().into()]).await {
-                Ok(details) => players.push(PlayerInfo::from_detailed(&details)),
+                Ok(details) => {
+                    // Only the list tells whom a spectator watches.
+                    let (spectator, watching) = (entry.spectator, entry.watching);
+                    players.push(PlayerInfo { spectator, watching, ..PlayerInfo::from_detailed(&details) });
+                }
                 Err(RpcError::Fault { .. }) => {}
                 Err(e) => return Err(e.into()),
             }
