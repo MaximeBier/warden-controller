@@ -292,6 +292,13 @@ pub type Requests = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 /// Answers `METHOD /path` with a status and a body. Returns its address and
 /// the requests it received.
 pub async fn web(answers: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync + 'static) -> (String, Requests) {
+    web_with_bodies(move |request, _, base| answers(request, base)).await
+}
+
+/// The same, for answers that depend on what is sent.
+pub async fn web_with_bodies(
+    answers: impl Fn(&str, &[u8], &str) -> (u16, Vec<u8>) + Send + Sync + 'static,
+) -> (String, Requests) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Requests::default();
@@ -314,7 +321,7 @@ pub async fn web(answers: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync + 
                 let size = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
                 let mut body = vec![0; size];
                 stream.read_exact(&mut body).await.unwrap();
-                let (status, answer) = answers(&request, &base);
+                let (status, answer) = answers(&request, &body, &base);
                 log.lock().unwrap().push((request, body));
                 let head =
                     format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.len());
