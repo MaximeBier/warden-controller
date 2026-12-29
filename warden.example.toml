@@ -79,7 +79,7 @@ hide = 85
 runs = 5
 agree = 5
 routes = true
-pause = 200
+pause = 150
 
 [tmrpg]
 read = true

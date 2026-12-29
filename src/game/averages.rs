@@ -5,12 +5,11 @@
 
 use super::{
     Session,
-    stats::TOP,
+    stats::{Placings, TOP},
     text::color::*,
     windows::{Row, Tab, cell},
 };
 use crate::services::ranking::Ranked;
-use std::collections::{HashMap, HashSet};
 
 /// Fewer tracks than this say nothing, as in XAseco.
 const ENOUGH_TRACKS: usize = 3;
@@ -26,22 +25,14 @@ pub(super) struct Average {
 impl Session {
     /// The best first, then those with too few tracks to be ranked, on the tracks of this server or on all.
     fn averages(&self, rpg: bool, all: bool) -> Vec<Average> {
-        let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
-        let mut players: HashMap<String, (String, usize, usize)> = HashMap::new();
-        for p in self.store.placings(rpg).iter().filter(|p| all || here.contains(p.uid.as_str())) {
-            let sum = players.entry(p.login.clone()).or_insert_with(|| (p.nickname.clone(), 0, 0));
-            sum.1 += 1;
-            sum.2 += p.rank;
-        }
-        let mut all: Vec<Average> = players
-            .into_iter()
-            .map(|(login, (nickname, tracks, ranks))| Average {
-                login,
-                nickname,
-                tracks,
-                average: ranks as f64 / tracks as f64,
-            })
-            .collect();
+        let placings = if rpg { self.site_placings(all) } else { self.local_placings(all, usize::MAX) };
+        let average = |p: Placings| Average {
+            login: p.login,
+            nickname: p.nickname,
+            tracks: p.ranked,
+            average: p.ranks as f64 / p.ranked as f64,
+        };
+        let mut all: Vec<Average> = placings.into_iter().map(average).collect();
         let few = |a: &Average| a.tracks < ENOUGH_TRACKS;
         all.sort_by(|a, b| {
             let order = few(a).cmp(&few(b)).then(a.average.total_cmp(&b.average)).then(b.tracks.cmp(&a.tracks));
@@ -51,7 +42,7 @@ impl Session {
     }
 
     /// The ranking of tmrpg.com, once it was read.
-    fn site_ranking(&self) -> Option<(&'static str, Vec<Ranked>)> {
+    pub(super) fn site_ranking(&self) -> Option<(&'static str, Vec<Ranked>)> {
         let game = self.settings.ranking?;
         Some((game.name(), self.store.ranking(game))).filter(|(_, players)| !players.is_empty())
     }
@@ -145,7 +136,8 @@ impl Session {
         if rows.is_empty() {
             rows.push(vec![cell(""), cell("No records yet.")]);
         }
-        let title = format!("Top {TOP} Average Ranks");
+        let part = if rpg { self.tracks_counted(login) } else { String::new() };
+        let title = format!("Top {TOP} Average Ranks{part}");
         let window = self
             .statistics(login, &title, &[0.1, 0.62, 0.25, 0.25], &["Rank", "Player", "Average", "Tracks"], rows)
             .tabs(if self.settings.rpg { tabs } else { Vec::new() })

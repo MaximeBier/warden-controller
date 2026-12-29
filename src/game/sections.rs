@@ -37,7 +37,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { automatic: true, hide: 85, runs: 5, agree: 5, routes: true, pause: 200 }
+        Self { automatic: true, hide: 85, runs: 5, agree: 5, routes: true, pause: 150 }
     }
 }
 

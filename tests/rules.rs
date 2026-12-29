@@ -1216,6 +1216,12 @@ impl Game {
         self.input(Input::Checkpoint { login: login.into(), time, index })
     }
 
+    /// The statistics are read in the background, now and then.
+    fn reads_again(&mut self) {
+        self.now += 600;
+        self.tick();
+    }
+
     /// The finish line is the last checkpoint.
     fn arrives(&mut self, login: &str, index: usize, time: u32) -> Vec<Action> {
         let mut out = self.pass(login, index, time);
@@ -3105,7 +3111,9 @@ fn statistics_show_who_plays_and_who_wins() {
     }
     assert_eq!(texts(&g.chat("ann", "/played BO")), ["1.|$F00Map 1|0min|1h 00min|0 min ago"]);
     assert!(said(&g.chat("ann", "/stats nobody"), "nobody"));
-    assert_eq!(texts(&g.chat("ann", "/topsums rpg")).len(), 2);
+    g.reads_again();
+    let out = g.chat("ann", "/topsums rpg");
+    assert_eq!((texts(&out).len(), &*window(&out).title), (2, "Top 3 Record Holders (1 of 3 tracks)"));
 }
 
 #[test]
@@ -3973,6 +3981,12 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
         texts(&g.chat("ann", "/top100")),
         ["1.|$F00x|9000|1.50|300", "$ffc2.|$F00ann|$ffc5162|$ffc1.18|$ffc101"]
     );
+    // Records are counted by the site.
+    let out = g.chat("ann", "/toprecs rpg");
+    assert_eq!(
+        (texts(&out), &*window(&out).title),
+        (vec!["1.|$F00x|300".into(), "$ffc2.|$F00ann|$ffc101".into()], "Ranked Record Holders")
+    );
     let rows = texts(&g.chat("ann", "/stats ann"));
     assert_eq!(rows.last().unwrap(), "RPG points|5162 (rank 2)");
     g.input(Input::Left { login: "ann".into() });
@@ -4047,7 +4061,16 @@ fn averages_only_count_the_tracks_a_player_finished() {
         g.store.write(Write::RpgRanks { uid: map(n).uid, logins });
     }
     g.store.flush();
-    assert_eq!(texts(&g.chat("ann", "/top100")), ["1.|$0F0bob|1.7|3", "$ffc2.|$0F0ann|$ffc2.7|$ffc3"]);
+    g.reads_again();
+    // The site has more players than those who came here.
+    let out = g.chat("ann", "/top100");
+    assert_eq!(texts(&out), ["1.|$0F0bob|1.7|3", "$ffc2.|$0F0ann|$ffc2.7|$ffc3", "-|x|1.5|2", "-|y|3.0|1"]);
+    assert_eq!(window(&out).title, "Top 100 Average Ranks (3 of 3 tracks)");
+    assert_eq!(
+        texts(&g.chat("ann", "/topsums rpg")),
+        ["1.|$0F0bob|1|2|0", "$ffc2.|$0F0ann|$ffc1|$ffc0|$ffc1", "3.|x|1|1|0", "4.|y|0|0|1"]
+    );
+    assert_eq!(texts(&g.chat("ann", "/toprecs rpg")).len(), 4);
     assert!(said(&g.chat("ann", "/avg"), "RPG rank: 2/2  Average: 2.7  Tracks: 3"));
     assert!(said(&g.chat("ann", "/avg bob"), "bob  RPG rank: 1/2  Average: 1.7"));
 
@@ -4055,7 +4078,8 @@ fn averages_only_count_the_tracks_a_player_finished() {
     let logins = vec!["x".into(), "y".into(), "ann".into()];
     g.store.write(Write::RpgRanks { uid: map(3).uid, logins });
     g.store.flush();
-    assert_eq!(texts(&g.chat("ann", "/top100")), ["$ffc1.|$0F0ann|$ffc2.3|$ffc3", "-|$0F0bob|2.0|2"]);
+    g.reads_again();
+    assert_eq!(texts(&g.chat("ann", "/top100"))[..2], ["$ffc1.|$0F0ann|$ffc2.3|$ffc3", "-|$0F0bob|2.0|2"]);
     assert!(said(&g.chat("bob", "/avg"), "RPG rank: None  Average: 2.0  Tracks: 2"));
 
     g.input(Input::Left { login: "ann".into() });

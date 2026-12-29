@@ -65,12 +65,14 @@ impl Query {
 
 /// Records of one player on the tracks of the server.
 #[derive(Default)]
-struct Placings {
-    login: String,
-    nickname: String,
+pub(super) struct Placings {
+    pub login: String,
+    pub nickname: String,
     /// First, second and third places.
     medals: [usize; 3],
-    ranked: usize,
+    pub ranked: usize,
+    /// All ranks together.
+    pub ranks: usize,
 }
 
 impl Session {
@@ -264,15 +266,60 @@ impl Session {
 
     /// On the tracks of the server now, or on all.
     fn placings(&self, rpg: bool, all: bool) -> Vec<Placings> {
-        let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
-        self.placings_on(rpg, |uid| all || here.contains(uid))
+        if rpg { self.site_placings(all) } else { self.local_placings(all, LOCAL_TOP) }
     }
 
-    fn placings_on(&self, rpg: bool, there: impl Fn(&str) -> bool) -> Vec<Placings> {
+    /// Without those further down than `top` on a track.
+    pub(super) fn local_placings(&self, all: bool, top: usize) -> Vec<Placings> {
+        let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
+        self.placings_on(false, top, |uid| all || here.contains(uid))
+    }
+
+    /// ` (540 of 817 tracks)`: the ranks of the others were not read yet.
+    pub(super) fn tracks_counted(&self, login: &str) -> String {
+        let Some(facts) = &self.facts else { return String::new() };
+        let all = self.wants_all(login);
+        let ranked: HashSet<u32> = facts.site.ranks.iter().map(|r| r.0).collect();
+        let ranked: HashSet<&str> = ranked.into_iter().map(|map| facts.tracks[map as usize].uid.as_str()).collect();
+        let (some, count) = if all {
+            (ranked.len(), facts.tracks.len())
+        } else {
+            (self.maps.iter().filter(|m| ranked.contains(m.uid.as_str())).count(), self.maps.len())
+        };
+        format!(" ({some} of {count} tracks)")
+    }
+
+    /// Of everybody on tmrpg.com.
+    pub(super) fn site_placings(&self, all: bool) -> Vec<Placings> {
+        let Some(facts) = &self.facts else { return Vec::new() };
+        let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
+        let there: Vec<bool> = facts.tracks.iter().map(|t| all || here.contains(t.uid.as_str())).collect();
+        let mut sums = vec![([0; 3], 0, 0); facts.site.people.len()];
+        for &(_, who, rank) in facts.site.ranks.iter().filter(|r| there[r.0 as usize]) {
+            let (medals, ranked, ranks): &mut ([usize; 3], usize, usize) = &mut sums[who as usize];
+            *ranked += 1;
+            *ranks += rank as usize;
+            if let Some(medal) = medals.get_mut(rank as usize - 1) {
+                *medal += 1;
+            }
+        }
+        let people = facts.site.people.iter().zip(sums).filter(|(_, sum)| sum.1 > 0);
+        people
+            .map(|((login, nickname), (medals, ranked, ranks))| Placings {
+                login: login.clone(),
+                nickname: nickname.clone(),
+                medals,
+                ranked,
+                ranks,
+            })
+            .collect()
+    }
+
+    fn placings_on(&self, rpg: bool, top: usize, there: impl Fn(&str) -> bool) -> Vec<Placings> {
         let mut players: HashMap<String, Placings> = HashMap::new();
         for Placing { uid, login, nickname, rank } in self.store.placings(rpg).iter() {
             let rank = *rank;
-            if !there(uid) || !rpg && rank > LOCAL_TOP {
+            if !there(uid) || rank > top {
                 continue;
             }
             let p = players.entry(login.clone()).or_insert_with_key(|login| Placings {
@@ -281,6 +328,7 @@ impl Session {
                 ..Placings::default()
             });
             p.ranked += 1;
+            p.ranks += rank;
             if let Some(medal) = p.medals.get_mut(rank - 1) {
                 *medal += 1;
             }
@@ -311,8 +359,9 @@ impl Session {
         });
         let (rows, own) = Self::top(login, rows.collect());
         let heading = ["Rank", "Player", "1st", "2nd", "3rd"];
+        let title = format!("Top 3 Record Holders{}", if rpg { self.tracks_counted(login) } else { String::new() });
         let window = self
-            .statistics(login, "Top 3 Record Holders", &[0.1, 0.55, 0.19, 0.19, 0.19], &heading, rows)
+            .statistics(login, &title, &[0.1, 0.55, 0.19, 0.19, 0.19], &heading, rows)
             .tabs(self.sources("topsums", rpg))
             .last_row(own);
         self.open(login, window);
@@ -321,7 +370,21 @@ impl Session {
     /// `/toprecs`
     pub(super) fn top_records(&mut self, login: &str, arguments: &str) {
         let rpg = arguments.eq_ignore_ascii_case("rpg") && self.settings.rpg;
-        let mut all = self.placings(rpg, self.wants_all(login));
+        // The site counts them itself, on all of its tracks.
+        let site = self.site_ranking().filter(|_| rpg);
+        let part = if rpg && site.is_none() { self.tracks_counted(login) } else { String::new() };
+        let mut all = match site {
+            Some((_, players)) => players
+                .into_iter()
+                .map(|p| Placings {
+                    login: p.login,
+                    nickname: p.nickname,
+                    ranked: p.finished as usize,
+                    ..Placings::default()
+                })
+                .collect(),
+            None => self.placings(rpg, self.wants_all(login)),
+        };
         all.sort_by(|a, b| b.ranked.cmp(&a.ranked).then_with(|| b.medals.cmp(&a.medals)).then(a.login.cmp(&b.login)));
         let rows = all.iter().enumerate().map(|(i, p)| {
             let m = if p.login == login { IN_WINDOW } else { "" };
@@ -334,7 +397,13 @@ impl Session {
         });
         let (rows, own) = Self::top(login, rows.collect());
         let window = self
-            .statistics(login, "Ranked Record Holders", &[0.1, 0.8, 0.32], &["Rank", "Player", "Records"], rows)
+            .statistics(
+                login,
+                &format!("Ranked Record Holders{part}"),
+                &[0.1, 0.8, 0.32],
+                &["Rank", "Player", "Records"],
+                rows,
+            )
             .tabs(self.sources("toprecs", rpg))
             .last_row(own);
         self.open(login, window);
@@ -425,9 +494,9 @@ impl Session {
             (None, Some(_)) => self.find_map(uid).is_some(),
             (None, None) => true,
         };
-        let own = |rpg| self.placings_on(rpg, there).into_iter().find(|p| p.login == who).unwrap_or_default();
+        let own = |rpg, top| self.placings_on(rpg, top, there).into_iter().find(|p| p.login == who).unwrap_or_default();
         let medals = |p: &Placings| p.medals.map(|n| n.to_string()).join(" / ");
-        let local = own(false);
+        let local = own(false, LOCAL_TOP);
         let mut rows = vec![
             ("Time driving", text::duration(spent.driving)),
             ("Time spectating", text::duration(spent.watching)),
@@ -438,7 +507,7 @@ impl Session {
             ("Local 1st / 2nd / 3rd", medals(&local)),
         ];
         if self.settings.rpg {
-            let rpg = own(true);
+            let rpg = own(true, usize::MAX);
             rows.push(("RPG records", rpg.ranked.to_string()));
             rows.push(("RPG 1st / 2nd / 3rd", medals(&rpg)));
         }

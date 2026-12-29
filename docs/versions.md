@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.30.0**.
+En service sur les serveurs Warden : **0.31.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.31.0 | 20 | Rien |
 | 0.30.0 | 20 | Rien |
 | 0.29.0 | 20 | `icon` dans `[discord]`, `favourite_link`, et `routes` et `pause` dans `[sections]`, facultatifs |
 | 0.28.0 | 19 | Rien |
@@ -35,6 +36,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.31.0
+
+- `/topsums rpg` et `/toprecs rpg` comptent tous les joueurs de tmrpg.com, même ceux qui ne sont jamais venus. Sur un serveur sans `ranking`, `/top100` et `/avg` aussi.
+- `/toprecs rpg` reprend les nombres du classement du site. Les autres sont comptés sur les circuits dont le classement a été lu : le titre dit combien.
+- `pause` vaut 150 au départ.
 
 ## 0.30.0
 

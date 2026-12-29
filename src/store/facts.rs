@@ -5,7 +5,10 @@
 
 use super::Reader;
 use crate::game::sections::{Limits, expected};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Person {
@@ -64,6 +67,15 @@ pub struct Visit {
     pub watching: i64,
 }
 
+/// The ranks of tmrpg.com. Most of these players never came here.
+#[derive(Debug, Default, PartialEq)]
+pub struct Site {
+    /// Login and nickname.
+    pub people: Vec<(String, String)>,
+    /// Map, person and rank.
+    pub ranks: Vec<(u32, u32, u32)>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
     pub read_at: i64,
@@ -77,7 +89,9 @@ pub struct Facts {
     pub time: Vec<TimeOn>,
     /// Map, player and score.
     pub ratings: Vec<(usize, usize, i64)>,
-    /// Map, player and rank on tmrpg.com.
+    /// Everybody on tmrpg.com, on the tracks whose ranks were read.
+    pub site: Arc<Site>,
+    /// Map, player and rank on tmrpg.com, for those who came here.
     pub rpg: Vec<(usize, usize, usize)>,
     /// Map and player of each section record.
     pub sections: Vec<(usize, usize)>,
@@ -105,6 +119,7 @@ impl Facts {
             gave_up: keep(&self.gave_up, |g| on[g.map]),
             time: keep(&self.time, |t| on[t.map]),
             ratings: keep(&self.ratings, |r| on[r.0]),
+            site: self.site.clone(),
             rpg: keep(&self.rpg, |r| on[r.0]),
             sections: keep(&self.sections, |s| on[s.0]),
             servers: self.servers.clone(),
@@ -184,17 +199,33 @@ impl Reader {
         facts.ratings = self.list("SELECT map_id, player_id, score FROM ratings", [], |r| {
             Ok((which(r.get(0)?), who(r.get(1)?), r.get(2)?))
         });
-        facts.rpg = self
-            .list("SELECT map_id, login, rank FROM rpg_ranks", [], |r| {
-                Ok((
-                    which(r.get(0)?),
-                    logins.get(&r.get::<_, String>(1)?).copied(),
-                    r.get::<_, i64>(2)?.max(1) as usize,
-                ))
-            })
+        // Those who came here have their newest nickname.
+        let mut nicknames: HashMap<String, String> = self
+            .list("SELECT login, nickname FROM site_ranking", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .into_iter()
-            .filter_map(|(map, player, rank)| Some((map, player?, rank)))
+            .chain(facts.people.iter().map(|p| (p.login.clone(), p.nickname.clone())))
             .collect();
+        let mut site = Site::default();
+        let mut places: HashMap<String, u32> = HashMap::new();
+        site.ranks = self.list("SELECT map_id, login, rank FROM rpg_ranks", [], |r| {
+            let login = r.get_ref(1)?.as_str()?;
+            let person = match places.get(login) {
+                Some(person) => *person,
+                None => {
+                    let person = site.people.len() as u32;
+                    let nickname = nicknames.remove(login).unwrap_or_else(|| login.to_owned());
+                    site.people.push((login.to_owned(), nickname));
+                    places.insert(login.to_owned(), person);
+                    person
+                }
+            };
+            Ok((which(r.get(0)?) as u32, person, r.get::<_, i64>(2)?.max(1) as u32))
+        });
+        let known: Vec<Option<usize>> = site.people.iter().map(|(login, _)| logins.get(login).copied()).collect();
+        let ranks = site.ranks.iter();
+        facts.rpg =
+            ranks.filter_map(|&(map, who, rank)| Some((map as usize, known[who as usize]?, rank as usize))).collect();
+        facts.site = Arc::new(site);
         let servers = self.list("SELECT id, key FROM servers", [], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)));
         let (numbers, names): (Vec<i64>, Vec<String>) = servers.into_iter().unzip();
         facts.servers = names;
