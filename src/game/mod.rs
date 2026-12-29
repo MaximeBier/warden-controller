@@ -43,7 +43,7 @@ pub use hud::ServerDetails;
 pub use news::News;
 pub use session::{Action, BillResult, Input, Session, Settings, TmxResult};
 
-use crate::rpc::Value;
+use crate::{config::Ranking, rpc::Value};
 use records::Record;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -161,6 +161,8 @@ pub struct RemoteRecords {
     pub records: Vec<Record>,
     /// Difficulty on tmrpg.com.
     pub stars: Option<i64>,
+    /// The part of tmrpg.com with the map.
+    pub part: Option<Ranking>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

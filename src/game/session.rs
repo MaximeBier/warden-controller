@@ -741,6 +741,8 @@ pub(super) enum RemoteState {
     Ready {
         board: Leaderboard,
         stars: Option<i64>,
+        /// The part of the site with the map.
+        part: Option<Ranking>,
     },
     /// No ranking there, and nothing to send.
     UnknownMap,
@@ -1658,7 +1660,7 @@ impl Session {
         let Some(state) = self.remote.get_mut(&remote) else { return };
         *state = match result {
             Ok(None) => RemoteState::UnknownMap,
-            Ok(Some(r)) => RemoteState::Ready { board: Leaderboard::new(r.records), stars: r.stars },
+            Ok(Some(r)) => RemoteState::Ready { board: Leaderboard::new(r.records), stars: r.stars, part: r.part },
             Err(e) => {
                 tracing::warn!("{} records unavailable: {e}", remote.name());
                 RemoteState::Failed

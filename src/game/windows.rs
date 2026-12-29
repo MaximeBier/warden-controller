@@ -16,7 +16,10 @@ use super::{
         color::{COMPARED, IN_WINDOW},
     },
 };
-use crate::ui::{self, Slot, View, action};
+use crate::{
+    config::Ranking,
+    ui::{self, Slot, View, action},
+};
 
 const ROWS: usize = 15;
 pub(super) const RECORDS_ICON: ui::Icon = ("BgRaceScore2", "Podium");
@@ -591,8 +594,13 @@ impl Session {
     /// The game only opens addresses in http.
     fn tmrpg_page(&self) -> Option<String> {
         let track = self.replays.track?;
-        let known = !matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::UnknownMap));
-        known.then(|| format!("http://tmrpg.com/maps?map={}", track.id))
+        let part = match self.remote.get(&Remote::Rpg) {
+            Some(RemoteState::UnknownMap) => return None,
+            Some(RemoteState::Ready { part, .. }) => *part,
+            _ => None,
+        };
+        let part = part.or(self.settings.ranking).unwrap_or(Ranking::Rpg);
+        Some(format!("http://tmrpg.com/maps?game={}&map={}", part.key(), track.id))
     }
 
     fn tmx_page(&self) -> Option<String> {

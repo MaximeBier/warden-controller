@@ -215,7 +215,7 @@ pub async fn records(
     if !answer.has("Records") {
         return Err(Failure::Retry("the answer holds no records".into()));
     }
-    Ok(RemoteRecords { records: read_records(answer.get("Records")), stars: None })
+    Ok(RemoteRecords { records: read_records(answer.get("Records")), ..Default::default() })
 }
 
 /// The records of the map in Rounds, only to read them. Dedimania gives them to

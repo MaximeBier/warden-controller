@@ -34,9 +34,11 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.26.0
 
+- Les liens vers la page d'un circuit sur tmrpg.com s'ouvrent de nouveau, dans la partie RPG ou Mini RPG du site.
 - `/discord` donne le lien du Discord. Il est aussi dans `/w` et `/welcome`.
 - `/chars` : le film attend un clic sur « Start ». Avant, il cachait le chat même quand rien ne s'affichait.
 - Un message avec un emoji, écrit depuis Discord ou le tableau de bord, part sans lui. Le jeu refusait le message entier.
+- `names` : changer de nom ne s'écrit plus dans le journal ordinaire.
 - `/chars` : plus de page « Emoji », le jeu refuse ces codes.
 - Tableau de bord : une ligne de commande pour chaque serveur, et des boutons pour prolonger, changer le temps qui reste et recommencer le circuit. Le temps qui reste s'affiche aussi.
 - `/pass` pendant un vote pour prolonger prolonge le circuit. Il le passait.

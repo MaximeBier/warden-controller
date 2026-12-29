@@ -152,6 +152,10 @@ impl Ranking {
         }
     }
 
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Rpg, Self::Mini].into_iter().find(|r| r.key().eq_ignore_ascii_case(key))
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Rpg => "RPG",

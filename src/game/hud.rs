@@ -120,7 +120,7 @@ impl Session {
         if name == self.hud.server.name {
             return;
         }
-        tracing::info!("new name of the server: {name}");
+        tracing::debug!("new name of the server: {name}");
         self.call("SetServerName", vec![name.as_str().into()]);
         self.server_details(ServerDetails { name, ..self.hud.server.clone() });
     }

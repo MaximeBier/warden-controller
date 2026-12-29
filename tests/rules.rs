@@ -257,7 +257,7 @@ fn one_message_covers_all_rankings() {
     let load = |remote, records| Input::RemoteRecords {
         remote,
         uid: "uid1".into(),
-        result: Ok(Some(RemoteRecords { records, stars: Some(4) })),
+        result: Ok(Some(RemoteRecords { records, stars: Some(4), part: None })),
     };
     g.input(load(Remote::Rpg, vec![remote("x", 20_000), remote("ann", 35_000)]));
     g.input(load(Remote::Dedimania, vec![remote("ann", 25_000)]));
@@ -1180,7 +1180,7 @@ fn record(login: &str, times: &[u32]) -> Record {
 
 impl Game {
     fn remote(&mut self, remote: Remote, records: Vec<Record>) -> Vec<Action> {
-        let result = Ok(Some(RemoteRecords { records, stars: None }));
+        let result = Ok(Some(RemoteRecords { records, stars: None, part: None }));
         self.input(Input::RemoteRecords { remote, uid: "uid1".into(), result })
     }
 
@@ -1360,7 +1360,11 @@ fn remote_record(login: &str, time: u32, checkpoints: &[u32]) -> Record {
 }
 
 fn loaded(remote: Remote, records: Vec<Record>) -> Input {
-    Input::RemoteRecords { remote, uid: "uid1".into(), result: Ok(Some(RemoteRecords { records, stars: None })) }
+    Input::RemoteRecords {
+        remote,
+        uid: "uid1".into(),
+        result: Ok(Some(RemoteRecords { records, stars: None, part: None })),
+    }
 }
 
 fn on(id: i64, time: u32) -> TmxReplay {
@@ -1646,7 +1650,7 @@ fn rpg_outcome(answer: Result<Option<RemoteRecords>, String>) -> (bool, bool) {
 
 #[test]
 fn an_unknown_map_is_not_an_empty_one() {
-    let empty = RemoteRecords { records: vec![], stars: Some(3) };
+    let empty = RemoteRecords { records: vec![], stars: Some(3), part: None };
     assert_eq!(rpg_outcome(Ok(None)), (false, false), "unknown there");
     assert_eq!(rpg_outcome(Ok(Some(empty))), (true, true), "known, without records");
     // The replay waits on disk; the map is checked again before it leaves.
@@ -1906,7 +1910,7 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
         assert!(rows.contains(&row.to_owned()), "{row} in {rows:?}");
     }
     let pages: Vec<_> = window(&out).rows.last().unwrap().iter().map(|c| c.url.as_deref()).collect();
-    assert_eq!(pages, [Some("http://tmnf.exchange/trackshow/5"), Some("http://tmrpg.com/maps?map=5")]);
+    assert_eq!(pages, [Some("http://tmnf.exchange/trackshow/5"), Some("http://tmrpg.com/maps?game=tmnf&map=5")]);
     assert!(!rows.iter().any(|r| r.contains("Remove")));
     // Kept for the next time, except the time since then.
     g.input(Input::MapEnded);
@@ -1996,7 +2000,7 @@ fn a_list_is_sorted_by_rank() {
     };
     // Bob is second here, third on map 2, and nobody asked about map 3.
     let records = vec![remote_record("x", 1, &[]), remote_record("bob", 2, &[])];
-    let result = Ok(Some(RemoteRecords { records, stars: None }));
+    let result = Ok(Some(RemoteRecords { records, stars: None, part: None }));
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result });
     g.store.write(ranks(2, &["x", "y", "bob"]));
     g.store.flush();
@@ -2049,7 +2053,7 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     // The shortest maps never played, then without one of the two.
     g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: None });
     let records = vec![remote_record("x", 1, &[]), remote_record("ann", 2, &[])];
-    let result = Ok(Some(RemoteRecords { records, stars: Some(4) }));
+    let result = Ok(Some(RemoteRecords { records, stars: Some(4), part: None }));
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result });
     g.drive("ann", &[9_000, 19_000, 30_000]);
     let out = clicks(&mut g, "ann", found, &["Clear all", "Filter", "Never played", "Sort", "Shortest first"]);
@@ -2606,7 +2610,7 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     let mut g = Game::new(settings());
     let named = MapInfo { name: "$f00[Rpg] a]b $$5".into(), ..map(1) };
     g.input(Input::Started { map: named, maps: vec![], players: vec![person("ann")], ranking: vec![] });
-    let rpg = RemoteRecords { records: vec![remote_record("hugo", 28_000, &[])], stars: Some(1) };
+    let rpg = RemoteRecords { records: vec![remote_record("hugo", 28_000, &[])], stars: Some(1), part: None };
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(Some(rpg)) });
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1)");
@@ -2622,7 +2626,7 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     );
     // Version 0.18 took some of them for sent by Warden.
     g.input(Input::RpgReplaySent { uid: "uid1".into(), login: "hugo".into(), time: 28_000 });
-    let page = "http://tmrpg.com/maps?map=5";
+    let page = "http://tmrpg.com/maps?game=tmnf&map=5";
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).rows[0].last().unwrap().url.as_ref(), Some(&replay));
     assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1)"));
@@ -2630,6 +2634,10 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     assert_eq!(window(&out).title, "TMX Records on $l[http://tmnf.exchange/trackshow/5][Rpg] a]b $$5$l");
     g.drive("ann", &[9_000, 19_000, 30_000]);
     assert!(window(&g.chat("ann", "/recs")).title.contains(page));
+    // Each part of the site has its own tracks, whatever the server is for.
+    let mini = RemoteRecords { records: vec![], stars: Some(1), part: Some(Ranking::Mini) };
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(Some(mini)) });
+    assert!(window(&g.chat("ann", "/recs")).title.contains("$l[http://tmrpg.com/maps?game=tmnf-mini&map=5]"));
     // No link to a page that does not exist.
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(None) });
     assert_eq!(window(&g.chat("ann", "/recs")).title, "Local Records on [Rpg] a]b $$5");
@@ -3054,7 +3062,11 @@ fn ranks_of_tracks_nobody_played_are_read_one_a_minute() {
     let found = |n: u32| Input::RemoteRecords {
         remote: Remote::Rpg,
         uid: format!("uid{n}"),
-        result: Ok(Some(RemoteRecords { records: vec![remote_record("ann", 30_000, &[])], stars: Some(2) })),
+        result: Ok(Some(RemoteRecords {
+            records: vec![remote_record("ann", 30_000, &[])],
+            stars: Some(2),
+            part: None,
+        })),
     };
     g.input(found(3));
     assert_eq!(asked(&g.wait(1)), 1);
@@ -3186,7 +3198,7 @@ fn removing_a_map_warns_when_it_is_on_tmrpg_and_loses_nothing() {
     g.input(Input::RemoteRecords {
         remote: Remote::Rpg,
         uid: "uid2".into(),
-        result: Ok(Some(RemoteRecords { records: vec![], stars: Some(4) })),
+        result: Ok(Some(RemoteRecords { records: vec![], stars: Some(4), part: None })),
     });
     g.drive("ann", &[9_000, 19_000, 30_000]);
     g.chat("ann", "/++");
@@ -3638,7 +3650,7 @@ fn times_of_a_cup_are_not_sent() {
         g.input(Input::RemoteRecords {
             remote: Remote::Rpg,
             uid: map(1).uid,
-            result: Ok(Some(RemoteRecords { records: vec![], stars: None })),
+            result: Ok(Some(RemoteRecords { records: vec![], stars: None, part: None })),
         });
         let out = g.drive("ann", &[3_000, 5_000, 9_000]);
         assert_eq!(out.iter().any(|a| matches!(a, Action::SendReplay { .. })), sent, "{mode:?}");
@@ -4651,7 +4663,7 @@ fn only_personal_bests_and_public_words_leave_the_game() {
     // Faster elsewhere: a local record is not their best time.
     let known =
         vec![Record { login: "bob".into(), nickname: "bob".into(), time: 20_000, set_at: 0, checkpoints: vec![] }];
-    let result = Ok(Some(RemoteRecords { records: known, stars: None }));
+    let result = Ok(Some(RemoteRecords { records: known, stars: None, part: None }));
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: map(1).uid, result });
     let out = g.drive("bob", &[9_000, 19_000, 28_000]);
     assert!(said(&out, "1. Local") && news(&out).is_empty());

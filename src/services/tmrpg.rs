@@ -2,7 +2,7 @@
 
 use super::{Failure, replay};
 use crate::{
-    config::Tmrpg,
+    config::{Ranking, Tmrpg},
     game::{RemoteRecords, records::Record},
 };
 use anyhow::{Context, Result, ensure};
@@ -21,6 +21,7 @@ pub struct Delivery {
 
 #[derive(Deserialize)]
 struct Answer {
+    game: Option<String>,
     challenge_uid: Option<String>,
     stars: Option<i64>,
     records: Vec<Row>,
@@ -64,7 +65,8 @@ fn parse(body: &[u8], uid: &str) -> Result<Option<RemoteRecords>> {
             })
         })
         .collect();
-    Ok(Some(RemoteRecords { records, stars: answer.stars }))
+    let part = answer.game.as_deref().and_then(Ranking::from_key);
+    Ok(Some(RemoteRecords { records, stars: answer.stars, part }))
 }
 
 /// Where the site has a replay from, a part of the name of its file.
@@ -195,6 +197,9 @@ mod tests {
             {"login":"y","nickname_raw":null,"best_score":0,"challenge_uid":"abc"}]}"#;
         let r = parse(body, "abc").unwrap().unwrap();
         assert_eq!((r.stars, r.records.len(), r.records[0].time), (Some(4), 1, 61000));
+        assert_eq!(r.part, Some(Ranking::Rpg));
+        let mini = br#"{"game":"tmnf-mini","stars":6,"type":0,"records":[]}"#;
+        assert_eq!(parse(mini, "abc").unwrap().unwrap().part, Some(Ranking::Mini));
         assert!(parse(body, "other").is_err());
         assert!(parse(b"<html>", "abc").is_err());
         assert_eq!(parse(b"null", "abc").unwrap(), None);
