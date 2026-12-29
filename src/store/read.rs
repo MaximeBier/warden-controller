@@ -626,8 +626,9 @@ impl Reader {
     /// The ranks of all players on all maps. On tmrpg.com, only of those who came here.
     pub fn placings(&self, rpg: bool) -> Vec<Placing> {
         let sql = if rpg {
-            "SELECT m.uid, p.login, p.nickname, r.rank FROM rpg_ranks r
-             JOIN players p ON p.login = r.login JOIN maps m ON m.id = r.map_id"
+            // Most of those ranked never came here: starts from the few who did.
+            "SELECT m.uid, p.login, p.nickname, r.rank FROM players p
+             CROSS JOIN rpg_ranks r ON r.login = p.login JOIN maps m ON m.id = r.map_id"
         } else {
             "SELECT m.uid, p.login, p.nickname,
                     row_number() OVER (PARTITION BY r.map_id ORDER BY r.time, r.set_at, r.player_id)
