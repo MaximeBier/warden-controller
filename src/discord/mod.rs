@@ -7,6 +7,7 @@
 mod commands;
 mod gateway;
 mod home;
+mod letters;
 mod lines;
 mod rest;
 mod speak;

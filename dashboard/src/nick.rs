@@ -24,10 +24,12 @@ pub fn parts(s: &str) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     let mut style = Style::default();
     let mut capitals = false;
+    let mut hindi = false;
     let mut add = |c: char, style: &Style, capitals: bool| {
         if hidden(c) {
             return;
         }
+        let Some(c) = on_its_letter(c, &mut hindi) else { return };
         if parts.last().is_none_or(|p| p.style != *style) {
             parts.push(Part { text: String::new(), style: style.clone() });
         }
@@ -79,6 +81,35 @@ pub fn searchable(s: &str) -> String {
     plain(s).to_lowercase()
 }
 
+/// Whether it goes from left to right letter by letter, as in the game: a name
+/// that mixes Hebrew or Arabic letters with others is a drawing. Alone, they
+/// are a word, which stays readable.
+pub fn is_drawn(s: &str) -> bool {
+    let other_way = |c: char| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+    let name = plain(s);
+    name.contains(other_way) && name.contains(|c: char| c.is_alphabetic() && !other_way(c))
+}
+
+/// Players put the accents of Hindi on any letter, where a browser shows a
+/// dotted circle: they become those of Latin letters, or go. The same as in
+/// `src/discord/letters.rs` of Warden.
+fn on_its_letter(c: char, hindi: &mut bool) -> Option<char> {
+    let accent = matches!(c, '\u{900}'..='\u{903}' | '\u{93a}'..='\u{93c}' | '\u{93e}'..='\u{94f}' | '\u{951}'..='\u{957}' | '\u{962}' | '\u{963}');
+    if !accent {
+        *hindi = matches!(c, '\u{904}'..='\u{97f}');
+    }
+    match c {
+        c if !accent || *hindi => Some(c),
+        '\u{945}' => Some('\u{306}'),
+        '\u{946}' => Some('\u{309}'),
+        '\u{947}' | '\u{953}' => Some('\u{300}'),
+        '\u{948}' => Some('\u{30f}'),
+        '\u{952}' => Some('\u{331}'),
+        '\u{954}' => Some('\u{301}'),
+        _ => None,
+    }
+}
+
 /// What would break the line, or show the text in another order than it is.
 fn hidden(c: char) -> bool {
     c.is_control()
@@ -106,6 +137,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn names_with_a_few_hebrew_letters_are_drawings() {
+        assert_eq!(["הab", "$f00a$fffה", "שלום", "ann", "ה 12"].map(is_drawn), [true, true, false, false, false]);
+    }
+
+    #[test]
     fn codes_are_read_like_in_the_game() {
         for (name, text) in [
             ("$f00Re$zd $o$$5 $l[http://x.y]link$l é", "Red $5 link é"),
@@ -116,6 +152,7 @@ mod tests {
             ("$éa", "a"),
             ("$tup$t down", "UP down"),
             ("a\u{202e}b", "ab"),
+            ("$fffw$199ै. aॢb हिन्दी", "w\u{30f}. ab हिन्दी"),
         ] {
             assert_eq!(plain(name), text, "{name}");
         }
