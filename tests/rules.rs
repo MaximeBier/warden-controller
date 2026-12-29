@@ -3182,6 +3182,63 @@ fn a_section_is_only_compared_with_the_same_one_on_another_route() {
 }
 
 #[test]
+fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
+    let mut g = Game::new(settings());
+    let long = MapInfo { checkpoints: Some(5), ..map(1) };
+    let players = vec![person("ann"), person("bob"), person("boss")];
+    g.input(Input::Started { map: long, maps: vec![], players, ranking: vec![] });
+    let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+    g.input(Input::Gates { uid: map(1).uid, gates: Ok([1, 2, 3, 4, FINISH].map(gate).to_vec()) });
+    let first: [u16; 5] = [1, 2, 3, 4, FINISH];
+    let second: [u16; 5] = [1, 3, 4, 2, FINISH];
+    g.now += 100;
+    let out = g.drive("ann", &[10_000, 20_000, 30_000, 40_000, 50_000]);
+    g.input(paths_of(&out, 1, &[("ann", &first)]));
+    g.now += 100;
+    g.pass("ann", 0, 10_000);
+    let out = g.pass("ann", 1, 19_500);
+    g.input(paths_of(&out, 1, &[("ann", &second)]));
+    g.now += 40;
+    g.pass("ann", 2, 31_000);
+    g.pass("ann", 3, 42_000);
+    let out = g.arrives("ann", 4, 53_000);
+    g.input(paths_of(&out, 1, &[("ann", &second)]));
+    // Both have their times here: whoever beats them all is told at once.
+    g.now += 60;
+    g.pass("ann", 0, 10_100);
+    let out = g.pass("ann", 1, 19_400);
+    assert!(said(&out, "New secrec in sector 2: 9.30 (-0.20)."));
+    g.input(paths_of(&out, 1, &[("ann", &second)]));
+
+    // After a reset, only the first route has times.
+    g.now += 100;
+    g.chat("boss", "/secrecs reset yes");
+    g.now += 100;
+    let out = g.drive("ann", &[10_000, 20_000, 30_000, 40_000, 50_000]);
+    g.input(paths_of(&out, 1, &[("ann", &first)]));
+
+    // The second one: 9.40 to another checkpoint does not beat these 10 seconds.
+    g.now += 60;
+    let out = g.pass("ann", 0, 9_900);
+    assert!(said(&out, "New secrec in sector 1: 9.90 (-0.10)."));
+    g.input(paths_of(&out, 1, &[("ann", &second)]));
+    g.now += 40;
+    let out = g.pass("ann", 1, 19_300);
+    assert!(!said(&out, "New secrec"));
+    assert!(!said(&g.input(paths_of(&out, 1, &[("ann", &second)])), "New secrec"));
+
+    // The first one: told as soon as that is sure, and at once from then on.
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+    g.now += 60;
+    g.pass("bob", 0, 10_100);
+    let out = g.pass("bob", 1, 19_450);
+    assert!(!said(&out, "New secrec"));
+    let answer = paths_of(&out, 1, &[("ann", &second), ("bob", &first)]);
+    assert!(said(&g.input(answer), "New secrec in sector 2: 9.35 (-0.65)."));
+    assert!(said(&g.pass("bob", 2, 29_200), "New secrec in sector 3: 9.75 (-0.25)."));
+}
+
+#[test]
 fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
     let first: [u16; 3] = [1, 2, FINISH];
     // How long the first answer took, and whether another one is asked for.

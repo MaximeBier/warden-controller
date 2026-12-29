@@ -52,7 +52,7 @@ impl Session {
     }
 
     /// The checkpoints of the best run in their order, when they are known.
-    fn record_route(&mut self) -> Option<Vec<u16>> {
+    pub(super) fn record_route(&mut self) -> Option<Vec<u16>> {
         let time = self.record_time()?;
         let read = self.replays.route.as_ref().filter(|(of, gates)| *of == time && !gates.is_empty());
         let read = read.map(|(_, gates)| gates.clone());

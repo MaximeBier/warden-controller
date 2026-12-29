@@ -224,6 +224,11 @@ impl Drives {
         self.all_routes.iter().find(|r| r.time == time).map(|r| &r.gates[..])
     }
 
+    /// Also those nobody drove since the date.
+    pub fn all_routes(&self) -> &[Route] {
+        &self.all_routes
+    }
+
     /// Only what is driven from now on counts, or everything again with 0.
     pub fn count_from(&mut self, since: i64) {
         self.since = since;
