@@ -1739,6 +1739,9 @@ impl Session {
             return;
         }
         self.next_ranks = self.now + RANKS_PAUSE;
+        if self.store.site_rest() > self.now {
+            return;
+        }
         if self.unranked.is_none() {
             let known = self.store.maps_with_ranks();
             let there = self.maps.iter().map(|m| m.uid.clone()).filter(|uid| !known.contains(uid));

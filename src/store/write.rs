@@ -74,6 +74,10 @@ pub enum Write {
         game: Ranking,
         at: i64,
     },
+    /// Nothing is read from tmrpg.com in the background until then.
+    SiteRest {
+        until: i64,
+    },
     ActivityAsked {
         game: Ranking,
         at: i64,
@@ -396,6 +400,12 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::RankingAsked { game, at } => {
             db.execute("INSERT OR REPLACE INTO site_ranking_asked VALUES (?1, ?2)", params![game.key(), at])?;
+        }
+        Write::SiteRest { until } => {
+            db.execute(
+                "INSERT OR REPLACE INTO site_rest VALUES (1, max(?1, ifnull((SELECT until FROM site_rest), 0)))",
+                [until],
+            )?;
         }
         Write::ActivityAsked { game, at } => {
             db.execute("INSERT OR REPLACE INTO site_activity_asked VALUES (?1, ?2)", params![game.key(), at])?;

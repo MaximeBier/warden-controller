@@ -2995,6 +2995,19 @@ fn players_are_told_of_a_section_that_is_too_fast_and_may_hide_it() {
     assert!(window(&g.chat("bob", "/secrecs 2")).tabs().all(|t| !t.text.starts_with("Hidden")));
     assert!(said(&g.chat("bob", "/secrecs hidden"), "No hidden"));
     assert_eq!(texts(&g.chat("boss", "/secrecs hidden")), ["2|$0F0ann|ann|3.00|Hidden|Restore"]);
+    // Whatever they write.
+    let owner = |g: &mut Game| texts(&g.chat("boss", "/secrecs"))[0].clone();
+    let before = owner(&mut g);
+    for space in [" ", "\u{a0}", "\t", "\u{2003}"] {
+        for (section, time) in [("1", 9_000), ("2", 10_200), ("3", 11_200)] {
+            for line in [format!("hide {section} ann {time} remove 1"), format!("hide {section} ann")] {
+                g.chat("bob", &format!("/secrecs {}", line.replace(' ', space)));
+                g.chat("bob", &format!("/secrecs hide {}", line[5..].replace(' ', space)));
+            }
+        }
+    }
+    assert_eq!(owner(&mut g), before);
+    assert_eq!(texts(&g.chat("boss", "/secrecs hidden")).len(), 1);
     g.relaunch(settings());
     g.start(&["ann", "bob", "boss"]);
     let out = g.chat("ann", "/secrecs hidden");

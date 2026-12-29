@@ -304,7 +304,8 @@ impl Session {
         let unknown = places.iter().flatten().filter(|g| **g == UNKNOWN).count();
         let all: usize = places.iter().map(Vec::len).sum();
         tracing::info!(
-            "read the ways of {} runs in {took} ms: {} of {all} checkpoints found",
+            "{}: read the ways of {} runs in {took} ms, {} of {all} checkpoints found",
+            self.settings.key,
             paths.len(),
             all - unknown
         );

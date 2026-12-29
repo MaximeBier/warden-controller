@@ -741,6 +741,37 @@ async fn checkpoints_come_from_the_replay_of_the_record_somebody_compares_with()
 }
 
 #[tokio::test]
+async fn a_refusal_of_the_site_stops_the_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "GET /activity/maps?game=tmnf" => (200, br#"{"events":[]}"#.to_vec()),
+        _ => (403, vec![]),
+    })
+    .await;
+    let text = config(dir.path(), &site, &[&game], "").replace("[tmrpg]\n", "[tmrpg]\nrefresh_ranks = 86400\n");
+    let text = text.replacen("[[servers]]\n", "[[servers]]\nranking = \"rpg\"\n", 1);
+    let config = Config::parse(&text).unwrap();
+    let (store, _) = Store::start(&config.database).unwrap();
+    for uid in ["one", "two", "three"] {
+        store.write(Write::Map(MapInfo { uid: uid.into(), name: uid.into(), ..MapInfo::default() }));
+        store.write(Write::MapOnRpg { uid: uid.into(), known: true });
+    }
+    store.flush();
+    let count = || requests.lock().unwrap().iter().filter(|(r, _)| r.ends_with("/records")).count();
+    let reader = store.reader().unwrap();
+    // Also after a relaunch.
+    for _ in 0..2 {
+        let shared = Arc::new(Shared::new(Config::parse(&text).unwrap(), store.clone()).unwrap());
+        let task = tokio::spawn(warden::services::activity::keep_every(shared, Duration::from_millis(100)));
+        until("refused", || reader.site_rest() > 0).await;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        task.abort();
+        assert_eq!(count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn ranks_are_read_again_where_the_site_has_news() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;

@@ -54,6 +54,9 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
     loop {
         // The players come first.
         sleep(pause).await;
+        if store.site_rest() > now() {
+            continue;
+        }
         if let Some(&game) = games.iter().find(|&&g| now() - store.activity_asked(g) >= DAY) {
             shared.store.write(Write::ActivityAsked { game, at: now() });
             failed.clear();
@@ -81,7 +84,7 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
                 uid
             }
         };
-        let reading = tmrpg::records(&shared.http, &shared.config.tmrpg, &uid);
+        let reading = tmrpg::records(&shared, &uid);
         match timed("reading RPG ranks again".into(), reading).await {
             Ok(found) => {
                 shared.store.write(Write::MapOnRpg { uid: uid.clone(), known: found.is_some() });
@@ -106,7 +109,7 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
 
 async fn latest(shared: &Shared, game: Ranking) -> Result<Vec<Change>> {
     let address = format!("{}/activity/maps?game={}", shared.config.tmrpg.url, game.key());
-    let answer = shared.http.get(address).send().await?.error_for_status()?.bytes().await?;
+    let answer = tmrpg::get(shared, address).await?.error_for_status()?.bytes().await?;
     parse(&answer)
 }
 

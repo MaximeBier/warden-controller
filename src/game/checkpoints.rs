@@ -408,7 +408,7 @@ impl Session {
             "reset" | "reset yes" | "reset undo" => self.reset_sections(login, &rest),
             // Everybody may hide their own times.
             own if own.starts_with("hide ") || own.starts_with("restore ") => {
-                let mut words = own.split(' ');
+                let mut words = own.split_whitespace();
                 let (action, section, time) = (words.next(), words.next(), words.next());
                 let word = if action == Some("restore") { "restore" } else { "remove" };
                 let (section, time) = (section.unwrap_or_default(), time.unwrap_or("0"));
@@ -596,6 +596,7 @@ impl Session {
             if restore { Box::new(judged.hidden.iter().map(|(t, _)| t)) } else { Box::new(judged.shown.iter()) };
         let found = times.find(|t| {
             t.section == section
+                && (moderates || people[t.who].0 == login)
                 && words.get(1).is_none_or(|w| people[t.who].0 == *w)
                 && words.get(2).is_none_or(|w| t.time.to_string() == *w)
         });

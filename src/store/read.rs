@@ -706,6 +706,11 @@ impl Reader {
         self.one("SELECT at FROM site_ranking_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
     }
 
+    /// Until when tmrpg.com is left alone in the background, after a refusal.
+    pub fn site_rest(&self) -> i64 {
+        self.one("SELECT until FROM site_rest", [], |r| r.get(0)).unwrap_or(0)
+    }
+
     pub fn activity_asked(&self, game: Ranking) -> i64 {
         self.one("SELECT at FROM site_activity_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
     }

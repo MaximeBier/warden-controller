@@ -4,11 +4,16 @@ use super::{Failure, replay};
 use crate::{
     config::{Ranking, Tmrpg},
     game::{RemoteRecords, records::Record},
+    server::{Shared, now},
+    store::Write,
 };
 use anyhow::{Context, Result, ensure};
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{Client, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use time::{OffsetDateTime, format_description::well_known::Rfc2822};
+
+const DAY: i64 = 24 * 3600;
 
 /// A replay waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,11 +39,35 @@ struct Row {
     best_score: i64,
 }
 
+/// Asks the site for something.
+pub async fn get(shared: &Shared, address: String) -> reqwest::Result<Response> {
+    Ok(heed(shared, shared.http.get(address).send().await?))
+}
+
+/// When the site refuses, Warden reads nothing from it in the background for a
+/// day, or for as long as the site says.
+fn heed(shared: &Shared, response: Response) -> Response {
+    if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS) {
+        let after = response.headers().get("retry-after").and_then(|h| h.to_str().ok());
+        let rest = rest(after, now());
+        tracing::warn!("tmrpg.com refused with {}: no more reading in the background for {rest} s", response.status());
+        shared.store.write(Write::SiteRest { until: now() + rest });
+    }
+    response
+}
+
+/// `Retry-After` is in seconds or a date.
+fn rest(after: Option<&str>, now: i64) -> i64 {
+    let date = |s: &str| Some(OffsetDateTime::parse(s, &Rfc2822).ok()?.unix_timestamp() - now);
+    let asked = after.and_then(|s| s.trim().parse().ok().or_else(|| date(s.trim())));
+    asked.unwrap_or(0).clamp(DAY, 30 * DAY)
+}
+
 /// Records of a map. A map the site does not know gives `None`.
-pub async fn records(http: &Client, config: &Tmrpg, uid: &str) -> Result<Option<RemoteRecords>> {
+pub async fn records(shared: &Shared, uid: &str) -> Result<Option<RemoteRecords>> {
     ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
-    let url = format!("{}/api/pyxaseco/maps/{uid}/records", config.url);
-    let response = http.get(url).send().await?;
+    let url = format!("{}/api/pyxaseco/maps/{uid}/records", shared.config.tmrpg.url);
+    let response = get(shared, url).await?;
     if response.status() == StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -160,9 +189,10 @@ struct UploadUrl {
     url: String,
 }
 
-pub async fn send(http: &Client, config: &Tmrpg, delivery: &Delivery) -> Result<(), Failure> {
+pub async fn send(shared: &Shared, delivery: &Delivery) -> Result<(), Failure> {
+    let (http, config) = (&shared.http, &shared.config.tmrpg);
     // The map may have been driven while the site did not answer.
-    match records(http, config, &delivery.uid).await {
+    match records(shared, &delivery.uid).await {
         Ok(Some(_)) => {}
         Ok(None) => return Err(Failure::Final("the site does not know this map".into())),
         Err(e) => return Err(Failure::Retry(e.to_string())),
@@ -173,6 +203,7 @@ pub async fn send(http: &Client, config: &Tmrpg, delivery: &Delivery) -> Result<
         Err(e) => return Err(Failure::Final(format!("the replay file cannot be read: {e}"))),
     };
     let response = http.post(format!("{}/createReplayUrl", config.url)).header("content-length", 0).send().await?;
+    let response = heed(shared, response);
     let answer: UploadUrl = response.error_for_status()?.json().await?;
     let url = Url::parse(&answer.url).map_err(|_| Failure::Retry("the site gave no usable address".into()))?;
     let known = url.host_str().is_some_and(|h| config.upload_hosts.iter().any(|a| a == h));
@@ -189,6 +220,14 @@ pub async fn send(http: &Client, config: &Tmrpg, delivery: &Delivery) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_lasts_a_day_or_longer() {
+        assert_eq!([None, Some("60"), Some("soon")].map(|s| rest(s, 0)), [DAY; 3]);
+        assert_eq!(rest(Some("172800"), 0), 2 * DAY);
+        assert_eq!(rest(Some("Sun, 04 Jan 1970 00:00:00 GMT"), 0), 3 * DAY);
+        assert_eq!(rest(Some("99999999999"), 0), 30 * DAY);
+    }
 
     #[test]
     fn answers_are_read() {

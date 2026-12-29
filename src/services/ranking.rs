@@ -1,6 +1,7 @@
 //! The rankings of tmrpg.com, from the page that shows them. Read once a day,
 //! with the agreement of its owner: all players are on one page.
 
+use super::tmrpg;
 use crate::{
     config::Ranking,
     game::text,
@@ -41,7 +42,7 @@ pub async fn keep(shared: Arc<Shared>) {
     sleep(Duration::from_secs(2)).await;
     loop {
         for &game in &wanted {
-            if now() - store.ranking_asked(game) < DAY {
+            if now() - store.ranking_asked(game) < DAY || store.site_rest() > now() {
                 continue;
             }
             shared.store.write(Write::RankingAsked { game, at: now() });
@@ -60,7 +61,7 @@ pub async fn keep(shared: Arc<Shared>) {
 
 async fn read(shared: &Shared, game: Ranking) -> Result<Vec<Ranked>> {
     let address = format!("{}/?game={}", shared.config.tmrpg.url, game.key());
-    let mut response = shared.http.get(address).send().await?.error_for_status()?;
+    let mut response = tmrpg::get(shared, address).await?.error_for_status()?;
     let mut page = Vec::new();
     while let Some(part) = response.chunk().await? {
         page.extend_from_slice(&part);
