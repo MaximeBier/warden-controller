@@ -113,7 +113,7 @@ async fn latest(shared: &Shared, game: Ranking) -> Result<Vec<Change>> {
 /// One change for each map, with its latest date.
 fn parse(answer: &[u8]) -> Result<Vec<Change>> {
     let answer: Value = serde_json::from_slice(answer)?;
-    let rows = answer.as_array().context("not a list")?;
+    let rows = answer["events"].as_array().context("not a list of records")?;
     let mut changes: Vec<Change> = Vec::new();
     for row in rows {
         let name = row["map_name"].as_str().context("a record without the name of its map")?.to_owned();
@@ -175,7 +175,7 @@ mod tests {
             row("70003", "Polaris [RPG]", 500),
             row("70004", "Elsewhere", 500),
         ];
-        let changes = parse(format!("[{}]", rows.join(",")).as_bytes()).unwrap();
+        let changes = parse(format!(r#"{{"events":[{}]}}"#, rows.join(",")).as_bytes()).unwrap();
         assert_eq!((changes.len(), changes[0].at), (4, 900));
         let map = |uid: &str, name: &str, tmx_id, at| RanksRead { uid: uid.into(), name: name.into(), tmx_id, at };
         let maps = [
@@ -185,6 +185,6 @@ mod tests {
             map("d", "Polaris", Some(5), 0),
         ];
         assert_eq!(to_read(&changes, &maps), (vec!["a".to_owned(), "c".into()], 1));
-        assert!(parse(b"{}").is_err() && parse(br#"[{"map_id":1}]"#).is_err());
+        assert!(parse(b"{}").is_err() && parse(br#"{"events":[{"map_id":1}]}"#).is_err());
     }
 }

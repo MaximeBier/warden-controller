@@ -747,7 +747,7 @@ async fn ranks_are_read_again_where_the_site_has_news() {
     let (site, requests) = web(|request, _| match request {
         "GET /activity/maps?game=tmnf" => (
             200,
-            br#"[{"map_id":70002,"map_name":"Two","timestamp":4000000000},{"map_id":9,"map_name":"Else","timestamp":4000000000}]"#
+            br#"{"events":[{"map_id":"70002","map_name":"Two","timestamp":4000000000},{"map_id":9,"map_name":"Else","timestamp":4000000000}]}"#
                 .to_vec(),
         ),
         "GET /api/pyxaseco/maps/new/records" => {
