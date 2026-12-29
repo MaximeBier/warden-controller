@@ -112,7 +112,9 @@ pub fn plain(s: &str) -> String {
     out
 }
 
-/// Keeps colours, drops what breaks the layout: size, links, line breaks.
+/// A name somebody chose. Keeps colours, drops what breaks the layout: size,
+/// links, line breaks. The colours are in capitals, so that a theme knows them
+/// from those of Warden and leaves them alone.
 pub fn colored(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for code in codes(s) {
@@ -121,6 +123,7 @@ pub fn colored(s: &str) -> String {
             Code::Text(c) if !c.is_control() => out.push(c),
             Code::Format(f) => match f.as_bytes().get(1).map(u8::to_ascii_lowercase) {
                 Some(b'w' | b'n' | b'l' | b'h' | b'p' | b'o' | b'm') | None => {}
+                Some(c) if c.is_ascii_hexdigit() => out.push_str(&f.to_ascii_uppercase()),
                 _ => out.push_str(f),
             },
             _ => {}
@@ -130,6 +133,7 @@ pub fn colored(s: &str) -> String {
 }
 
 /// With other colours. `ink` is the one of the text without any.
+/// The colours of a name never change.
 pub fn recoloured(s: &str, ink: &str, change: impl Fn(&str) -> String) -> String {
     let mut out = String::with_capacity(s.len());
     for code in codes(s) {
@@ -138,7 +142,7 @@ pub fn recoloured(s: &str, ink: &str, change: impl Fn(&str) -> String) -> String
             Code::Text(c) => out.push(c),
             Code::Format(f) if f.len() == 4 && f[1..].chars().all(|c| c.is_ascii_hexdigit()) => {
                 out.push('$');
-                out.push_str(&change(&f[1..]));
+                if of_warden(&f[1..]) { out.push_str(&change(&f[1..])) } else { out.push_str(&f[1..]) }
             }
             Code::Format(f @ ("$z" | "$Z")) => out.extend([f, "$", ink]),
             Code::Format("$g" | "$G") => out.extend(["$", ink]),
@@ -146,6 +150,21 @@ pub fn recoloured(s: &str, ink: &str, change: impl Fn(&str) -> String) -> String
         }
     }
     out
+}
+
+/// Not chosen by somebody for a name. Warden has none of only digits in its lists.
+fn of_warden(colour: &str) -> bool {
+    colour.chars().any(|c| c.is_ascii_lowercase())
+}
+
+/// The colours of the names in a text, as in `F00`.
+pub fn name_colours(s: &str) -> impl Iterator<Item = &str> {
+    codes(s)
+        .filter_map(|code| match code {
+            Code::Format(f) if f.len() == 4 && f[1..].chars().all(|c| c.is_ascii_hexdigit()) => Some(&f[1..]),
+            _ => None,
+        })
+        .filter(|c| !of_warden(c))
 }
 
 /// With a full stop at the end, unless it has its own or ends with a value,
@@ -231,7 +250,7 @@ mod tests {
     #[test]
     fn nicknames() {
         assert_eq!(plain("$f00Re$zd $o$$5 $l[http://x.y]link$l é"), "Red $$5 link é");
-        assert_eq!(colored("$w$f00Big$o\n$sName"), "$f00Big$sName");
+        assert_eq!(colored("$w$f00Big$o\n$sName"), "$F00Big$sName");
         // Short colours, and codes cut at the end of the name.
         assert_eq!(plain("$fxyz"), "xyz");
         assert_eq!(plain("ab$"), "ab");

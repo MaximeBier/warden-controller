@@ -31,6 +31,9 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.22.0
 
 - `/chars` : « New » essaie 44 familles rares sur une seule page, et n'ouvre que celles que le jeu affiche. « Emoji » essaie les codes longs.
+- Un thème ne change plus les couleurs choisies dans un pseudo, un nom de circuit ou de serveur, dans aucun panneau ni aucune fenêtre.
+- Serveur de membres : un inconnu qui attend n'est plus jamais expulsé. S'il repasse joueur, il est remis en spectateur, à chaque fois.
+- Tableau de bord : la page « Caractères spéciaux », dans « Docs », montre les caractères cochés dans `/chars`, par catégorie.
 
 ## 0.21.0
 

@@ -297,13 +297,25 @@ fn click(
     );
 }
 
+/// Behind the line of the player, whose name keeps its colours: they are chosen
+/// for a dark screen, so a bright line ends before it.
+fn own_line(page: &mut Page, y: f32, width: f32) {
+    let Some(skin) = page.skin() else { return };
+    let bright = if skin.bright_line() { 5.6 } else { width - 0.8 };
+    quad(page, (0.4, y, 0.05), (bright, 1.9), OWN, None);
+    if skin.bright_line() {
+        let (place, size) = (format!("6 {y:.2} 0.05"), format!("{:.2} 1.9", width - 6.4));
+        page.add("quad", &[("posn", &place), ("sizen", &size), ("bgcolor", &format!("{}4", &skin.own[..3]))]);
+    }
+}
+
 /// The first three records, then those around the player.
 fn record_list(page: &mut Page, width: f32, list: &RecordList) {
     let size = (width, layout::list_height(list.rows.len()));
     side_panel(page, LOCALS_Y, size, ("Icons128x128_1", "Rankings"), &list.title, list.action);
     if page.skin().is_some() {
         if let Some(i) = list.rows.iter().position(|r| r.own) {
-            quad(page, (0.4, -2.7 - i as f32 * 1.8, 0.05), (width - 0.8, 1.9), OWN, None);
+            own_line(page, -2.7 - i as f32 * 1.8, width);
         }
     } else {
         shades(page, width, list);
@@ -350,13 +362,17 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
         let time = row.time.map_or_else(|| "--".to_owned(), text::time);
         let (mut plain, mut name) = ("ffff", row.name.clone());
         if let Some(skin) = page.skin().filter(|_| row.own) {
-            (plain, name) = (skin.own_ink, text::plain(&row.name));
+            plain = skin.own_ink;
             page.raw = true;
         }
         top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", plain));
         top_label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
         // The button that plays it takes the end of the line, so the name is shorter.
         let button = if row.replay.is_some() { 1.8 } else { 0.0 };
+        if let Some(skin) = page.skin().filter(|_| row.own) {
+            plain = skin.own_name_ink();
+            name = text::recoloured(&name, &plain[..3], str::to_owned);
+        }
         top_label(page, (6.1, y, 0.2), width - BEYOND - 6.3 - button, &name, look("left", plain));
         page.raw = false;
         let end = if row.replay.is_some() { BEYOND + button } else { 0.4 };
@@ -934,7 +950,8 @@ fn window(skin: Dress, w: &Window) -> String {
         attributes.push(("action", &action::BACK));
     }
     page.add("quad", &attributes);
-    let title = skin.map_or_else(|| w.title.clone(), |s| format!("${}{}", &s.title[..3], text::plain(&w.title)));
+    let title =
+        skin.map_or_else(|| w.title.clone(), |s| format!("${}{}", &s.title[..3], s.coloured(&w.title, &s.title[..3])));
     page.raw = true;
     page.add(
         "label",

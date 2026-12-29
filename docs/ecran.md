@@ -52,6 +52,8 @@ La ligne « Theme » de la fenêtre `/w`, ou `/w theme`, ouvre la liste, qui res
 
 Dans les thèmes sombres, un bouton a une barre de couleur à gauche, et chaque case cliquable d'une liste a un trait dessous. *(0.11)*
 
+Un thème ne change jamais les couleurs d'un pseudo, d'un nom de circuit ou de serveur. Un nom sans couleur prend celle du texte. Sur Parchment, un nom clair a une ombre pour rester lisible. *(0.22)*
+
 ## Fenêtres
 
 - La flèche en haut revient à la fenêtre d'avant.

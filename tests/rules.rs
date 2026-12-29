@@ -570,16 +570,18 @@ fn nothing_lets_a_waiting_stranger_play() {
     let mut g = private_server();
     g.input(Input::Joined(person("stranger")));
     // The button of the game, or anything else that made them a player.
+    g.input(changed("stranger", true));
+    (0..2).for_each(|_| drop(g.tick()));
     assert_eq!(forced(&g.input(changed("stranger", false)), "stranger"), [1]);
     g.input(changed("stranger", true));
     g.input(Input::Left { login: "stranger".into() });
-    // The game server refused: asked again, for a minute.
+    // The game server refused: asked again, without end, and nobody is sent away.
     g.input(Input::Joined(person("stranger")));
-    let again: Vec<i64> = (0..10).flat_map(|_| forced(&g.tick(), "stranger")).collect();
-    assert_eq!(again, [1, 1]);
-    let kicked: Vec<_> =
-        (0..50).flat_map(|_| g.tick()).filter(|a| calls(std::slice::from_ref(a)) == ["Kick stranger"]).collect();
-    assert_eq!(kicked.len(), 1);
+    let again: Vec<i64> = (0..6).flat_map(|_| forced(&g.tick(), "stranger")).collect();
+    assert_eq!(again, [1, 1, 1]);
+    for _ in 0..600 {
+        assert!(!calls(&g.tick()).iter().any(|c| c.starts_with("Kick")));
+    }
     g.input(Input::Left { login: "stranger".into() });
     g.input(Input::Joined(person("stranger")));
     g.input(changed("stranger", true));
@@ -596,12 +598,14 @@ fn nothing_lets_a_waiting_stranger_play() {
         assert!(forced(&g.tick(), "stranger").is_empty());
     }
     assert_eq!(forced(&g.input(Input::MapBegan(map(2))), "stranger"), [1]);
-    // Whoever still finds a way is sent away the third time.
-    for _ in 0..2 {
+    // Whoever still finds a way is put back each time, but not in a fast loop.
+    for _ in 0..20 {
+        (0..2).for_each(|_| drop(g.tick()));
         assert_eq!(calls(&g.input(changed("stranger", false))), ["ForceSpectator stranger"]);
+        assert!(calls(&g.input(changed("stranger", true))).is_empty());
+        assert!(calls(&g.input(changed("stranger", false))).is_empty());
         g.input(changed("stranger", true));
     }
-    assert_eq!(calls(&g.input(changed("stranger", false))), ["Kick stranger"]);
     // Leaving and coming back.
     g.input(Input::Left { login: "stranger".into() });
     assert_eq!(forced(&g.input(Input::Joined(person("stranger"))), "stranger"), [1]);
@@ -1456,7 +1460,7 @@ fn the_chat_log_holds_only_the_public_chat() {
     let texts: Vec<&str> = rows.iter().map(|r| r[2].text.as_str()).collect();
     assert_eq!(texts[0], "hello");
     assert_eq!(texts[1..].join(" "), long.trim());
-    assert_eq!((rows[0][1].text.as_str(), rows[2][1].text.as_str()), ("$0f0ann", ""));
+    assert_eq!((rows[0][1].text.as_str(), rows[2][1].text.as_str()), ("$0F0ann", ""));
     assert_eq!(rows[0][0].text.len(), 8);
     for i in 0..200 {
         g.chat("ann", &i.to_string());
@@ -1541,7 +1545,7 @@ fn players_rate_a_map_they_have_finished() {
     );
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
     assert_eq!(window(&g.chat("bob", "/karma totals")).rows.len(), 6);
-    assert_eq!(texts(&g.chat("bob", "/karma details")), ["old|bad|-", "$0f0ann|poor|--"]);
+    assert_eq!(texts(&g.chat("bob", "/karma details")), ["old|bad|-", "$0F0ann|poor|--"]);
     assert_eq!(texts(&g.chat("bob", "/karma details 2")), ["No votes yet."]);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
     // Without the setting, anybody can vote.
@@ -1801,7 +1805,7 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
     assert_eq!(calls(&out)[0], "RemoveChallenge Challenges/2.Challenge.Gbx");
     assert_eq!(window(&out).title, "Tracks: 2", "back to the same list");
     // The next ones move up, in the open window too.
-    assert!(texts(&out)[1].starts_with("2|$f00Map 3"));
+    assert!(texts(&out)[1].starts_with("2|$F00Map 3"));
     assert!(texts(&g.chat("ann", "/l map 3"))[0].starts_with("2|"), "the same with a filter");
     assert!(said(&g.chat("ann", "/j 2"), "Map 3 was added"));
     assert!(said(&g.chat("ann", "/j 9"), "Track not found"));
@@ -1823,7 +1827,7 @@ fn the_gap_has_other_looks() {
     // Still ahead, but this section was slower.
     let line = compared(&g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 }), "ann").unwrap();
     let sections: Vec<i64> = line.steps.iter().map(|s| s.gap.section).collect();
-    assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0f0bob", 2));
+    assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0F0bob", 2));
     let out = g.chat("ann", "/gap table");
     assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Table);
     assert!(counter(&g.chat("ann", "/c off"), "ann").is_some());
@@ -1885,15 +1889,15 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     let names = |out: &[Action]| window(out).rows.iter().map(|r| r[1].text.clone()).collect::<Vec<_>>();
     let list = g.chat("ann", "/list");
     let sorted = clicks(&mut g, "ann", list, &["Sort", "Longest first"]);
-    assert_eq!(names(&sorted), ["$f00Map 2", "$f00Map 3", "$f00Map 1"]);
+    assert_eq!(names(&sorted), ["$F00Map 2", "$F00Map 3", "$F00Map 1"]);
     assert!(!window(&sorted).back, "still the same list");
     let one = clicks(&mut g, "ann", sorted.clone(), &["Filter", "15 to 30 min"]);
-    assert_eq!(names(&one), ["$f00Map 2"]);
+    assert_eq!(names(&one), ["$F00Map 2"]);
     let all = clicks(&mut g, "ann", one, &["Clear all", "Filter", "author (2)"]);
-    assert_eq!(names(&all), ["$f00Map 1", "$f00Map 3"]);
+    assert_eq!(names(&all), ["$F00Map 1", "$F00Map 3"]);
     clicks(&mut g, "ann", all, &["Search"]);
     let found = g.chat("ann", "/ map 3");
-    assert_eq!(names(&found), ["$f00Map 3"]);
+    assert_eq!(names(&found), ["$F00Map 3"]);
     let chosen =
         |out: &[Action]| window(out).bars[1].iter().flat_map(|g| &g.tabs).map(|t| t.text.clone()).collect::<Vec<_>>();
     assert_eq!(chosen(&found), ["$ff0By author  $f44x", "$ff0\"map 3\"  $f44x", "Clear all"]);
@@ -1905,16 +1909,16 @@ fn a_list_is_filtered_and_sorted_with_clicks() {
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result });
     g.drive("ann", &[9_000, 19_000, 30_000]);
     let out = clicks(&mut g, "ann", found, &["Clear all", "Filter", "Never played", "Sort", "Shortest first"]);
-    assert_eq!(names(&out), ["$f00Map 3", "$f00Map 2"]);
+    assert_eq!(names(&out), ["$F00Map 3", "$F00Map 2"]);
     let taken = window(&out).bars[1][0].tabs[0].action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: taken });
     assert_eq!(
         texts(&out),
-        ["1|$f00Map 1|author|4|2", "3|$f00Map 3|author|--|Not loaded", "2|$f00Map 2|Eve|--|Not loaded"]
+        ["1|$F00Map 1|author|4|2", "3|$F00Map 3|author|--|Not loaded", "2|$F00Map 2|Eve|--|Not loaded"]
     );
     // The author of a map gives all the others.
     let out = clicks(&mut g, "ann", out, &["Eve"]);
-    assert_eq!(names(&out), ["$f00Map 2"]);
+    assert_eq!(names(&out), ["$F00Map 2"]);
     // The rank stays known on another map.
     g.arrive(2);
     assert!(texts(&g.chat("ann", "/l"))[0].ends_with("|2"));
@@ -2531,15 +2535,15 @@ fn section_records_show_who_was_the_fastest_where() {
     g.drive("bob", &[10_000, 19_000, 31_000]);
     let out = g.chat("ann", "/secrecs");
     let rows = [
-        "1|$0f0ann|$ffc9.00|9.00|",
-        "2|$0f0bob|9.00|11.00|$f76+2.00",
-        "F|$0f0ann|$ffc10.00|10.00|",
+        "1|$0F0ann|$ffc9.00|9.00|",
+        "2|$0F0bob|9.00|11.00|$f76+2.00",
+        "F|$0F0ann|$ffc10.00|10.00|",
         "|Ideal time|28.00|30.00|$f76+2.00",
     ];
     assert_eq!(texts(&out), rows);
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "bob") });
     assert_eq!((&*window(&out).title, window(&out).back), ("Section 2", true));
-    assert_eq!(texts(&out)[1], "$ffc2.|$0f0ann|$ffcann|$ffc11.00|$f76+2.00");
+    assert_eq!(texts(&out)[1], "$ffc2.|$0F0ann|$ffcann|$ffc11.00|$f76+2.00");
     // The arrow leads back to the list, however many sections were read.
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Section F") });
     assert_eq!((&*window(&out).title, window(&out).back), ("Section F", true));
@@ -2645,17 +2649,17 @@ fn a_replay_of_somebody_else_is_not_read_twice() {
 fn the_numbers_of_the_maps_stay() {
     let mut g = Game::with(&["ann"]);
     let numbers = |g: &mut Game| texts(&g.chat("ann", "/list")).iter().map(|r| r[..11].to_owned()).collect::<Vec<_>>();
-    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 2", "3|$f00Map 3"]);
+    assert_eq!(numbers(&mut g), ["1|$F00Map 1", "2|$F00Map 2", "3|$F00Map 3"]);
     // Choosing map 3 moves it in the list of the game server.
     g.input(Input::MapList(vec![map(1), map(3), map(2)]));
-    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 2", "3|$f00Map 3"]);
+    assert_eq!(numbers(&mut g), ["1|$F00Map 1", "2|$F00Map 2", "3|$F00Map 3"]);
     g.input(Input::MapList(vec![map(4), map(3), map(1)]));
-    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 3", "3|$f00Map 4"]);
+    assert_eq!(numbers(&mut g), ["1|$F00Map 1", "2|$F00Map 3", "3|$F00Map 4"]);
     // After a relaunch too.
     g.session = Session::new(settings(), g.store.reader().unwrap());
     let players = vec![person("ann")];
     g.input(Input::Started { map: map(1), maps: vec![map(3), map(4), map(1)], players, ranking: vec![] });
-    assert_eq!(numbers(&mut g), ["1|$f00Map 1", "2|$f00Map 3", "3|$f00Map 4"]);
+    assert_eq!(numbers(&mut g), ["1|$F00Map 1", "2|$F00Map 3", "3|$F00Map 4"]);
 }
 
 #[test]
@@ -2684,7 +2688,7 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     assert_eq!(w.heading[3..], ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
     assert_eq!(
         texts(&out)[6],
-        "$ffc21.|$0f0ann|$ffc36.00|$ffc1.50|$ffc3.00|$ffc4.50|$ffc6.00|$ffc7.50|$ffc9.00|$ffc10.50|$ffc12.00|$ffc13.50|$ffc15.00"
+        "$ffc21.|$0F0ann|$ffc36.00|$ffc1.50|$ffc3.00|$ffc4.50|$ffc6.00|$ffc7.50|$ffc9.00|$ffc10.50|$ffc12.00|$ffc13.50|$ffc15.00"
     );
     assert!(w.rows[7..14].iter().all(Vec::is_empty));
     assert_eq!(w.rows[14][0].text, "$ffc21.", "always at the same place");
@@ -2723,12 +2727,12 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     }
     g.input(Input::Finish { login: "bob".into(), time: 0 });
     let second = |g: &mut Game, login| texts(&g.chat(login, "/secrecs"))[1].clone();
-    assert!(second(&mut g, "ann").starts_with("2|$0f0bob|2.50"), "nothing to compare with yet");
+    assert!(second(&mut g, "ann").starts_with("2|$0F0bob|2.50"), "nothing to compare with yet");
     g.input(loaded(Remote::Rpg, (0..5).map(good).collect()));
-    assert!(second(&mut g, "ann").starts_with("2|$0f0ann|$ffc10.20"));
+    assert!(second(&mut g, "ann").starts_with("2|$0F0ann|$ffc10.20"));
     // What was read before gets the new runs too.
     g.drive("bob", &[9_200, 19_300, 31_500]);
-    assert!(second(&mut g, "ann").starts_with("2|$0f0bob|10.10"));
+    assert!(second(&mut g, "ann").starts_with("2|$0F0bob|10.10"));
     let out = g.chat("ann", "/secrecs 2");
     assert!(window(&out).tabs().all(|t| !t.text.starts_with("Hidden")));
     assert_eq!(window(&out).heading.len(), 5);
@@ -2741,20 +2745,20 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     };
     let out = g.chat("boss", "/secrecs");
     let out = click(&mut g, &out, "Hidden (1)");
-    assert_eq!(texts(&out), ["2|$0f0bob|bob|2.50|Too fast|Restore"]);
+    assert_eq!(texts(&out), ["2|$0F0bob|bob|2.50|Too fast|Restore"]);
     let out = click(&mut g, &out, "Restore");
-    assert!(texts(&out)[0].starts_with("1.|$0f0bob|bob|2.50"), "{:?}", texts(&out));
+    assert!(texts(&out)[0].starts_with("1.|$0F0bob|bob|2.50"), "{:?}", texts(&out));
     let out = click(&mut g, &out, "Remove");
-    assert!(texts(&out)[0].starts_with("1.|$0f0bob|bob|10.10"), "{:?}", texts(&out));
+    assert!(texts(&out)[0].starts_with("1.|$0F0bob|bob|10.10"), "{:?}", texts(&out));
     let out = click(&mut g, &out, "Hidden (1)");
-    assert_eq!(texts(&out), ["2|$0f0bob|bob|2.50|Removed|Restore"]);
+    assert_eq!(texts(&out), ["2|$0F0bob|bob|2.50|Removed|Restore"]);
     // Also after a relaunch.
     g.session = Session::new(settings(), g.store.reader().unwrap());
     g.start(&["ann", "boss"]);
     g.input(loaded(Remote::Rpg, (0..5).map(good).collect()));
-    assert!(second(&mut g, "ann").starts_with("2|$0f0bob|10.10"));
+    assert!(second(&mut g, "ann").starts_with("2|$0F0bob|10.10"));
     g.chat("boss", "/admin delsec 2");
-    assert!(second(&mut g, "ann").starts_with("2|$0f0ann|$ffc10.20"));
+    assert!(second(&mut g, "ann").starts_with("2|$0F0ann|$ffc10.20"));
     assert!(said(&g.chat("boss", "/admin delsec 9"), "section number"));
     let out = g.input(Input::Answer { login: "ann".into(), answer: action::SECTIONS });
     assert!(window(&out).title.starts_with("Section Records"));
@@ -2765,20 +2769,20 @@ fn statistics_show_who_plays_and_who_wins() {
     let mut g = Game::with(&["ann", "bob"]);
     g.drive("ann", &[9_000, 19_000, 30_000]);
     g.drive("bob", &[9_000, 19_000, 31_000]);
-    g.input(Input::Changed { login: "bob".into(), nickname: "$0f0bob".into(), spectator: true, watching: None });
+    g.input(Input::Changed { login: "bob".into(), nickname: "$0F0bob".into(), spectator: true, watching: None });
     g.wait(3_600);
     g.input(loaded(Remote::Rpg, vec![remote_record("bob", 31_000, &[]), remote_record("ann", 30_500, &[])]));
     let out = g.chat("ann", "/active");
     assert_eq!(window(&out).title, "Most Active Players");
-    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min", "2.|$0f0bob|1h 00min|0min|1h 00min"]);
-    assert_eq!(texts(&g.chat("ann", "/topsums")), ["$ffc1.|$0f0ann|$ffc1|$ffc0|$ffc0", "2.|$0f0bob|0|1|0"]);
-    assert_eq!(texts(&g.chat("ann", "/toprecs")), ["$ffc1.|$0f0ann|$ffc1", "2.|$0f0bob|1"]);
-    assert_eq!(texts(&g.chat("ann", "/topplayed")), ["1.|$f00Map 1|1h 00min|1h 00min|1"]);
+    assert_eq!(texts(&out), ["$ffc1.|$0F0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min", "2.|$0F0bob|1h 00min|0min|1h 00min"]);
+    assert_eq!(texts(&g.chat("ann", "/topsums")), ["$ffc1.|$0F0ann|$ffc1|$ffc0|$ffc0", "2.|$0F0bob|0|1|0"]);
+    assert_eq!(texts(&g.chat("ann", "/toprecs")), ["$ffc1.|$0F0ann|$ffc1", "2.|$0F0bob|1"]);
+    assert_eq!(texts(&g.chat("ann", "/topplayed")), ["1.|$F00Map 1|1h 00min|1h 00min|1"]);
     let lines = texts(&g.chat("ann", "/stats ann"));
     for line in ["Last online|Now", "Time driving|1h 00min", "Tracks finished|1", "Local 1st / 2nd / 3rd|1 / 0 / 0"] {
         assert!(lines.iter().any(|l| l.starts_with(line)), "{line} in {lines:?}");
     }
-    assert_eq!(texts(&g.chat("ann", "/played BO")), ["1.|$f00Map 1|0min|1h 00min|0 min ago"]);
+    assert_eq!(texts(&g.chat("ann", "/played BO")), ["1.|$F00Map 1|0min|1h 00min|0 min ago"]);
     assert!(said(&g.chat("ann", "/stats nobody"), "nobody"));
     assert_eq!(texts(&g.chat("ann", "/topsums rpg")).len(), 2);
 }
@@ -2820,14 +2824,14 @@ fn every_page_of_the_statistics_leads_back_to_the_menu() {
 
     let page = |g: &mut Game, page: &str| texts(&g.chat("ann", &format!("/stats page:{page}")));
     assert_eq!(page(&mut g, "history").len(), 3);
-    assert!(page(&mut g, "history")[0].ends_with("|$0f0ann|30.00|-1.00"));
+    assert!(page(&mut g, "history")[0].ends_with("|$0F0ann|30.00|-1.00"));
     assert_eq!(page(&mut g, "stops"), ["1|5|100%|1"]);
-    assert_eq!(page(&mut g, "success"), ["1.|$0f0bob|16%|1|5"]);
-    assert_eq!(page(&mut g, "progress"), ["1.|$f00Map 1|2|32.00|30.00|-2.00"]);
-    assert_eq!(page(&mut g, "records for:bob"), ["1.|$f00Map 1|2|31.00|+1.00|2 hours ago"]);
-    assert_eq!(page(&mut g, "rivals"), ["1.|$0f0bob|1|1|0"]);
-    assert_eq!(page(&mut g, "unfinished"), ["1.|$f00Map 2|1h 00min|0"]);
-    assert_eq!(page(&mut g, "taken in:7"), ["$ffc1.|$0f0ann|$ffc2", "2.|$0f0bob|1"]);
+    assert_eq!(page(&mut g, "success"), ["1.|$0F0bob|16%|1|5"]);
+    assert_eq!(page(&mut g, "progress"), ["1.|$F00Map 1|2|32.00|30.00|-2.00"]);
+    assert_eq!(page(&mut g, "records for:bob"), ["1.|$F00Map 1|2|31.00|+1.00|2 hours ago"]);
+    assert_eq!(page(&mut g, "rivals"), ["1.|$0F0bob|1|1|0"]);
+    assert_eq!(page(&mut g, "unfinished"), ["1.|$F00Map 2|1h 00min|0"]);
+    assert_eq!(page(&mut g, "taken in:7"), ["$ffc1.|$0F0ann|$ffc2", "2.|$0F0bob|1"]);
     assert!(page(&mut g, "visits")[0].contains("2h 00min"));
 }
 
@@ -2852,7 +2856,7 @@ fn statistics_count_the_tracks_of_this_server_or_all() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&menu, "All servers") });
     assert_eq!(window(&out).title, "Statistics");
     assert_eq!(page(&mut g, "/topplayed").len(), 2);
-    assert_eq!(page(&mut g, "/stats page:finishes"), ["$ffc1.|$0f0ann|$ffc1"]);
+    assert_eq!(page(&mut g, "/stats page:finishes"), ["$ffc1.|$0F0ann|$ffc1"]);
     assert!(page(&mut g, "/stats ann").iter().any(|l| l.starts_with("Tracks finished|1")));
     assert_ne!(page(&mut g, "/active"), active);
 }
@@ -3305,7 +3309,7 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
     assert!(said(&g.chat("ann", "/avg"), line));
     assert_eq!(
         texts(&g.chat("ann", "/top100")),
-        ["1.|$f00x|9000|1.50|300", "$ffc2.|$f00ann|$ffc5162|$ffc1.18|$ffc101"]
+        ["1.|$F00x|9000|1.50|300", "$ffc2.|$F00ann|$ffc5162|$ffc1.18|$ffc101"]
     );
     g.input(Input::Left { login: "ann".into() });
     assert!(said(&g.input(Input::Joined(person("ann"))), line));
@@ -3379,7 +3383,7 @@ fn averages_only_count_the_tracks_a_player_finished() {
         g.store.write(Write::RpgRanks { uid: map(n).uid, logins });
     }
     g.store.flush();
-    assert_eq!(texts(&g.chat("ann", "/top100")), ["1.|$0f0bob|1.7|3", "$ffc2.|$0f0ann|$ffc2.7|$ffc3"]);
+    assert_eq!(texts(&g.chat("ann", "/top100")), ["1.|$0F0bob|1.7|3", "$ffc2.|$0F0ann|$ffc2.7|$ffc3"]);
     assert!(said(&g.chat("ann", "/avg"), "RPG rank: 2/2  Average: 2.7  Tracks: 3"));
     assert!(said(&g.chat("ann", "/avg bob"), "bob  RPG rank: 1/2  Average: 1.7"));
 
@@ -3387,7 +3391,7 @@ fn averages_only_count_the_tracks_a_player_finished() {
     let logins = vec!["x".into(), "y".into(), "ann".into()];
     g.store.write(Write::RpgRanks { uid: map(3).uid, logins });
     g.store.flush();
-    assert_eq!(texts(&g.chat("ann", "/top100")), ["$ffc1.|$0f0ann|$ffc2.3|$ffc3", "-|$0f0bob|2.0|2"]);
+    assert_eq!(texts(&g.chat("ann", "/top100")), ["$ffc1.|$0F0ann|$ffc2.3|$ffc3", "-|$0F0bob|2.0|2"]);
     assert!(said(&g.chat("bob", "/avg"), "RPG rank: None  Average: 2.0  Tracks: 2"));
 
     g.input(Input::Left { login: "ann".into() });
@@ -3691,7 +3695,7 @@ fn ideal_times_have_a_ranking() {
     let out = g.chat("ann", "/secrecs");
     let out = g.click("ann", button(&out, "Ideal time"));
     assert!(window(&out).title.starts_with("Ideal Times"));
-    assert_eq!(texts(&out), ["1.|$0f0bob|bob|29.00||$f76+2.00", "$ffc2.|$0f0ann|$ffcann|$ffc30.00|$f76+1.00|$6bf0.00"]);
+    assert_eq!(texts(&out), ["1.|$0F0bob|bob|29.00||$f76+2.00", "$ffc2.|$0F0ann|$ffcann|$ffc30.00|$f76+1.00|$6bf0.00"]);
 }
 
 fn from_dashboard(g: &mut Game, by: &str, command: &str) -> (Vec<Action>, Option<Reply>) {

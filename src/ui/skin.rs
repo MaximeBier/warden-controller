@@ -150,6 +150,14 @@ pub static MIDNIGHT: Skin = Skin {
     ..DARK
 };
 
+/// From here on, letters are lost on paper.
+const LIGHT_NAME: f32 = 7.0;
+
+/// From 0 to 15.
+fn brightness(colour: &str) -> f32 {
+    colour.chars().filter_map(|c| c.to_digit(16)).zip([0.3, 0.59, 0.11]).map(|(d, part)| d as f32 * part).sum()
+}
+
 impl Theme for Skin {
     fn name(&self) -> &'static str {
         self.name
@@ -376,11 +384,7 @@ impl Skin {
                 }
                 "text" => {
                     let ink = &self.ink[..3];
-                    let mut text = text::recoloured(value, ink, |c| self.readable(c));
-                    // A shadow only blurs dark letters.
-                    if self.light {
-                        text = text.replace("$s", "");
-                    }
+                    let text = self.coloured(value, ink);
                     // Without a colour of its own, the style of the game gives one.
                     *value = if coloured || text.trim().is_empty() { text } else { format!("${ink}{text}") };
                 }
@@ -394,11 +398,39 @@ impl Skin {
         if self.light { "821a" } else { "fffa" }
     }
 
+    /// Too bright for a name to stand on.
+    pub(super) fn bright_line(&self) -> bool {
+        !self.light && self.own_ink != self.ink
+    }
+
+    pub(super) fn own_name_ink(&self) -> &'static str {
+        if self.bright_line() { self.ink } else { self.own_ink }
+    }
+
+    /// Colours of Warden follow the skin, those of names stay as they are.
+    pub(super) fn coloured(&self, text: &str, ink: &str) -> String {
+        let text = text::recoloured(text, ink, |c| self.readable(c));
+        if !self.light {
+            return text;
+        }
+        // A shadow only blurs dark letters, and light ones need it.
+        let text = text.replace("$s", "").replace("$S", "");
+        if !self.has_light_names(&text) {
+            return text;
+        }
+        format!("$s{}", text.replace("$z", "$z$s").replace("$Z", "$Z$s"))
+    }
+
+    /// Names keep their colours, even those of the paper.
+    fn has_light_names(&self, text: &str) -> bool {
+        text::name_colours(text).any(|c| brightness(c) > LIGHT_NAME)
+    }
+
     /// Three digits, as in a `$f00`.
     pub(super) fn readable(&self, colour: &str) -> String {
         let digits: Vec<f32> = colour.chars().filter_map(|c| c.to_digit(16)).map(|d| d as f32).collect();
         let [r, g, b] = digits[..] else { return colour.into() };
-        let brightness = r * 0.3 + g * 0.59 + b * 0.11;
+        let brightness = brightness(colour);
         let grey = r.max(g).max(b) - r.min(g).min(b) < 3.0;
         let new: Box<dyn Fn(f32) -> f32> = match self.light {
             true if grey => return self.ink[..3].into(),
@@ -580,8 +612,111 @@ mod tests {
         assert_eq!(PARCHMENT.readable("821"), "821");
         assert_eq!(SMOKE.readable("000"), "aaa");
         assert_eq!(SMOKE.readable("ff0"), "ff0");
-        let text = text::recoloured("$o$fffA$zB$$fff", "321", |c| PARCHMENT.readable(c));
-        assert_eq!(text, "$o$321A$z$321B$$fff");
+        assert_eq!(PARCHMENT.coloured("$s$o$fffA$zB$$fff", "321"), "$o$321A$z$321B$$fff");
+    }
+
+    /// Whatever the theme and the place, a player sees the colours others chose.
+    #[test]
+    fn names_keep_their_colours() {
+        use crate::ui::*;
+        let nickname = "$w$fffA$000B$ff0C$00fD$s$F0fE$i$8f8F$080G$abcH";
+        let name = || text::colored(nickname);
+        let row = |own, rank| RecordRow {
+            rank,
+            time: Some(1),
+            name: name(),
+            own,
+            compared: !own,
+            action: None,
+            replay: None,
+        };
+        let cell = |text| Cell { text, action: Some(10_001), url: None, icon: None };
+        let live = |watching| LiveRow {
+            id: 1,
+            name: name(),
+            passed: 1,
+            time: Some(1),
+            finished: false,
+            spectator: watching,
+            watching: watching.then(name),
+        };
+        let mut views = vec![
+            View::ServerName(name()),
+            View::Map(MapPanel { width: 100, name: name(), author: name(), author_time: None }),
+            View::Live(Live {
+                width: 100,
+                open: true,
+                total: None,
+                clickable: true,
+                rows: vec![live(false), live(true)],
+            }),
+            View::Records(RecordsPanel {
+                panel: Panel::Rpg,
+                width: 100,
+                list: RecordList {
+                    title: "RPG Records".into(),
+                    action: 8,
+                    rows: vec![row(false, Some(1)), row(true, Some(2)), row(false, Some(9))],
+                },
+            }),
+            View::Window(Window {
+                title: format!("Records of {}$z  1", name()),
+                icon: ("BgRaceScore2", "Podium"),
+                back: false,
+                width: 1.0,
+                lines: 1,
+                columns: vec![1.0],
+                heading: vec![],
+                pager: None,
+                bars: vec![],
+                rows: vec![vec![cell(name())], vec![cell(format!("$0f0On {}", name()))]],
+                page: 0,
+                pages: 1,
+            }),
+        ];
+        views.extend(GapLook::ALL.map(|look| {
+            View::Compare(CompareLine {
+                reference: "RPG 1".into(),
+                name: name(),
+                comparison: Comparison::ToBeat(1),
+                passed: 0,
+                total: None,
+                steps: vec![],
+                look,
+                raised: false,
+            })
+        }));
+        // What each letter looks like, whatever is written between them.
+        let colours = |text: &str| {
+            let (mut colour, mut out) = (String::new(), String::new());
+            let mut rest = text;
+            while let Some(c) = rest.chars().next() {
+                let hex = rest.len() > 3 && c == '$' && rest[1..].chars().take(3).all(|c| c.is_ascii_hexdigit());
+                if hex {
+                    colour = rest[1..4].to_lowercase();
+                    rest = &rest[4..];
+                } else if c == '$' {
+                    rest = &rest[2..];
+                } else {
+                    out += &format!("{colour}{c} ");
+                    rest = &rest[c.len_utf8()..];
+                }
+            }
+            out
+        };
+        let chosen = colours(&nickname.replace("$F0f", "$f0f"));
+        for theme in THEMES {
+            for view in &views {
+                let page = theme.draw(view);
+                let shown: Vec<_> = page.split('"').filter(|t| t.contains("A$000")).collect();
+                let expected = page.matches("B$").count();
+                assert_eq!(shown.len(), expected, "{}: {page}", theme.name());
+                for text in shown {
+                    assert!(colours(text).contains(&chosen), "{}: {text} for {view:?}", theme.name());
+                }
+            }
+            assert!(theme.draw(&views[0]).contains("A$000"), "{}", theme.name());
+        }
     }
 
     #[test]

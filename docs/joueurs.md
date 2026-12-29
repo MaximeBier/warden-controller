@@ -15,7 +15,7 @@ Avec `access = "members"`, un inconnu ne joue que si une personne avec un rang e
 Sinon, il attend en spectateur, sans limite de temps et sans pouvoir passer joueur *(0.21)* :
 
 - Une fenêtre donne la raison, avec un bouton par serveur de `join_servers` pour y aller.
-- Le serveur du jeu le garde en spectateur. Si un moyen passe quand même, Warden l'y remet aussitôt, et l'expulse à la troisième fois.
+- Le serveur du jeu le garde en spectateur. Si un moyen passe quand même, Warden l'y remet, à chaque fois. Il n'est jamais expulsé. *(0.22)*
 - Il ne compte pas comme présent : ni annonce, ni vote, ni commande, ni statistique. Le circuit peut être relancé avant les quatre heures comme si le serveur était vide.
 - Dès qu'un membre arrive, il peut jouer. Il est alors annoncé comme tout le monde.
 - Il attend encore après une relance de Warden.

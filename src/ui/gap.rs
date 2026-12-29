@@ -148,7 +148,7 @@ impl Drawing<'_> {
     }
 
     fn name(&self) -> String {
-        text::recoloured(&self.line.name, &self.skin.ink[..3], |c| self.skin.readable(c))
+        self.skin.coloured(&self.line.name, &self.skin.ink[..3])
     }
 
     /// The gap, or why there is none, in the middle of a place `width` wide.

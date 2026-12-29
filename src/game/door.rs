@@ -10,19 +10,14 @@ use crate::{
 
 /// Where their logins are saved, for when Warden comes back.
 const AT_THE_DOOR: &str = "at the door";
-/// Asked again this often, as long as the game server lets them play.
-const FORCE_PERIOD: i64 = 5;
-/// Sent away after this long, if it never does. The game may still be loading at first.
-const LONGEST_FORCE: i64 = 60;
-/// Sent away once they came back to the track this often. The game server should refuse it.
-const ESCAPES: u32 = 3;
+/// Asked again this often at most, as long as the game server lets them play.
+const FORCE_PERIOD: i64 = 2;
 
 /// A stranger who waits.
 pub(super) struct Waiting {
     info: PlayerInfo,
-    /// Since when they are not a spectator.
-    playing_since: i64,
-    escapes: u32,
+    /// When they were last sent to the spectators.
+    forced_at: i64,
 }
 
 impl Session {
@@ -39,13 +34,16 @@ impl Session {
         let login = info.login.clone();
         self.keep(Kind::Player, &login, "Waits for a member", "");
         self.act(Action::ForgetScreen { login: login.clone() });
-        self.door.insert(login.clone(), Waiting { info, playing_since: self.now, escapes: 0 });
+        self.door.insert(login.clone(), Waiting { info, forced_at: self.now });
         self.save_door();
         self.force_to_watch(&login);
         self.door_window(&login);
     }
 
     fn force_to_watch(&mut self, login: &str) {
+        if let Some(waiting) = self.door.get_mut(login) {
+            waiting.forced_at = self.now;
+        }
         self.call("ForceSpectator", vec![login.into(), 1.into()]);
     }
 
@@ -59,26 +57,19 @@ impl Session {
     pub(super) fn door_changed(&mut self, login: &str, nickname: String, spectator: bool, watching: Option<i64>) {
         let Some(waiting) = self.door.get_mut(login) else { return };
         let info = &mut waiting.info;
-        if info.spectator && !spectator {
-            waiting.escapes += 1;
-            waiting.playing_since = self.now;
-            tracing::warn!("{login} came back to the track, {} times now, while waiting for a member", waiting.escapes);
-        }
+        let came_back = info.spectator && !spectator;
         info.spectator = spectator;
         info.watching = watching;
         if !nickname.is_empty() {
             info.nickname = nickname;
         }
-        if !spectator && waiting.escapes < ESCAPES {
+        // Too soon after the last time, the tick does it.
+        if !spectator && self.now - waiting.forced_at >= FORCE_PERIOD {
+            if came_back {
+                tracing::warn!("{login} came back to the track while waiting for a member");
+            }
             self.force_to_watch(login);
-        } else if !spectator {
-            self.send_away(login);
         }
-    }
-
-    fn send_away(&mut self, login: &str) {
-        self.keep(Kind::Player, login, "Sent away, could not be kept among the spectators", "");
-        self.call("Kick", vec![login.into(), "Private server, open when a member is online".into()]);
     }
 
     /// The game server is not known to forget it, but costs nothing to remind.
@@ -100,12 +91,8 @@ impl Session {
         for login in self.door.keys().cloned().collect::<Vec<_>>() {
             if self.has_to_wait(&login) {
                 let waiting = &self.door[&login];
-                if !waiting.info.spectator && self.now % FORCE_PERIOD == 0 {
-                    if self.now - waiting.playing_since < LONGEST_FORCE {
-                        self.force_to_watch(&login);
-                    } else {
-                        self.send_away(&login);
-                    }
+                if !waiting.info.spectator && self.now - waiting.forced_at >= FORCE_PERIOD {
+                    self.force_to_watch(&login);
                 }
                 continue;
             }
