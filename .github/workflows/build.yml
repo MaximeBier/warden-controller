@@ -2,8 +2,8 @@ name: build
 
 on:
   push:
-    # A version branch gives a program to install before it is on main.
-    branches: [main, "v*"]
+    # main only gets versions that were built already.
+    branches: ["v*"]
     paths: ["src/**", "tests/**", "docs/**", "Cargo.*", ".github/workflows/build.yml"]
   workflow_dispatch:
 
