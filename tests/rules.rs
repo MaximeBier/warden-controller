@@ -3258,6 +3258,10 @@ fn the_welcome_comes_back_until_the_player_uses_a_command() {
     assert!(window(&g.click("eve", list)).title.starts_with("Tracks"));
     assert!(window_after(&visit(&mut g), "eve").is_none());
     assert_eq!(window(&g.chat("eve", "/welcome")).title, "Welcome to Warden RPG!");
+    // From the menu of Warden too.
+    let menu = g.chat("ann", "/w");
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&menu, "Welcome message") });
+    assert_eq!(window(&out).title, window(&g.chat("ann", "/welcome")).title);
 }
 
 #[test]

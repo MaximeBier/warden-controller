@@ -1243,6 +1243,7 @@ impl Session {
             rows.push(vec![button(extra.title(), format!("warden {}", extra.word())), cell(state)]);
         }
         rows.push(vec![button("Shortcuts", "warden shortcuts"), cell("")]);
+        rows.push(vec![button("Welcome message", "welcome"), cell("")]);
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }

@@ -30,6 +30,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 La 0.19 n'a jamais été installée : elle est comprise ici.
 
+- `/w` a un bouton « Welcome message », qui ouvre `/welcome`.
 - Thème Parchment : le bouton lecture est plus grand, et se voit aussi sur la ligne rouge du joueur.
 - Le bouton lecture reste réservé aux replays sûrs : ceux de TMX et ceux envoyés par Warden. Pour ces derniers, le lien ne donne plus que le bon fichier.
 - Se comparer à un record absent de TMX ne demande plus qu'un fichier à tmrpg.com, au lieu de deux.
