@@ -1,5 +1,5 @@
 use super::read::WeeklyTrack;
-use super::{pack, rank_code};
+use super::{pack, pack_gates, rank_code};
 use crate::{
     config::Ranking,
     game::{
@@ -280,6 +280,13 @@ pub enum Write {
         checkpoints: Vec<u32>,
         at: i64,
     },
+    /// The best run of a map took its checkpoints in this order. None: its replay did not tell.
+    RecordRoute {
+        uid: String,
+        time: u32,
+        gates: Vec<u16>,
+        at: i64,
+    },
     RoundsRead {
         uid: String,
         at: i64,
@@ -478,7 +485,7 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             }
         }
         Write::Route { uid, gates, time, old } => {
-            let gates: Vec<u8> = gates.iter().flat_map(|g| g.to_le_bytes()).collect();
+            let gates = pack_gates(gates);
             db.prepare_cached(
                 "INSERT INTO routes VALUES (?1, ?2, ?3, iif(?4, NULL, ?3))
                  ON CONFLICT DO UPDATE SET time = min(time, excluded.time),
@@ -662,6 +669,12 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             db.execute(
                 "INSERT OR REPLACE INTO replay_times VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![map_id(db, uid)?, login, time, pack(checkpoints), at],
+            )?;
+        }
+        Write::RecordRoute { uid, time, gates, at } => {
+            db.execute(
+                "INSERT OR REPLACE INTO record_routes VALUES (?1, ?2, ?3, ?4)",
+                params![map_id(db, uid)?, time, pack_gates(gates), at],
             )?;
         }
         Write::RoundsRead { uid, at } => {

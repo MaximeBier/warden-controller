@@ -3,14 +3,14 @@
 use super::{Failure, replay};
 use crate::{
     config::Ranking,
-    game::{RemoteRecords, records::Record},
+    game::{RemoteRecords, records::Record, replays::SiteRun, route::Gate},
     server::{Shared, now},
     store::Write,
 };
 use anyhow::{Context, Result, ensure};
 use reqwest::{Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 
 const DAY: i64 = 24 * 3600;
@@ -126,14 +126,16 @@ fn replay_file(site: &str, uid: &str, login: &str, time: u32, from: Upload) -> O
 }
 
 /// Checkpoints of a record, from its replay and where that is from. Without
-/// knowing it, both files are tried. None when the site does not have it.
+/// knowing it, both files are tried. With the checkpoints of the track, also the
+/// order it took them in. None when the site does not have it.
 pub async fn checkpoints(
     shared: &Shared,
     uid: &str,
     login: &str,
     time: u32,
     from: Option<Upload>,
-) -> Result<Option<(Upload, Vec<u32>)>> {
+    gates: Option<Arc<Vec<Gate>>>,
+) -> Result<Option<SiteRun>> {
     for from in Upload::ALL.into_iter().filter(|&f| from.is_none_or(|only| f == only)) {
         let file =
             replay_file(&shared.config.tmrpg.replays_url, uid, login, time, from).context("replays_url is wrong")?;
@@ -148,18 +150,24 @@ pub async fn checkpoints(
             bytes.extend_from_slice(&part);
             ensure!(bytes.len() <= MAX_REPLAY, "the replay is too large");
         }
-        match tokio::task::spawn_blocking(move || replay::read(&bytes)).await? {
-            Ok(r) if r.uid == uid && r.time == time && r.login.eq_ignore_ascii_case(login) => {
+        let gates = gates.clone();
+        let read = move || {
+            let run = replay::read(&bytes)?;
+            let order = gates.map(|g| replay::order(&bytes, &run, &g)).unwrap_or_default();
+            anyhow::Ok((run, order))
+        };
+        match tokio::task::spawn_blocking(read).await? {
+            Ok((r, order)) if r.uid == uid && r.time == time && r.login.eq_ignore_ascii_case(login) => {
                 let count = r.checkpoints.len();
                 tracing::info!(
                     "replay of {login} in {time} on {uid} from tmrpg.com ({}): {count} checkpoints",
                     from.name()
                 );
                 if count > 0 {
-                    return Ok(Some((from, r.checkpoints)));
+                    return Ok(Some((from, r.checkpoints, order)));
                 }
             }
-            Ok(r) => tracing::warn!(
+            Ok((r, _)) => tracing::warn!(
                 "the replay of {login} in {time} on {uid} from tmrpg.com ({}) is of {} in {} on {}",
                 from.name(),
                 r.login,

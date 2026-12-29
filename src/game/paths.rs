@@ -29,9 +29,9 @@ const TRUST: f64 = 4_000.0;
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
 /// Seconds between two questions. Times that come meanwhile share the next one.
-const REST: i64 = 30;
+pub(super) const REST: i64 = 30;
 /// A section time older than this, in milliseconds, is no news any more.
-const OLD: i64 = 2 * REST * 1000;
+pub(super) const OLD: i64 = 2 * REST * 1000;
 /// A run this many percent behind the best record still tells what is fast.
 const GOOD: u64 = 10;
 /// The blue of the original messages about sections.
@@ -48,8 +48,12 @@ pub(super) struct Paths {
     waiting: bool,
     /// Players whose run left the known routes. If it finishes, that is a new one.
     strayed: HashSet<String>,
+    /// Told in this run that they left the route of the record.
+    pub off_record: HashSet<String>,
+    /// One checkpoint was not the one of the record: the next one tells.
+    pub perhaps_off: HashSet<String>,
     asked: bool,
-    asked_at: i64,
+    pub asked_at: i64,
     /// A question that comes too early waits until then.
     due: Option<i64>,
     failures: u32,
@@ -77,6 +81,11 @@ impl Paths {
 
     pub fn answer_lost(&mut self) {
         self.waiting |= std::mem::take(&mut self.asked);
+    }
+
+    /// When the run going on began.
+    pub fn start_of(&self, login: &str) -> Option<i64> {
+        self.starts.get(login).copied()
     }
 
     /// What the next answer should take, in milliseconds.
@@ -107,7 +116,7 @@ impl Session {
     }
 
     /// The checkpoints of the track, when they are those the game counts.
-    fn gates(&self) -> Option<Arc<Vec<Gate>>> {
+    pub(super) fn gates(&self) -> Option<Arc<Vec<Gate>>> {
         let gates = self.paths.gates.as_ref().filter(|g| self.paths.failures < PATIENCE && !g.is_empty())?;
         // With laps, all of them count again in each.
         let in_a_lap = gates.iter().filter(|g| g.id != FINISH).count() as u32 + 1;
@@ -122,6 +131,8 @@ impl Session {
         *known = if index == 0 { start } else { start.min(*known) };
         if index == 0 {
             self.paths.strayed.remove(login);
+            self.paths.off_record.remove(login);
+            self.paths.perhaps_off.remove(login);
         }
         let section = self.section_time(login, time, index);
         let counts = section.is_some_and(|time| self.may_count(index, time));
@@ -271,6 +282,11 @@ impl Session {
         self.paths.bests.as_deref().unwrap_or_default()
     }
 
+    /// Whether a question would be asked while they drive, at once or soon.
+    pub(super) fn may_ask_now(&self) -> bool {
+        self.gates().is_some() && self.paths.cost() <= f64::from(self.settings.section_limits.pause)
+    }
+
     pub(super) fn look_at_paths(&mut self) {
         self.paths.waiting = true;
         let cost = self.paths.cost();
@@ -372,7 +388,9 @@ impl Session {
             let known = |(_, _, from, to): &(usize, u32, u16, u16)| {
                 self.drives().routes.iter().any(|r| r.sections((*from, *to)).next().is_some())
             };
-            if here && number >= ended && !sections.iter().all(known) {
+            let strayed = !sections.iter().all(known);
+            // Without any route, there is none to leave.
+            if here && number >= ended && strayed && !self.drives().routes.is_empty() {
                 self.paths.strayed.insert(path.login.clone());
             }
             if here && !self.ending {
@@ -396,6 +414,11 @@ impl Session {
             }
         }
         self.tell_read_records(read);
+        if here && !self.ending {
+            let runs = paths.iter().zip(&places).enumerate();
+            let live = runs.filter(|(number, (path, _))| *number >= ended || path.finished).map(|(_, run)| run);
+            self.tell_who_left(live.collect());
+        }
         // A better time came meanwhile, or the finish of a new route.
         let finished = |p: &Path| p.finished && self.paths.strayed.contains(&p.login);
         if here && !self.ending && (self.paths.waiting || self.paths.ended.iter().any(finished)) {

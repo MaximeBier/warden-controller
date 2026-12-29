@@ -73,7 +73,13 @@ pub struct TmxRun {
     pub id: i64,
     pub login: String,
     pub checkpoints: Vec<u32>,
+    /// The checkpoints of the track behind these times. Empty when they are not known.
+    pub gates: Vec<u16>,
 }
+
+/// A run read from a replay of tmrpg.com: who sent it, its times, and the
+/// checkpoints behind them, as in [`TmxRun`].
+pub type SiteRun = (Upload, Vec<u32>, Vec<u16>);
 
 /// What is known about the current map.
 #[derive(Debug, Default)]
@@ -94,6 +100,12 @@ pub(super) struct ReplaySearch {
     read: usize,
     next_unasked: i64,
     pub track: Option<TmxTrack>,
+    /// The time of the best run and its checkpoints in their order, none when its replay did not tell.
+    pub route: Option<(u32, Vec<u16>)>,
+    /// The time whose replay was asked for since this map began, only for its route.
+    pub route_asked: Option<u32>,
+    /// Whether the replay being read is asked for its route as well.
+    with_gates: bool,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
     best_is_old: bool,
@@ -114,6 +126,10 @@ impl ReplaySearch {
         self.board.as_ref()
     }
 
+    pub fn list(&self) -> Option<&[TmxReplay]> {
+        self.list.as_deref()
+    }
+
     fn records(&self, list: &[TmxReplay]) -> Leaderboard {
         let record = |r: &TmxReplay| {
             let login = login_of(r.id);
@@ -132,8 +148,9 @@ impl Session {
         let rounds_wanted =
             self.settings.dedimania && self.store.rounds_read_at(&self.map.uid) <= self.now - SEARCH_AGAIN;
         let on_site = self.store.site_replays(&self.map.uid).into_iter().collect();
+        let route = self.store.record_route(&self.map.uid, self.now - SEARCH_AGAIN);
         self.replays =
-            ReplaySearch { known, on_site, track, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
+            ReplaySearch { known, on_site, track, route, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
         // An old list still shows the records until the new one comes.
         if self.settings.tmx_replays && checked_at > 0 {
             let list = self.store.tmx_replays(&self.map.uid);
@@ -177,7 +194,7 @@ impl Session {
         uid: String,
         login: String,
         time: u32,
-        result: Result<Option<(Upload, Vec<u32>)>, String>,
+        result: Result<Option<SiteRun>, String>,
     ) {
         let here = uid == self.map.uid;
         if here {
@@ -185,7 +202,10 @@ impl Session {
             self.replays.site_asked.insert((login.clone(), time));
         }
         match result {
-            Ok(Some((from, checkpoints))) => {
+            Ok(Some((from, checkpoints, gates))) => {
+                if !gates.is_empty() {
+                    self.keep_record_route(&uid, time, &gates);
+                }
                 // The list of TMX tells the others.
                 if from == Upload::Tmrpg {
                     self.replay_on_site(&uid, &login, time);
@@ -339,7 +359,13 @@ impl Session {
             let record = self.board(Remote::Rpg).and_then(|b| b.of(&login)).map(|(_, record)| record);
             let on_tmx = record.is_some_and(|r| self.is_on_tmx(r));
             let from = (!on_tmx).then_some(Upload::Tmrpg);
-            return self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time, from });
+            return self.act(Action::ReadRpgReplay {
+                uid: self.map.uid.clone(),
+                login,
+                time,
+                from,
+                gates: self.gates(),
+            });
         }
         if self.now < self.no_replay_before {
             return;
@@ -358,9 +384,17 @@ impl Session {
             self.replays.busy = true;
             return self.act(Action::ListReplays { uid });
         }
-        let (Some((login, time)), Some(list)) =
-            (wanted.or_else(|| self.wanted_by_table()).or_else(|| self.unread_replay()), &self.replays.list)
-        else {
+        let wanted = wanted.or_else(|| self.wanted_by_table());
+        if wanted.is_none()
+            && let Some(TmxReplay { id, time, .. }) = self.replay_of_record()
+        {
+            self.replays.busy = true;
+            self.replays.route_asked = Some(time);
+            let gates = self.gates();
+            self.replays.with_gates = gates.is_some();
+            return self.act(Action::ReadReplay { uid, login: login_of(id), time, ids: vec![id], gates });
+        }
+        let (Some((login, time)), Some(list)) = (wanted.or_else(|| self.unread_replay()), &self.replays.list) else {
             return;
         };
         let this_one = |r: &&TmxReplay| login == login_of(r.id);
@@ -382,7 +416,9 @@ impl Session {
         self.replays.busy = true;
         self.replays.read += 1;
         self.replays.next_unasked = self.now + UNASKED_PAUSE;
-        self.act(Action::ReadReplay { uid, login, time, ids });
+        let gates = self.gates();
+        self.replays.with_gates = gates.is_some();
+        self.act(Action::ReadReplay { uid, login, time, ids, gates });
     }
 
     /// Whether the checkpoints of a TMX record are still to be read for the table.
@@ -490,6 +526,11 @@ impl Session {
             Ok(runs) => {
                 if uid == self.map.uid {
                     self.replays.drivers.extend(runs.iter().map(|r| (r.id, r.login.clone())));
+                }
+                // Also when it does not tell: once is enough.
+                if self.replays.with_gates {
+                    let gates = runs.iter().map(|r| &r.gates).find(|g| !g.is_empty());
+                    self.keep_record_route(&uid, time, gates.map_or(&[], Vec::as_slice));
                 }
                 let also = self.same_runs(&uid, &login, time, &runs);
                 let checkpoints = self.choose_run(&uid, &login, time, runs);

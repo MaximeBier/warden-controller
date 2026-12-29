@@ -1,5 +1,7 @@
 //! Replay files: who drove, and when each checkpoint was passed.
 
+use super::gbx;
+use crate::game::route::{self, Gate, Path, UNKNOWN};
 use anyhow::{Context, Result, bail, ensure};
 
 /// Forever writes the older of the two numbers.
@@ -104,6 +106,26 @@ pub fn read(file: &[u8]) -> Result<Replay> {
     Ok(Replay { checkpoints: checkpoints(body, time), uid, login, time })
 }
 
+/// The checkpoints of the track behind the times of this run. Empty when the
+/// file does not tell where the car was.
+pub fn order(file: &[u8], run: &Replay, gates: &[Gate]) -> Vec<u16> {
+    let mut ways = match gbx::ways(file) {
+        Ok(ways) => ways,
+        Err(e) => {
+            tracing::info!("the way of {} in {} on {} is not known: {e:#}", run.login, run.time, run.uid);
+            return vec![];
+        }
+    };
+    if ways.len() > 1 {
+        ways.retain(|w| w.login.eq_ignore_ascii_case(&run.login));
+    }
+    let Some(way) = ways.first() else { return vec![] };
+    let path = Path { login: way.login.clone(), start: 0, checkpoints: run.checkpoints.clone(), finished: true };
+    let order = route::place(gates, &ways, 0, &[path]).pop().unwrap_or_default();
+    // The car was somewhere, but not where the game says.
+    if order.iter().filter(|g| **g == UNKNOWN).count() * 4 > order.len() { vec![] } else { order }
+}
+
 /// The rest of the file is of no use here, so the part is looked for by its
 /// mark. The time tells whether it is the right one.
 fn checkpoints(body: &[u8], time: u32) -> Vec<u32> {
@@ -136,6 +158,34 @@ mod tests {
             assert_eq!((replay.uid.as_str(), replay.login.as_str(), replay.time), ("Uid_1", "ann", 4000));
             assert_eq!(replay.checkpoints, [1000, 2500, 4000]);
         }
+    }
+
+    #[allow(dead_code)]
+    mod gbx_files {
+        include!("../../tests/support/gbx.rs");
+    }
+
+    #[test]
+    fn the_order_of_the_checkpoints_comes_from_the_way_of_the_car() {
+        let gate = |id, x| Gate { id, place: [x, 1, 0], turned: true, heights: [-1.0, 10.0] };
+        let gates = [gate(1, 4), gate(2, 2), gate(route::FINISH, 6)];
+        // 40 m/s along the x axis, a point every 100 ms.
+        let points: Vec<_> = (0..60).map(|i| (i * 100, [i as f32 * 4.0, 10.0, 16.0])).collect();
+        let whole = |login: &str, checkpoints: &[u32], ways: &[&str]| {
+            let mut file = replay_file("Uid_1", login, checkpoints, false);
+            ways.iter().for_each(|w| file.extend(gbx_files::way_of(w, &points, 17)));
+            let run = read(&file).unwrap();
+            order(&file, &run, &gates)
+        };
+        let times = [1_930, 3_530, 5_130];
+        assert_eq!(whole("ann", &times, &["ann"]), [2, 1, route::FINISH]);
+        // The way may be under another account, unless there are several.
+        assert_eq!(whole("ann", &times, &["bob"]), [2, 1, route::FINISH]);
+        assert_eq!(whole("ann", &times, &["bob", "ann"]), [2, 1, route::FINISH]);
+        assert_eq!(whole("ann", &times, &["bob", "cid"]), [0_u16; 0]);
+        // No way, or one that does not fit.
+        assert_eq!(whole("ann", &times, &[]), [0_u16; 0]);
+        assert_eq!(whole("ann", &[2_600, 2_900, 4_300], &["ann"]), [0_u16; 0]);
     }
 
     #[test]

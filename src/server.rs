@@ -665,18 +665,19 @@ impl Runner {
                     }
                 });
             }
-            Action::ReadReplay { uid, login, time, ids } => {
+            Action::ReadReplay { uid, login, time, ids, gates } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
                     let result =
-                        timed("reading TMX replays".into(), replay_times(&shared, &uid, &login, time, ids)).await;
+                        timed("reading TMX replays".into(), replay_times(&shared, &uid, &login, time, ids, gates))
+                            .await;
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
-            Action::ReadRpgReplay { uid, login, time, from } => {
+            Action::ReadRpgReplay { uid, login, time, from, gates } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
-                    let read = tmrpg::checkpoints(&shared, &uid, &login, time, from);
+                    let read = tmrpg::checkpoints(&shared, &uid, &login, time, from, gates);
                     let result = timed("reading a replay of tmrpg.com".into(), read).await;
                     Some(Input::RpgReplay { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
@@ -968,7 +969,14 @@ async fn load_remote(
 
 /// Checkpoints of this very run. Only the file tells for sure who drove it.
 /// The runs of these replays that are on this map with this time, up to the one of this player.
-async fn replay_times(shared: &Shared, uid: &str, login: &str, time: u32, ids: Vec<i64>) -> Result<Vec<TmxRun>> {
+async fn replay_times(
+    shared: &Shared,
+    uid: &str,
+    login: &str,
+    time: u32,
+    ids: Vec<i64>,
+    gates: Option<Arc<Vec<Gate>>>,
+) -> Result<Vec<TmxRun>> {
     let mut runs = Vec::new();
     for id in ids {
         let file = match tmx::replay(&shared.http, &shared.tmx_url, id).await {
@@ -978,13 +986,19 @@ async fn replay_times(shared: &Shared, uid: &str, login: &str, time: u32, ids: V
             }
             file => file?,
         };
-        match tokio::task::spawn_blocking(move || replay::read(&file)).await? {
-            Ok(r) => {
+        let gates = gates.clone();
+        let read = move || {
+            let run = replay::read(&file)?;
+            let order = gates.map(|g| replay::order(&file, &run, &g)).unwrap_or_default();
+            anyhow::Ok((run, order))
+        };
+        match tokio::task::spawn_blocking(read).await? {
+            Ok((r, gates)) => {
                 let count = r.checkpoints.len();
                 tracing::info!("replay {id} of TMX: {} in {} on {}, {count} checkpoints", r.login, r.time, r.uid);
                 if r.uid == uid && r.time == time {
                     let found = r.login.eq_ignore_ascii_case(login);
-                    runs.push(TmxRun { id, login: r.login, checkpoints: r.checkpoints });
+                    runs.push(TmxRun { id, login: r.login, checkpoints: r.checkpoints, gates });
                     if found {
                         break;
                     }

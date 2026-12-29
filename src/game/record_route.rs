@@ -1,0 +1,156 @@
+//! The route of the best run of all, and who leaves it.
+//!
+//! Its replay tells it, or the game server when it was driven here. Where a
+//! player is costs a pause of the game: it is only asked when their times look
+//! like those of other sections.
+
+use super::{
+    checkpoints::ALL_SOURCES,
+    compare::Source,
+    paths::{OLD, REST},
+    replays::TmxReplay,
+    route::{Leaves, Path, leaves},
+    session::Session,
+};
+use crate::store::Write;
+
+/// A crash makes a section slow too, so slow ones are asked about less often, in seconds.
+const SLOW_REST: i64 = 4 * REST;
+
+/// How a time compares with what the pace of the run lets expect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    Same,
+    Faster,
+    Slower,
+}
+
+/// About the last section of this run, against the same one of the record.
+fn pace(run: &[u32], record: &[u32]) -> Pace {
+    let time = |c: &[u32], i: usize| f64::from(c[i].saturating_sub(i.checked_sub(1).map_or(0, |i| c[i])).max(1));
+    // Over the finish line, everybody is at the same place.
+    if run.is_empty() || run.len() >= record.len() {
+        return Pace::Same;
+    }
+    let last = run.len() - 1;
+    let mut before: Vec<f64> = (0..last).map(|i| time(run, i) / time(record, i)).collect();
+    before.sort_by(f64::total_cmp);
+    let expected = time(record, last) * before.get(before.len() / 2).copied().unwrap_or(1.0);
+    match time(run, last) {
+        t if t < expected * 0.7 && t + 1_000.0 < expected => Pace::Faster,
+        t if t > expected * 1.5 && t > expected + 2_000.0 => Pace::Slower,
+        _ => Pace::Same,
+    }
+}
+
+impl Session {
+    /// None when no time is known elsewhere: the best one here is no world record.
+    fn record_time(&self) -> Option<u32> {
+        let best = |s| Some(self.source(s)?.best()?.time);
+        let elsewhere = ALL_SOURCES.into_iter().filter(|s| *s != Source::Local).filter_map(best).min()?;
+        Some(best(Source::Local).map_or(elsewhere, |here| here.min(elsewhere)))
+    }
+
+    /// The checkpoints of the best run in their order, when they are known.
+    fn record_route(&mut self) -> Option<Vec<u16>> {
+        let time = self.record_time()?;
+        let read = self.replays.route.as_ref().filter(|(of, gates)| *of == time && !gates.is_empty());
+        let read = read.map(|(_, gates)| gates.clone());
+        read.or_else(|| self.drives().route_in(time).map(<[u16]>::to_vec))
+    }
+
+    /// The replay of TMX that tells this route, when nothing else does.
+    pub(super) fn replay_of_record(&mut self) -> Option<TmxReplay> {
+        let time = self.record_time().filter(|_| self.settings.section_limits.warn > 0 && self.gates().is_some())?;
+        // Asked for on this track, even if TMX did not answer, or read already, even if it did not tell.
+        if self.replays.route_asked == Some(time)
+            || self.replays.route.as_ref().is_some_and(|(of, _)| *of == time)
+            || self.drives().route_in(time).is_some()
+        {
+            return None;
+        }
+        self.replays.list()?.iter().find(|r| r.time == time).cloned()
+    }
+
+    /// From a replay in this time. Without checkpoints, it is not read again soon.
+    pub(super) fn keep_record_route(&mut self, uid: &str, time: u32, gates: &[u16]) {
+        let better = self.replays.route.as_ref().is_none_or(|(of, known)| *of != time || known.is_empty());
+        if uid != self.map.uid || self.record_time() != Some(time) || !better {
+            return;
+        }
+        tracing::info!("the route of the record on {uid}, in {time}: {gates:?}");
+        self.replays.route = Some((time, gates.to_vec()));
+        self.save(Write::RecordRoute { uid: uid.into(), time, gates: gates.to_vec(), at: self.now });
+    }
+
+    /// After a checkpoint: asks where the cars are when this one seems to be elsewhere.
+    pub(super) fn look_for_other_route(&mut self, login: &str) {
+        if self.settings.section_limits.warn == 0 || self.paths.off_record.contains(login) || !self.may_ask_now() {
+            return;
+        }
+        let Some(time) = self.record_time() else { return };
+        let Some(run) = self.players.get(login).map(|p| &p.run).filter(|r| r.is_trusted()) else { return };
+        let boards = ALL_SOURCES.into_iter().filter_map(|s| self.source(s));
+        let mut records = boards.flat_map(|b| b.all()).filter(|r| r.time == time && self.has_times(r));
+        let Some(pace) = records.next().map(|record| pace(run.checkpoints(), &record.checkpoints)) else { return };
+        let perhaps = self.paths.perhaps_off.contains(login);
+        let rested = self.now >= self.paths.asked_at + SLOW_REST;
+        if (perhaps || pace == Pace::Faster || pace == Pace::Slower && rested) && self.record_route().is_some() {
+            tracing::debug!("{login} may not be on the route of the record");
+            self.look_at_paths();
+        }
+    }
+
+    /// Once for each run, to the player alone.
+    pub(super) fn tell_who_left(&mut self, runs: Vec<(&Path, &Vec<u16>)>) {
+        if self.settings.section_limits.warn == 0 || runs.is_empty() {
+            return;
+        }
+        let Some(record) = self.record_route() else { return };
+        for (path, gates) in runs {
+            let login = &path.login;
+            // Not about a run that ended long ago, or when another one began meanwhile.
+            let last = path.start + i64::from(path.checkpoints.last().copied().unwrap_or(0));
+            let same_run = match self.paths.start_of(login) {
+                Some(start) => !path.finished && (start - path.start).abs() < 1_000,
+                None => path.finished && self.clock() - last < OLD && self.players.contains_key(login),
+            };
+            if !same_run {
+                continue;
+            }
+            self.paths.perhaps_off.remove(login);
+            match leaves(&record, gates) {
+                Leaves::No => continue,
+                Leaves::Perhaps => {
+                    self.paths.perhaps_off.insert(login.clone());
+                    continue;
+                }
+                Leaves::Yes => {}
+            }
+            if self.paths.off_record.insert(login.clone()) {
+                tracing::info!("{login} is told that they left the route of the record: {gates:?}");
+                self.tell(login, "You left the route of the world record.");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_of_other_sections_do_not_fit() {
+        let record = [9_000, 16_000, 21_000, 31_000, 35_000, 60_000];
+        assert_eq!(pace(&[10_000], &record), Pace::Same);
+        assert_eq!(pace(&[4_000], &record), Pace::Faster);
+        // Slow everywhere is only slow.
+        assert_eq!(pace(&[18_000, 32_000, 42_000, 62_000], &record), Pace::Same);
+        assert_eq!(pace(&[18_000, 32_000, 42_000, 50_000], &record), Pace::Faster);
+        assert_eq!(pace(&[9_100, 16_200, 28_000], &record), Pace::Slower);
+        // A small mistake, the finish line, or nothing at all.
+        assert_eq!(pace(&[9_100, 16_200, 23_000], &record), Pace::Same);
+        assert_eq!(pace(&[9_100, 16_200, 21_000, 31_000, 35_000, 36_000], &record), Pace::Same);
+        assert_eq!(pace(&[], &record), Pace::Same);
+    }
+}

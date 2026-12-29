@@ -26,7 +26,7 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 22] = [
+const UPGRADES: [&str; 23] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -49,10 +49,20 @@ const UPGRADES: [&str; 22] = [
     include_str!("upgrade-20.sql"),
     include_str!("upgrade-21.sql"),
     include_str!("upgrade-22.sql"),
+    include_str!("upgrade-23.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {
     checkpoints.iter().flat_map(|c| c.to_le_bytes()).collect()
+}
+
+/// The checkpoints of a route.
+pub fn pack_gates(gates: &[u16]) -> Vec<u8> {
+    gates.iter().flat_map(|g| g.to_le_bytes()).collect()
+}
+
+pub fn unpack_gates(blob: &[u8]) -> Vec<u16> {
+    blob.as_chunks().0.iter().map(|g| u16::from_le_bytes(*g)).collect()
 }
 
 pub fn unpack(blob: &[u8]) -> Vec<u32> {

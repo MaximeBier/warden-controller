@@ -83,7 +83,8 @@ pause = 150
 pause_at_end = 1000
 # Players are told, alone, when their time in a section is below this percentage
 # of the best one known, here or in the world records. `warn_first` is for a
-# track they never finished. 0: never.
+# track they never finished. 0: never. `warn = 0` also keeps quiet when they leave
+# the route of the world record.
 warn = 85
 warn_first = 97
 

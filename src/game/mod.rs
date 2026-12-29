@@ -31,6 +31,7 @@ mod people;
 mod player;
 mod prefix;
 pub mod rank;
+mod record_route;
 pub mod records;
 pub mod replays;
 mod rotation;
