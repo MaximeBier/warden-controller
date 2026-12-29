@@ -11,7 +11,7 @@ use warden::{
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
     rpc::{Call, Value},
-    services::{karma::GlobalKarma, ranking::Ranked},
+    services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
     store::{self, ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
@@ -1163,13 +1163,15 @@ fn the_replay_of_tmrpg_comes_before_those_of_tmx() {
     assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times"));
     assert_eq!(asked(&g.wait(1)), [("x".into(), 28_000)]);
     assert!(asked(&g.wait(5)).is_empty(), "one question at a time");
-    let out = g.input(answer("x", 28_000, Ok(vec![9_000, 19_000, 28_000])));
+    let out = g.input(answer("x", 28_000, Ok(Some((Upload::Tmrpg, vec![9_000, 19_000, 28_000])))));
     assert!(said(&out, "Comparing with RPG 1: x 28.00"));
+    g.store.flush();
+    assert_eq!(g.store.reader().unwrap().site_replays("uid1"), [("x".to_owned(), 28_000)]);
     assert!(asked(&g.wait(20)).is_empty());
     // Without a replay there, the search goes on as before.
     g.chat("ann", "/c 2");
     assert_eq!(asked(&g.wait(1)), [("y".into(), 29_000)]);
-    assert!(chat(&g.input(answer("y", 29_000, Ok(vec![])))).is_empty(), "TMX may have it");
+    assert!(chat(&g.input(answer("y", 29_000, Ok(None)))).is_empty(), "TMX may have it");
     let out = g.wait(5);
     assert!(asked(&out).is_empty() && said(&out, "No checkpoint times for RPG 2"));
 }
@@ -2321,10 +2323,7 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     let out = g.chat("ann", "/rpgrecs");
     let replay = window(&out).rows[0].last().unwrap().url.clone().unwrap();
     let file = "https%3A%2F%2Freplays.tmrpg.com%2Fuid1%2Fhugo_28000";
-    assert_eq!(
-        replay,
-        format!("http://tmviewer.achepta.com/?replay={file}_tmx.Replay.Gbx&replay={file}_tmrpg.Replay.Gbx")
-    );
+    assert_eq!(replay, format!("http://tmviewer.achepta.com/?replay={file}_tmx.Replay.Gbx"));
     let page = "http://tmrpg.com/maps?map=5";
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1)"));
@@ -3176,6 +3175,7 @@ fn only_records_with_a_replay_have_the_button() {
         _ => None,
     });
     let pages: Vec<_> = panel.unwrap().into_iter().map(|r| r.replay).collect();
+    assert!(!pages[3].as_ref().unwrap().contains("_tmx") && pages[0].as_ref().unwrap().contains("_tmx"));
     assert_eq!(pages.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, true, true, false]);
     assert!(pages[3].as_ref().unwrap().contains("z_40000_tmrpg.Replay.Gbx"));
     g.store.flush();

@@ -19,7 +19,10 @@ use super::{
     session::{Action, RemoteState, Session},
     text,
 };
-use crate::{services::tmrpg, store::Write};
+use crate::{
+    services::tmrpg::{self, Upload},
+    store::Write,
+};
 use std::collections::{HashMap, HashSet};
 
 /// Seconds between two questions, and after a failure.
@@ -167,18 +170,27 @@ impl Session {
         (record.checkpoints.is_empty() && !self.replays.site_asked.contains(&run)).then_some(run)
     }
 
-    pub(super) fn site_replay_read(&mut self, uid: String, login: String, time: u32, result: Result<Vec<u32>, String>) {
+    pub(super) fn site_replay_read(
+        &mut self,
+        uid: String,
+        login: String,
+        time: u32,
+        result: Result<Option<(Upload, Vec<u32>)>, String>,
+    ) {
         let here = uid == self.map.uid;
         if here {
             self.replays.busy = false;
             self.replays.site_asked.insert((login.clone(), time));
         }
         match result {
-            Ok(checkpoints) if !checkpoints.is_empty() => {
-                self.replay_on_site(&uid, &login, time);
+            Ok(Some((from, checkpoints))) => {
+                // The list of TMX tells the others.
+                if from == Upload::Tmrpg {
+                    self.replay_on_site(&uid, &login, time);
+                }
                 return self.replay_found(uid, login, time, checkpoints);
             }
-            Ok(_) => tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}"),
+            Ok(None) => tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}"),
             Err(e) => tracing::warn!("replay of tmrpg.com unavailable: {e}"),
         }
         // TMX may have it.
@@ -187,7 +199,7 @@ impl Session {
         }
     }
 
-    /// tmrpg.com has the replay of this record: Warden sent it, or read it there.
+    /// The replay of this record was sent to tmrpg.com: by Warden, or by somebody else and Warden read it.
     pub(super) fn replay_on_site(&mut self, uid: &str, login: &str, time: u32) {
         self.save(Write::SiteReplay { uid: uid.into(), login: login.into(), time });
         if uid == self.map.uid && self.replays.on_site.insert((login.into(), time)) {
@@ -195,10 +207,13 @@ impl Session {
         }
     }
 
-    /// The page that plays an RPG record, when its replay is known to be there.
+    /// Where tmrpg.com has the replay of a record from, when it is known to be there.
     /// tmrpg.com has those of TMX too, which gives another name to the driver:
     /// the time says which one it is, and the name when two records have it.
-    pub(super) fn replay_page(&self, record: &Record) -> Option<String> {
+    fn origin(&self, record: &Record) -> Option<Upload> {
+        if self.replays.on_site.contains(&(record.login.clone(), record.time)) {
+            return Some(Upload::Tmrpg);
+        }
         let on_tmx = || {
             let mut drivers = self.replays.board()?.all().iter().filter(|r| r.time == record.time).peekable();
             drivers.peek()?;
@@ -211,8 +226,12 @@ impl Session {
             };
             (alone || drivers.any(|d| same(&d.nickname))).then_some(())
         };
-        let there = self.replays.on_site.contains(&(record.login.clone(), record.time)) || on_tmx().is_some();
-        there.then(|| tmrpg::viewer(&self.map.uid, &record.login, record.time)).flatten()
+        on_tmx().map(|()| Upload::Tmx)
+    }
+
+    /// The page that plays an RPG record, when it has one.
+    pub(super) fn replay_page(&self, record: &Record) -> Option<String> {
+        tmrpg::viewer(&self.map.uid, &record.login, record.time, self.origin(record)?)
     }
 
     /// The record this player compares with, when TMX may have its checkpoints.
@@ -308,7 +327,8 @@ impl Session {
         let site = self.players.values().find_map(|p| self.wanted_of_site(&p.login, p.target));
         if let Some((login, time)) = site {
             self.replays.busy = true;
-            return self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time });
+            let from = self.board(Remote::Rpg).and_then(|b| self.origin(b.of(&login)?.1));
+            return self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time, from });
         }
         if self.now < self.no_replay_before {
             return;

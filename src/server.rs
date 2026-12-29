@@ -637,10 +637,10 @@ impl Runner {
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
-            Action::ReadRpgReplay { uid, login, time } => {
+            Action::ReadRpgReplay { uid, login, time, from } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
-                    let read = tmrpg::checkpoints(&shared.http, &shared.config.tmrpg, &uid, &login, time);
+                    let read = tmrpg::checkpoints(&shared.http, &shared.config.tmrpg, &uid, &login, time, from);
                     let result = timed("reading a replay of tmrpg.com".into(), read).await;
                     Some(Input::RpgReplay { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });

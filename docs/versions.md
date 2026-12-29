@@ -29,6 +29,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.19.0
 
 - Thème Parchment : le bouton lecture est plus grand, et se voit aussi sur la ligne rouge du joueur.
+- Le lien d'un replay ne donne plus qu'un fichier, celui qui existe : plus de message d'erreur dans le lecteur.
 
 ## 0.18.0
 

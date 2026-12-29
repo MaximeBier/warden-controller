@@ -67,19 +67,44 @@ fn parse(body: &[u8], uid: &str) -> Result<Option<RemoteRecords>> {
     Ok(Some(RemoteRecords { records, stars: answer.stars }))
 }
 
-/// Where the site has its replays from, a part of the name of each file.
-const SOURCES: [&str; 2] = ["tmx", "tmrpg"];
+/// Where the site has a replay from, a part of the name of its file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upload {
+    Tmx,
+    /// Sent to the site.
+    Tmrpg,
+}
+
+impl Upload {
+    const ALL: [Self; 2] = [Self::Tmx, Self::Tmrpg];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Tmx => "tmx",
+            Self::Tmrpg => "tmrpg",
+        }
+    }
+}
+
 const MAX_REPLAY: usize = 16 * 1024 * 1024;
 
-fn replay_file(site: &str, uid: &str, login: &str, time: u32, from: &str) -> Option<Url> {
+fn replay_file(site: &str, uid: &str, login: &str, time: u32, from: Upload) -> Option<Url> {
     let mut file = Url::parse(site).ok()?;
-    file.path_segments_mut().ok()?.pop_if_empty().push(uid).push(&format!("{login}_{time}_{from}.Replay.Gbx"));
+    file.path_segments_mut().ok()?.pop_if_empty().push(uid).push(&format!("{login}_{time}_{}.Replay.Gbx", from.name()));
     Some(file)
 }
 
-/// Checkpoints of a record, from its replay. Empty when the site has none.
-pub async fn checkpoints(http: &Client, config: &Tmrpg, uid: &str, login: &str, time: u32) -> Result<Vec<u32>> {
-    for from in SOURCES {
+/// Checkpoints of a record, from its replay and where that is from. Without
+/// knowing it, both files are tried. None when the site does not have it.
+pub async fn checkpoints(
+    http: &Client,
+    config: &Tmrpg,
+    uid: &str,
+    login: &str,
+    time: u32,
+    from: Option<Upload>,
+) -> Result<Option<(Upload, Vec<u32>)>> {
+    for from in Upload::ALL.into_iter().filter(|&f| from.is_none_or(|only| f == only)) {
         let file = replay_file(&config.replays_url, uid, login, time, from).context("replays_url is wrong")?;
         let mut response = http.get(file).send().await?;
         // It refuses what it does not have.
@@ -95,13 +120,17 @@ pub async fn checkpoints(http: &Client, config: &Tmrpg, uid: &str, login: &str, 
         match tokio::task::spawn_blocking(move || replay::read(&bytes)).await? {
             Ok(r) if r.uid == uid && r.time == time && r.login.eq_ignore_ascii_case(login) => {
                 let count = r.checkpoints.len();
-                tracing::info!("replay of {login} in {time} on {uid} from tmrpg.com ({from}): {count} checkpoints");
+                tracing::info!(
+                    "replay of {login} in {time} on {uid} from tmrpg.com ({}): {count} checkpoints",
+                    from.name()
+                );
                 if count > 0 {
-                    return Ok(r.checkpoints);
+                    return Ok(Some((from, r.checkpoints)));
                 }
             }
             Ok(r) => tracing::warn!(
-                "the replay of {login} in {time} on {uid} from tmrpg.com ({from}) is of {} in {} on {}",
+                "the replay of {login} in {time} on {uid} from tmrpg.com ({}) is of {} in {} on {}",
+                from.name(),
                 r.login,
                 r.time,
                 r.uid
@@ -109,18 +138,15 @@ pub async fn checkpoints(http: &Client, config: &Tmrpg, uid: &str, login: &str, 
             Err(e) => tracing::warn!("a replay of tmrpg.com cannot be read: {e:#}"),
         }
     }
-    Ok(Vec::new())
+    Ok(None)
 }
 
-/// The page that plays the replay of a record. Its file has one of two names,
-/// and the page leaves out the one that does not exist. Nothing is asked here.
-pub fn viewer(uid: &str, login: &str, time: u32) -> Option<String> {
+/// The page that plays the replay of a record. Nothing is asked here.
+pub fn viewer(uid: &str, login: &str, time: u32, from: Upload) -> Option<String> {
     // The game only opens addresses in http.
     let mut page = Url::parse("http://tmviewer.achepta.com/").ok()?;
-    for from in SOURCES {
-        let file = replay_file("https://replays.tmrpg.com", uid, login, time, from)?;
-        page.query_pairs_mut().append_pair("replay", file.as_str());
-    }
+    let file = replay_file("https://replays.tmrpg.com", uid, login, time, from)?;
+    page.query_pairs_mut().append_pair("replay", file.as_str());
     Some(page.into())
 }
 

@@ -28,7 +28,7 @@ use super::{
 use crate::{
     config::{Ranking, WeeklyPrizes},
     rpc::{Call, Value},
-    services::{dedimania, karma::GlobalKarma},
+    services::{dedimania, karma::GlobalKarma, tmrpg::Upload},
     store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
     ui::{
         BestTimes, GapLook, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, TIME_ROOM, View,
@@ -239,12 +239,12 @@ pub enum Input {
         uid: String,
         result: Result<TmxMap, String>,
     },
-    /// Answer to [`Action::ReadRpgReplay`]. Empty when the site has no such replay.
+    /// Answer to [`Action::ReadRpgReplay`]. None when the site has no such replay.
     RpgReplay {
         uid: String,
         login: String,
         time: u32,
-        result: Result<Vec<u32>, String>,
+        result: Result<Option<(Upload, Vec<u32>)>, String>,
     },
     ReplayTimes {
         uid: String,
@@ -424,6 +424,8 @@ pub enum Action {
         uid: String,
         login: String,
         time: u32,
+        /// When it is known.
+        from: Option<Upload>,
     },
     ReadReplay {
         uid: String,
