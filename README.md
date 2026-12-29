@@ -2,7 +2,7 @@
 
 A server controller for TrackMania Nations Forever, built for RPG maps and designed to work with tmrpg.com.
 
-Status: first version under development. It is tested against a stand-in for the dedicated server, not yet on a real one.
+Status: in service on several servers, and still changing often.
 
 The full documentation, in French, is in [`docs/`](docs/README.md), with an index for AI tools in [`docs/llms.txt`](docs/llms.txt). A test fails when a command, a setting, a statistic or a version is missing there.
 
@@ -62,6 +62,22 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 | `src/server.rs` | Connects these parts for one game server |
 
 `cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server, the sites (`tests/server.rs`) and Discord (`tests/discord.rs`).
+
+## Versions
+
+| Name | What it is |
+|---|---|
+| `main` | The version in service |
+| `next` | The version being prepared |
+| `v0.31` | A branch from which this version was built |
+| `v0.31.0` | A tag on what was installed |
+
+1. A change goes to `next` in a pull request, merged once its checks are green: format, clippy and all tests, and those of the dashboard when it is concerned.
+2. A version starts with its number in `Cargo.toml` and its part in `docs/versions.md`, then a branch `v0.x` from `next`. GitHub tests and builds the programs there. A failed test gives no program.
+3. The new program is tried on a copy of the database, then installed after a copy of the real one.
+4. Once it is in service, its commit gets the tag, and `main` moves forward to it. Nothing is ever pushed there by force.
+
+To go back, put the program of the version before in place. When the number of the database changed, `docs/versions.md` says how to bring it back.
 
 ## Discord
 
