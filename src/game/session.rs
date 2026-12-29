@@ -90,6 +90,8 @@ pub struct Settings {
     /// Strangers may only join while somebody with a rank is there.
     pub members_only: bool,
     /// Shown to strangers who are sent away.
+    /// Name and login of the servers where strangers may play meanwhile.
+    pub join_servers: Vec<(String, String)>,
     pub other_servers: String,
     /// Told to each player who joins, when there is one.
     pub join_message: String,
@@ -638,6 +640,8 @@ pub struct Session {
     held_at: i64,
     pub(super) race_since: i64,
     pub(super) limit: Limit,
+    /// Strangers who wait for a member. They are not among the players.
+    pub(super) door: BTreeMap<String, PlayerInfo>,
     /// Tracks whose RPG ranks are still to be read, and when the next one may be.
     unranked: Option<Vec<String>>,
     next_ranks: i64,
@@ -740,6 +744,7 @@ impl Session {
             vote: None,
             no_vote_before: [0; 2],
             limit: Limit::default(),
+            door: BTreeMap::new(),
             change_asked: None,
             going_back: false,
             racing: true,
@@ -769,6 +774,13 @@ impl Session {
             Input::Donation { login, coppers, result } => self.donated(&login, coppers, result),
             Input::Server(details) => self.server_details(details),
             Input::Joined(info) => self.joined(info),
+            Input::Chat { login, .. } if self.door.contains_key(&login) => self.door_window(&login),
+            Input::Answer { login, answer } if self.door.contains_key(&login) => self.door_answer(&login, answer),
+            Input::Checkpoint { login, .. } | Input::Finish { login, .. } if self.door.contains_key(&login) => {}
+            Input::Changed { login, nickname, spectator, watching } if self.door.contains_key(&login) => {
+                self.door_changed(&login, nickname, spectator, watching);
+            }
+            Input::Left { login } if self.door.contains_key(&login) => self.door_left(&login),
             Input::Left { login } => self.left(&login),
             Input::Changed { login, nickname, spectator, watching } => {
                 self.changed(&login, nickname, spectator, watching)
@@ -961,6 +973,7 @@ impl Session {
             self.open_map(map);
         }
         self.resume_limit();
+        let (players, waiting) = self.sort_at_start(players);
         for info in players {
             let mut player = self.new_player(info);
             player.watching_unknown = player.spectator && player.watching.is_none();
@@ -989,6 +1002,9 @@ impl Session {
             self.show_panels(&login);
             self.fetch_pictures(&login);
             self.settle(&login);
+        }
+        for info in waiting {
+            self.wait(info);
         }
         // Whoever they watch may have come later in the list.
         for (login, watching) in self.watchers() {
@@ -1072,16 +1088,10 @@ impl Session {
         if self.store.on_shared_blacklist(login) {
             return Some("You are on the TrackMania blacklist".into());
         }
-        let member_here = self.players.values().any(|p| p.rank.can(Right::AlwaysJoin));
-        if self.settings.members_only && !member_here {
-            let others = &self.settings.other_servers;
-            let invite = if others.is_empty() { String::new() } else { format!(". Public servers: {others}") };
-            return Some(format!("Private server, open when a member is online{invite}"));
-        }
         None
     }
 
-    fn joined(&mut self, info: PlayerInfo) {
+    pub(super) fn joined(&mut self, info: PlayerInfo) {
         // The start snapshot may already hold a player whose arrival comes just after.
         if self.players.contains_key(&info.login) {
             return;
@@ -1090,6 +1100,10 @@ impl Session {
         if let Some(reason) = self.barred(&login) {
             self.keep(Kind::Player, &login, "Tried to join", &reason);
             self.call("Kick", vec![login.as_str().into(), reason.into()]);
+            return;
+        }
+        if self.has_to_wait(&login) {
+            self.wait(info);
             return;
         }
         let first_visit = self.store.player(&login).is_none();
@@ -2236,7 +2250,12 @@ impl Session {
         self.check_limit();
         self.fill_ranks();
         self.read_choices();
+        self.watch_door();
         for login in std::mem::take(&mut self.release) {
+            // Gone, and back at the door.
+            if self.door.contains_key(&login) {
+                continue;
+            }
             // Lets the player come back to the track whenever they want.
             self.call("ForceSpectator", vec![login.into(), 0.into()]);
         }

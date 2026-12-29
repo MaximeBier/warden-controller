@@ -181,6 +181,10 @@ pub struct Server {
     pub password: Secret,
     #[serde(default)]
     pub access: Access,
+    /// Where strangers may play meanwhile, with a button for each.
+    #[serde(default)]
+    pub join_servers: Vec<JoinServer>,
+    /// The same as a text, without buttons.
     #[serde(default)]
     pub other_servers: String,
     /// Told to each player who joins, and to nobody else. Empty: nothing.
@@ -225,6 +229,14 @@ pub struct Server {
     pub dedimania: Option<Dedimania>,
     /// Without it, ratings stay on this server.
     pub karma: Option<Karma>,
+}
+
+/// Another game server.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinServer {
+    pub name: String,
+    pub login: String,
 }
 
 /// They come from the account of the game server.

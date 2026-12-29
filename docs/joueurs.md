@@ -10,7 +10,16 @@ Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pa
 
 ## Serveur de membres
 
-Avec `access = "members"`, un inconnu n'entre que si une personne avec un rang est présente. Une fois entré, il n'est jamais renvoyé pour cette raison. Sinon, il reçoit un message avec les autres serveurs où aller.
+Avec `access = "members"`, un inconnu ne joue que si une personne avec un rang est présente. Une fois en jeu, il le reste, même si le dernier membre part.
+
+Sinon, il attend en spectateur, sans limite de temps et sans pouvoir passer joueur *(0.21)* :
+
+- Une fenêtre donne la raison, avec un bouton par serveur de `join_servers` pour y aller. S'il la ferme, un mot dans le chat la rouvre.
+- Il ne compte pas comme présent : ni annonce, ni vote, ni commande, ni statistique. Le circuit peut être relancé avant les quatre heures comme si le serveur était vide.
+- Dès qu'un membre arrive, il peut jouer. Il est alors annoncé comme tout le monde.
+- Il attend encore après une relance de Warden.
+
+Avant la 0.21, il était expulsé.
 
 ## Messages
 

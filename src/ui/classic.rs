@@ -1002,6 +1002,8 @@ fn window(skin: Dress, w: &Window) -> String {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
             let target: Option<(&'static str, &dyn Display)> = match (&cell.action, &cell.url) {
                 (Some(action), _) => Some(("action", action)),
+                // The game itself follows this one.
+                (None, Some(url)) if url.starts_with("tmtp://") => Some(("manialink", url)),
                 (None, Some(url)) => Some(("url", url)),
                 (None, None) => None,
             };

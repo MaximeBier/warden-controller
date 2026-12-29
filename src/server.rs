@@ -90,6 +90,7 @@ pub async fn run(
         key: server.key.clone(),
         master_admins: shared.config.master_admins.clone(),
         members_only: server.access == Access::Members,
+        join_servers: server.join_servers.iter().map(|s| (s.name.clone(), s.login.clone())).collect(),
         other_servers: server.other_servers.clone(),
         join_message: server.join_message.clone(),
         hold_map: server.hold_map,

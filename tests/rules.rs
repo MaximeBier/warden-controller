@@ -89,6 +89,16 @@ impl Game {
         game
     }
 
+    /// Warden comes back, with what the database holds.
+    fn relaunch(&mut self, settings: Settings) {
+        self.session = Session::new(settings, self.store.reader().unwrap());
+    }
+
+    fn tick(&mut self) -> Vec<Action> {
+        self.now += 1;
+        self.input(Input::Tick)
+    }
+
     fn start(&mut self, players: &[&str]) -> Vec<Action> {
         self.input(Input::Started {
             map: map(1),
@@ -489,30 +499,143 @@ fn arrivals_show_the_rank() {
     assert!(said(&g.input(Input::Joined(person("ann"))), "Friend: ann joined"));
 }
 
-#[test]
-fn a_private_server_filters_only_arrivals() {
-    let mut g = Game::new(Settings { members_only: true, other_servers: "Other".into(), ..settings() });
+fn members_only() -> Settings {
+    let join_servers = vec![("Other".into(), "other_login".into())];
+    Settings { members_only: true, join_servers, ..settings() }
+}
+
+fn private_server() -> Game {
+    let mut g = Game::new(members_only());
     g.store.write(Write::Rank { login: "friend".into(), rank: Rank::Friend, by: "boss".into(), at: 0 });
     g.store.flush();
-    g.session = Session::new(
-        Settings { members_only: true, other_servers: "Other".into(), ..settings() },
-        g.store.reader().unwrap(),
-    );
+    g.relaunch(members_only());
     g.start(&[]);
+    g
+}
+
+/// What the game server is told about playing or watching: 1 forces to watch, 0 frees.
+fn forced(actions: &[Action], login: &str) -> Vec<i64> {
+    let calls = actions.iter().filter_map(|a| match a {
+        Action::Call(c) if c.method == "ForceSpectator" && c.params[0].str() == login => Some(c.params[1].int()),
+        _ => None,
+    });
+    calls.collect()
+}
+
+fn changed(login: &str, spectator: bool) -> Input {
+    Input::Changed { login: login.into(), nickname: String::new(), spectator, watching: None }
+}
+
+#[test]
+fn strangers_wait_for_a_member() {
+    let mut g = private_server();
     let out = g.input(Input::Joined(person("stranger")));
-    assert_eq!(calls(&out), ["Kick stranger"]);
+    assert_eq!(calls(&out), ["ForceSpectator stranger"], "not sent away");
+    assert_eq!(forced(&out, "stranger"), [1]);
     assert!(chat(&out).is_empty());
-    assert!(calls(&g.input(Input::Joined(person("friend")))).is_empty());
-    assert!(calls(&g.input(Input::Joined(person("stranger")))).is_empty());
-    assert!(calls(&g.input(Input::Left { login: "friend".into() })).is_empty(), "strangers stay");
-    // Warden is relaunched while only strangers are there.
-    g.session = Session::new(
-        Settings { members_only: true, other_servers: "Other".into(), ..settings() },
-        g.store.reader().unwrap(),
+    let shown = window(&out);
+    assert_eq!(shown.title, "Private server");
+    let join = shown.rows.iter().flatten().find(|c| c.text == "Join Other").unwrap();
+    assert_eq!(join.url.as_deref(), Some("tmtp://#join=other_login"));
+    for name in ["classic", "veil", "smoke", "midnight"] {
+        let page = warden::ui::theme(name).draw(&View::Window(shown.clone()));
+        assert!(page.contains("manialink=\"tmtp://#join=other_login\""), "{name}");
+    }
+
+    let out = g.input(Input::Joined(person("friend")));
+    assert!(calls(&out).is_empty() && said(&out, "Friend: friend joined"));
+    let out = g.tick();
+    assert_eq!(forced(&out, "stranger"), [0], "may play");
+    assert!(out.contains(&Action::Hide { to: "stranger".into(), slot: Slot::Window }));
+    assert!(said(&out, "stranger joined"));
+    // Once in, they stay in, even without a member.
+    g.input(Input::Left { login: "friend".into() });
+    assert!(forced(&g.tick(), "stranger").is_empty());
+    assert!(forced(&g.input(changed("stranger", false)), "stranger").is_empty());
+    assert_eq!(forced(&g.input(Input::Joined(person("late"))), "late"), [1]);
+}
+
+#[test]
+fn nothing_lets_a_waiting_stranger_play() {
+    let mut g = private_server();
+    let out = g.input(Input::Joined(person("stranger")));
+    let actions: Vec<i64> = window(&out).rows.iter().flatten().filter_map(|c| c.action).collect();
+    assert!(actions.is_empty(), "only links");
+    // The button of the game, or anything else that made them a player.
+    assert_eq!(forced(&g.input(changed("stranger", false)), "stranger"), [1]);
+    // The game server refused: asked again.
+    let again: Vec<i64> = (0..10).flat_map(|_| forced(&g.tick(), "stranger")).collect();
+    assert_eq!(again, [1, 1]);
+    g.input(changed("stranger", true));
+    // The chat, with and without commands, and every button.
+    for line in ["/afk", "/play", "/w", "/c 1", "/admin next", "/extend", "/yes", "++", "hello"] {
+        let out = g.chat("stranger", line);
+        assert!(calls(&out).is_empty() && chat(&out).is_empty(), "{line}");
+        assert_eq!(window(&out).title, "Private server");
+    }
+    for answer in 0..3000 {
+        let out = g.click("stranger", answer);
+        assert!(calls(&out).is_empty() && chat(&out).is_empty(), "button {answer}");
+    }
+    for _ in 0..600 {
+        assert!(forced(&g.tick(), "stranger").is_empty());
+    }
+    // Leaving and coming back.
+    g.input(Input::Left { login: "stranger".into() });
+    assert_eq!(forced(&g.input(Input::Joined(person("stranger"))), "stranger"), [1]);
+}
+
+#[test]
+fn an_old_release_does_not_free_a_waiting_stranger() {
+    let mut g = private_server();
+    g.input(Input::Joined(person("friend")));
+    g.input(Input::Joined(person("stranger")));
+    // Would be freed at the next second.
+    assert_eq!(forced(&g.chat("stranger", "/afk"), "stranger"), [1]);
+    for login in ["stranger", "friend"] {
+        g.input(Input::Left { login: login.into() });
+    }
+    g.input(Input::Joined(person("stranger")));
+    assert!(!forced(&g.tick(), "stranger").contains(&0));
+}
+
+#[test]
+fn a_waiting_stranger_counts_for_nothing() {
+    let mut g = private_server();
+    g.input(Input::Joined(person("stranger")));
+    // The track starts again before the four hours, as if nobody was there.
+    let mut calls_made = Vec::new();
+    for _ in 0..240 {
+        g.now += 60;
+        calls_made.extend(calls(&g.input(Input::Tick)));
+    }
+    assert!(
+        calls_made.iter().any(|c| c.starts_with("RestartChallenge")
+            || c.starts_with("ChallengeRestart")
+            || c.starts_with("NextChallenge")),
+        "{calls_made:?}"
     );
-    assert!(!calls(&g.start(&["stranger"])).iter().any(|c| c.starts_with("Kick")), "strangers stay");
-    assert_eq!(calls(&g.input(Input::Joined(person("late")))), ["Kick late"]);
-    assert!(calls(&g.input(Input::Joined(person("friend")))).is_empty());
+    assert!(chat(&g.input(Input::Left { login: "stranger".into() })).is_empty());
+}
+
+#[test]
+fn a_stranger_still_waits_after_a_relaunch() {
+    let mut g = private_server();
+    g.input(Input::Joined(person("stranger")));
+    g.store.flush();
+    g.relaunch(members_only());
+    let out = g.start(&["stranger"]);
+    assert_eq!(forced(&out, "stranger"), [1]);
+    assert_eq!(window(&out).title, "Private server");
+    // A member is there when Warden comes back.
+    g.store.flush();
+    g.relaunch(members_only());
+    g.start(&["stranger", "friend"]);
+    assert_eq!(forced(&g.tick(), "stranger"), [0]);
+    // Those who were let in still are.
+    g.store.flush();
+    g.relaunch(members_only());
+    assert!(forced(&g.start(&["stranger"]), "stranger").is_empty());
 }
 
 #[test]

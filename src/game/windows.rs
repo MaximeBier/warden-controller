@@ -63,8 +63,8 @@ pub(super) fn button_row(row: Row, command: &str) -> Row {
     row.into_iter().map(|c| Cell { command: Some(command.to_owned()), ..c }).collect()
 }
 
-/// Opens a page in the browser of the player.
-fn link(text: impl Into<String>, url: String) -> Cell {
+/// Opens a page in the browser of the player, or joins a server.
+pub(super) fn link(text: impl Into<String>, url: String) -> Cell {
     Cell { text: text.into(), command: None, url: Some(url), icon: None }
 }
 
@@ -237,7 +237,7 @@ impl OpenWindow {
         self.rows.len().div_ceil(self.rows_per_page).max(1)
     }
 
-    fn view(&mut self) -> View {
+    pub(super) fn view(&mut self) -> View {
         self.commands.clear();
         self.page = self.page.min(self.pages() - 1);
         let first = action::DYNAMIC + self.block * BLOCK;

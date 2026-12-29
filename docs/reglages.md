@@ -79,7 +79,8 @@ Un bloc par serveur de jeu.
 | `user` | `SuperAdmin` | Compte XML-RPC | 0.1 |
 | `password` | | Son mot de passe. `env:NOM` le lit dans une variable | 0.1 |
 | `access` | `open` | `open`, ou `members` pour un [serveur de membres](joueurs.md#serveur-de-membres) | 0.1 |
-| `other_servers` | vide | Texte pour les personnes refusées | 0.1 |
+| `join_servers` | vide | Serveurs où jouer en attendant un membre, avec un bouton pour chacun : `[{ name = "Nom", login = "login" }]` *(0.21)* | 0.21 |
+| `other_servers` | vide | La même chose en texte, sans bouton, si `join_servers` est vide | 0.1 |
 | `join_message` | vide | Message envoyé dans le chat à chaque joueur qui arrive, et à lui seul. Un lien s'écrit `$l[adresse]texte$l` | 0.11 |
 | `hold_map` | `true` | Reste sur le circuit malgré la limite de quatre heures du jeu | 0.1 |
 | `time_limit` | `0` | Durée d'un circuit en minutes. `0` : pas de fin. Un choix fait en jeu avec `/timelimit` passe avant *(0.11)* | 0.10 |

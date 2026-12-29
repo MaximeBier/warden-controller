@@ -13,6 +13,7 @@ pub mod dashboard;
 #[cfg(test)]
 mod docs;
 mod donate;
+mod door;
 mod hud;
 mod ignore;
 pub mod karma;

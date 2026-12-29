@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.20.0**.
+En service sur les serveurs Warden : **0.21.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.21.0 | 19 | `join_servers`, pour un serveur de membres |
 | 0.20.0 | 19 | Rien |
 | 0.18.0 | 19 | Rien |
 | 0.17.0 | 18 | `replays` dans `[tmrpg]` et `ranking` dans `[[servers]]`, facultatifs, avec l'accord du site |
@@ -25,6 +26,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.21.0
+
+- Serveur de membres : sans membre présent, un inconnu n'est plus expulsé. Il attend en spectateur, avec une fenêtre et un bouton pour rejoindre chaque serveur de `join_servers`. Il peut jouer dès qu'un membre arrive.
 
 ## 0.20.0
 

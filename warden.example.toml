@@ -90,10 +90,12 @@ user = "SuperAdmin"
 password = "change me"
 
 # "open": everybody may join.
-# "members": strangers may only join while a friend, a moderator or a master
-# admin is there. They are never sent away once in.
+# "members": strangers may only play while a friend, a moderator or a master
+# admin is there. Until then they watch. Once they play, they may go on.
 access = "open"
-# Shown to the strangers who are sent away.
+# Servers where strangers may play meanwhile, with a button to join each.
+# join_servers = [{ name = "My public server", login = "its_login" }]
+# The same as a text, without buttons.
 other_servers = ""
 
 # Told in the chat to each player who joins, and to nobody else. A link is
