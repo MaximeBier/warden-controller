@@ -125,22 +125,6 @@ impl PlayerInfo {
     }
 }
 
-/// The car and the avatar of a player, from `GetDetailedPlayerInfo`. The game
-/// of everybody else loads them when the player arrives, so a freeze at that
-/// moment can be compared with them.
-pub fn looks(v: &Value) -> String {
-    let file = |pack: &Value| match pack.get("FileName").str() {
-        "" => "none".to_owned(),
-        name => name.to_owned(),
-    };
-    let skins = v.get("Skins").items();
-    let car = skins
-        .iter()
-        .find(|s| s.get("Environnement").str() == "Stadium")
-        .map_or("none".into(), |s| file(s.get("PackDesc")));
-    format!("car {car}, avatar {}", file(v.get("Avatar")))
-}
-
 /// One line of the ranking the game server keeps for the current map.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerTime {
@@ -201,23 +185,5 @@ impl Remote {
             Remote::Rpg => "tmrpg",
             Remote::Dedimania => "dedimania",
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn looks_name_the_stadium_car_and_the_avatar() {
-        let members =
-            |m: &[(&str, Value)]| Value::Struct(m.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect());
-        let pack = |name: &str| members(&[("FileName", name.into()), ("Checksum", "".into())]);
-        let skin =
-            |environment: &str, name: &str| members(&[("Environnement", environment.into()), ("PackDesc", pack(name))]);
-        let skins = Value::Array(vec![skin("Speed", "a.zip"), skin("Stadium", "b.zip")]);
-        let player = members(&[("Skins", skins), ("Avatar", pack(""))]);
-        assert_eq!(looks(&player), "car b.zip, avatar none");
-        assert_eq!(looks(&members(&[])), "car none, avatar none");
     }
 }
