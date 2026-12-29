@@ -109,7 +109,6 @@ pub async fn run(
         send_rpg: server.sends_rpg(&shared.config.tmrpg),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
-        find_replays: shared.config.tmrpg.read && shared.config.tmrpg.find_replays,
         rpg_replays: shared.config.tmrpg.read && shared.config.tmrpg.replays,
         vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
@@ -636,13 +635,6 @@ impl Runner {
                     let result =
                         timed("reading TMX replays".into(), replay_times(&shared, &uid, &login, time, ids)).await;
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
-                });
-            }
-            Action::LookForReplay { uid, login, time, from } => {
-                let shared = self.shared.clone();
-                self.answer(async move {
-                    let look = tmrpg::look(&shared.http, &shared.config.tmrpg, &uid, &login, time, from).await;
-                    Some(Input::ReplayLooked { uid, login, time, from, result: look.map_err(|e| format!("{e:#}")) })
                 });
             }
             Action::ReadRpgReplay { uid, login, time, from } => {

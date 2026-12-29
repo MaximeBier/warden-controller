@@ -540,41 +540,6 @@ impl Session {
         self.show_records(login, name, &stars.unwrap_or_default(), rows, &board);
     }
 
-    /// The places on the page this player looks at in `/rpgrecs`.
-    pub(super) fn rpg_records_open(&self, login: &str) -> std::ops::Range<usize> {
-        let window = self.players.get(login).and_then(|p| p.window.as_ref());
-        window.filter(|w| w.title.starts_with("RPG Records on ")).map_or(0..0, |w| {
-            let first = w.page * w.rows_per_page;
-            first..first + w.rows_per_page
-        })
-    }
-
-    /// Adds the buttons that were found to the open pages of `/rpgrecs`.
-    pub(super) fn refresh_replay_links(&mut self) {
-        for login in self.logins() {
-            let places = self.rpg_records_open(&login);
-            let Some(mut window) =
-                self.players.get(&login).filter(|_| !places.is_empty()).and_then(|p| p.window.clone())
-            else {
-                continue;
-            };
-            let Some(board) = self.board(Remote::Rpg) else { return };
-            let mut changed = false;
-            for (i, (row, record)) in window.rows.iter_mut().zip(board.all()).enumerate() {
-                let page = self.replay_page(record);
-                if let Some(last) = row.last_mut().filter(|last| last.url != page) {
-                    *last = page.map_or_else(|| cell(""), |page| link("Replay", page));
-                    changed |= places.contains(&i);
-                }
-            }
-            if changed {
-                self.put(&login, window);
-            } else if let Some(player) = self.players.get_mut(&login) {
-                player.window = Some(window);
-            }
-        }
-    }
-
     /// Maps have the same number on tmrpg.com, which does not know them all.
     /// The game only opens addresses in http.
     fn tmrpg_page(&self) -> Option<String> {

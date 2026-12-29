@@ -78,9 +78,6 @@ send = false
 # Read the checkpoints of a record from its replay when a player compares with
 # it. Ask the owner of the site first.
 # replays = true
-# Look which records on the screen have a replay there, for the button that
-# plays them: 500 questions a day at most. Ask the owner of the site first.
-# find_replays = true
 
 [[servers]]
 # Short name of this server in the database. To change it later, write the one

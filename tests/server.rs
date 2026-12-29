@@ -677,6 +677,6 @@ async fn checkpoints_come_from_the_replay_of_the_record_somebody_compares_with()
     let reader = warden.store.reader().unwrap();
     let saved = (("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000]);
     until("times saved", || reader.replay_times("uid1", 0).contains(&saved)).await;
-    assert!(before <= 2 && files() == 2, "once each, and only this record: {before}, {}", files());
+    assert!(before == 0 && files() == 1, "one file, and only of this record: {before}, {}", files());
     warden.stop().await;
 }

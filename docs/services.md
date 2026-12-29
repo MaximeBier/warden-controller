@@ -15,7 +15,6 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 - Les records sont lus à chaque circuit. Les étoiles aussi.
 - Avec `fill_ranks`, les rangs de tous les circuits sont lus à l'avance, un circuit par minute et par serveur, une seule fois pour tous. *(0.8)* Sans lui, ils sont connus une fois le circuit joué ici.
 - Avec `replays = true` *(0.17)*, se comparer à un record lit son replay sur `replays.tmrpg.com`, une seule fois. Rien n'est téléchargé d'avance.
-- Avec `find_replays` *(0.20)*, Warden vérifie si le replay d'un record affiché existe, sans le télécharger. La réponse est gardée ; un replay absent est cherché à nouveau après 30 jours. Au premier refus, il s'arrête un jour.
 - Avec `ranking` *(0.17)*, le classement RPG ou Mini RPG est lu une fois par jour. Après un échec, l'ancien reste jusqu'au lendemain.
 - Ces deux lectures demandent l'accord du propriétaire du site.
 - Pour envoyer les replays, Warden doit tourner sur la machine du serveur de jeu et pouvoir lire son dossier `Tracks`. Seul un meilleur temps est envoyé.
