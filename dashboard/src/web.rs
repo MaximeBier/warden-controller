@@ -3,6 +3,7 @@
 use crate::{
     act::{self, Answer},
     auth::{Auth, SESSION_IDLE, form_key, same},
+    characters,
     config::{Config, Warden},
     data::{self, Filter, KINDS},
     docs,
@@ -78,6 +79,9 @@ pub fn router(config: &Config, auth: Auth) -> Router {
         .route("/docs", get(documentation))
         .route("/docs.css", file("text/css; charset=utf-8", docs::STYLE.as_bytes()))
         .route("/docs.js", file("text/javascript; charset=utf-8", docs::SCRIPT.as_bytes()))
+        .route("/characters", get(special))
+        .route("/characters.css", file("text/css; charset=utf-8", characters::STYLE.as_bytes()))
+        .route("/characters.js", file("text/javascript; charset=utf-8", characters::SCRIPT.as_bytes()))
         .route("/style.css", file("text/css; charset=utf-8", include_bytes!("../assets/style.css")))
         .route("/app.js", file("text/javascript; charset=utf-8", include_bytes!("../assets/app.js")))
         .route("/icon.svg", file("image/svg+xml", include_bytes!("../assets/icon.svg")))
@@ -240,6 +244,24 @@ async fn documentation(State(site): State<Arc<Site>>, headers: HeaderMap) -> Res
         return Redirect::to("/").into_response();
     }
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], docs::page()).into_response()
+}
+
+/// The special characters ticked in the game.
+async fn special(State(site): State<Arc<Site>>, headers: HeaderMap) -> Response {
+    let token = token(&headers);
+    if token.is_empty() || !site.auth.signed_in(token, now()) {
+        return Redirect::to("/").into_response();
+    }
+    let _turn = site.reads.acquire().await.expect("never closed");
+    let path = site.database.clone();
+    let read = tokio::task::spawn_blocking(move || data::characters(&path)).await;
+    match read.map_err(anyhow::Error::from).and_then(|r| r) {
+        Ok(good) => characters::page(&good).into_response(),
+        Err(e) => {
+            eprintln!("{e:#}");
+            (StatusCode::SERVICE_UNAVAILABLE, page::unavailable()).into_response()
+        }
+    }
 }
 
 #[derive(Deserialize)]
