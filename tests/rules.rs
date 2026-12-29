@@ -3574,7 +3574,7 @@ fn a_spectator_compares_the_driver_with_the_record_they_chose() {
     g.drive("ann", &[10_000, 20_000, 31_000]);
     g.input(Input::Finish { login: "ann".into(), time: 0 });
     let own = window(&g.chat("ann", "/c")).clone();
-    assert_eq!((own.heading[1].as_str(), own.rows[0][1].text.as_str()), ("PB", "10.00"));
+    assert_eq!((own.heading[1].as_str(), own.rows[0][1].text.as_str()), ("Me", "10.00"));
     let watched = window(&g.chat("bob", "/c")).clone();
     assert_eq!((watched.heading[1].as_str(), watched.rows[0][1].text.as_str()), ("Current", "--"));
     g.input(Input::Answer { login: "bob".into(), answer: action::CLOSE });

@@ -445,12 +445,14 @@ pub struct Tab {
     pub selected: bool,
 }
 
-/// Buttons that belong together. The last group of a line stands on the right.
+/// Buttons that belong together.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub tabs: Vec<Tab>,
     /// One of them is chosen. Otherwise each does something of its own.
     pub choice: bool,
+    /// At the end of the line, away from the others.
+    pub right: bool,
 }
 
 impl Window {

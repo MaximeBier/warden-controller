@@ -540,13 +540,13 @@ impl Session {
         // Before the start, their best run takes the place of the current one. Not that
         // of a driver they watch: its times would pass for the run to come.
         let mut run = driver.progress().to_vec();
-        let mut mine = "Current";
-        if driver.login == login
+        let own_run = driver.login == login;
+        let mine = if own_run { "Me" } else { "Current" };
+        if own_run
             && run.is_empty()
             && let Some(own) = self.reference(login, Target::Own).filter(|r| !r.checkpoints.is_empty())
         {
             run = own.checkpoints;
-            mine = "PB";
         }
         let (title, theirs) = match &reference {
             Some(r) => (
@@ -592,6 +592,7 @@ impl Session {
             .heading(&heading)
             .tabs(tabs)
             .actions(vec![Tab { text: "Look".into(), command: "gap".into(), selected: false }])
+            .on_the_right()
             .at_row(page * HALF_PAGE)
     }
 }
