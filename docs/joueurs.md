@@ -6,7 +6,16 @@ Un message annonce chaque arrivée avec le rang, la région et la place au class
 
 Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)*
 
-Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pas compter dans les votes. Il revient jouer quand il veut. Warden ne l'annonce qu'une fois le joueur vraiment spectateur. *(0.23)*
+Un joueur immobile reste en piste : Warden ne l'envoie plus parmi les spectateurs. *(0.24)*
+
+## Temps de jeu
+
+*(0.24)* Le temps en piste compte toujours, sauf quand le joueur est sûrement absent :
+
+- il n'a passé aucun checkpoint dans sa course,
+- et il n'a donné aucun signe de vie depuis quinze minutes : ni restart, ni arrivée, ni message, ni commande, ni bouton de Warden.
+
+Ces quinze minutes comptent, puis le temps s'arrête jusqu'au prochain signe de vie. Après un checkpoint, tout compte jusqu'à la fin de la course, même une heure sans bouger. Être placé au départ par le jeu, par exemple sur un nouveau circuit, n'est pas un signe de vie. Le temps des spectateurs est compté à part. Le temps enregistré avant la 0.24 ne change pas.
 
 ## Serveur de membres
 

@@ -25,6 +25,8 @@ struct Game {
     session: Session,
     store: Store,
     now: i64,
+    /// Play time saved by `pass_time`.
+    saved: i64,
     _dir: tempfile::TempDir,
 }
 
@@ -74,7 +76,7 @@ impl Game {
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = Store::start(&dir.path().join("w.db")).unwrap();
         let session = Session::new(settings, store.reader().unwrap());
-        Self { session, store, now: START, _dir: dir }
+        Self { session, store, now: START, saved: 0, _dir: dir }
     }
 
     /// On map 1 of 3, with these players.
@@ -146,6 +148,23 @@ impl Game {
             self.input(Input::Checkpoint { login: login.into(), time, index });
         }
         self.input(Input::Finish { login: login.into(), time: *times.last().unwrap() })
+    }
+
+    fn pass_time(&mut self, seconds: i64) {
+        for _ in 0..seconds {
+            self.saved += driven(&self.tick());
+        }
+    }
+
+    /// Tries again and again for this long.
+    fn drive_for(&mut self, login: &str, seconds: i64) {
+        self.input(Input::Finish { login: login.into(), time: 0 });
+        self.wait(3);
+        self.input(Input::Finish { login: login.into(), time: 0 });
+        for _ in 0..seconds / 600 {
+            self.wait(600);
+            self.input(Input::Finish { login: login.into(), time: 0 });
+        }
     }
 
     /// The game server changes the map and starts the race.
@@ -361,7 +380,8 @@ fn an_empty_server_starts_its_map_again_before_the_game_leaves_it() {
     // Never under the wheels of somebody.
     g.input(Input::Joined(person("ann")));
     assert!(calls(&g.wait(RACE)).iter().all(|c| c != "ChallengeRestart"));
-    g.input(Input::Left { login: "ann".into() });
+    // Those who only watch lose no run, and keep the track.
+    assert!(calls(&g.input(changed("ann", true))).is_empty());
     assert!(calls(&g.wait(1)).contains(&"ChallengeRestart".into()));
 
     let mut g = Game::new(Settings { hold_map: false, ..settings() });
@@ -443,29 +463,19 @@ fn spectators_do_not_block_a_vote() {
 }
 
 #[test]
-fn only_players_stuck_at_the_start_become_spectators() {
-    let mut g = Game::with(&["idle", "long"]);
-    g.input(Input::Checkpoint { login: "long".into(), time: 1_000, index: 0 });
-    assert!(calls(&g.wait(30 * 60 - 1)).is_empty());
-    let sent = "IdleSpec player idle after 30min.";
-    let out = g.wait(1);
-    assert_eq!(forced(&out, "idle"), [1]);
-    assert!(!said(&out, "IdleSpec"), "not true yet");
-    // The game server takes its time: freed before, they would stay on the track.
-    assert!(calls(&g.wait(60)).is_empty());
-    assert!(said(&g.input(changed("idle", true)), sent));
-    assert_eq!(forced(&g.wait(1), "idle"), [0]);
-    assert!(calls(&g.wait(600)).is_empty());
+fn nobody_is_sent_to_the_spectators_for_doing_nothing() {
+    let mut g = Game::with(&["idle"]);
+    g.input(Input::Finish { login: "idle".into(), time: 0 });
+    assert!((0..200).all(|_| forced(&g.wait(60), "idle").is_empty()));
 }
 
 /// The place of strangers only frees those it holds itself.
 #[test]
-fn an_idle_player_is_not_freed_by_the_friends_around_them() {
+fn a_player_who_is_away_is_not_freed_by_the_friends_around_them() {
     let mut g = private_server();
     g.input(Input::Joined(person("friend")));
     g.input(Input::Joined(person("stranger")));
-    g.input(Input::Checkpoint { login: "friend".into(), time: 1_000, index: 0 });
-    assert_eq!(forced(&g.wait(30 * 60), "stranger"), [1]);
+    assert_eq!(forced(&g.chat("stranger", "/afk"), "stranger"), [1]);
     assert!(forced(&g.wait(60), "stranger").is_empty());
     g.input(changed("stranger", true));
     assert_eq!(forced(&g.wait(1), "stranger"), [0]);
@@ -473,21 +483,17 @@ fn an_idle_player_is_not_freed_by_the_friends_around_them() {
 
 #[test]
 fn nobody_stays_locked_among_the_spectators() {
-    let mut g = Game::with(&["idle", "back"]);
-    let out = g.wait(30 * 60);
-    assert_eq!((forced(&out, "idle"), forced(&out, "back")), (vec![1], vec![1]));
-    // Came back to the keyboard before the game server did anything.
-    g.chat("back", "hello");
-    assert_eq!(forced(&g.wait(1), "back"), [0]);
+    let mut g = Game::with(&["ann", "bob"]);
+    assert_eq!(forced(&g.chat("ann", "/afk"), "ann"), [1]);
     // The game server never does anything.
-    let out = g.wait(5 * 60);
-    assert_eq!((forced(&out, "idle"), said(&out, "IdleSpec")), (vec![0], false));
-    assert!(forced(&g.wait(20 * 60), "idle").is_empty());
+    assert!(forced(&g.wait(5 * 60 - 1), "ann").is_empty());
+    assert_eq!(forced(&g.wait(1), "ann"), [0]);
+    assert!(forced(&g.wait(20 * 60), "ann").is_empty());
     // Warden was relaunched in between.
-    let locked = PlayerInfo { spectator: true, locked: true, ..person("idle") };
-    g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![locked, person("back")], ranking: vec![] });
+    let locked = PlayerInfo { spectator: true, locked: true, ..person("ann") };
+    g.input(Input::Started { map: map(1), maps: vec![map(1)], players: vec![locked, person("bob")], ranking: vec![] });
     let out = g.wait(1);
-    assert_eq!((forced(&out, "idle"), forced(&out, "back")), (vec![0], vec![]));
+    assert_eq!((forced(&out, "ann"), forced(&out, "bob")), (vec![0], vec![]));
 }
 
 #[test]
@@ -1044,6 +1050,102 @@ fn play_time_is_counted_per_map_and_mode() {
         _ => None,
     });
     assert_eq!(time, Some((true, 50)));
+}
+
+/// What is saved for the time behind the wheel.
+fn driven(actions: &[Action]) -> i64 {
+    let seconds = |a: &Action| match a {
+        Action::Save(Write::PlayTime { spectating: false, seconds, .. }) => Some(*seconds),
+        _ => None,
+    };
+    actions.iter().filter_map(seconds).sum()
+}
+
+fn restart(login: &str) -> Input {
+    Input::Finish { login: login.into(), time: 0 }
+}
+
+/// How long ann played: `play` begins when the game puts her at the start.
+fn played(play: impl FnOnce(&mut Game)) -> i64 {
+    let mut g = Game::with(&[]);
+    g.input(Input::Joined(person("ann")));
+    g.input(restart("ann"));
+    play(&mut g);
+    let last = driven(&g.input(Input::Left { login: "ann".into() }));
+    g.saved + last
+}
+
+#[test]
+fn standing_still_in_the_middle_of_a_run_counts() {
+    let time = played(|g| {
+        g.pass_time(60);
+        g.pass("ann", 0, 60_000);
+        // One hour without anything, and one more try at the same place.
+        g.pass_time(3_600);
+        g.pass("ann", 1, 3_660_000);
+        g.pass_time(1_800);
+    });
+    assert_eq!(time, 60 + 3_600 + 1_800);
+}
+
+#[test]
+fn a_player_at_the_start_without_a_sign_of_life_is_away() {
+    assert_eq!(played(|g| g.pass_time(899)), 899);
+    assert_eq!(played(|g| g.pass_time(7_200)), 900);
+    // The time goes on with the first sign, and stops again later.
+    let time = played(|g| {
+        g.pass_time(7_200);
+        g.input(restart("ann"));
+        g.pass_time(7_200);
+        g.pass("ann", 0, 7_200_000);
+        g.pass_time(1_200);
+    });
+    assert_eq!(time, 900 + 900 + 1_200);
+}
+
+#[test]
+fn every_sign_of_life_keeps_the_play_time_going() {
+    let signs: [fn(&mut Game); 4] = [
+        |g| drop(g.chat("ann", "hello")),
+        |g| drop(g.chat("ann", "/list")),
+        |g| drop(g.input(Input::Answer { login: "ann".into(), answer: action::MAP })),
+        |g| drop(g.input(restart("ann"))),
+    ];
+    for sign in signs {
+        let time = played(|g| {
+            for _ in 0..6 {
+                g.pass_time(800);
+                sign(g);
+            }
+        });
+        assert_eq!(time, 4_800);
+    }
+}
+
+#[test]
+fn after_a_finish_a_player_may_be_away() {
+    let time = played(|g| {
+        g.pass_time(30);
+        g.drive("ann", &[9_000, 19_000, 30_000]);
+        g.pass_time(3_600);
+    });
+    assert_eq!(time, 30 + 900);
+}
+
+/// The game puts everybody at the start of a new track, also who is away.
+#[test]
+fn a_new_track_is_no_sign_of_life() {
+    let time = played(|g| {
+        g.pass_time(3_600);
+        g.saved += driven(&g.input(Input::MapEnded));
+        g.arrive(2);
+        g.pass_time(4);
+        g.input(restart("ann"));
+        g.pass_time(2);
+        g.input(restart("ann"));
+        g.pass_time(3_600);
+    });
+    assert_eq!(time, 900);
 }
 
 #[test]
@@ -1788,7 +1890,7 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     g.input(loaded(Remote::Rpg, vec![remote_record("hugo", 28_000, &[]), remote_record("ann", 30_000, &[])]));
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
     g.drive("ann", &[9_000, 19_000, 30_000]);
-    g.now += 7200;
+    g.drive_for("ann", 7200);
     let out = g.chat("ann", "/map");
     let rows = texts(&out);
     for row in [
@@ -2812,7 +2914,7 @@ fn statistics_show_who_plays_and_who_wins() {
     g.drive("ann", &[9_000, 19_000, 30_000]);
     g.drive("bob", &[9_000, 19_000, 31_000]);
     g.input(Input::Changed { login: "bob".into(), nickname: "$0F0bob".into(), spectator: true, watching: None });
-    g.wait(3_600);
+    g.drive_for("ann", 3_600);
     g.input(loaded(Remote::Rpg, vec![remote_record("bob", 31_000, &[]), remote_record("ann", 30_500, &[])]));
     let out = g.chat("ann", "/active");
     assert_eq!(window(&out).title, "Most Active Players");
@@ -2846,8 +2948,10 @@ fn every_page_of_the_statistics_leads_back_to_the_menu() {
     }
     g.chat("ann", "/++");
     g.wait(3_600);
+    g.input(Input::MapEnded);
     g.arrive(2);
-    g.wait(3_600);
+    g.drive_for("ann", 3_600);
+    g.input(Input::MapEnded);
     g.arrive(1);
     let menu = g.chat("ann", "/stats");
     let pages: Vec<(String, i64)> =
@@ -3049,7 +3153,7 @@ fn a_server_keeps_its_name_until_warden_has_met_it_again() {
 #[test]
 fn a_visit_goes_on_when_warden_is_relaunched() {
     let mut g = Game::with(&["ann"]);
-    g.wait(1_000);
+    g.wait(800);
     g.input(Input::Stopping);
     g.session = Session::new(settings(), g.store.reader().unwrap());
     g.now += 60;
@@ -3058,7 +3162,7 @@ fn a_visit_goes_on_when_warden_is_relaunched() {
     g.input(Input::Left { login: "ann".into() });
     let facts = g.store.reader().unwrap().facts(g.now, &settings().section_limits);
     let visits: Vec<_> = facts.visits.iter().map(|v| (v.left_at - v.joined_at, v.driving)).collect();
-    assert_eq!(visits, [(1_560, 1_500)]);
+    assert_eq!(visits, [(1_360, 1_300)]);
 }
 
 #[test]
@@ -3514,8 +3618,8 @@ fn the_time_left_is_on_the_screen() {
     assert_eq!(out.len(), 2, "nothing else each second: {out:?}");
     assert_eq!(time_left(&g.wait(3_600 - 2 - 299), "bob"), shown("04:59", "ff4"));
     assert_eq!(time_left(&g.wait(240), "bob"), shown("00:59", "f44"));
-    g.chat("ann", "/extend");
-    assert_eq!(time_left(&g.chat("bob", "/y"), "bob"), shown("01:00:59", "fff"));
+    // Bob did nothing for a long time: he has no say.
+    assert_eq!(time_left(&g.chat("ann", "/extend"), "bob"), shown("01:00:59", "fff"));
     // After a relaunch, and for those who arrive.
     g.store.flush();
     let limited = Settings { time_limit: 60, extension: 60, ..settings() };
@@ -3596,14 +3700,12 @@ fn nothing_happens_after_4_hours_with_somebody() {
     g.input(Input::Racing(true));
     let out = g.wait(4 * 3600 - 600);
     assert!(!said(&out, "track") && !changes(&out));
-    // Those who only watch are there too.
-    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: None });
     for _ in 0..3 {
         let out = g.wait(600);
         assert!(!said(&out, "track") && !changes(&out));
     }
-    // The last one left: nobody loses a run.
-    g.input(Input::Left { login: "ann".into() });
+    // Only spectators are left: nobody loses a run.
+    g.input(changed("ann", true));
     assert_eq!(calls(&g.wait(1)), ["ChallengeRestart"]);
 }
 

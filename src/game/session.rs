@@ -48,10 +48,12 @@ const RANKS_PERIOD: i64 = 5;
 const CHOICES_PERIOD: i64 = 5;
 /// Seconds until the pages are sent again, once the game had time to fetch the pictures.
 const REDRAWS: [i64; 2] = [10, 40];
-/// Without activity for this long, a player who is still at the start becomes
-/// a spectator.
-const IDLE_TO_SPECTATOR: i64 = 30 * 60;
-/// How long the game server may take to make them one.
+/// Without a checkpoint in the run and without any sign of life for this long,
+/// a player is surely away: their play time stops until the next one.
+const AWAY: i64 = 15 * 60;
+/// The game server may tell twice that a player was put at the start.
+const PLACED_TWICE: i64 = 2;
+/// How long the game server may take to make somebody a spectator.
 const TIME_TO_LEAVE: i64 = 5 * 60;
 /// Without activity for this long, a player at the start no longer counts in votes.
 const IDLE_IN_VOTES: i64 = 10 * 60;
@@ -64,7 +66,8 @@ const CHANGE_ASKED: &str = "change asked";
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
 /// The game server leaves a map by itself after 4 hours of race, whatever its
-/// limits. It was only seen without players. An empty one starts the map again before that.
+/// limits. It was only seen without players. When nobody is on the track, Warden
+/// starts the map again before that.
 const LONGEST_RACE: i64 = 4 * 3600 - 10 * 60;
 /// Between two tracks whose RPG ranks are read, and after a failure.
 const RANKS_PAUSE: i64 = 60;
@@ -494,8 +497,16 @@ pub(super) struct Player {
     pub extras: BTreeSet<Extra>,
     pub joined_at: i64,
     pub last_active: i64,
-    /// Since when the current stretch of play time runs.
+    /// When their play time was last saved.
     counted_from: i64,
+    /// Seconds of play since the last save, up to `driven_until`.
+    driven: i64,
+    driven_until: i64,
+    /// Went through a checkpoint in this run.
+    on_the_way: bool,
+    /// When the game put them at the start, which is no sign of life. Until
+    /// then, nothing: on a new track, or back from the spectators.
+    placed_at: Option<i64>,
     pub run: Run,
     /// Checkpoints of the run that just ended, until the next one starts.
     pub arrived: Vec<u32>,
@@ -583,6 +594,28 @@ impl Player {
         self.finished = false;
     }
 
+    /// Not counted yet. All of it, except when they are surely away.
+    fn driving_since(&self, now: i64) -> i64 {
+        let until = if self.on_the_way { now } else { now.min(self.last_active + AWAY) };
+        if self.spectator { 0 } else { (until - self.driven_until).max(0) }
+    }
+
+    /// Before anything that changes the answer.
+    fn count_driving(&mut self, now: i64) {
+        self.driven += self.driving_since(now);
+        self.driven_until = now;
+    }
+
+    fn wait_for_start(&mut self) {
+        self.on_the_way = false;
+        self.placed_at = None;
+    }
+
+    /// Put at the start by the game, not by themselves.
+    fn is_placed(&mut self, now: i64) -> bool {
+        now - *self.placed_at.get_or_insert(now) <= PLACED_TWICE
+    }
+
     /// Number of the next window, starting again after `limit`.
     pub fn next_block(&mut self, limit: i64) -> i64 {
         self.windows_opened = (self.windows_opened + 1) % limit;
@@ -593,13 +626,6 @@ impl Player {
 pub(super) struct Queued {
     pub uid: String,
     pub login: String,
-}
-
-/// Sent to the spectators.
-struct Leaving {
-    since: i64,
-    /// By Warden, not by themselves.
-    idle: bool,
 }
 
 pub struct Session {
@@ -683,7 +709,7 @@ pub struct Session {
     pub(super) hud: Hud,
     pub(super) no_replay_before: i64,
     /// Forced to spectate since then, and not seen among the spectators yet.
-    leaving: BTreeMap<String, Leaving>,
+    leaving: BTreeMap<String, i64>,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
     out: Vec<Action>,
@@ -960,12 +986,8 @@ impl Session {
     }
 
     fn active(&mut self, login: &str) {
-        // Back just in time.
-        if self.leaving.get(login).is_some_and(|l| l.idle) {
-            self.leaving.remove(login);
-            self.release.push(login.to_owned());
-        }
         if let Some(p) = self.players.get_mut(login) {
+            p.count_driving(self.now);
             p.last_active = self.now;
         }
     }
@@ -1007,6 +1029,8 @@ impl Session {
                 player.panels_hidden = old.panels_hidden;
                 player.live_closed = old.live_closed;
                 player.extras = old.extras.clone();
+                player.driven = old.driven;
+                player.last_active = old.last_active;
             }
             // Warden was relaunched during a visit.
             if known.is_none()
@@ -1019,6 +1043,9 @@ impl Session {
                 _ => self.store.live_run(&self.settings.key, &player.login, &self.map.uid),
             };
             player.run = Run::resumed(checkpoints.unwrap_or_default());
+            player.on_the_way = !player.run.checkpoints().is_empty();
+            // They are at the start already.
+            player.placed_at = Some(self.now);
             let login = player.login.clone();
             self.hud.visitors += usize::from(self.store.player(&login).is_none());
             self.players.insert(login.clone(), player);
@@ -1081,6 +1108,10 @@ impl Session {
             joined_at: self.now,
             last_active: self.now,
             counted_from: self.now,
+            driven: 0,
+            driven_until: self.now,
+            on_the_way: false,
+            placed_at: None,
             run: Run::default(),
             arrived: Vec::new(),
             before: None,
@@ -1201,6 +1232,7 @@ impl Session {
         if player.spectator != spectator {
             self.keep_attempt(login);
             self.count_play_time(login);
+            self.players.get_mut(login).unwrap().wait_for_start();
         }
         let player = self.players.get_mut(login).unwrap();
         let view_changed = (player.spectator, player.watching) != (spectator, watching);
@@ -1218,16 +1250,8 @@ impl Session {
         if !nickname.is_empty() {
             self.players.get_mut(login).unwrap().nickname = nickname;
         }
-        if spectator && let Some(leaving) = self.leaving.remove(login) {
+        if spectator && self.leaving.remove(login).is_some() {
             self.release.push(login.to_owned());
-            if leaving.idle {
-                let name = self.players[login].name();
-                self.say(format!(
-                    "{SERVER}IdleSpec player {HIGHLIGHT}{name}$z$s{SERVER} after {HIGHLIGHT}{}{SERVER}.",
-                    text::duration(IDLE_TO_SPECTATOR)
-                ));
-                self.keep(Kind::Player, login, "Sent to the spectators, not playing", "");
-            }
         }
         if view_changed {
             self.refresh_compare(login);
@@ -1494,6 +1518,10 @@ impl Session {
         self.local = Leaderboard::new(self.store.records(&map.uid));
         self.map = map;
         self.map_since = self.now;
+        // Nobody played while the scoreboard was there.
+        for player in self.players.values_mut() {
+            (player.driven, player.driven_until) = (0, self.now);
+        }
         self.remote.clear();
         self.new_replay_search();
         self.last_driven = self.store.time_on_map(&self.map.uid).1;
@@ -1699,6 +1727,7 @@ impl Session {
         }
         for login in self.logins() {
             self.count_play_time(&login);
+            self.players.get_mut(&login).unwrap().wait_for_start();
             self.close_window(&login);
             // The scoreboard comes now.
             for slot in [Slot::Times, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
@@ -1762,12 +1791,12 @@ impl Session {
         }
     }
 
-    /// Nobody sees it, and the game server counts from zero again.
+    /// No run is lost, and the game server counts from zero again.
     fn stay_on_map(&mut self) {
         let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
         let long = self.now - self.race_since >= LONGEST_RACE;
         let free = self.racing && !changing && self.mode() == Mode::TimeAttack;
-        if self.settings.hold_map && long && free && self.players.is_empty() {
+        if self.settings.hold_map && long && free && self.players.values().all(|p| p.spectator) {
             // Tried again later if the game server refuses.
             self.race_since += HOLD_PAUSE;
             self.change_reason = Some("again, to stay on it".into());
@@ -1850,6 +1879,7 @@ impl Session {
             player.reference = None;
         }
         player.run.checkpoint(index, time);
+        player.on_the_way = true;
         player.flash = Some(self.now + FLASH);
         let checkpoints = player.run.checkpoints().to_vec();
         self.save(Write::LiveRun {
@@ -1909,7 +1939,10 @@ impl Session {
     }
 
     fn finish(&mut self, login: &str, time: u32) {
-        self.active(login);
+        let placed = time == 0 && self.players.get_mut(login).is_some_and(|p| p.is_placed(self.now));
+        if !placed {
+            self.active(login);
+        }
         let count = self.map.checkpoints;
         let Some(player) = self.players.get_mut(login) else { return };
         let had_checkpoints = !player.run.checkpoints().is_empty();
@@ -1918,6 +1951,7 @@ impl Session {
             self.keep_attempt(login);
         }
         let Some(player) = self.players.get_mut(login) else { return };
+        player.on_the_way = false;
         let finish = player.run.finish(time, count);
         if had_checkpoints || time > 0 {
             self.save(Write::ClearLiveRun { server: self.settings.key.clone(), login: login.to_owned() });
@@ -2118,27 +2152,30 @@ impl Session {
 
     /// Time on the map since it was last saved.
     pub(super) fn time_lately(&self, player: &Player) -> Spent {
-        let seconds = (self.now - player.counted_from.max(self.map_since)).max(0);
         if player.spectator {
+            let seconds = (self.now - player.counted_from.max(self.map_since)).max(0);
             Spent { watching: seconds, ..Spent::default() }
         } else {
-            Spent { driving: seconds, ..Spent::default() }
+            Spent { driving: player.driven + player.driving_since(self.now), ..Spent::default() }
         }
     }
 
     fn count_play_time(&mut self, login: &str) {
         let now = self.now;
         let Some(player) = self.players.get_mut(login) else { return };
-        let seconds = now - player.counted_from.max(self.map_since);
+        player.count_driving(now);
+        let watched = (now - player.counted_from.max(self.map_since)).max(0);
         player.counted_from = now;
         let spectating = player.spectator;
+        let driven = std::mem::take(&mut player.driven);
+        let seconds = if spectating { watched } else { driven };
         let joined_at = player.joined_at;
         self.save(Write::Visit {
             server: self.settings.key.clone(),
             login: login.to_owned(),
             joined_at,
             spectating,
-            seconds: seconds.max(0),
+            seconds,
             at: now,
         });
         if seconds > 0 && !self.map.uid.is_empty() {
@@ -2311,27 +2348,21 @@ impl Session {
             if self.now - player.counted_from >= PLAY_TIME_PERIOD {
                 self.count_play_time(&login);
             }
-            let player = &self.players[&login];
-            let at_start = !player.spectator && player.run.checkpoints().is_empty();
-            if at_start && self.now - player.last_active >= IDLE_TO_SPECTATOR {
-                // Even if the game server refuses, do not try again every second.
-                self.active(&login);
-                self.make_spectator(&login, true);
-            }
         }
     }
 
     /// Freed once they are one, so that they come back whenever they want.
     /// Freed before, they would stay on the track.
-    pub(super) fn make_spectator(&mut self, login: &str, idle: bool) {
+    pub(super) fn make_spectator(&mut self, login: &str) {
         self.call("ForceSpectator", vec![login.into(), 1.into()]);
-        self.leaving.insert(login.to_owned(), Leaving { since: self.now, idle });
+        self.leaving.insert(login.to_owned(), self.now);
     }
 
     /// Nobody stays locked when the game server never tells.
     fn end_leaving(&mut self) {
-        let late = |l: &Leaving| self.now - l.since >= TIME_TO_LEAVE;
-        let late: Vec<String> = self.leaving.iter().filter(|(_, l)| late(l)).map(|(login, _)| login.clone()).collect();
+        let late = |since: i64| self.now - since >= TIME_TO_LEAVE;
+        let late: Vec<String> =
+            self.leaving.iter().filter(|(_, l)| late(**l)).map(|(login, _)| login.clone()).collect();
         for login in late {
             tracing::warn!("{login} was sent to the spectators, but the game server left them on the track");
             self.leaving.remove(&login);

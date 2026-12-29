@@ -4,7 +4,7 @@
 
 Par défaut, un circuit n'a pas de fin. Il change par un vote, ou quand une personne qui en a le droit le demande.
 
-Un serveur vide change de circuit tout seul après quatre heures. Warden redémarre alors le circuit un peu avant, après 3 h 50. *(0.6)* Tant que quelqu'un est là, même en spectateur, il ne fait rien. *(0.12)* Si le jeu change quand même tout seul, Warden revient sur le circuit et l'écrit dans son journal.
+Un serveur vide change de circuit tout seul après quatre heures. Warden redémarre alors le circuit un peu avant, après 3 h 50. *(0.6)* Il fait de même quand il n'y a que des spectateurs. *(0.24)* Tant que quelqu'un est en piste, même immobile, il ne fait rien. Si le jeu change quand même tout seul, Warden revient sur le circuit et l'écrit dans son journal.
 
 ## Limite de temps et prolongation
 
