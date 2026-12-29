@@ -168,14 +168,14 @@ impl Session {
 
     /// The player who beats the best time of a section is told, and whoever watches them. Which way
     /// they went is not known yet, so it has to be the best on all routes. When they seem to be on
-    /// another one, `tell_read_records` tells them once their way is read.
+    /// another one, `tell_read_records` tells them once their way is read. Where that takes too long,
+    /// nobody does: better no message than a wrong one.
     pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) {
         let known = self.best_sections().iter().filter_map(|route| *route.get(section)?).min();
         let beaten = self.paths.beaten.get(&section).copied();
         let Some(old) = known.into_iter().chain(beaten).min().filter(|old| time < *old) else { return };
-        if self.paths.strayed.contains(login)
-            || self.will_read_paths() && is_below(time, old, self.settings.section_limits.hide)
-        {
+        let far = is_below(time, old, self.settings.section_limits.hide);
+        if self.paths.strayed.contains(login) || far && !self.drives().routes.is_empty() {
             tracing::debug!("section {} of {login} in {time} is told when their way is known", section + 1);
             return;
         }
@@ -269,13 +269,6 @@ impl Session {
             self.paths.bests = Some((0..routes).map(best).collect());
         }
         self.paths.bests.as_deref().unwrap_or_default()
-    }
-
-    /// Whether a time that may count is looked at while they drive.
-    fn will_read_paths(&mut self) -> bool {
-        self.gates().is_some()
-            && !self.drives().routes.is_empty()
-            && self.paths.cost() <= f64::from(self.settings.section_limits.pause)
     }
 
     pub(super) fn look_at_paths(&mut self) {

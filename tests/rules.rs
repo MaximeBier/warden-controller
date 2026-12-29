@@ -3176,6 +3176,29 @@ fn a_section_is_only_compared_with_the_same_one_on_another_route() {
     assert_eq!(told(&g.input(paths_of(&out, 1, &[("bob", &first)]))), [""; 0]);
 }
 
+#[test]
+fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
+    let first: [u16; 3] = [1, 2, FINISH];
+    // How long the first answer took, and whether another one is asked for.
+    for (took, asks) in [(50, true), (641, false)] {
+        let mut g = Game::with(&["ann"]);
+        g.input(three_gates(1));
+        // Short times are nothing new, so nobody is warned.
+        g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 39_000, &[9_000, 14_000, 39_000])]));
+        let out = g.drive("ann", &[10_000, 30_000, 40_000]);
+        let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &first)]) else { panic!() };
+        g.input(Input::Paths { uid, paths, ended, took, places });
+        g.now += 60;
+        g.pass("ann", 0, 10_100);
+        let out = g.pass("ann", 1, 15_100);
+        assert!(!said(&out, "New secrec"), "{took}");
+        assert_eq!(asked_paths(&out).is_some(), asks, "{took}");
+        // A little faster is still told at once.
+        g.input(Input::Finish { login: "ann".into(), time: 0 });
+        assert!(said(&g.pass("ann", 0, 9_900), "New secrec in sector 1: 9.90 (-0.10)."), "{took}");
+    }
+}
+
 /// Two checkpoints and the finish line.
 fn three_gates(n: u32) -> Input {
     let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
