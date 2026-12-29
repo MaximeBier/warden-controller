@@ -10,7 +10,7 @@ Un joueur immobile au départ depuis trente minutes passe spectateur, pour ne pa
 
 ## Serveur de membres
 
-Avec `access = "members"`, un inconnu ne joue que si une personne avec un rang est présente. Une fois en jeu, il le reste, même si le dernier membre part.
+Avec `access = "members"`, un inconnu ne joue que si une personne avec un rang est sur ce serveur. Une fois en jeu, il le reste, même si le dernier membre part.
 
 Sinon, il attend en spectateur, sans limite de temps et sans pouvoir passer joueur *(0.21)* :
 

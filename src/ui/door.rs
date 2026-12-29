@@ -6,7 +6,7 @@ use super::{
     skin::Skin,
 };
 
-const WIDTH: f32 = 58.0;
+const WIDTH: f32 = 63.0;
 const TITLE: f32 = 4.5;
 /// The game gives this size to the white button.
 const BUTTON: (f32, f32) = (25.4, 3.3);
@@ -40,9 +40,9 @@ pub(super) fn draw(skin: Option<&'static Skin>, door: &Door) -> String {
             ],
         );
     };
-    say(-7.4, "This server is open when a member is online.");
+    say(-7.4, "You can only play here while a member is on this server.");
     if lines > 0 {
-        say(-11.2, "$cccPlay on another server meanwhile:");
+        say(-11.2, "$cccUntil then, join another one:");
     } else if has_more {
         say(-11.2, &format!("$cccPublic servers: {}", door.others));
     }
