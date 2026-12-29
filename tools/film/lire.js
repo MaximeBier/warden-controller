@@ -39,7 +39,7 @@ function sizeOf(video) {
   if (said.error) throw new Error('ffmpeg introuvable : ' + said.error.message);
   const found = /Video:.*? (\d{3,5})x(\d{3,5})/.exec(said.stderr);
   if (!found) throw new Error('pas de video dans ' + video);
-  const w = +found[1], h = +found[2], width = Math.min(w, 1920);
+  const w = +found[1], h = +found[2], width = Math.min(w, 2560);
   return [width - width % 2, Math.round(h * width / w / 2) * 2];
 }
 
@@ -58,31 +58,44 @@ async function* images(video) {
   }
 }
 
-// Le milieu des quatre reperes roses, ou rien.
-function marks({ w, h, data }) {
-  const xs = [], ys = [];
-  for (let y = 0; h > y; y += 2) for (let x = 0; w > x; x += 2) {
-    const i = (y * w + x) * 3;
-    if (data[i] > 160 && data[i + 2] > 160 && 110 > data[i + 1]) { xs.push(x); ys.push(y); }
+// Les taches roses d'un seul tenant, sur un point sur deux.
+function blobs({ w, h, data }) {
+  const gw = w >> 1, gh = h >> 1, pink = new Uint8Array(gw * gh), found = [];
+  for (let y = 0; gh > y; y++) for (let x = 0; gw > x; x++) {
+    const i = (2 * y * w + 2 * x) * 3;
+    if (data[i] > 160 && data[i + 2] > 160 && 110 > data[i + 1]) pink[y * gw + x] = 1;
   }
-  if (40 > xs.length) return null;
-  const ends = v => v.reduce(([a, b], x) => [Math.min(a, x), Math.max(b, x)], [Infinity, -Infinity]);
-  const [xa, xb] = ends(xs), [ya, yb] = ends(ys), mx = (xa + xb) / 2, my = (ya + yb) / 2;
-  const corner = [0, 1, 2, 3].map(() => ({ n: 0, x: [Infinity, -Infinity], y: [Infinity, -Infinity] }));
-  xs.forEach((x, k) => {
-    const y = ys[k], c = corner[(y > my ? 2 : 0) + (x > mx ? 1 : 0)];
-    c.n++; c.x = [Math.min(c.x[0], x), Math.max(c.x[1], x)]; c.y = [Math.min(c.y[0], y), Math.max(c.y[1], y)];
-  });
-  const at = [];
-  for (const c of corner) {
-    if (10 > c.n || (c.x[1] - c.x[0]) * (c.y[1] - c.y[0]) > 4 * (3 * c.n + 40)) return null;
-    at.push([(c.x[0] + c.x[1]) / 2 + 0.5, (c.y[0] + c.y[1]) / 2 + 0.5]);
+  for (let k = 0; pink.length > k; k++) {
+    if (!pink[k]) continue;
+    const todo = [k], b = { n: 0, x: [gw, 0], y: [gh, 0] };
+    pink[k] = 0;
+    while (todo.length) {
+      const at = todo.pop(), x = at % gw, y = (at - x) / gw;
+      b.n++; b.x = [Math.min(b.x[0], x), Math.max(b.x[1], x)]; b.y = [Math.min(b.y[0], y), Math.max(b.y[1], y)];
+      for (const [ok, next] of [[x > 0, at - 1], [gw - 1 > x, at + 1], [y > 0, at - gw], [gh - 1 > y, at + gw]]) {
+        if (ok && pink[next]) { pink[next] = 0; todo.push(next); }
+      }
+    }
+    const bw = b.x[1] - b.x[0] + 1, bh = b.y[1] - b.y[0] + 1;
+    // Un carre plein : ni une ligne, ni un texte, ni un point.
+    if (bw >= 5 && bh >= 4 && b.n >= 0.75 * bw * bh) found.push({ n: b.n, bw, bh, x: b.x[0] + b.x[1] + 1, y: b.y[0] + b.y[1] + 1 });
   }
-  const [a, b, c, d] = at;
-  if (Math.max(Math.abs(a[1] - b[1]), Math.abs(c[1] - d[1]), Math.abs(a[0] - c[0]), Math.abs(b[0] - d[0])) > 6) return null;
-  const left = (a[0] + c[0]) / 2, right = (b[0] + d[0]) / 2, top = (a[1] + b[1]) / 2, bottom = (c[1] + d[1]) / 2;
-  if (300 > right - left) return null;
-  return { left, top, u: (right - left) / (2 * SIDE), v: (bottom - top) / (TOP - BOTTOM) };
+  return found.sort((a, b) => b.n - a.n).slice(0, 12);
+}
+
+// Le milieu des quatre reperes roses, ou rien : meme taille, et aux coins d'un rectangle.
+function marks(image) {
+  const all = blobs(image), near = (a, b) => 7 > Math.abs(a - b);
+  const alike = (a, b) => 5 > Math.abs(a.bw - b.bw) && 5 > Math.abs(a.bh - b.bh);
+  for (const a of all) for (const b of all) {
+    if (!(b.x - a.x > 300 && near(a.y, b.y) && alike(a, b))) continue;
+    const c = all.find(c => c.y - a.y > 150 && near(c.x, a.x) && alike(a, c));
+    const d = c && all.find(d => near(d.y, c.y) && near(d.x, b.x) && alike(a, d));
+    if (!d) continue;
+    const left = (a.x + c.x) / 2, right = (b.x + d.x) / 2, top = (a.y + b.y) / 2, bottom = (c.y + d.y) / 2;
+    return { left, top, u: (right - left) / (2 * SIDE), v: (bottom - top) / (TOP - BOTTOM) };
+  }
+  return null;
 }
 const place = (p, x, y) => [p.left + (x + SIDE) * p.u, p.top + (TOP - y) * p.v];
 
@@ -103,13 +116,15 @@ function number({ w, data }, p) {
   return (sum & 15) === (code & 15) && PAGES.length > page ? page : null;
 }
 
+const corner = (p, n) => place(p, FIRST[0] + n % COLUMNS * STEP - 0.7, FIRST[1] - Math.trunc(n / COLUMNS) * STEP + 0.6);
+
 // Additionne les cases en gris, un peu plus larges que le texte : les accents debordent.
 function addCells({ w, h, data }, p, into) {
   const cw = Math.trunc(3.9 * p.u), ch = Math.trunc(3.9 * p.v);
-  if (!into || into.cw !== cw || into.ch !== ch) into = { cw, ch, n: 0, sum: new Float32Array(CELLS * cw * ch) };
+  if (!into || into.cw !== cw || into.ch !== ch) into = { cw, ch, p, n: 0, sum: new Float32Array(CELLS * cw * ch) };
   let k = 0;
   for (let n = 0; CELLS > n; n++) {
-    const [x0, y0] = place(p, FIRST[0] + n % COLUMNS * STEP - 0.7, FIRST[1] - Math.trunc(n / COLUMNS) * STEP + 0.6).map(Math.round);
+    const [x0, y0] = corner(p, n).map(Math.round);
     for (let y = y0; y0 + ch > y; y++) for (let x = x0; x0 + cw > x; x++, k++) {
       const i = (y * w + x) * 3;
       if (h > y && w > x) into.sum[k] += (data[i] + data[i + 1] + data[i + 2]) / 3;
@@ -160,7 +175,7 @@ async function analyse(videos) {
   for (const c of seen.values()) shapes[shape(c)] = (shapes[shape(c)] || 0) + 1;
   const usual = Object.keys(shapes).sort((a, b) => shapes[b] - shapes[a])[0];
   const mean = new Map();
-  for (const [page, c] of seen) mean.set(page, { cw: c.cw, ch: c.ch, data: Uint8Array.from(c.sum, v => v / c.n + 0.5) });
+  for (const [page, c] of seen) mean.set(page, { cw: c.cw, ch: c.ch, p: c.p, data: Uint8Array.from(c.sum, v => v / c.n + 0.5) });
   // La meme case sur toutes les pages : le plus souvent vide, et posee au meme pixel.
   const alike = [...mean].filter(([p, c]) => p > 0 && PAGES.length - 1 > p && shape(c) === usual).map(e => e[1]);
   let common = null;
@@ -180,6 +195,17 @@ async function analyse(videos) {
       missing[k] = median(v);
     }
   }
+  // Une case vide tombe entre deux points, pas au meme endroit d'une colonne a l'autre :
+  // celles du temoin qui sont tombees le plus pres.
+  const phase = (p, n) => corner(p, n).map(v => v - Math.round(v));
+  const closest = (p, n, not) => {
+    const [x, y] = phase(p, n), found = [];
+    for (let m = ABSENT[0]; ABSENT[1] >= m; m++) {
+      const [a, b] = phase(first.p, m);
+      if (m !== not) found.push([Math.hypot(a - x, b - y), m]);
+    }
+    return found.sort((a, b) => a[0] - b[0]).slice(0, 24).map(f => f[1]);
+  };
   const letters = [], results = new Map();
   for (const [page, c] of mean) {
     const size = c.cw * c.ch, values = [];
@@ -189,6 +215,13 @@ async function analyse(videos) {
     for (let n = 0; PAGES[page].length >= n; n++) {
       let v = ink(c.data, n * size, c.data, 0, c.cw, c.ch);
       if (v > 0 && missing && shape(c) === shape(first)) v = Math.min(v, ink(c.data, n * size, missing, 0, c.cw, c.ch));
+      if (v > 0 && first && shape(c) === shape(first)) {
+        // Une case du temoin ne se compare pas a elle-meme.
+        for (const m of closest(c.p, n, page === 0 ? n : -1)) {
+          if (0.02 * letter >= v) break;
+          v = Math.min(v, ink(c.data, n * size, first.data, m * size, c.cw, c.ch));
+        }
+      }
       if (v > 0 && common && shape(c) === usual) v = Math.min(v, ink(c.data, n * size, common, n * size, c.cw, c.ch));
       values.push(v);
     }
