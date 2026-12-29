@@ -885,6 +885,32 @@ fn a_click_on_a_record_compares_with_it() {
     assert!(click(&mut g, y).is_empty());
 }
 
+#[test]
+fn the_players_who_are_there_are_marked_in_the_records() {
+    let mut g = Game::with(&["ann", "bob"]);
+    let times = |t: u32| [9_000, 19_000, t];
+    let mut records: Vec<_> =
+        ["ann", "x", "bob"].iter().zip([28_000, 29_000, 30_000]).map(|(l, t)| remote_record(l, t, &times(t))).collect();
+    records.extend((0..30).map(|i| remote_record(&format!("n{i}"), 31_000 + i, &times(31_000 + i))));
+    records[20].login = "eve".into();
+    g.input(loaded(Remote::Dedimania, records.clone()));
+    g.input(loaded(Remote::Rpg, records));
+    // Not one's own line, which has its colour.
+    for command in ["/dedirecs", "/rpgrecs"] {
+        assert_eq!(window(&g.chat("ann", command)).marked, [2]);
+        assert_eq!(window(&g.chat("bob", command)).marked, [0]);
+    }
+    g.input(Input::Joined(person("eve")));
+    let first = window(&g.chat("ann", "/rpgrecs")).clone();
+    assert_eq!(first.marked, [2]);
+    let next = g.input(Input::Answer { login: "ann".into(), answer: action::NEXT_PAGE });
+    let next = window(&next);
+    assert_eq!(next.marked, [20 - first.rows.len()]);
+    assert_eq!(next.rows[next.marked[0]][2].text, "eve");
+    g.drive("bob", &[10_000, 20_000, 31_000]);
+    assert_eq!(window(&g.chat("ann", "/recs")).marked, [0]);
+}
+
 /// The window on the screen after these actions, when it changed.
 fn window_after(actions: &[Action], login: &str) -> Option<Option<warden::ui::Window>> {
     actions.iter().rev().find_map(|a| match a {

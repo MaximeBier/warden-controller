@@ -1060,6 +1060,20 @@ fn window(skin: Dress, w: &Window) -> String {
     }
     for (n, row) in w.rows.iter().enumerate() {
         let y = HEADER + above + (n + 1) as f32 * LINE;
+        if w.marked.contains(&n) {
+            // Between the rank and the name.
+            let x = 0.025 + w.columns.first().map_or(0.0, |c| c / total * width);
+            page.add(
+                "quad",
+                &[
+                    ("pos", &format!("-{:.3} -{:.3} -0.2", x - 0.026, y - 0.004)),
+                    ("size", &"0.022 0.022"),
+                    ("halign", &"center"),
+                    ("style", &"Icons64x64_1"),
+                    ("substyle", &"LvlGreen"),
+                ],
+            );
+        }
         let mut x = 0.0;
         for (i, cell) in row.iter().enumerate() {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
@@ -1270,6 +1284,7 @@ mod tests {
                 run(page, Comparison::Gap(Gap { total: 61_000, section: -10 })),
                 View::Vote(VotePanel { extends: false, yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
                 View::Window(Window {
+                    marked: vec![0],
                     title: "A & \"B\" <c>".into(),
                     icon: ("BgRaceScore2", "Podium"),
                     back: page == 1,

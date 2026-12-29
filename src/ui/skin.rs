@@ -660,6 +660,7 @@ mod tests {
                 },
             }),
             View::Window(Window {
+                marked: vec![0],
                 title: format!("Records of {}$z  1", name()),
                 icon: ("BgRaceScore2", "Podium"),
                 back: false,

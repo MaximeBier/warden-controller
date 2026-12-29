@@ -398,6 +398,8 @@ pub struct Window {
     pub pager: Option<Pager>,
     /// Rows of the current page. A row with a single cell spans the window.
     pub rows: Vec<Vec<Cell>>,
+    /// Those of the players who are there now.
+    pub marked: Vec<usize>,
     pub page: usize,
     pub pages: usize,
 }

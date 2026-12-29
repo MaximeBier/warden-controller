@@ -11,7 +11,7 @@ Warden montre quatre classements pour chaque circuit.
 | Dedimania | Les 30 premiers de Dedimania |
 | TMX | Les meilleurs replays publiés sur TMX |
 
-Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)*
+Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)* Dans ces grandes fenêtres, un point vert devant le nom signale les joueurs connectés au serveur, sauf pour TMX, qui ne donne pas les logins. *(0.28)*
 
 ## Annonces
 

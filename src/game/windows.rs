@@ -123,6 +123,8 @@ pub(super) struct OpenWindow {
     rows_per_page: usize,
     /// Below the rows of every page, when there are several.
     last_row: Option<Row>,
+    /// Rows of the players who are there now.
+    marked: Vec<usize>,
     page: usize,
     /// Where it opened, or would open now.
     natural_page: usize,
@@ -148,6 +150,7 @@ impl OpenWindow {
             rows,
             rows_per_page: ROWS,
             last_row: None,
+            marked: Vec::new(),
             page: 0,
             natural_page: 0,
             block: 0,
@@ -312,7 +315,9 @@ impl OpenWindow {
                     .collect()
             })
             .collect();
+        let shown = self.page * self.rows_per_page..(self.page + 1) * self.rows_per_page;
         View::Window(ui::Window {
+            marked: self.marked.iter().filter(|r| shown.contains(r)).map(|r| r - shown.start).collect(),
             title: self.title.clone(),
             icon: self.icon,
             back: self.back,
@@ -636,7 +641,9 @@ impl Session {
             5 => (&[0.1, 0.42, 0.34, 0.2, 0.16], &["Rank", "Player", "Login", "Time", ""]),
             _ => (&[0.11, 0.43, 0.42, 0.26], &["Rank", "Player", "Login", "Time"]),
         };
-        let window = OpenWindow::new(title, RECORDS_ICON, columns, rows).wide().heading(heading).at_row(own);
+        let here = |(i, r): (usize, &Record)| (r.login != login && self.players.contains_key(&r.login)).then_some(i);
+        let mut window = OpenWindow::new(title, RECORDS_ICON, columns, rows).wide().heading(heading).at_row(own);
+        window.marked = board.all().iter().enumerate().filter_map(here).collect();
         self.open(login, window);
     }
 
