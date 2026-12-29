@@ -440,7 +440,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             .asks(&[choose("Minutes", LIMITS).or_write("180 60")]),
             admin(
                 &["names"],
-                "[minutes|off|tell|quiet]",
+                "[minutes|off]",
                 "Changes how often the servers change their name",
                 Right::ServerSettings,
                 Session::choose_names,
@@ -1264,9 +1264,10 @@ impl Session {
         self.tell(login, format!("Join us on $l[{}]$oDiscord$o$l.", self.settings.discord_invite));
     }
 
+    /// Windows only open addresses in http, and Discord sends those to https.
     pub(super) fn discord_link(&self) -> Option<Cell> {
         let invite = &self.settings.discord_invite;
-        (!invite.is_empty()).then(|| link("Join us on Discord", invite.clone()))
+        (!invite.is_empty()).then(|| link("Join us on Discord", invite.replacen("https:", "http:", 1)))
     }
 
     pub(super) fn warden_list(&self, login: &str) -> OpenWindow {

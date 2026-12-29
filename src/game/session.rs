@@ -108,8 +108,6 @@ pub struct Settings {
     /// They take turns, in the same order at the same time on every server.
     pub names: Vec<String>,
     pub name_minutes: u32,
-    /// Tells master admins there each time it changes.
-    pub tell_names: bool,
     /// Go back to the map when the game server changes it by itself.
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. 0 has no end.

@@ -3393,22 +3393,19 @@ fn the_name_of_the_server_changes_by_itself() {
     assert_eq!(named(&g.tick()), None);
     g.now += 100;
     assert_eq!(named(&g.tick()), Some(names[1].clone()));
-    let telling = Settings { names: names.clone(), name_minutes: 15, tell_names: true, ..settings() };
+    let telling = Settings { names: names.clone(), name_minutes: 15, ..settings() };
     let mut told = Game::new(telling);
     told.start(&["ann", "boss"]);
     told.now = g.now;
     told.input(Input::Server(ServerDetails { name: "old".into(), ..Default::default() }));
     let out = told.tick();
-    let to = out.iter().filter_map(|a| if let Action::Chat { to, .. } = a { Some(to.as_deref()) } else { None });
-    assert_eq!(to.collect::<Vec<_>>(), [Some("boss")]);
-    assert!(said(&out, "Server name 2/2: two."));
+    assert!(named(&out).is_some() && !out.iter().any(|a| matches!(a, Action::Chat { .. })));
     // Chosen in the game, for every server.
     assert!(said(&told.chat("ann", "/names 5"), "You don't have the required admin rights to do that!"));
-    assert!(said(&told.chat("boss", "/w names"), "Server name changes: every 15 minutes. Messages: on."));
-    assert!(said(&told.chat("boss", "/names 0"), "You must include minutes from 1 to 1440, off, tell or quiet!"));
-    told.chat("boss", "/names quiet");
+    assert!(said(&told.chat("boss", "/w names"), "Server name changes: every 15 minutes."));
+    assert!(said(&told.chat("boss", "/names 0"), "You must include minutes from 1 to 1440, or off!"));
     let reply = from_dashboard(&mut told, "boss", "/w names 5").1.unwrap();
-    assert_eq!(reply.text, ["Server name changes: every 5 minutes. Messages: off."]);
+    assert_eq!(reply.text, ["Server name changes: every 5 minutes."]);
     let kept = (0..300).filter(|_| {
         told.now += 1;
         let out = told.tick();
@@ -3419,7 +3416,7 @@ fn the_name_of_the_server_changes_by_itself() {
     told.store.flush();
     told.relaunch(Settings { names: names.clone(), name_minutes: 15, ..settings() });
     told.start(&["boss"]);
-    assert!(said(&told.chat("boss", "/names"), "Server name changes: every 5 minutes. Messages: off."));
+    assert!(said(&told.chat("boss", "/names"), "Server name changes: every 5 minutes."));
     told.chat("boss", "/w names off");
     told.input(Input::Server(ServerDetails { name: "old".into(), ..Default::default() }));
     told.now += 3600;
@@ -3559,7 +3556,7 @@ fn players_find_the_discord() {
     for command in ["/w", "/welcome"] {
         let out = g.chat("ann", command);
         let mut cells = window(&out).rows.iter().flatten();
-        assert!(cells.any(|c| c.url.as_deref() == Some("https://discord.gg/abc")), "{command}");
+        assert!(cells.any(|c| c.url.as_deref() == Some("http://discord.gg/abc")), "{command}");
     }
 }
 

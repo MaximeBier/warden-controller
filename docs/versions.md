@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.27.0 | 19 | Rien |
+| 0.27.0 | 19 | Rien. `tell_names` peut être retiré |
 | 0.26.0 | 19 | `invite` dans `[discord]` et `tell_names`, facultatifs |
 | 0.25.0 | 19 | `names`, `name_minutes` et `plain_name`, facultatifs. Le fichier `characters.json`, à côté de la base, est facultatif aussi |
 | 0.24.0 | 19 | Rien |
@@ -37,6 +37,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Nouveau panneau « Sectors Live » : les dix derniers secteurs, avec l'écart sur chacun et l'écart total. Montré en spectateur, caché en jouant, et réglable séparément pour les deux.
 - La fiche d'un joueur, avec `/stats`, montre ses points sur tmrpg.com, en RPG et en Mini RPG, avec son rang. Le tableau de bord aussi.
+- Plus de message aux MasterAdmin quand le nom du serveur change : `tell_names` n'a plus d'effet et peut être retiré, `/names tell` et `/names quiet` n'existent plus.
+- Le lien Discord de `/w` et `/welcome` est en http, le seul que le jeu ouvre depuis une fenêtre.
 
 ## 0.26.0
 

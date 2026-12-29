@@ -97,7 +97,6 @@ pub async fn run(
         plain_name: server.plain_name.clone().unwrap_or_default(),
         names: server.names.clone(),
         name_minutes: server.name_minutes,
-        tell_names: server.tell_names,
         hold_map: server.hold_map,
         chat_prefix: server.chat_prefix,
         time_limit: server.time_limit,

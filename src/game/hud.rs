@@ -5,7 +5,6 @@
 
 use super::{
     mode::Mode,
-    rank::Rank,
     session::{Action, Player, Session},
     text::{
         self,
@@ -18,9 +17,8 @@ use crate::{
 };
 
 const LIVE_ROWS: usize = 250;
-/// The setting with the minutes of each name, and whether master admins are told.
+/// The setting with the minutes of each name.
 const NAMES: &str = "names";
-const TOLD: &str = "tell";
 /// A day.
 const MOST_MINUTES: u32 = 1440;
 
@@ -140,29 +138,21 @@ impl Session {
         }
         self.name_turn = turn;
         let names = &self.settings.names;
-        let (step, steps) = (turn.unsigned_abs() as usize % names.len(), names.len());
-        let name = names[step].clone();
+        let name = names[turn.unsigned_abs() as usize % names.len()].clone();
         if name == self.hud.server.name {
             return;
         }
         tracing::debug!("new name of the server: {name}");
         self.call("SetServerName", vec![name.as_str().into()]);
-        if self.settings.tell_names {
-            let mut admins = self.logins();
-            admins.retain(|l| self.rank_of(l) == Rank::MasterAdmin);
-            for login in admins {
-                self.tell(&login, format!("Server name {}/{steps}: {name}$z$s{MESSAGE}.", step + 1));
-            }
-        }
         self.server_details(ServerDetails { name, ..self.hud.server.clone() });
     }
 
     /// What was chosen on any server, instead of the settings file.
     pub(super) fn read_names(&mut self) {
-        let Some(saved) = self.store.setting(&self.settings.key, NAMES) else { return };
-        let (minutes, told) = saved.split_once(' ').unwrap_or((&saved, ""));
-        if let Ok(minutes) = minutes.parse() {
-            (self.settings.name_minutes, self.settings.tell_names) = (minutes, told == TOLD);
+        let saved = self.store.setting(&self.settings.key, NAMES);
+        // 0.26 wrote a word after the minutes.
+        if let Some(minutes) = saved.and_then(|s| s.split(' ').next()?.parse().ok()) {
+            self.settings.name_minutes = minutes;
         }
     }
 
@@ -171,39 +161,28 @@ impl Session {
         if self.settings.names.is_empty() {
             return self.refuse(login, "This server has a single name!");
         }
-        let old = (self.settings.name_minutes, self.settings.tell_names);
-        let (minutes, told) = match &*arguments.trim().to_lowercase() {
-            "" => old,
-            "off" => (0, old.1),
-            "tell" => (old.0, true),
-            "quiet" => (old.0, false),
-            n => match n.parse::<u32>().ok().filter(|n| (1..=MOST_MINUTES).contains(n)) {
-                Some(n) => (n, old.1),
+        let minutes = match &*arguments.trim().to_lowercase() {
+            "" => self.settings.name_minutes,
+            "off" => 0,
+            n => match n.parse().ok().filter(|n| (1..=MOST_MINUTES).contains(n)) {
+                Some(n) => n,
                 None => {
-                    return self.refuse(
-                        login,
-                        format!("You must include minutes from 1 to {MOST_MINUTES}, off, tell or quiet!"),
-                    );
+                    return self.refuse(login, format!("You must include minutes from 1 to {MOST_MINUTES}, or off!"));
                 }
             },
         };
-        if (minutes, told) != old {
-            (self.settings.name_minutes, self.settings.tell_names) = (minutes, told);
+        if minutes != self.settings.name_minutes {
+            self.settings.name_minutes = minutes;
             // Not read again before it is written.
             self.ranks_at = self.now;
-            let value = format!("{minutes} {}", if told { TOLD } else { "quiet" });
-            self.save(Write::SharedSetting { name: NAMES.into(), value });
+            self.save(Write::SharedSetting { name: NAMES.into(), value: minutes.to_string() });
         }
         let pace = match minutes {
             0 => "never".to_owned(),
             1 => "every minute".to_owned(),
             n => format!("every {n} minutes"),
         };
-        let told = if told { "on" } else { "off" };
-        self.tell(
-            login,
-            format!("Server name changes: {HIGHLIGHT}{pace}{MESSAGE}. Messages: {HIGHLIGHT}{told}{MESSAGE}."),
-        );
+        self.tell(login, format!("Server name changes: {HIGHLIGHT}{pace}{MESSAGE}."));
     }
 
     fn show_server_name(&mut self, login: &str) {

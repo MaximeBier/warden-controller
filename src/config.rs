@@ -204,9 +204,9 @@ pub struct Server {
     /// Minutes of each of them.
     #[serde(default = "default_name_minutes")]
     pub name_minutes: u32,
-    /// Tells master admins there each time it changes.
-    #[serde(default)]
-    pub tell_names: bool,
+    /// Of 0.26, without any effect now.
+    #[serde(default, rename = "tell_names")]
+    _tell_names: bool,
     #[serde(default = "yes")]
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. Without it, a track has no end.
@@ -437,6 +437,7 @@ mod tests {
             ))
         };
         assert!(with("").unwrap().servers[0].weekly_prizes.is_none());
+        assert!(with("tell_names = true").is_ok(), "a setting of 0.26");
         assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }").is_ok());
         assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1499 }").is_err());
         assert!(with("weekly_prizes = { coppers = [1000] }").is_err());
