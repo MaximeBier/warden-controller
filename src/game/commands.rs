@@ -8,7 +8,7 @@ use super::{
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
-    windows::{OpenWindow, RANKS, Row, Tab, button, cell},
+    windows::{OpenWindow, RANKS, Row, button, cell},
 };
 use crate::{
     store::Write,
@@ -525,7 +525,7 @@ impl Session {
             "week" => is(&["winners", "leaderboard"]),
             "top100" | "topsums" | "toprecs" => is(&["local", "rpg"]),
             "warden" => match first {
-                "style" => rest.is_empty() || self.theme_named(login, rest).is_some(),
+                "style" | "theme" => rest.is_empty() || self.theme_named(login, rest).is_some(),
                 "gap" => rest.is_empty() || GapLook::named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),
                 _ => extra(first) || is(&["relaunch", "f7", "edit", "reset", "shortcuts", "reminders"]),
@@ -1152,9 +1152,9 @@ impl Session {
                     self.tell(login, format!("Shortcut reminders are {HIGHLIGHT}{value}{MESSAGE}."));
                 }
             }
-            "style" => {
+            "style" | "theme" => {
                 let Some(theme) = self.theme_named(login, value) else {
-                    return self.warden_window(login);
+                    return self.theme_window(login);
                 };
                 self.save(Write::Preference { login: login.into(), name: "theme".into(), value: theme.name().into() });
                 if let Some(player) = self.players.get_mut(login) {
@@ -1162,7 +1162,10 @@ impl Session {
                 }
                 self.fetch_pictures(login);
                 self.show_panels(login);
-                self.refresh_warden_window(login);
+                // It stays there, to try the others.
+                if self.click.is_some() {
+                    self.theme_window(login);
+                }
             }
             "gap" => match GapLook::named(value) {
                 Some(look) => {
@@ -1220,11 +1223,22 @@ impl Session {
         self.open(login, OpenWindow::new("Checkpoint gap", ("Icons128x128_1", "Options"), &[1.0], rows));
     }
 
-    fn warden_window(&mut self, login: &str) {
+    fn theme_window(&mut self, login: &str) {
         // They are there when the player chooses that look.
         if ui::themes(self.can(login, Right::ServerSettings)).any(|t| t.has_pictures()) {
             self.show(login, ui::View::Pictures);
         }
+        let now = &self.players[login].theme;
+        let row = |theme: &'static dyn ui::Theme| {
+            let mark = if theme.name() == now { "$ff0" } else { "" };
+            let command = format!("warden style {}", theme.name());
+            vec![button(format!("{mark}{}", text::capitalised(theme.name())), command)]
+        };
+        let rows = ui::themes(self.can(login, Right::ServerSettings)).map(row).collect();
+        self.open(login, OpenWindow::new("Theme", ("Icons128x128_1", "Options"), &[1.0], rows));
+    }
+
+    fn warden_window(&mut self, login: &str) {
         let window = self.warden_list(login);
         self.open(login, window);
     }
@@ -1236,6 +1250,7 @@ impl Session {
             vec![],
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
             vec![button("Move and resize panels", "warden edit"), cell("")],
+            vec![button("Theme", "warden style"), cell(text::capitalised(&player.theme))],
             vec![button("Checkpoint gap", "warden gap"), cell(player.gap_look.title())],
         ];
         for extra in Extra::ALL {
@@ -1247,13 +1262,7 @@ impl Session {
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }
-        let style = |t: &&'static dyn ui::Theme| Tab {
-            text: text::capitalised(t.name()),
-            command: format!("warden style {}", t.name()),
-            selected: player.theme == t.name(),
-        };
-        let styles = ui::themes(self.can(login, Right::ServerSettings)).map(|t| style(&t)).collect();
-        OpenWindow::new(WARDEN, ("Icons128x128_1", "Options"), &[0.5, 0.5], rows).tabs(styles)
+        OpenWindow::new(WARDEN, ("Icons128x128_1", "Options"), &[0.5, 0.5], rows)
     }
 }
 

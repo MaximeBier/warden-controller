@@ -3978,13 +3978,35 @@ fn a_server_may_do_without_a_track_of_the_week() {
 }
 
 #[test]
+fn themes_are_chosen_from_their_own_window() {
+    let mut g = Game::with(&["ann"]);
+    let menu = g.chat("ann", "/w");
+    assert_eq!(window(&menu).tabs().count(), 0);
+    let current =
+        |out: &[Action]| window(out).rows.iter().find(|r| r.len() > 1 && r[0].text == "Theme").unwrap()[1].text.clone();
+    assert_eq!(current(&menu), "Classic");
+    let list = g.click("ann", button(&menu, "Theme"));
+    assert_eq!(window(&list).title, "Theme");
+    // It stays open, in the new look, to try the others.
+    let out = g.click("ann", button(&list, "Smoke"));
+    let look = out.iter().rev().find_map(|a| match a {
+        Action::Show { theme, view: View::Window(_), .. } => Some(theme.as_str()),
+        _ => None,
+    });
+    assert_eq!((window(&out).title.as_str(), look), ("Theme", Some("smoke")));
+    let out = g.click("ann", button(&out, "Veil"));
+    assert!(window(&out).back);
+    assert_eq!(current(&g.click("ann", action::BACK)), "Veil");
+}
+
+#[test]
 fn pictures_that_come_late_are_shown_all_the_same() {
     warden::ui::find_pictures_at("http://example.org/themes");
     let mut g = Game::with(&["ann", "boss"]);
     let fetches =
         |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { to, view: View::Pictures, .. } if to == "boss"));
     let again = |out: &[Action]| out.contains(&Action::Redraw { login: "boss".into() });
-    assert!(fetches(&g.chat("boss", "/w")), "before the look is chosen");
+    assert!(fetches(&g.chat("boss", "/w style")), "before the look is chosen");
     assert!(!again(&g.wait(60)));
     g.chat("boss", "/w style parchment");
     assert!(!again(&g.wait(9)) && again(&g.wait(1)));

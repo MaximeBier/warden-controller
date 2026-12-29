@@ -40,7 +40,7 @@ Les listes de records montrent les trois premiers, les lignes autour de la sienn
 
 ## Thèmes
 
-Les onglets de la fenêtre `/w`, ou `/w style smoke`. *(0.4)*
+La ligne « Theme » de la fenêtre `/w` ouvre la liste *(0.21)*, ou `/w style smoke` choisit tout de suite. *(0.4)* La liste reste ouverte pour comparer.
 
 | Thème | Aspect |
 |---|---|
