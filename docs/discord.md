@@ -33,6 +33,7 @@ Le réglage `discord` de chaque serveur :
 
 *(0.15)* Avec `roles = true`, un salon `roles`, visible par tous, porte un bouton par serveur. Le bouton montre les salons de ce serveur, ou les cache si on le presse à nouveau.
 
+- Le message prévient que ces salons sont très actifs, et comment les rendre silencieux.
 - Sans aucun rôle, on voit tout le reste du Discord. Seuls les salons des serveurs de jeu sont cachés, avec leur catégorie.
 - Warden crée un rôle par serveur. Ces rôles ne donnent aucun autre droit, et Warden n'en donne pas d'autre.
 - On ne peut plus ouvrir de fil dans ces salons, qui restent en lecture seule.

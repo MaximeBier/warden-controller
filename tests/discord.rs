@@ -622,7 +622,8 @@ async fn members_choose_the_servers_they_see() {
         fake.say.send(Message::text(event.to_string())).unwrap();
     };
     press("b1", "see:s0", json!(["9"]));
-    until("seen", || fake.answers().last().is_some_and(|a| a == "You now see the channels of **Long RPG**.")).await;
+    until("seen", || fake.answers().last().is_some_and(|a| a.starts_with("You now see the channels of **Long RPG**.")))
+        .await;
     assert_eq!(fake.asked("PUT /guilds/11/members/77/roles/500").len(), 1);
     press("b2", "see:s0", json!(["9", "500"]));
     until("hidden", || fake.answers().last().is_some_and(|a| a.ends_with("are hidden now."))).await;
