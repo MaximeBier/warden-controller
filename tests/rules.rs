@@ -1,7 +1,7 @@
 //! The rules, played without any server.
 
 use warden::{
-    config::WeeklyPrizes,
+    config::{Ranking, WeeklyPrizes},
     game::{
         Action, BillResult, Input, MapInfo, News, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime,
         Session, Settings, TmxResult,
@@ -11,7 +11,7 @@ use warden::{
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
     rpc::{Call, Value},
-    services::karma::GlobalKarma,
+    services::{karma::GlobalKarma, ranking::Ranked},
     store::{self, ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
@@ -1137,6 +1137,41 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     g.input(loaded(Remote::Dedimania, vec![]));
     assert!(said(&g.chat("ann", "/c 1"), "Comparing with RPG 1: x 28.00"));
     assert!(asked_tmx(&g.wait(60)).is_empty());
+}
+
+#[test]
+fn the_replay_of_tmrpg_comes_before_those_of_tmx() {
+    let mut g = Game::new(Settings { rpg_replays: true, ..settings() });
+    g.start(&["ann"]);
+    let asked = |out: &[Action]| -> Vec<(String, u32)> {
+        let one = |a: &Action| match a {
+            Action::ReadRpgReplay { login, time, .. } => Some((login.clone(), *time)),
+            _ => None,
+        };
+        out.iter().filter_map(one).collect()
+    };
+    let answer = |login: &str, time, result| Input::RpgReplay { uid: "uid1".into(), login: login.into(), time, result };
+    g.chat("ann", "/c off");
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[]), remote_record("y", 29_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+    // The best time of TMX is read for everybody.
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    assert!(asked(&g.wait(20)).is_empty(), "nobody compares");
+    assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times"));
+    assert_eq!(asked(&g.wait(1)), [("x".into(), 28_000)]);
+    assert!(asked(&g.wait(5)).is_empty(), "one question at a time");
+    let out = g.input(answer("x", 28_000, Ok(vec![9_000, 19_000, 28_000])));
+    assert!(said(&out, "Comparing with RPG 1: x 28.00"));
+    assert!(asked(&g.wait(20)).is_empty());
+    // Without a replay there, the search goes on as before.
+    g.chat("ann", "/c 2");
+    assert_eq!(asked(&g.wait(1)), [("y".into(), 29_000)]);
+    assert!(chat(&g.input(answer("y", 29_000, Ok(vec![])))).is_empty(), "TMX may have it");
+    let out = g.wait(5);
+    assert!(asked(&out).is_empty() && said(&out, "No checkpoint times for RPG 2"));
 }
 
 #[test]
@@ -3092,6 +3127,28 @@ fn times_of_a_cup_are_not_sent() {
         assert_eq!(out.iter().any(|a| matches!(a, Action::SendReplay { .. })), sent, "{mode:?}");
         assert!(said(&out, "Local"));
     }
+}
+
+#[test]
+fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Mini), ..settings() });
+    g.start(&["ann"]);
+    assert!(said(&g.chat("ann", "/avg"), "No records on this server yet!"));
+    let ranked = |login: &str, points, average, finished| {
+        let (login, nickname) = (login.to_owned(), format!("$f00{login}"));
+        Ranked { login, nickname, points, average, finished }
+    };
+    let players = vec![ranked("x", 9_000, 1.5, 300), ranked("ann", 5_162, 1.18, 101)];
+    g.store.write(Write::Ranking { game: Ranking::Mini, players });
+    g.store.flush();
+    let line = "Mini RPG rank: 2/2  Score: 5162  Average: 1.18  Tracks: 101";
+    assert!(said(&g.chat("ann", "/avg"), line));
+    assert_eq!(
+        texts(&g.chat("ann", "/top100")),
+        ["1.|$f00x|9000|1.50|300", "$ffc2.|$f00ann|$ffc5162|$ffc1.18|$ffc101"]
+    );
+    g.input(Input::Left { login: "ann".into() });
+    assert!(said(&g.input(Input::Joined(person("ann"))), line));
 }
 
 #[test]

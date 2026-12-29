@@ -9,6 +9,7 @@ use super::{
     text::color::*,
     windows::{Row, Tab, cell},
 };
+use crate::services::ranking::Ranked;
 use std::collections::{HashMap, HashSet};
 
 /// Fewer tracks than this say nothing, as in XAseco.
@@ -49,8 +50,26 @@ impl Session {
         all
     }
 
-    /// `RPG rank: 5/60  Average: 4.2  Tracks: 128`
+    /// The ranking of tmrpg.com, once it was read.
+    fn site_ranking(&self) -> Option<(&'static str, Vec<Ranked>)> {
+        let game = self.settings.ranking?;
+        Some((game.name(), self.store.ranking(game))).filter(|(_, players)| !players.is_empty())
+    }
+
+    /// `RPG rank: 5/60  Average: 4.2  Tracks: 128`, with the score when it comes from tmrpg.com.
     fn average_line(&self, login: &str, rpg: bool) -> Option<String> {
+        if let Some((name, players)) = self.site_ranking().filter(|_| rpg) {
+            let place = players.iter().position(|p| p.login == login)?;
+            let (p, all) = (&players[place], players.len());
+            return Some(format!(
+                "{name} rank: {HIGHLIGHT}{}/{all}{MESSAGE}  Score: {HIGHLIGHT}{}{MESSAGE}  Average: \
+                 {HIGHLIGHT}{:.2}{MESSAGE}  Tracks: {HIGHLIGHT}{}{MESSAGE}",
+                place + 1,
+                p.points,
+                p.average,
+                p.finished,
+            ));
+        }
         let mut all = self.averages(rpg, false);
         let own = all.iter().find(|a| a.login == login)?.clone();
         all.retain(|a| a.tracks >= ENOUGH_TRACKS);
@@ -72,6 +91,9 @@ impl Session {
         let lines = [true, false].into_iter().filter(|&rpg| !rpg || self.settings.rpg);
         let lines: Vec<String> = lines.filter_map(|rpg| self.average_line(&who, rpg)).collect();
         if lines.is_empty() {
+            if let Some((name, _)) = self.site_ranking() {
+                return self.refuse(login, format!("Not on the {name} ranking yet!"));
+            }
             return self.refuse(login, "No records on this server yet!");
         }
         for line in lines {
@@ -88,6 +110,25 @@ impl Session {
     /// `/top100 [rpg|local]`
     pub(super) fn top_100(&mut self, login: &str, arguments: &str) {
         let rpg = self.settings.rpg && !arguments.eq_ignore_ascii_case("local");
+        let tab = |text: &str, command: &str, selected| Tab { text: text.into(), command: command.into(), selected };
+        let tabs = vec![tab("RPG", "top100 rpg", rpg), tab("Local", "top100 local", !rpg)];
+        if let Some((name, players)) = self.site_ranking().filter(|_| rpg) {
+            let rows = players.iter().enumerate().map(|(i, p)| {
+                let m = if p.login == login { IN_WINDOW } else { "" };
+                let row: Row = vec![
+                    cell(format!("{m}{}.", i + 1)),
+                    Self::player_cell(&p.nickname, &p.login),
+                    cell(format!("{m}{}", p.points)),
+                    cell(format!("{m}{:.2}", p.average)),
+                    cell(format!("{m}{}", p.finished)),
+                ];
+                (p.login.clone(), row)
+            });
+            let (rows, own) = Self::top(login, rows.collect());
+            let (columns, heading) = ([0.1, 0.5, 0.2, 0.22, 0.2], ["Rank", "Player", "Score", "Average", "Tracks"]);
+            let window = self.statistics(login, &format!("Top {TOP} {name} Players"), &columns, &heading, rows);
+            return self.open(login, window.tabs(tabs).last_row(own));
+        }
         let all = self.averages(rpg, self.wants_all(login));
         let rows = all.iter().enumerate().map(|(i, a)| {
             let m = if a.login == login { IN_WINDOW } else { "" };
@@ -104,8 +145,6 @@ impl Session {
         if rows.is_empty() {
             rows.push(vec![cell(""), cell("No records yet.")]);
         }
-        let tab = |text: &str, command: &str, selected| Tab { text: text.into(), command: command.into(), selected };
-        let tabs = vec![tab("RPG", "top100 rpg", rpg), tab("Local", "top100 local", !rpg)];
         let title = format!("Top {TOP} Average Ranks");
         let window = self
             .statistics(login, &title, &[0.1, 0.62, 0.25, 0.25], &["Rank", "Player", "Average", "Tracks"], rows)

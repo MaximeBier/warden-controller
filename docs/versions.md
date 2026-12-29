@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.16.0**.
+En service sur les serveurs Warden : **0.17.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.17.0 | 18 | `replays` dans `[tmrpg]` et `ranking` dans `[[servers]]`, facultatifs, avec l'accord du site |
 | 0.16.0 | 17 | `logo`, facultatif |
 | 0.15.0 | 17 | `roles` et `silent` dans `[discord]`, éteints par défaut |
 | 0.14.0 | 17 | Rien |
@@ -22,6 +23,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.17.0
+
+- `/avg`, `/top100` et l'arrivée d'un joueur montrent le classement de tmrpg.com, avec le score, avec `ranking`.
+- Se comparer à un record RPG lit ses checkpoints dans le replay de tmrpg.com, avec `replays = true`.
+- La base passe en version 18 : un retour à la 0.16 demande la sauvegarde d'avant.
 
 ## 0.16.0
 

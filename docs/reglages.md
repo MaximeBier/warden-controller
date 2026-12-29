@@ -64,6 +64,8 @@ Quand cacher un temps de section trop rapide dans `/secrecs`.
 | `read` | `true` | Lit les records | 0.1 |
 | `send` | `false` | Envoie les replays | 0.1 |
 | `fill_ranks` | `false` | Lit à l'avance les rangs de tous les circuits | 0.7, à utiliser depuis la 0.8 |
+| `replays` | `false` | Lit les checkpoints d'un record dans son replay quand un joueur s'y compare. Demander l'accord du site | 0.17 |
+| `replays_url` | `https://replays.tmrpg.com` | Adresse des replays | 0.17 |
 
 ## `[[servers]]`
 
@@ -91,6 +93,7 @@ Un bloc par serveur de jeu.
 | `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |
 | `discord` | selon `access` | Ce que tout le monde lit sur [Discord](discord.md#qui-voit-quoi) | 0.6 |
 | `discord_name` | nom du serveur | Nom sur Discord | 0.10 |
+| `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/top100` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |
 | `tmrpg_send` | comme `[tmrpg]` | Autre choix que `send` pour ce serveur | 0.1 |
 
 ## `[servers.dedimania]`

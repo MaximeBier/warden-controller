@@ -75,6 +75,9 @@ send = false
 # those of the other tracks are read too: each track once for
 # all servers, one a minute for each server.
 # fill_ranks = true
+# Read the checkpoints of a record from its replay when a player compares with
+# it. Ask the owner of the site first.
+# replays = true
 
 [[servers]]
 # Short name of this server in the database. To change it later, write the one
@@ -140,6 +143,10 @@ weekly_track = true
 # discord = "all"
 # Its name there. Without it, the one of the game server, without its codes.
 # discord_name = "My server"
+
+# The ranking of tmrpg.com for /avg and /top100, "rpg" or "mini", read once a
+# day. Ask the owner of the site first.
+# ranking = "rpg"
 
 # Another choice than [tmrpg] send, for this server only.
 # tmrpg_send = true

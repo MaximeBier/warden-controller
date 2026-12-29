@@ -84,3 +84,5 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 ## Rang moyen
 
 `/avg` et `/top100` *(0.2)* font la moyenne de ses rangs sur les circuits finis. Il faut en avoir fini trois pour être classé. Un circuit non fini ne compte pas, à la différence de XAseco : le nombre de circuits est donc écrit à côté.
+
+Avec le réglage `ranking` *(0.17)*, la partie RPG vient du classement de tmrpg.com, qui connaît tous les circuits : place, score, rang moyen et circuits finis.

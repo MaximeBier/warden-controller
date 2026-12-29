@@ -1,10 +1,14 @@
 use super::read::WeeklyTrack;
 use super::{pack, rank_code};
-use crate::game::{
-    MapInfo,
-    activity::Kind,
-    rank::Rank,
-    replays::{TmxReplay, TmxTrack},
+use crate::{
+    config::Ranking,
+    game::{
+        MapInfo,
+        activity::Kind,
+        rank::Rank,
+        replays::{TmxReplay, TmxTrack},
+    },
+    services::ranking::Ranked,
 };
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -44,6 +48,15 @@ pub enum Write {
     RpgRanks {
         uid: String,
         logins: Vec<String>,
+    },
+    /// Everybody on a ranking of tmrpg.com, best first.
+    Ranking {
+        game: Ranking,
+        players: Vec<Ranked>,
+    },
+    RankingAsked {
+        game: Ranking,
+        at: i64,
     },
     MapOnRpg {
         uid: String,
@@ -303,6 +316,16 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             for (login, rank) in logins.iter().zip(1i64..) {
                 insert.execute(params![map, login, rank])?;
             }
+        }
+        Write::Ranking { game, players } => {
+            db.execute("DELETE FROM site_ranking WHERE game = ?1", [game.key()])?;
+            let mut insert = db.prepare_cached("INSERT INTO site_ranking VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+            for (p, place) in players.iter().zip(1i64..) {
+                insert.execute(params![game.key(), place, p.login, p.nickname, p.points, p.average, p.finished])?;
+            }
+        }
+        Write::RankingAsked { game, at } => {
+            db.execute("INSERT OR REPLACE INTO site_ranking_asked VALUES (?1, ?2)", params![game.key(), at])?;
         }
         Write::MapOnRpg { uid, known } => {
             db.execute("UPDATE maps SET on_tmrpg = ?2 WHERE uid = ?1", params![uid, known])?;

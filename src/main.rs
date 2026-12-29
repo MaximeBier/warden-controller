@@ -16,6 +16,7 @@ use warden::{
     game::{News, activity::Kind},
     log::{Logger, take_problems},
     server::{self, Shared},
+    services,
     store::{self, Store, Write, import},
 };
 
@@ -123,6 +124,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     let config = &shared.config;
     tokio::spawn(dashboard::listen(shared.clone()));
     tokio::spawn(discord::run(shared.clone()));
+    tokio::spawn(services::ranking::keep(shared.clone()));
     tokio::spawn(forget_old(shared.store.clone(), i64::from(config.activity_days), i64::from(config.chat_days)));
     if config.activity_days > 0 {
         tokio::spawn(keep_problems(shared.clone()));

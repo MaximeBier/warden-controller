@@ -2,6 +2,7 @@
 
 pub mod dedimania;
 pub mod karma;
+pub mod ranking;
 pub mod replay;
 pub mod tmrpg;
 pub mod tmx;

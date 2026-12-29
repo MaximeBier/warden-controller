@@ -1,11 +1,11 @@
 //! tmrpg.com: records of RPG maps, and replays of new personal bests.
 
-use super::Failure;
+use super::{Failure, replay};
 use crate::{
     config::Tmrpg,
     game::{RemoteRecords, records::Record},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use reqwest::{Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -67,14 +67,58 @@ fn parse(body: &[u8], uid: &str) -> Result<Option<RemoteRecords>> {
     Ok(Some(RemoteRecords { records, stars: answer.stars }))
 }
 
+/// Where the site has its replays from, a part of the name of each file.
+const SOURCES: [&str; 2] = ["tmx", "tmrpg"];
+const MAX_REPLAY: usize = 16 * 1024 * 1024;
+
+fn replay_file(site: &str, uid: &str, login: &str, time: u32, from: &str) -> Option<Url> {
+    let mut file = Url::parse(site).ok()?;
+    file.path_segments_mut().ok()?.pop_if_empty().push(uid).push(&format!("{login}_{time}_{from}.Replay.Gbx"));
+    Some(file)
+}
+
+/// Checkpoints of a record, from its replay. Empty when the site has none.
+pub async fn checkpoints(http: &Client, config: &Tmrpg, uid: &str, login: &str, time: u32) -> Result<Vec<u32>> {
+    for from in SOURCES {
+        let file = replay_file(&config.replays_url, uid, login, time, from).context("replays_url is wrong")?;
+        let mut response = http.get(file).send().await?;
+        // It refuses what it does not have.
+        if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
+            continue;
+        }
+        response = response.error_for_status()?;
+        let mut bytes = Vec::new();
+        while let Some(part) = response.chunk().await? {
+            bytes.extend_from_slice(&part);
+            ensure!(bytes.len() <= MAX_REPLAY, "the replay is too large");
+        }
+        match tokio::task::spawn_blocking(move || replay::read(&bytes)).await? {
+            Ok(r) if r.uid == uid && r.time == time && r.login.eq_ignore_ascii_case(login) => {
+                let count = r.checkpoints.len();
+                tracing::info!("replay of {login} in {time} on {uid} from tmrpg.com ({from}): {count} checkpoints");
+                if count > 0 {
+                    return Ok(r.checkpoints);
+                }
+            }
+            Ok(r) => tracing::warn!(
+                "the replay of {login} in {time} on {uid} from tmrpg.com ({from}) is of {} in {} on {}",
+                r.login,
+                r.time,
+                r.uid
+            ),
+            Err(e) => tracing::warn!("a replay of tmrpg.com cannot be read: {e:#}"),
+        }
+    }
+    Ok(Vec::new())
+}
+
 /// The page that plays the replay of a record. Its file has one of two names,
 /// and the page leaves out the one that does not exist. Nothing is asked here.
 pub fn viewer(uid: &str, login: &str, time: u32) -> Option<String> {
     // The game only opens addresses in http.
     let mut page = Url::parse("http://tmviewer.achepta.com/").ok()?;
-    for from in ["tmx", "tmrpg"] {
-        let mut file = Url::parse("https://replays.tmrpg.com/").ok()?;
-        file.path_segments_mut().ok()?.push(uid).push(&format!("{login}_{time}_{from}.Replay.Gbx"));
+    for from in SOURCES {
+        let file = replay_file("https://replays.tmrpg.com", uid, login, time, from)?;
         page.query_pairs_mut().append_pair("replay", file.as_str());
     }
     Some(page.into())

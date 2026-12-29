@@ -1,5 +1,6 @@
 use super::unpack;
 use crate::{
+    config::Ranking,
     game::{
         rank::Rank,
         records::Record,
@@ -7,6 +8,7 @@ use crate::{
         sections::{Driven, Drives},
     },
     log::SLOW_READ,
+    services::ranking::Ranked,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::{
@@ -656,6 +658,25 @@ impl Reader {
             let rank = r.get::<_, i64>(3)?.max(1) as usize;
             Ok(Placing { uid: r.get(0)?, login: r.get(1)?, nickname: r.get(2)?, rank })
         })
+    }
+
+    /// Everybody on a ranking of tmrpg.com, best first.
+    pub fn ranking(&self, game: Ranking) -> Vec<Ranked> {
+        let sql = "SELECT login, nickname, points, average, finished FROM site_ranking WHERE game = ?1 ORDER BY place";
+        self.list(sql, [game.key()], |r| {
+            Ok(Ranked {
+                login: r.get(0)?,
+                nickname: r.get(1)?,
+                points: r.get(2)?,
+                average: r.get(3)?,
+                finished: r.get(4)?,
+            })
+        })
+    }
+
+    /// When it was last asked for.
+    pub fn ranking_asked(&self, game: Ranking) -> i64 {
+        self.one("SELECT at FROM site_ranking_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
     }
 
     /// How many maps a player finished, and how often in all.

@@ -103,11 +103,13 @@ pub async fn run(
         weekly_prizes: server.weekly_prizes.clone().unwrap_or_default(),
         donations: server.donations,
         rpg: shared.config.tmrpg.read,
+        ranking: server.ranking.filter(|_| shared.config.tmrpg.read),
         fill_ranks: shared.config.tmrpg.read && shared.config.tmrpg.fill_ranks,
         dedimania: server.dedimania.is_some(),
         send_rpg: server.sends_rpg(&shared.config.tmrpg),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
+        rpg_replays: shared.config.tmrpg.read && shared.config.tmrpg.replays,
         vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
         activity_days: shared.config.activity_days,
@@ -633,6 +635,14 @@ impl Runner {
                     let result =
                         timed("reading TMX replays".into(), replay_times(&shared, &uid, &login, time, ids)).await;
                     Some(Input::ReplayTimes { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
+                });
+            }
+            Action::ReadRpgReplay { uid, login, time } => {
+                let shared = self.shared.clone();
+                self.answer(async move {
+                    let read = tmrpg::checkpoints(&shared.http, &shared.config.tmrpg, &uid, &login, time);
+                    let result = timed("reading a replay of tmrpg.com".into(), read).await;
+                    Some(Input::RpgReplay { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
             Action::LoadRounds(map) => {

@@ -109,6 +109,10 @@ pub struct Tmrpg {
     /// Read the ranks of the tracks nobody played here yet, one a minute for each
     /// server. A track on several servers is read once.
     pub fill_ranks: bool,
+    /// Download the replay of a record somebody compares with, for its checkpoints.
+    /// Ask the owner of the site first.
+    pub replays: bool,
+    pub replays_url: String,
     /// Hosts a replay may be uploaded to. The site chooses the address, so a
     /// surprise there must not make Warden send files elsewhere.
     pub upload_hosts: Vec<String>,
@@ -121,7 +125,34 @@ impl Default for Tmrpg {
             read: true,
             send: false,
             fill_ranks: false,
+            replays: false,
+            replays_url: "https://replays.tmrpg.com".into(),
             upload_hosts: vec!["tmrpg-replays.s3.eu-north-1.amazonaws.com".into()],
+        }
+    }
+}
+
+/// A ranking of tmrpg.com.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ranking {
+    Rpg,
+    Mini,
+}
+
+impl Ranking {
+    /// On the site.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Rpg => "tmnf",
+            Self::Mini => "tmnf-mini",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rpg => "RPG",
+            Self::Mini => "Mini RPG",
         }
     }
 }
@@ -186,6 +217,9 @@ pub struct Server {
     pub vote_needs_finish: bool,
     #[serde(default = "default_match_settings")]
     pub match_settings: String,
+    /// The ranking of tmrpg.com that `/avg` and `/top100` show, read once a day.
+    /// Ask the owner of the site first. Without it, Warden counts from the records it knows.
+    pub ranking: Option<Ranking>,
     /// Send to tmrpg.com from this server. Without it, `[tmrpg] send` decides.
     pub tmrpg_send: Option<bool>,
     pub dedimania: Option<Dedimania>,

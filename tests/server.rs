@@ -46,6 +46,7 @@ impl Running {
                 all.spawn(server::run(shared.clone(), s, stopped.clone(), ask.clone()));
             }
             tokio::spawn(warden::dashboard::listen(shared.clone()));
+            tokio::spawn(warden::services::ranking::keep(shared.clone()));
             while let Some(end) = all.join_next().await {
                 end.unwrap().unwrap();
             }
@@ -641,5 +642,41 @@ async fn the_clock_goes_on_every_second_whatever_players_do() {
     println!("between two seconds: {gaps:.3?}");
     assert!(gaps.len() >= 4, "{seen:?}");
     assert!(gaps.iter().all(|gap| (0.6..1.4).contains(gap)), "{gaps:.3?}");
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn checkpoints_come_from_the_replay_of_the_record_somebody_compares_with() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "GET /api/pyxaseco/maps/uid1/records" => (
+            200,
+            br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"zed","best_score":28000},{"login":"yan","best_score":29000}]}"#
+                .to_vec(),
+        ),
+        "GET /files/uid1/zed_28000_tmx.Replay.Gbx" => (403, vec![]),
+        "GET /files/uid1/zed_28000_tmrpg.Replay.Gbx" => {
+            (200, support::replay_file("uid1", "zed", &[9_000, 19_000, 28_000], true))
+        }
+        _ => (404, vec![]),
+    })
+    .await;
+    let text = config(dir.path(), &site, &[&game], "")
+        .replace("[tmrpg]\n", &format!("[tmrpg]\nreplays = true\nreplays_url = \"{site}/files/\"\n"));
+    let warden = Running::start(&text, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    game.expect("SendDisplayManialinkPageToLogin", "RPG Records").await;
+    let files = || requests.lock().unwrap().iter().filter(|(r, _)| r.contains("/files/")).count();
+    game.chat("ann", "/c off");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let before = files();
+    game.chat("ann", "/c 1");
+    game.expect("ChatSendServerMessageToLogin", "Comparing with RPG 1").await;
+    let reader = warden.store.reader().unwrap();
+    let saved = (("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000]);
+    until("times saved", || reader.replay_times("uid1", 0).contains(&saved)).await;
+    assert!(before <= 2 && files() == 2, "once each, and only this record: {before}, {}", files());
     warden.stop().await;
 }

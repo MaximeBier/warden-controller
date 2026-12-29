@@ -26,7 +26,7 @@ use super::{
     windows::{Click, OpenWindow},
 };
 use crate::{
-    config::WeeklyPrizes,
+    config::{Ranking, WeeklyPrizes},
     rpc::{Call, Value},
     services::{dedimania, karma::GlobalKarma},
     store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
@@ -113,6 +113,8 @@ pub struct Settings {
     /// Players may give coppers to the game server.
     pub donations: bool,
     pub rpg: bool,
+    /// The ranking of tmrpg.com this server shows.
+    pub ranking: Option<Ranking>,
     /// Read the RPG ranks of the tracks nobody played here yet.
     pub fill_ranks: bool,
     pub dedimania: bool,
@@ -121,6 +123,8 @@ pub struct Settings {
     pub send_dedimania: bool,
     /// Look on TMX for the checkpoints of RPG records.
     pub tmx_replays: bool,
+    /// Replays of tmrpg.com may be read for their checkpoints.
+    pub rpg_replays: bool,
     /// Rate a map only after a finish.
     pub vote_needs_finish: bool,
     /// Exchange the ratings with other servers.
@@ -229,6 +233,13 @@ pub enum Input {
         uid: String,
         result: Result<TmxMap, String>,
     },
+    /// Answer to [`Action::ReadRpgReplay`]. Empty when the site has no such replay.
+    RpgReplay {
+        uid: String,
+        login: String,
+        time: u32,
+        result: Result<Vec<u32>, String>,
+    },
     ReplayTimes {
         uid: String,
         login: String,
@@ -303,6 +314,9 @@ impl Input {
             }
             Input::Replays { uid, result } => {
                 format!("TMX replays of {uid}: {:?}", result.as_ref().map(|m| m.replays.len()))
+            }
+            Input::RpgReplay { uid, login, result, .. } => {
+                format!("tmrpg.com replay of {login} on {uid}: {}", outcome(result.is_ok()))
             }
             Input::ReplayTimes { uid, login, result, .. } => {
                 format!("TMX replay of {login} on {uid}: {}", outcome(result.is_ok()))
@@ -398,6 +412,12 @@ pub enum Action {
         uid: String,
     },
     /// Reads these replays of TMX until one is this very run.
+    /// The replay of one record of tmrpg.com.
+    ReadRpgReplay {
+        uid: String,
+        login: String,
+        time: u32,
+    },
     ReadReplay {
         uid: String,
         login: String,
@@ -801,6 +821,7 @@ impl Session {
             }
             Input::RemoteRecords { remote, uid, result } => self.remote_loaded(remote, &uid, result),
             Input::Replays { uid, result } => self.replays_listed(&uid, result),
+            Input::RpgReplay { uid, login, time, result } => self.site_replay_read(uid, login, time, result),
             Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
             Input::RoundsRecords { uid, result } => self.rounds_loaded(&uid, result),
             Input::TmxMap { by, id, result } => self.tmx_answered(&by, id, result),

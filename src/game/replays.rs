@@ -7,7 +7,8 @@
 //! On TMX the login may be another account of the same player, which is
 //! accepted when nobody else can be meant. TMX is asked for its list once per
 //! map, which gives its best time too, then for the records somebody compares
-//! with. What both answer is kept in the database.
+//! with. For those, tmrpg.com may have the replay itself: it comes first. What
+//! they answer is kept in the database.
 
 use super::{
     Remote,
@@ -18,7 +19,7 @@ use super::{
     session::{Action, RemoteState, Session},
 };
 use crate::store::Write;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Seconds between two questions, and after a failure.
 const PAUSE: i64 = 3;
@@ -73,6 +74,8 @@ pub struct TmxRun {
 pub(super) struct ReplaySearch {
     /// Checkpoints by login and time. Empty when TMX does not have them.
     known: HashMap<(String, u32), Vec<u32>>,
+    /// Records whose replay on tmrpg.com was asked for since this map began.
+    site_asked: HashSet<(String, u32)>,
     list: Option<Vec<TmxReplay>>,
     /// The same list as records, once it is there.
     board: Option<Leaderboard>,
@@ -151,6 +154,31 @@ impl Session {
         }
     }
 
+    /// The record this player compares with, when tmrpg.com may have its replay.
+    fn wanted_of_site(&self, login: &str, target: Target) -> Option<(String, u32)> {
+        let board = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
+        let record = board.all().get(target.rpg_rank(board, login)? - 1)?;
+        let run = (record.login.clone(), record.time);
+        (record.checkpoints.is_empty() && !self.replays.site_asked.contains(&run)).then_some(run)
+    }
+
+    pub(super) fn site_replay_read(&mut self, uid: String, login: String, time: u32, result: Result<Vec<u32>, String>) {
+        let here = uid == self.map.uid;
+        if here {
+            self.replays.busy = false;
+            self.replays.site_asked.insert((login.clone(), time));
+        }
+        match result {
+            Ok(checkpoints) if !checkpoints.is_empty() => return self.replay_found(uid, login, time, checkpoints),
+            Ok(_) => tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}"),
+            Err(e) => tracing::warn!("replay of tmrpg.com unavailable: {e}"),
+        }
+        // TMX may have it.
+        if here {
+            self.tell_waiting();
+        }
+    }
+
     /// The record this player compares with, when TMX may have its checkpoints.
     fn wanted_replay(&self, login: &str, target: Target) -> Option<(String, u32)> {
         let board = match target.tmx_rank() {
@@ -196,6 +224,9 @@ impl Session {
         if matches!(target, Target::Rank(Source::Remote(remote), _) if self.is_loading(remote)) {
             return true;
         }
+        if self.wanted_of_site(login, target).is_some() {
+            return true;
+        }
         // After a failure, TMX is left alone for longer.
         !self.tmx_failed() && (self.wants_list(target) || self.wanted_replay(login, target).is_some())
     }
@@ -236,6 +267,12 @@ impl Session {
             self.replays.rounds_reading = true;
             self.replays.busy = true;
             return self.act(Action::LoadRounds(self.map.clone()));
+        }
+        // The very run, in one or two requests.
+        let site = self.players.values().find_map(|p| self.wanted_of_site(&p.login, p.target));
+        if let Some((login, time)) = site {
+            self.replays.busy = true;
+            return self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time });
         }
         if self.now < self.no_replay_before {
             return;
