@@ -3734,6 +3734,36 @@ fn players_find_the_discord() {
 }
 
 #[test]
+fn the_lists_on_the_screen_show_who_is_here() {
+    let mut g = Game::with(&["ann"]);
+    let records: Vec<_> = (0..30).map(|n| record(&format!("p{n}"), &[9_000, 19_000, 30_000 + n * 100])).collect();
+    g.remote(Remote::Rpg, records);
+    let list = |out: &[Action], login: &str| -> Vec<Vec<(usize, bool)>> {
+        let rows = |a: &Action| match a {
+            Action::Show { to, view: View::Records(p), .. } if to == login && p.panel == Panel::Rpg => {
+                Some(p.list.rows.iter().filter_map(|r| Some((r.rank?, r.here))).collect())
+            }
+            _ => None,
+        };
+        out.iter().filter_map(rows).collect()
+    };
+    // Two come at once: the others see it once, a little later.
+    let mut out = g.input(Input::Joined(person("p19")));
+    out.extend(g.input(Input::Joined(person("p1"))));
+    assert!(list(&out, "ann").is_empty());
+    let out: Vec<_> = (0..5).flat_map(|_| g.tick()).collect();
+    let shown = list(&out, "ann");
+    assert_eq!(shown.len(), 1);
+    let here: Vec<usize> = shown[0].iter().filter(|(_, here)| *here).map(|(rank, _)| *rank).collect();
+    assert_eq!(here, [2, 20]);
+    assert_eq!(shown[0].last(), Some(&(30, false)));
+    assert!(list(&out, "p1")[0].contains(&(2, false)), "their own line has its own mark");
+    g.input(Input::Left { login: "p19".into() });
+    let out: Vec<_> = (0..5).flat_map(|_| g.tick()).collect();
+    assert!(list(&out, "ann")[0].iter().all(|(rank, _)| *rank != 20));
+}
+
+#[test]
 fn a_master_admin_tries_the_link_to_the_favourites() {
     let mut g = Game::with(&["ann", "boss"]);
     let link = |out: &[Action]| {

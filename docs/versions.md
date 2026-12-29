@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.29.0**.
+En service sur les serveurs Warden : **0.30.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.30.0 | 20 | Rien |
 | 0.29.0 | 20 | `icon` dans `[discord]`, `favourite_link`, et `routes` et `pause` dans `[sections]`, facultatifs |
 | 0.28.0 | 19 | Rien |
 | 0.27.0 | 19 | Rien. `tell_names` peut être retiré |
@@ -34,6 +35,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.30.0
+
+- Dans les listes Local, Dedimania et RPG de l'écran, un point vert signale les joueurs connectés, et leurs temps passent avant ceux des absents. Les trois premiers, sa ligne et ses deux voisines, et la dernière place restent toujours.
 
 ## 0.29.0
 

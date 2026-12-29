@@ -327,6 +327,8 @@ pub struct RecordRow {
     pub time: Option<u32>,
     pub name: String,
     pub own: bool,
+    /// Somebody else who is on the server.
+    pub here: bool,
     /// Whether the player compares with this one.
     pub compared: bool,
     /// Compares with it.

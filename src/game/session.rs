@@ -63,6 +63,8 @@ const IDLE_IN_VOTES: i64 = 10 * 60;
 pub(super) const CHANGE_WINDOW: i64 = 180;
 /// A map change waits at most this long for the race to be on.
 const CHANGE_WAIT: i64 = 30;
+/// Seconds between somebody who comes or leaves and the lists that show it.
+const GATHER: i64 = 3;
 /// Where the time of the last change is saved.
 const CHANGE_ASKED: &str = "change asked";
 /// The automatic return to a map is not tried more often than this.
@@ -583,10 +585,35 @@ pub(super) struct Player {
     windows_opened: i64,
 }
 
-/// Of a list that is too long: the first three, those around the player, and the
-/// last one. Counted from 0.
-fn places_shown(count: usize, own: Option<usize>, lines: usize) -> Vec<usize> {
-    const TOP: usize = 3;
+/// Of a list that is too long: the first three, the last one, the player with the
+/// one above and the one below, then others who are `here`, the nearest first.
+/// What is left goes to those around the player. Counted from 0.
+fn places_shown(count: usize, own: Option<usize>, here: &[usize], lines: usize) -> Vec<usize> {
+    let usual = usual_places(count, own, lines);
+    if count <= lines {
+        return usual;
+    }
+    let near = |place: &usize| (place.abs_diff(own.unwrap_or(0)), *place);
+    let sorted = |places: &[usize]| {
+        let mut places = places.to_vec();
+        places.sort_by_key(near);
+        places
+    };
+    let beside = own.into_iter().flat_map(|own| [Some(own), own.checked_sub(1), Some(own + 1)]).flatten();
+    let kept = (0..TOP).chain([count - 1]).chain(beside.filter(|i| *i < count));
+    let mut shown = BTreeSet::new();
+    for place in kept.chain(sorted(here)).chain(sorted(&usual)) {
+        if shown.len() < lines {
+            shown.insert(place);
+        }
+    }
+    shown.into_iter().collect()
+}
+
+const TOP: usize = 3;
+
+/// The same without anybody here.
+fn usual_places(count: usize, own: Option<usize>, lines: usize) -> Vec<usize> {
     if count <= lines {
         return (0..count).collect();
     }
@@ -776,6 +803,8 @@ pub struct Session {
     pub(super) no_replay_before: i64,
     /// Forced to spectate since then, and not seen among the spectators yet.
     leaving: BTreeMap<String, i64>,
+    /// When the first came or left since the lists were last drawn.
+    people_changed: Option<i64>,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
     out: Vec<Action>,
@@ -869,6 +898,7 @@ impl Session {
             next_ranks: 0,
             chosen_at: 0,
             leaving: BTreeMap::new(),
+            people_changed: None,
             release: Vec::new(),
             out: Vec::new(),
         }
@@ -1261,6 +1291,7 @@ impl Session {
         let first_visit = self.store.player(&login).is_none();
         self.hud.visitors += usize::from(first_visit);
         let player = self.new_player(info);
+        self.people_changed.get_or_insert(self.now);
         let title = match player.rank {
             Rank::Player if first_visit => "New Player",
             rank => rank.title(),
@@ -1316,6 +1347,7 @@ impl Session {
         self.count_play_time(login);
         self.stop_film(login);
         let Some(player) = self.players.remove(login) else { return };
+        self.people_changed.get_or_insert(self.now);
         self.leaving.remove(login);
         self.route_chat();
         let stay = text::duration(self.now - player.joined_at);
@@ -1587,13 +1619,16 @@ impl Session {
         // The replays of TMX have no login.
         let missing = board.of(login).is_none() && source != Source::Tmx;
         let own = board.of(login).map(|(rank, _)| rank - 1);
-        let shown = places_shown(board.all().len(), own, lines - usize::from(missing));
+        let is_here = |r: &Record| r.login != login && self.players.contains_key(&r.login);
+        let here: Vec<usize> = board.all().iter().enumerate().filter(|(_, r)| is_here(r)).map(|(i, _)| i).collect();
+        let shown = places_shown(board.all().len(), own, &here, lines - usize::from(missing));
         let rows = shown.into_iter().map(|i| (i, &board.all()[i]));
         let row = |(i, r): (usize, &Record)| RecordRow {
             rank: Some(i + 1),
             time: Some(r.time),
             name: text::colored(&r.nickname),
             own: r.login == login,
+            here: is_here(r),
             compared: self.compares_with(login, source, &r.login),
             action: Some(self.record_buttons.borrow_mut().action(source, &r.login)),
             replay: (source == Source::Remote(Remote::Rpg)).then(|| self.replay_page(r)).flatten(),
@@ -1603,11 +1638,23 @@ impl Session {
             time: None,
             name: player.name(),
             own: true,
+            here: false,
             compared: false,
             action: None,
             replay: None,
         });
         RecordList { title: title.into(), action, rows: rows.map(row).chain(last).collect() }
+    }
+
+    /// Several who come or leave at once change the lists of the others once.
+    fn mark_who_is_here(&mut self) {
+        if !self.racing || self.people_changed.is_none_or(|at| self.now < at + GATHER) {
+            return;
+        }
+        self.people_changed = None;
+        for login in self.logins() {
+            self.show_records_panel(&login);
+        }
     }
 
     pub(super) fn refresh_records_panels(&mut self) {
@@ -2504,6 +2551,7 @@ impl Session {
         self.end_questions();
         self.search_replays();
         self.end_waits();
+        self.mark_who_is_here();
         self.end_flashes();
         self.end_redraws();
         self.load_karma();
@@ -2595,9 +2643,26 @@ mod tests {
     use super::places_shown;
 
     #[test]
+    fn those_who_are_here_come_first() {
+        let ranks = |own: Option<usize>, here: &[usize], lines| -> Vec<usize> {
+            let here: Vec<usize> = here.iter().map(|rank| rank - 1).collect();
+            places_shown(30, own.map(|rank| rank - 1), &here, lines).into_iter().map(|i| i + 1).collect()
+        };
+        assert_eq!(ranks(Some(15), &[7, 25], 10), [1, 2, 3, 7, 13, 14, 15, 16, 25, 30]);
+        // Too many of them: the nearest.
+        assert_eq!(ranks(Some(15), &[5, 6, 8, 20, 21, 22], 10), [1, 2, 3, 8, 14, 15, 16, 20, 21, 30]);
+        assert_eq!(ranks(None, &[2, 9, 20], 7), [1, 2, 3, 4, 9, 20, 30]);
+        assert_eq!(ranks(Some(1), &[30, 12], 6), [1, 2, 3, 4, 12, 30]);
+        for (own, lines) in (1..=30).flat_map(|own| (3..29).map(move |lines| (own, lines))) {
+            let shown = ranks(Some(own), &[4, 11, 12, 29], lines);
+            assert!(shown.len() == lines && shown.is_sorted_by(|a, b| a < b), "{own} {lines}");
+        }
+    }
+
+    #[test]
     fn a_long_list_keeps_its_first_and_last_places() {
         let ranks = |count, own: Option<usize>, lines| -> Vec<usize> {
-            places_shown(count, own.map(|rank| rank - 1), lines).into_iter().map(|i| i + 1).collect()
+            places_shown(count, own.map(|rank| rank - 1), &[], lines).into_iter().map(|i| i + 1).collect()
         };
         assert_eq!(ranks(30, Some(15), 10), [1, 2, 3, 12, 13, 14, 15, 16, 17, 30]);
         // At the top, at the end, and without a time.

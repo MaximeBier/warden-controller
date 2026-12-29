@@ -272,6 +272,8 @@ fn hover(skin: Dress) -> &'static str {
 }
 
 const HOVER: &str = "fff4";
+/// Before the name of who is on the server.
+const HERE: (&str, &str) = ("Icons64x64_1", "LvlGreen");
 
 /// Invisible, except for the colour it has under the mouse.
 pub(super) fn click_area(page: &mut Page, at: (f32, f32), size: (f32, f32), action: i64, hover: &str) {
@@ -375,7 +377,11 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
             plain = skin.own_name_ink();
             name = text::recoloured(&name, &plain[..3], str::to_owned);
         }
-        top_label(page, (6.1, y, 0.2), width - BEYOND - 6.3 - button, &name, look("left", plain));
+        let dot = if row.here { 1.3 } else { 0.0 };
+        if row.here {
+            quad(page, (6.1, y - 0.05, 0.2), (1.1, 1.4), HERE, None);
+        }
+        top_label(page, (6.1 + dot, y, 0.2), width - BEYOND - 6.3 - button - dot, &name, look("left", plain));
         page.raw = false;
         let end = if row.replay.is_some() { BEYOND + button } else { 0.4 };
         if let Some(action) = &row.action {
@@ -1082,8 +1088,8 @@ fn window(skin: Dress, w: &Window) -> String {
                     ("pos", &format!("-{:.3} -{:.3} -0.2", x - 0.026, y - 0.004)),
                     ("size", &"0.022 0.022"),
                     ("halign", &"center"),
-                    ("style", &"Icons64x64_1"),
-                    ("substyle", &"LvlGreen"),
+                    ("style", &HERE.0),
+                    ("substyle", &HERE.1),
                 ],
             );
         }
@@ -1233,6 +1239,7 @@ mod tests {
                     time: rank.map(|_| 1),
                     name: "<&>".into(),
                     own: rank.is_none(),
+                    here: rank == Some(2),
                     compared: rank == Some(5),
                     action: rank.map(|_| 1_000_000),
                     replay: rank.map(|_| "http://x/?replay=a&replay=b".into()),

@@ -625,6 +625,7 @@ mod tests {
             time: Some(1),
             name: name(),
             own,
+            here: false,
             compared: !own,
             action: None,
             replay: None,

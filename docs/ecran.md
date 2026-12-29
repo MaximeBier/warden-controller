@@ -24,7 +24,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Vote | Vote en cours | Pendant un vote |
 | Admin | Boutons sous le chat | Pour les joueurs avec un rang |
 
-Les listes de records montrent les trois premiers, les lignes autour de la sienne, et la dernière place. *(0.11)* Un trait marque les places qui manquent entre deux lignes. *(0.11)* Dedi Records et TMX Records sont des panneaux à part depuis la 0.3. Checkpoint et Compared time se règlent séparément. *(0.10)*
+Les listes de records montrent les trois premiers, sa ligne avec celles juste au-dessus et juste en dessous, et la dernière place. *(0.11)* Les places restantes vont aux joueurs connectés, les plus proches d'abord, puis aux autres lignes autour de la sienne. Un point vert devant le nom signale les joueurs connectés, sauf pour TMX. *(0.30)* Un trait marque les places qui manquent entre deux lignes. *(0.11)* Dedi Records et TMX Records sont des panneaux à part depuis la 0.3. Checkpoint et Compared time se règlent séparément. *(0.10)*
 
 ## Déplacer et agrandir
 
