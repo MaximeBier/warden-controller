@@ -133,6 +133,7 @@ fn document(title: &str, body: Markup) -> Markup {
                 title { (title) }
                 link rel="stylesheet" href="/style.css";
                 link rel="icon" href="/icon.svg";
+                link rel="apple-touch-icon" href="/app-icon.png";
                 link rel="manifest" href="/manifest.json";
                 script src="/app.js" defer {}
             }
@@ -141,13 +142,18 @@ fn document(title: &str, body: Markup) -> Markup {
     }
 }
 
+/// Beside the name of Warden, which says the same.
+pub fn logo() -> Markup {
+    html! { img.logo src="/icon.svg" alt="" width="64" height="64"; }
+}
+
 pub fn sign_in(problem: Option<&str>) -> Markup {
     document(
         "Warden",
         html! {
             body.sign-in {
                 form method="post" action="/sign-in" {
-                    h1 { "Warden" }
+                    h1 { (logo()) "Warden" }
                     // For password managers.
                     input type="text" name="username" value="warden" autocomplete="username" hidden;
                     label for="password" { "Password" }
@@ -166,7 +172,7 @@ pub fn unavailable() -> Markup {
         html! {
             body.sign-in {
                 main {
-                    h1 { "Warden" }
+                    h1 { (logo()) "Warden" }
                     p { "The database of Warden cannot be read right now. The game servers are not affected." }
                     p { a href="/" { "Try again" } }
                 }
@@ -181,7 +187,7 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
         html! {
             body data-view=(choice.view) data-acts[choice.desk.is_some()] {
                 header {
-                    h1 { a href="/" { "Warden" } }
+                    h1 { a href="/" { (logo()) span { "Warden" } } }
                     nav #views aria-label="Parts of the page" {
                         @for &(key, title) in views(choice.desk.is_some()) {
                             a href=(tab(choice, key)) data-to=(key) aria-current=[(key == choice.view).then_some("page")] {

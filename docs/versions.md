@@ -37,6 +37,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
+## 0.32.0
+
+- Tableau de bord : le logo de Warden dans l'onglet, l'en-tête, la page de connexion, la documentation et l'icône sur l'écran d'accueil d'un téléphone.
+
 ## 0.31.0
 
 - `/topsums rpg` et `/toprecs rpg` comptent tous les joueurs de tmrpg.com, même ceux qui ne sont jamais venus. Sur un serveur sans `ranking`, `/top100` et `/avg` aussi.

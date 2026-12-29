@@ -81,8 +81,10 @@ impl Site {
             text += &format!("Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n", body.len());
         }
         stream.write_all(format!("{text}\r\n{body}").as_bytes()).unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        // A picture is not text, and nobody looks at it here.
+        let answer = String::from_utf8_lossy(&answer);
         let (head, body) = answer.split_once("\r\n\r\n").unwrap();
         Answer { status: head[9..12].parse().unwrap(), head: head.to_owned(), body: body.to_owned() }
     }
@@ -143,6 +145,18 @@ fn nothing_shows_without_the_password() {
     assert_eq!(site.try_password(PASSWORD, "192.0.2.1").status, 429);
     assert_eq!(site.try_password(PASSWORD, "192.0.2.9, 192.0.2.1").status, 429);
     assert_eq!(site.try_password(PASSWORD, "192.0.2.2").status, 303);
+}
+
+#[test]
+fn the_logo_shows_before_signing_in() {
+    let site = Site::start(|path| support::fill(&support::newest(path)));
+    let page = site.send("GET", "/", &[], "").body;
+    for (file, kind) in [("/icon.svg", "image/svg+xml"), ("/app-icon.png", "image/png")] {
+        assert!(page.contains(&format!("=\"{file}\"")), "{file}");
+        let answer = site.send("GET", file, &[], "");
+        assert_eq!((answer.status, answer.header("content-type")), (200, Some(kind)));
+    }
+    assert!(site.send("GET", "/manifest.json", &[], "").body.contains("/app-icon.png"));
 }
 
 #[test]
@@ -259,9 +273,9 @@ fn names_and_messages_stay_text() {
     });
     let cookie = site.cookie();
     let page = site.page(&cookie, "/?player=%22%3E%3Cimg+src%3Dx%3E&q=%22%3E%3Cimg+src%3Dx%3E");
-    assert!(!page.contains("<img"));
+    assert_eq!(page.matches("<img").count(), 1, "only the logo");
     let page = site.page(&cookie, "/");
-    assert!(!page.contains("<img") && page.contains("&lt;img"));
+    assert!(page.matches("<img").count() == 1 && page.contains("&lt;img"));
 }
 
 #[test]

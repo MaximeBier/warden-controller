@@ -3,7 +3,7 @@
   "short_name": "Warden",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1b1c1e",
+  "background_color": "#0f1730",
   "theme_color": "#1b1c1e",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [{ "src": "/app-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
 }
