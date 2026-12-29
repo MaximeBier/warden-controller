@@ -6,6 +6,7 @@
 
 use super::{
     checkpoints::ALL_SOURCES,
+    compare::Source,
     paths::{OLD, REST},
     replays::TmxReplay,
     route::{Leaves, Path, leaves},
@@ -43,8 +44,11 @@ fn pace(run: &[u32], record: &[u32]) -> Pace {
 }
 
 impl Session {
+    /// None when no time is known elsewhere: the best one here is no world record.
     fn record_time(&self) -> Option<u32> {
-        ALL_SOURCES.into_iter().filter_map(|s| self.source(s)?.best()).map(|r| r.time).min()
+        let best = |s| Some(self.source(s)?.best()?.time);
+        let elsewhere = ALL_SOURCES.into_iter().filter(|s| *s != Source::Local).filter_map(best).min()?;
+        Some(best(Source::Local).map_or(elsewhere, |here| here.min(elsewhere)))
     }
 
     /// The checkpoints of the best run in their order, when they are known.
@@ -58,8 +62,11 @@ impl Session {
     /// The replay of TMX that tells this route, when nothing else does.
     pub(super) fn replay_of_record(&mut self) -> Option<TmxReplay> {
         let time = self.record_time().filter(|_| self.settings.section_limits.warn > 0 && self.gates().is_some())?;
-        // Read already, even if it did not tell.
-        if self.replays.route.as_ref().is_some_and(|(of, _)| *of == time) || self.drives().route_in(time).is_some() {
+        // Asked for on this track, even if TMX did not answer, or read already, even if it did not tell.
+        if self.replays.route_asked == Some(time)
+            || self.replays.route.as_ref().is_some_and(|(of, _)| *of == time)
+            || self.drives().route_in(time).is_some()
+        {
             return None;
         }
         self.replays.list()?.iter().find(|r| r.time == time).cloned()

@@ -102,6 +102,10 @@ pub(super) struct ReplaySearch {
     pub track: Option<TmxTrack>,
     /// The time of the best run and its checkpoints in their order, none when its replay did not tell.
     pub route: Option<(u32, Vec<u16>)>,
+    /// The time whose replay was asked for since this map began, only for its route.
+    pub route_asked: Option<u32>,
+    /// Whether the replay being read is asked for its route as well.
+    with_gates: bool,
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
     best_is_old: bool,
@@ -385,7 +389,9 @@ impl Session {
             && let Some(TmxReplay { id, time, .. }) = self.replay_of_record()
         {
             self.replays.busy = true;
+            self.replays.route_asked = Some(time);
             let gates = self.gates();
+            self.replays.with_gates = gates.is_some();
             return self.act(Action::ReadReplay { uid, login: login_of(id), time, ids: vec![id], gates });
         }
         let (Some((login, time)), Some(list)) = (wanted.or_else(|| self.unread_replay()), &self.replays.list) else {
@@ -410,7 +416,9 @@ impl Session {
         self.replays.busy = true;
         self.replays.read += 1;
         self.replays.next_unasked = self.now + UNASKED_PAUSE;
-        self.act(Action::ReadReplay { uid, login, time, ids, gates: self.gates() });
+        let gates = self.gates();
+        self.replays.with_gates = gates.is_some();
+        self.act(Action::ReadReplay { uid, login, time, ids, gates });
     }
 
     /// Whether the checkpoints of a TMX record are still to be read for the table.
@@ -520,7 +528,7 @@ impl Session {
                     self.replays.drivers.extend(runs.iter().map(|r| (r.id, r.login.clone())));
                 }
                 // Also when it does not tell: once is enough.
-                if self.gates().is_some() {
+                if self.replays.with_gates {
                     let gates = runs.iter().map(|r| &r.gates).find(|g| !g.is_empty());
                     self.keep_record_route(&uid, time, gates.map_or(&[], Vec::as_slice));
                 }

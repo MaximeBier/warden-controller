@@ -3291,6 +3291,80 @@ fn nobody_asks_where_players_are_when_that_takes_too_long() {
 }
 
 #[test]
+fn a_replay_that_does_not_come_is_not_asked_for_again_on_this_track() {
+    let replay_of_record = |out: &[Action]| {
+        let of_record = |a: &Action| matches!(a, Action::ReadReplay { login, .. } if login == "#7");
+        asked_tmx(out).iter().any(of_record)
+    };
+    let mut g = Game::with(&["ann"]);
+    let begins = |g: &mut Game| {
+        g.input(three_gates(1));
+        g.input(loaded(Remote::Rpg, vec![]));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        // The list is known already when the track comes back.
+        let at_once = replay_of_record(&g.wait(1));
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(7, 80_000)])) });
+        at_once || replay_of_record(&g.wait(5))
+    };
+    assert!(begins(&mut g));
+    let failed = Err("no answer".into());
+    g.input(Input::ReplayTimes { uid: "uid1".into(), login: "#7".into(), time: 80_000, result: failed });
+    for _ in 0..5 {
+        assert!(!replay_of_record(&g.wait(700)));
+    }
+    g.store.flush();
+    assert_eq!(g.store.reader().unwrap().record_route("uid1", 0), None, "it may still tell");
+    // The next time this track is on, once more.
+    g.arrive(2);
+    g.arrive(1);
+    assert!(begins(&mut g));
+}
+
+#[test]
+fn a_replay_asked_for_its_times_alone_says_nothing_of_the_route() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(7, 28_000)])) });
+    assert!(matches!(&asked_tmx(&g.wait(20))[..], [Action::ReadReplay { login, gates: None, .. }] if login == "x"));
+    // The checkpoints of the track are only known now.
+    g.input(three_gates(1));
+    let result = Ok(vec![run("x", &[9_000, 19_000, 28_000])]);
+    g.input(Input::ReplayTimes { uid: "uid1".into(), login: "x".into(), time: 28_000, result });
+    let asked = asked_tmx(&g.wait(20));
+    assert!(matches!(&asked[..], [Action::ReadReplay { login, gates: Some(_), .. }] if login == "#7"), "{asked:?}");
+}
+
+#[test]
+fn the_best_time_of_this_server_alone_is_no_world_record() {
+    let mut g = Game::new(settings());
+    let long = MapInfo { checkpoints: Some(5), ..map(1) };
+    g.input(Input::Started { map: long, maps: vec![], players: vec![person("ann"), person("bob")], ranking: vec![] });
+    let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+    g.input(Input::Gates { uid: map(1).uid, gates: Ok([1, 2, 3, 4, FINISH].map(gate).to_vec()) });
+    let out = g.drive("ann", &[10_000, 30_000, 40_000, 50_000, 60_000]);
+    g.input(paths_of(&out, 1, &[("ann", &[1, 2, 3, 4, FINISH])]));
+    g.now += 200;
+    // Another way, with better times: where they are is asked anyway.
+    let other: [u16; 5] = [3, 4, 1, 2, FINISH];
+    let left = |g: &mut Game, first| {
+        g.now += 60;
+        let out = g.pass("bob", 0, first);
+        g.input(paths_of(&out, 1, &[("bob", &other)]));
+        g.now += 30;
+        let out = g.pass("bob", 1, first + 3_000);
+        said(&g.input(paths_of(&out, 1, &[("bob", &other)])), LEFT)
+    };
+    assert!(!left(&mut g, 9_000));
+    // Better than all times known elsewhere, it is one.
+    g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 65_000, &[10_000, 32_000, 45_000, 55_000, 65_000])]));
+    assert!(left(&mut g, 8_000));
+}
+
+#[test]
 fn the_route_of_the_record_is_read_once() {
     // Also when the replay does not tell it.
     for route in [&[1, 2, 3, 4, 5, FINISH][..], &[]] {

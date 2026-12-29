@@ -107,7 +107,7 @@ Warden écrit au joueur, et à lui seul, quand son temps dans une section est é
 
 Warden écrit aussi au joueur, une fois par course, quand il prend une autre route que le meilleur temps connu, tous classements confondus : « You left the route of the world record. » *(0.35)*
 
-- La route du record vient de son replay sur TMX, lu une fois, ou de tmrpg.com quand un joueur s'y compare. Si le record a été fait ici, Warden la connaît déjà. Sans replay, il ne dit rien.
+- La route du record vient de son replay sur TMX, lu une fois, ou de tmrpg.com quand un joueur s'y compare. Si le record a été fait ici, Warden la connaît déjà. Sans replay, ou sans aucun temps connu ailleurs que sur le serveur, il ne dit rien.
 - Il faut deux checkpoints différents : deux checkpoints côte à côte se prennent dans n'importe quel ordre.
 - Pour savoir où est le joueur, Warden lit son parcours quand ses temps ne ressemblent plus à ceux du record. Le message peut donc arriver un peu plus tard. Quand il y a trop de parcours à lire (`pause`), il ne vient pas.
 - `warn = 0` l'arrête aussi.
