@@ -8,7 +8,7 @@ use crate::{
         sections::{Driven, Drives},
     },
     log::SLOW_READ,
-    services::ranking::Ranked,
+    services::{ranking::Ranked, tmrpg::Upload},
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::{
@@ -409,10 +409,22 @@ impl Reader {
         )
     }
 
-    /// The records whose replay is known to be on tmrpg.com.
-    pub fn site_replays(&self, uid: &str) -> Vec<(String, u32)> {
-        let sql = "SELECT r.login, r.time FROM site_replays r JOIN maps m ON m.id = r.map_id WHERE m.uid = ?1";
-        self.list(sql, [uid], |r| Ok((r.get(0)?, r.get(1)?)))
+    /// How many answers about replays came from tmrpg.com since then, for all servers.
+    pub fn looks_since(&self, since: i64) -> i64 {
+        self.one("SELECT count(*) FROM site_files WHERE at > ?1", [since], |r| r.get(0)).unwrap_or(i64::MAX)
+    }
+
+    /// The replays that tmrpg.com has, and those it did not have after `since`.
+    pub fn site_files(&self, uid: &str, since: i64) -> Vec<((String, u32, Upload), bool)> {
+        self.list(
+            "SELECT f.login, f.time, f.upload, f.there FROM site_files f JOIN maps m ON m.id = f.map_id
+             WHERE m.uid = ?1 AND (f.there OR f.at > ?2)",
+            params![uid, since],
+            |r| {
+                let sent = r.get::<_, String>(2)? == Upload::Tmrpg.name();
+                Ok(((r.get(0)?, r.get(1)?, if sent { Upload::Tmrpg } else { Upload::Tmx }), r.get(3)?))
+            },
+        )
     }
 
     /// Whether tmrpg.com has this map, when that is known.

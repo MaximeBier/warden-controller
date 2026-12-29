@@ -112,6 +112,9 @@ pub struct Tmrpg {
     /// Download the replay of a record somebody compares with, for its checkpoints.
     /// Ask the owner of the site first.
     pub replays: bool,
+    /// Look which of the records on the screen have a replay there, without downloading
+    /// it. Ask the owner of the site first.
+    pub find_replays: bool,
     pub replays_url: String,
     /// Hosts a replay may be uploaded to. The site chooses the address, so a
     /// surprise there must not make Warden send files elsewhere.
@@ -126,6 +129,7 @@ impl Default for Tmrpg {
             send: false,
             fill_ranks: false,
             replays: false,
+            find_replays: false,
             replays_url: "https://replays.tmrpg.com".into(),
             upload_hosts: vec!["tmrpg-replays.s3.eu-north-1.amazonaws.com".into()],
         }

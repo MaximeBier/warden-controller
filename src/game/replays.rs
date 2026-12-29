@@ -20,14 +20,18 @@ use super::{
     text,
 };
 use crate::{
-    services::tmrpg::{self, Upload},
+    services::tmrpg::{self, Look, Upload},
     store::Write,
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 
 /// Seconds between two questions, and after a failure.
 const PAUSE: i64 = 3;
 const LONG_PAUSE: i64 = 10 * 60;
+const DAY: i64 = 24 * 3600;
 /// A replay may be published later, so a failed search is done again.
 const SEARCH_AGAIN: i64 = 7 * 24 * 3600;
 /// A map that comes back sooner keeps the best time known.
@@ -35,6 +39,12 @@ const BEST_AGAIN: i64 = 3600;
 /// Replays read before anybody asks, at most per map, and seconds between them.
 const MAX_UNASKED: usize = 20;
 const UNASKED_PAUSE: i64 = 10;
+/// A replay that tmrpg.com did not have is looked for again after this.
+const LOOK_AGAIN: i64 = 30 * 24 * 3600;
+/// Seconds between two of these questions.
+const LOOK_PAUSE: i64 = 2;
+/// These questions in a day, for all servers, at most.
+const MOST_LOOKS: i64 = 500;
 /// Seconds somebody waits for checkpoints before being told to try later.
 pub(super) const WAIT: i64 = 30;
 /// Replays with exactly the time of the record, at most.
@@ -80,8 +90,12 @@ pub(super) struct ReplaySearch {
     known: HashMap<(String, u32), Vec<u32>>,
     /// Records whose replay on tmrpg.com was asked for since this map began.
     site_asked: HashSet<(String, u32)>,
-    /// Records whose replay is known to be there.
-    on_site: HashSet<(String, u32)>,
+    /// The files tmrpg.com is known to have, or not to have.
+    files: HashMap<(String, u32, Upload), bool>,
+    /// The RPG records that were on a panel, best first or not.
+    shown: RefCell<Vec<(String, u32)>>,
+    looking: bool,
+    next_look: i64,
     list: Option<Vec<TmxReplay>>,
     /// The same list as records, once it is there.
     board: Option<Leaderboard>,
@@ -129,9 +143,9 @@ impl Session {
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
         let rounds_wanted =
             self.settings.dedimania && self.store.rounds_read_at(&self.map.uid) <= self.now - SEARCH_AGAIN;
-        let on_site = self.store.site_replays(&self.map.uid).into_iter().collect();
+        let files = self.store.site_files(&self.map.uid, self.now - LOOK_AGAIN).into_iter().collect();
         self.replays =
-            ReplaySearch { known, on_site, track, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
+            ReplaySearch { known, files, track, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
         // An old list still shows the records until the new one comes.
         if self.settings.tmx_replays && checked_at > 0 {
             let list = self.store.tmx_replays(&self.map.uid);
@@ -201,37 +215,124 @@ impl Session {
 
     /// The replay of this record was sent to tmrpg.com: by Warden, or by somebody else and Warden read it.
     pub(super) fn replay_on_site(&mut self, uid: &str, login: &str, time: u32) {
-        self.save(Write::SiteReplay { uid: uid.into(), login: login.into(), time });
-        if uid == self.map.uid && self.replays.on_site.insert((login.into(), time)) {
+        self.file_known(uid, login, time, Upload::Tmrpg, true);
+    }
+
+    fn file_known(&mut self, uid: &str, login: &str, time: u32, upload: Upload, there: bool) {
+        let file = (login.to_owned(), time, upload);
+        self.save(Write::SiteFile { uid: uid.into(), login: login.into(), time, upload, there, at: self.now });
+        if uid == self.map.uid && self.replays.files.insert(file, there) != Some(there) {
             self.refresh_records_panels();
+            self.refresh_replay_links();
         }
     }
 
-    /// Where tmrpg.com has the replay of a record from, when it is known to be there.
-    /// tmrpg.com has those of TMX too, which gives another name to the driver:
-    /// the time says which one it is, and the name when two records have it.
-    fn origin(&self, record: &Record) -> Option<Upload> {
-        if self.replays.on_site.contains(&(record.login.clone(), record.time)) {
-            return Some(Upload::Tmrpg);
-        }
-        let on_tmx = || {
-            let mut drivers = self.replays.board()?.all().iter().filter(|r| r.time == record.time).peekable();
-            drivers.peek()?;
-            let rpg = self.board(Remote::Rpg)?.all();
-            let alone = rpg.iter().filter(|r| r.time == record.time).count() == 1;
-            let name = text::plain(&record.nickname).to_lowercase();
-            let same = |driver: &str| {
-                let driver = driver.to_lowercase();
-                driver == record.login.to_lowercase() || name.contains(&driver)
-            };
-            (alone || drivers.any(|d| same(&d.nickname))).then_some(())
-        };
-        on_tmx().map(|()| Upload::Tmx)
+    fn file(&self, record: &Record, upload: Upload) -> Option<bool> {
+        self.replays.files.get(&(record.login.clone(), record.time, upload)).copied()
     }
 
-    /// The page that plays an RPG record, when it has one.
+    /// Whether TMX has the replay of an RPG record. It gives another name to the
+    /// driver: the time says which one it is, and the name when two records have it.
+    fn is_on_tmx(&self, record: &Record) -> bool {
+        let (Some(tmx), Some(rpg)) = (self.replays.board(), self.board(Remote::Rpg)) else { return false };
+        let mut drivers = tmx.all().iter().filter(|r| r.time == record.time).peekable();
+        if drivers.peek().is_none() {
+            return false;
+        }
+        let alone = rpg.all().iter().filter(|r| r.time == record.time).count() == 1;
+        let (login, name) = (record.login.to_lowercase(), text::plain(&record.nickname).to_lowercase());
+        let same = |driver: String| driver == login || name.contains(&driver);
+        alone || drivers.any(|d| same(d.nickname.to_lowercase()))
+    }
+
+    /// The next file to look for, to know whether a record has a replay.
+    fn next_look(&self, record: &Record) -> Option<Upload> {
+        let on_tmx = self.is_on_tmx(record);
+        let files = [Upload::Tmx, Upload::Tmrpg].into_iter().filter(|&f| f == Upload::Tmrpg || on_tmx);
+        if files.clone().any(|f| self.file(record, f) == Some(true)) {
+            return None;
+        }
+        files.into_iter().find(|&f| self.file(record, f).is_none())
+    }
+
+    fn may_look(&self) -> bool {
+        self.settings.find_replays && self.now >= self.no_look_before
+    }
+
+    /// The file tmrpg.com is known to have for this record.
+    fn upload(&self, record: &Record) -> Option<Upload> {
+        [Upload::Tmrpg, Upload::Tmx].into_iter().find(|&f| self.file(record, f) == Some(true))
+    }
+
+    /// The page that plays an RPG record, when it has one. The site should have
+    /// what TMX has: this counts as long as nothing better is known.
     pub(super) fn replay_page(&self, record: &Record) -> Option<String> {
-        tmrpg::viewer(&self.map.uid, &record.login, record.time, self.origin(record)?)
+        let from = self.upload(record);
+        let likely = || !self.may_look() && self.is_on_tmx(record) && self.next_look(record).is_some();
+        (from.is_some() || likely()).then(|| tmrpg::viewer(&self.map.uid, &record.login, record.time, from))?
+    }
+
+    /// The same page, for a record on the screen.
+    pub(super) fn shown_with_replay(&self, record: &Record) -> Option<String> {
+        if self.settings.find_replays {
+            let run = (record.login.clone(), record.time);
+            let mut shown = self.replays.shown.borrow_mut();
+            if !shown.contains(&run) {
+                shown.push(run);
+            }
+        }
+        self.replay_page(record)
+    }
+
+    /// Called every second. Asks tmrpg.com for one of the records on the screen.
+    pub(super) fn look_for_replays(&mut self) {
+        // The list of TMX comes first: it says which file to look for.
+        let ready = self.replays.list.is_some() || !self.settings.tmx_replays || self.tmx_failed();
+        let busy = self.replays.looking || self.now < self.replays.next_look;
+        if !self.may_look() || busy || self.players.is_empty() || !ready {
+            return;
+        }
+        let Some(board) = self.board(Remote::Rpg) else { return };
+        let shown = self.replays.shown.borrow();
+        let on_panels = shown.iter().filter_map(|(login, time)| Some(board.of(login)?.1).filter(|r| r.time == *time));
+        let in_windows =
+            self.players.keys().flat_map(|login| self.rpg_records_open(login)).filter_map(|i| board.all().get(i));
+        let next = on_panels.chain(in_windows).find_map(|r| Some((r.login.clone(), r.time, self.next_look(r)?)));
+        drop(shown);
+        if let Some((login, time, from)) = next {
+            if self.store.looks_since(self.now - DAY) >= MOST_LOOKS {
+                tracing::warn!("{MOST_LOOKS} questions about replays in a day: the next ones wait");
+                self.no_look_before = self.now + 3600;
+                return self.refresh_records_panels();
+            }
+            self.replays.looking = true;
+            self.replays.next_look = self.now + LOOK_PAUSE;
+            self.act(Action::LookForReplay { uid: self.map.uid.clone(), login, time, from });
+        }
+    }
+
+    pub(super) fn replay_looked(
+        &mut self,
+        uid: &str,
+        login: &str,
+        time: u32,
+        from: Upload,
+        result: Result<Look, String>,
+    ) {
+        if uid == self.map.uid {
+            self.replays.looking = false;
+        }
+        match result {
+            Ok(Look::Unwelcome) => {
+                self.no_look_before = self.now + DAY;
+                self.refresh_records_panels();
+            }
+            Ok(look) => self.file_known(uid, login, time, from, look == Look::There),
+            Err(e) => {
+                tracing::warn!("tmrpg.com did not say whether it has a replay: {e}");
+                self.no_look_before = self.now + LONG_PAUSE;
+            }
+        }
     }
 
     /// The record this player compares with, when TMX may have its checkpoints.
@@ -327,7 +428,7 @@ impl Session {
         let site = self.players.values().find_map(|p| self.wanted_of_site(&p.login, p.target));
         if let Some((login, time)) = site {
             self.replays.busy = true;
-            let from = self.board(Remote::Rpg).and_then(|b| self.origin(b.of(&login)?.1));
+            let from = self.board(Remote::Rpg).and_then(|b| self.upload(b.of(&login)?.1));
             return self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time, from });
         }
         if self.now < self.no_replay_before {

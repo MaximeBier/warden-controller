@@ -11,7 +11,11 @@ use warden::{
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
     },
     rpc::{Call, Value},
-    services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
+    services::{
+        karma::GlobalKarma,
+        ranking::Ranked,
+        tmrpg::{Look, Upload},
+    },
     store::{self, ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
@@ -1166,7 +1170,7 @@ fn the_replay_of_tmrpg_comes_before_those_of_tmx() {
     let out = g.input(answer("x", 28_000, Ok(Some((Upload::Tmrpg, vec![9_000, 19_000, 28_000])))));
     assert!(said(&out, "Comparing with RPG 1: x 28.00"));
     g.store.flush();
-    assert_eq!(g.store.reader().unwrap().site_replays("uid1"), [("x".to_owned(), 28_000)]);
+    assert_eq!(g.store.reader().unwrap().site_files("uid1", 0), [(("x".to_owned(), 28_000, Upload::Tmrpg), true)]);
     assert!(asked(&g.wait(20)).is_empty());
     // Without a replay there, the search goes on as before.
     g.chat("ann", "/c 2");
@@ -2323,7 +2327,11 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     let out = g.chat("ann", "/rpgrecs");
     let replay = window(&out).rows[0].last().unwrap().url.clone().unwrap();
     let file = "https%3A%2F%2Freplays.tmrpg.com%2Fuid1%2Fhugo_28000";
-    assert_eq!(replay, format!("http://tmviewer.achepta.com/?replay={file}_tmx.Replay.Gbx"));
+    // Which of the two exists is not known yet.
+    assert_eq!(
+        replay,
+        format!("http://tmviewer.achepta.com/?replay={file}_tmx.Replay.Gbx&replay={file}_tmrpg.Replay.Gbx")
+    );
     let page = "http://tmrpg.com/maps?map=5";
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1)"));
@@ -3179,7 +3187,68 @@ fn only_records_with_a_replay_have_the_button() {
     assert_eq!(pages.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, true, true, false]);
     assert!(pages[3].as_ref().unwrap().contains("z_40000_tmrpg.Replay.Gbx"));
     g.store.flush();
-    assert_eq!(g.store.reader().unwrap().site_replays("uid1"), [("z".to_owned(), 40_000)]);
+    assert_eq!(g.store.reader().unwrap().site_files("uid1", 0), [(("z".to_owned(), 40_000, Upload::Tmrpg), true)]);
+}
+
+#[test]
+fn the_replays_of_the_records_on_the_screen_are_looked_for() {
+    let mut g = Game::new(Settings { tmx_replays: true, find_replays: true, ..settings() });
+    g.start(&["ann"]);
+    let records: Vec<_> = (0..40).map(|i| record(&format!("p{i}"), &[28_000 + i * 100])).collect();
+    g.remote(Remote::Rpg, records);
+    let looks = |out: &[Action]| -> Vec<(String, u32, Upload)> {
+        let one = |a: &Action| match a {
+            Action::LookForReplay { login, time, from, .. } => Some((login.clone(), *time, *from)),
+            _ => None,
+        };
+        out.iter().filter_map(one).collect()
+    };
+    let answer =
+        |(login, time, from), look| Input::ReplayLooked { uid: "uid1".into(), login, time, from, result: Ok(look) };
+    assert!(looks(&g.wait(5)).is_empty(), "the list of TMX comes first");
+    let list = vec![TmxReplay { id: 1, time: 28_000, driver: "x".into() }];
+    let track = Some(TmxTrack { id: 5, awards: 0 });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, replays: list }) });
+    // One at a time. TMX has this one, but its file may be the other one.
+    let first = looks(&g.wait(10));
+    assert_eq!(first, [("p0".into(), 28_000, Upload::Tmx)]);
+    g.input(answer(first[0].clone(), Look::Absent));
+    let second = looks(&g.wait(3));
+    assert_eq!(second, [("p0".into(), 28_000, Upload::Tmrpg)]);
+    let pages = |out: &[Action]| -> Vec<Option<String>> {
+        let panel = |a: &Action| match a {
+            Action::Show { view: View::Records(p), .. } if p.panel == Panel::Rpg => {
+                Some(p.list.rows.iter().map(|r| r.replay.clone()).collect())
+            }
+            _ => None,
+        };
+        out.iter().rev().find_map(panel).unwrap()
+    };
+    let shown = pages(&g.input(answer(second[0].clone(), Look::There)));
+    assert!(shown[0].as_ref().unwrap().ends_with("p0_28000_tmrpg.Replay.Gbx"));
+    assert!(shown[1..].iter().all(Option::is_none));
+    // Then the others on the panel, and no more than these.
+    let mut asked = 0;
+    while let [look] = &looks(&g.wait(3))[..] {
+        g.input(answer(look.clone(), Look::Absent));
+        asked += 1;
+    }
+    assert_eq!(asked, shown.len() - 2, "not the first one, nor the player without a record");
+    // A page of the list adds its own.
+    g.chat("ann", "/rpgrecs");
+    let next = looks(&g.wait(3)).remove(0);
+    let out = g.input(answer(next.clone(), Look::There));
+    let row = window(&out).rows.iter().find(|r| r[2].text == next.0).unwrap();
+    assert!(row.last().unwrap().url.as_ref().unwrap().contains(&next.0));
+    // Everything stops at the first refusal.
+    let next = looks(&g.wait(3)).remove(0);
+    g.input(answer(next, Look::Unwelcome));
+    assert!(looks(&g.wait(3_600)).is_empty());
+    // What was learnt is kept.
+    g.store.flush();
+    let known = g.store.reader().unwrap().site_files("uid1", 0);
+    assert!(known.contains(&(("p0".into(), 28_000, Upload::Tmrpg), true)));
+    assert!(known.contains(&(("p0".into(), 28_000, Upload::Tmx), false)));
 }
 
 #[test]

@@ -28,7 +28,11 @@ use super::{
 use crate::{
     config::{Ranking, WeeklyPrizes},
     rpc::{Call, Value},
-    services::{dedimania, karma::GlobalKarma, tmrpg::Upload},
+    services::{
+        dedimania,
+        karma::GlobalKarma,
+        tmrpg::{Look, Upload},
+    },
     store::{Facts, Live, LivePlayer, Prize, Reader, Spent, Write},
     ui::{
         BestTimes, GapLook, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, TIME_ROOM, View,
@@ -125,6 +129,8 @@ pub struct Settings {
     pub tmx_replays: bool,
     /// Replays of tmrpg.com may be read for their checkpoints.
     pub rpg_replays: bool,
+    /// Look which of the RPG records on the screen have a replay on tmrpg.com.
+    pub find_replays: bool,
     /// Rate a map only after a finish.
     pub vote_needs_finish: bool,
     /// Exchange the ratings with other servers.
@@ -246,6 +252,14 @@ pub enum Input {
         time: u32,
         result: Result<Option<(Upload, Vec<u32>)>, String>,
     },
+    /// Answer to [`Action::LookForReplay`].
+    ReplayLooked {
+        uid: String,
+        login: String,
+        time: u32,
+        from: Upload,
+        result: Result<Look, String>,
+    },
     ReplayTimes {
         uid: String,
         login: String,
@@ -324,6 +338,9 @@ impl Input {
             }
             Input::RpgReplay { uid, login, result, .. } => {
                 format!("tmrpg.com replay of {login} on {uid}: {}", outcome(result.is_ok()))
+            }
+            Input::ReplayLooked { uid, login, time, from, result } => {
+                format!("{} replay of {login} in {time} for {uid} on tmrpg.com: {result:?}", from.name())
             }
             Input::ReplayTimes { uid, login, result, .. } => {
                 format!("TMX replay of {login} on {uid}: {}", outcome(result.is_ok()))
@@ -426,6 +443,13 @@ pub enum Action {
         time: u32,
         /// When it is known.
         from: Option<Upload>,
+    },
+    /// Whether tmrpg.com has this file.
+    LookForReplay {
+        uid: String,
+        login: String,
+        time: u32,
+        from: Upload,
     },
     ReadReplay {
         uid: String,
@@ -668,6 +692,7 @@ pub struct Session {
     live: Option<(i64, Live)>,
     pub(super) hud: Hud,
     pub(super) no_replay_before: i64,
+    pub(super) no_look_before: i64,
     /// Forced to spectate, to be set free at the next tick.
     release: Vec<String>,
     out: Vec<Action>,
@@ -735,6 +760,7 @@ impl Session {
             live: None,
             hud: Hud::new(visitors),
             no_replay_before: 0,
+            no_look_before: 0,
             maps: Vec::new(),
             history: Vec::new(),
             vote: None,
@@ -832,6 +858,9 @@ impl Session {
             Input::RemoteRecords { remote, uid, result } => self.remote_loaded(remote, &uid, result),
             Input::Replays { uid, result } => self.replays_listed(&uid, result),
             Input::RpgReplay { uid, login, time, result } => self.site_replay_read(uid, login, time, result),
+            Input::ReplayLooked { uid, login, time, from, result } => {
+                self.replay_looked(&uid, &login, time, from, result)
+            }
             Input::ReplayTimes { uid, login, time, result } => self.replay_read(uid, login, time, result),
             Input::RoundsRecords { uid, result } => self.rounds_loaded(&uid, result),
             Input::TmxMap { by, id, result } => self.tmx_answered(&by, id, result),
@@ -1405,6 +1434,7 @@ impl Session {
         let own = board.of(login).map(|(rank, _)| rank - 1);
         let shown = places_shown(board.all().len(), own, lines - usize::from(missing));
         let rows = shown.into_iter().map(|i| (i, &board.all()[i]));
+        let is_rpg = source == Source::Remote(Remote::Rpg);
         let row = |(i, r): (usize, &Record)| RecordRow {
             rank: Some(i + 1),
             time: Some(r.time),
@@ -1412,7 +1442,7 @@ impl Session {
             own: r.login == login,
             compared: self.compares_with(login, source, &r.login),
             action: Some(self.record_buttons.borrow_mut().action(source, &r.login)),
-            replay: (source == Source::Remote(Remote::Rpg)).then(|| self.replay_page(r)).flatten(),
+            replay: is_rpg.then(|| self.shown_with_replay(r)).flatten(),
         };
         let last = missing.then(|| RecordRow {
             rank: None,
@@ -2243,6 +2273,7 @@ impl Session {
         self.refresh_vote();
         self.end_questions();
         self.search_replays();
+        self.look_for_replays();
         self.end_waits();
         self.end_flashes();
         self.end_redraws();

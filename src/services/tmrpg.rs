@@ -6,9 +6,13 @@ use crate::{
     game::{RemoteRecords, records::Record},
 };
 use anyhow::{Context, Result, ensure};
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{Client, StatusCode, Url, header::HeaderMap};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
+use tokio::{
+    sync::Mutex,
+    time::{Instant, sleep_until},
+};
 
 /// A replay waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,7 +72,7 @@ fn parse(body: &[u8], uid: &str) -> Result<Option<RemoteRecords>> {
 }
 
 /// Where the site has a replay from, a part of the name of its file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Upload {
     Tmx,
     /// Sent to the site.
@@ -78,7 +82,7 @@ pub enum Upload {
 impl Upload {
     const ALL: [Self; 2] = [Self::Tmx, Self::Tmrpg];
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Tmx => "tmx",
             Self::Tmrpg => "tmrpg",
@@ -141,12 +145,67 @@ pub async fn checkpoints(
     Ok(None)
 }
 
-/// The page that plays the replay of a record. Nothing is asked here.
-pub fn viewer(uid: &str, login: &str, time: u32, from: Upload) -> Option<String> {
+/// Whether the site has a file, from the first lines of its answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Look {
+    There,
+    Absent,
+    /// It does not want to be asked. To be left alone, for all servers.
+    Unwelcome,
+}
+
+/// The files are in a store that answers 403 for what it does not have, with its
+/// own number. Any other refusal protects the site.
+fn look_of(status: StatusCode, headers: &HeaderMap) -> Option<Look> {
+    match status {
+        s if s.is_success() => Some(Look::There),
+        StatusCode::NOT_FOUND => Some(Look::Absent),
+        StatusCode::FORBIDDEN if headers.contains_key("x-amz-request-id") => Some(Look::Absent),
+        StatusCode::SERVICE_UNAVAILABLE => Some(Look::Unwelcome),
+        s if s.is_client_error() => Some(Look::Unwelcome),
+        _ => None,
+    }
+}
+
+/// One question at a time for all servers, and the time between two.
+static LOOKING: Mutex<Option<Instant>> = Mutex::const_new(None);
+const BETWEEN_LOOKS: Duration = Duration::from_secs(1);
+const LEFT_ALONE: Duration = Duration::from_secs(24 * 3600);
+
+/// Whether the site has this replay, without downloading it.
+pub async fn look(http: &Client, config: &Tmrpg, uid: &str, login: &str, time: u32, from: Upload) -> Result<Look> {
+    let file = replay_file(&config.replays_url, uid, login, time, from).context("replays_url is wrong")?;
+    let mut not_before = LOOKING.lock().await;
+    if let Some(next) = *not_before {
+        if next > Instant::now() + BETWEEN_LOOKS {
+            return Ok(Look::Unwelcome);
+        }
+        sleep_until(next).await;
+    }
+    let answer = http.head(file).send().await;
+    *not_before = Some(Instant::now() + BETWEEN_LOOKS);
+    let answer = answer?;
+    let look = look_of(answer.status(), answer.headers());
+    if look == Some(Look::Unwelcome) {
+        *not_before = Some(Instant::now() + LEFT_ALONE);
+        tracing::warn!(
+            "tmrpg.com refuses to say which replays it has: {} {:?}. Not asked again for a day",
+            answer.status(),
+            answer.headers()
+        );
+    }
+    look.with_context(|| format!("tmrpg.com answers {}", answer.status()))
+}
+
+/// The page that plays the replay of a record. Without knowing where it is from,
+/// the page tries both files. Nothing is asked here.
+pub fn viewer(uid: &str, login: &str, time: u32, from: Option<Upload>) -> Option<String> {
     // The game only opens addresses in http.
     let mut page = Url::parse("http://tmviewer.achepta.com/").ok()?;
-    let file = replay_file("https://replays.tmrpg.com", uid, login, time, from)?;
-    page.query_pairs_mut().append_pair("replay", file.as_str());
+    for from in Upload::ALL.into_iter().filter(|&f| from.is_none_or(|only| f == only)) {
+        let file = replay_file("https://replays.tmrpg.com", uid, login, time, from)?;
+        page.query_pairs_mut().append_pair("replay", file.as_str());
+    }
     Some(page.into())
 }
 
@@ -184,6 +243,23 @@ pub async fn send(http: &Client, config: &Tmrpg, delivery: &Delivery) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_absent_file_is_no_refusal() {
+        let look = |status: u16, header: &'static str, value: &'static str| {
+            let headers = HeaderMap::from_iter([(header.parse().unwrap(), value.parse().unwrap())]);
+            look_of(StatusCode::from_u16(status).unwrap(), &headers)
+        };
+        assert_eq!(look(200, "content-type", "binary/octet-stream"), Some(Look::There));
+        assert_eq!(look(403, "x-amz-request-id", "A1"), Some(Look::Absent));
+        assert_eq!(look(404, "content-type", "text/html"), Some(Look::Absent));
+        assert_eq!(look(403, "content-type", "text/html"), Some(Look::Unwelcome));
+        assert_eq!(look(403, "cf-mitigated", "challenge"), Some(Look::Unwelcome));
+        assert_eq!(look(429, "retry-after", "5"), Some(Look::Unwelcome));
+        assert_eq!(look(405, "allow", "GET"), Some(Look::Unwelcome));
+        assert_eq!(look(503, "server", "x"), Some(Look::Unwelcome));
+        assert_eq!(look(500, "server", "x"), None);
+    }
 
     #[test]
     fn answers_are_read() {

@@ -1,12 +1,13 @@
 # Versions
 
-En service sur les serveurs Warden : **0.19.0**.
+En service sur les serveurs Warden : **0.20.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.19.0 | 19 | Rien |
+| 0.20.0 | 20 | `find_replays` dans `[tmrpg]`, facultatif, avec l'accord du site |
+| 0.19.0 | 19 | Rien, jamais installée |
 | 0.18.0 | 19 | Rien |
 | 0.17.0 | 18 | `replays` dans `[tmrpg]` et `ranking` dans `[[servers]]`, facultatifs, avec l'accord du site |
 | 0.16.0 | 17 | `logo`, facultatif |
@@ -26,10 +27,15 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
+## 0.20.0
+
+- Avec `find_replays = true`, Warden vérifie quels records affichés ont un replay sur tmrpg.com, même envoyé par un autre serveur. Le lien ne donne alors que le fichier qui existe, sans message d'erreur dans le lecteur.
+- Un replay envoyé par Warden ouvre directement le bon fichier. Sans vérification, celui d'un record de TMX garde les deux adresses.
+- La base passe en version 20 : un retour à la 0.18 demande la sauvegarde d'avant.
+
 ## 0.19.0
 
 - Thème Parchment : le bouton lecture est plus grand, et se voit aussi sur la ligne rouge du joueur.
-- Le lien d'un replay ne donne plus qu'un fichier, celui qui existe : plus de message d'erreur dans le lecteur.
 
 ## 0.18.0
 

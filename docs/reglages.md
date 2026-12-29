@@ -65,6 +65,7 @@ Quand cacher un temps de section trop rapide dans `/secrecs`.
 | `send` | `false` | Envoie les replays | 0.1 |
 | `fill_ranks` | `false` | Lit à l'avance les rangs de tous les circuits | 0.7, à utiliser depuis la 0.8 |
 | `replays` | `false` | Lit les checkpoints d'un record dans son replay quand un joueur s'y compare. Demander l'accord du site | 0.17 |
+| `find_replays` | `false` | Vérifie quels records affichés ont un replay sur le site, sans le télécharger : une question à la fois, 500 par jour au plus pour tous les serveurs. Demander l'accord du site | 0.20 |
 | `replays_url` | `https://replays.tmrpg.com` | Adresse des replays | 0.17 |
 
 ## `[[servers]]`
