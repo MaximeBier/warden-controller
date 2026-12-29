@@ -2183,12 +2183,17 @@ impl Session {
                     text::duration(IDLE_TO_SPECTATOR)
                 ));
                 self.keep(Kind::Player, &login, "Sent to the spectators, not playing", "");
-                self.call("ForceSpectator", vec![login.as_str().into(), 1.into()]);
-                self.release.push(login.clone());
+                self.make_spectator(&login);
                 // Even if the game server refuses, do not try again every second.
                 self.active(&login);
             }
         }
+    }
+
+    /// Freed a moment later, so that they come back whenever they want.
+    pub(super) fn make_spectator(&mut self, login: &str) {
+        self.call("ForceSpectator", vec![login.into(), 1.into()]);
+        self.release.push(login.to_owned());
     }
 
     // ---- buttons ----------------------------------------------------------

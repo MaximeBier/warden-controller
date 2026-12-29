@@ -240,6 +240,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["donate"], "<coppers>", "Donates coppers to the server", Session::donate)
                 .asks(&[choose("Coppers", AMOUNTS).or_write("150")]),
             player(&["topdons"], "", "Displays the top 100 donators", |s, l, _| s.top_donators(l)),
+            player(&["afk"], "", "Tells everybody you are away, and lets you watch", |s, l, _| s.away(l)),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
         ],
     },

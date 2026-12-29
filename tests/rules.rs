@@ -442,6 +442,24 @@ fn only_players_stuck_at_the_start_become_spectators() {
 }
 
 #[test]
+fn a_player_who_is_away_watches_until_they_come_back() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(Input::Checkpoint { login: "ann".into(), time: 1_000, index: 0 });
+    let out = g.chat("ann", "/afk");
+    let line = out.iter().find_map(|a| match a {
+        Action::Chat { to: None, text } => Some(text.clone()),
+        _ => None,
+    });
+    assert!(line.unwrap().ends_with("$iAway From Keyboard!"));
+    assert_eq!(calls(&out), ["ForceSpectator ann"]);
+    assert_eq!(calls(&g.wait(1)), ["ForceSpectator ann"], "freed at once");
+    // Somebody who watches already stays where they are.
+    g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching: None });
+    let out = g.chat("bob", "/afk");
+    assert!(said(&out, "[bob] Away From Keyboard!") && calls(&out).is_empty(), "{:?}", chat(&out));
+}
+
+#[test]
 fn arrivals_show_the_rank() {
     let mut g = Game::with(&[]);
     let out = g.input(Input::Joined(person("boss")));

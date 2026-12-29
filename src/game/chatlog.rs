@@ -4,8 +4,8 @@
 use super::{
     dashboard::Origin,
     news::{News, words},
-    session::Session,
-    text,
+    session::{Action, Session},
+    text::{self, color::SERVER},
     windows::{OpenWindow, cell},
 };
 use crate::store::Write;
@@ -57,6 +57,20 @@ impl Session {
         let Some(player) = self.players.get(login) else { return };
         let nickname = player.name();
         self.keep_chat(login, nickname, written);
+    }
+
+    pub(super) fn away(&mut self, login: &str) {
+        const WORDS: &str = "Away From Keyboard!";
+        if self.muted.contains_key(login) {
+            return self.refuse(login, "You are muted!");
+        }
+        let Some(player) = self.players.get(login) else { return };
+        let (name, spectator) = (player.name(), player.spectator);
+        self.act(Action::Chat { to: None, text: format!("$z$s[{name}$z$s] {SERVER}$i{WORDS}") });
+        self.keep_chat(login, name, WORDS);
+        if !spectator {
+            self.make_spectator(login);
+        }
     }
 
     pub(super) fn keep_chat(&mut self, login: &str, nickname: String, written: &str) {
