@@ -30,7 +30,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.21.0
 
 - Serveur de membres : sans membre présent, un inconnu n'est plus expulsé. Il attend en spectateur, avec une fenêtre et un bouton pour rejoindre chaque serveur de `join_servers`. S'il repasse joueur malgré tout, il est remis en spectateur, puis expulsé à la troisième fois. Il peut jouer dès qu'un membre arrive.
-- `/w` n'a plus d'onglets : une ligne « Theme » donne le thème actuel et ouvre la liste.
+- `/w` n'a plus d'onglets : une ligne « Theme » donne le thème actuel et ouvre la liste, comme `/w theme` et `/w style`.
+- Un record présent à la fois sur TMX et parmi les replays envoyés garde les deux liens de lecture : pour l'un d'eux, la 0.20 ne donnait que le mauvais.
 
 ## 0.20.0
 

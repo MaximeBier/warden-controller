@@ -229,9 +229,10 @@ impl Session {
     /// tmrpg.com. What TMX has is there too, sometimes as if it had been sent:
     /// the page then tries both files.
     pub(super) fn replay_page(&self, record: &Record) -> Option<String> {
-        let sent = self.was_sent(record);
-        let from = sent.then_some(Upload::Tmrpg);
-        (sent || self.is_on_tmx(record)).then(|| tmrpg::viewer(&self.map.uid, &record.login, record.time, from))?
+        let (sent, on_tmx) = (self.was_sent(record), self.is_on_tmx(record));
+        // Version 0.18 also took replays read from TMX for sent ones.
+        let from = (!on_tmx).then_some(Upload::Tmrpg);
+        (sent || on_tmx).then(|| tmrpg::viewer(&self.map.uid, &record.login, record.time, from))?
     }
 
     /// The record this player compares with, when TMX may have its checkpoints.
@@ -331,7 +332,7 @@ impl Session {
         if let Some((login, time)) = site {
             self.replays.busy = true;
             let record = self.board(Remote::Rpg).and_then(|b| b.of(&login)).map(|(_, record)| record);
-            let on_tmx = record.is_some_and(|r| !self.was_sent(r) && self.is_on_tmx(r));
+            let on_tmx = record.is_some_and(|r| self.is_on_tmx(r));
             let from = (!on_tmx).then_some(Upload::Tmrpg);
             return self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time, from });
         }

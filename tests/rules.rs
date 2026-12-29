@@ -2472,8 +2472,11 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
         replay,
         format!("http://tmviewer.achepta.com/?replay={file}_tmx.Replay.Gbx&replay={file}_tmrpg.Replay.Gbx")
     );
+    // Version 0.18 took some of them for sent by Warden.
+    g.input(Input::RpgReplaySent { uid: "uid1".into(), login: "hugo".into(), time: 28_000 });
     let page = "http://tmrpg.com/maps?map=5";
     let out = g.chat("ann", "/rpgrecs");
+    assert_eq!(window(&out).rows[0].last().unwrap().url.as_ref(), Some(&replay));
     assert_eq!(window(&out).title, format!("RPG Records on $l[{page}][Rpg] a]b $$5$l (1)"));
     let out = g.chat("ann", "/tmxrecs");
     assert_eq!(window(&out).title, "TMX Records on $l[http://tmnf.exchange/trackshow/5][Rpg] a]b $$5$l");
@@ -3985,6 +3988,10 @@ fn themes_are_chosen_from_their_own_window() {
     let current =
         |out: &[Action]| window(out).rows.iter().find(|r| r.len() > 1 && r[0].text == "Theme").unwrap()[1].text.clone();
     assert_eq!(current(&menu), "Classic");
+    for line in ["/w theme", "/w style"] {
+        assert_eq!(window(&g.chat("ann", line)).title, "Theme", "{line}");
+    }
+    let menu = g.chat("ann", "/w");
     let list = g.click("ann", button(&menu, "Theme"));
     assert_eq!(window(&list).title, "Theme");
     // It stays open, in the new look, to try the others.
@@ -4008,7 +4015,7 @@ fn pictures_that_come_late_are_shown_all_the_same() {
     let again = |out: &[Action]| out.contains(&Action::Redraw { login: "boss".into() });
     assert!(fetches(&g.chat("boss", "/w style")), "before the look is chosen");
     assert!(!again(&g.wait(60)));
-    g.chat("boss", "/w style parchment");
+    g.chat("boss", "/w theme parchment");
     assert!(!again(&g.wait(9)) && again(&g.wait(1)));
     assert!(!again(&g.wait(29)) && again(&g.wait(1)) && !again(&g.wait(60)));
     // At the next visit too.

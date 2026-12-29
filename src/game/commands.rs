@@ -525,7 +525,7 @@ impl Session {
             "week" => is(&["winners", "leaderboard"]),
             "top100" | "topsums" | "toprecs" => is(&["local", "rpg"]),
             "warden" => match first {
-                "style" | "theme" => rest.is_empty() || self.theme_named(login, rest).is_some(),
+                "theme" | "style" => rest.is_empty() || self.theme_named(login, rest).is_some(),
                 "gap" => rest.is_empty() || GapLook::named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),
                 _ => extra(first) || is(&["relaunch", "f7", "edit", "reset", "shortcuts", "reminders"]),
@@ -1152,7 +1152,7 @@ impl Session {
                     self.tell(login, format!("Shortcut reminders are {HIGHLIGHT}{value}{MESSAGE}."));
                 }
             }
-            "style" | "theme" => {
+            "theme" | "style" => {
                 let Some(theme) = self.theme_named(login, value) else {
                     return self.theme_window(login);
                 };
@@ -1231,7 +1231,7 @@ impl Session {
         let now = &self.players[login].theme;
         let row = |theme: &'static dyn ui::Theme| {
             let mark = if theme.name() == now { "$ff0" } else { "" };
-            let command = format!("warden style {}", theme.name());
+            let command = format!("warden theme {}", theme.name());
             vec![button(format!("{mark}{}", text::capitalised(theme.name())), command)]
         };
         let rows = ui::themes(self.can(login, Right::ServerSettings)).map(row).collect();
@@ -1250,7 +1250,7 @@ impl Session {
             vec![],
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
             vec![button("Move and resize panels", "warden edit"), cell("")],
-            vec![button("Theme", "warden style"), cell(text::capitalised(&player.theme))],
+            vec![button("Theme", "warden theme"), cell(text::capitalised(&player.theme))],
             vec![button("Checkpoint gap", "warden gap"), cell(player.gap_look.title())],
         ];
         for extra in Extra::ALL {

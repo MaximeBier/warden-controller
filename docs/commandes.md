@@ -91,7 +91,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 |---|---|---|
 | `edit` | Déplacer, agrandir, cacher ou ajouter des panneaux | 0.2 |
 | `gap` | Façon de montrer l'écart | 0.4 |
-| `style` | Thème : `/w style smoke` | 0.4 |
+| `theme` | Liste des thèmes, ou un thème tout de suite : `/w theme smoke`. `style` marche aussi | 0.21 |
 | `live` | Panneau Checkpoints Live | 0.1 |
 | `tiles` | Chiffres du serveur : visiteurs, circuits, joueurs, spectateurs, heure | 0.1 |
 | `server` | Nom du serveur | 0.1 |
