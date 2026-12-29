@@ -54,6 +54,16 @@ pub enum Write {
         game: Ranking,
         players: Vec<Ranked>,
     },
+    /// A better record on one track, until the ranking is read again.
+    RankingMoved {
+        game: Ranking,
+        login: String,
+        rank: usize,
+        /// None on a track they had not finished.
+        before: Option<usize>,
+        /// Those who lost one place.
+        passed: Vec<String>,
+    },
     RankingAsked {
         game: Ranking,
         at: i64,
@@ -322,6 +332,21 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             let mut insert = db.prepare_cached("INSERT INTO site_ranking VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
             for (p, place) in players.iter().zip(1i64..) {
                 insert.execute(params![game.key(), place, p.login, p.nickname, p.points, p.average, p.finished])?;
+            }
+        }
+        Write::RankingMoved { game, login, rank, before, passed } => {
+            let (places, more) = (*rank as i64 - before.unwrap_or(0) as i64, i64::from(before.is_none()));
+            db.execute(
+                "UPDATE site_ranking SET average = (average * finished + ?3) / (finished + ?4), finished = finished + ?4
+                 WHERE game = ?1 AND login = ?2 AND finished + ?4 > 0",
+                params![game.key(), login, places, more],
+            )?;
+            let mut lose = db.prepare_cached(
+                "UPDATE site_ranking SET average = average + 1.0 / finished
+                 WHERE game = ?1 AND login = ?2 AND finished > 0",
+            )?;
+            for login in passed {
+                lose.execute(params![game.key(), login])?;
             }
         }
         Write::RankingAsked { game, at } => {

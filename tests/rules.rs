@@ -3152,6 +3152,35 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
 }
 
 #[test]
+fn a_new_record_moves_the_averages_of_tmrpg() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
+    g.start(&["ann"]);
+    let ranked = |login: &str, average, finished| Ranked {
+        login: login.into(),
+        nickname: login.into(),
+        points: 100,
+        average,
+        finished,
+    };
+    let players = vec![ranked("x", 2.0, 4), ranked("ann", 4.0, 9), ranked("y", 3.0, 2), ranked("z", 5.0, 1)];
+    g.store.write(Write::Ranking { game: Ranking::Rpg, players });
+    let records = ["x", "y", "z"].iter().zip([28_000, 31_000, 40_000]);
+    g.remote(Remote::Rpg, records.map(|(login, time)| record(login, &[time])).collect());
+    let averages = |g: &Game| -> Vec<(f64, i64)> {
+        g.store.flush();
+        let reader = g.store.reader().unwrap();
+        reader.ranking(Ranking::Rpg).iter().map(|p| ((p.average * 100.0).round() / 100.0, p.finished)).collect()
+    };
+    // Third on a track that was not finished yet: (4 x 9 + 3) / 10, and the fourth loses a place.
+    g.drive("ann", &[10_000, 20_000, 35_000]);
+    assert_eq!(averages(&g), [(2.0, 4), (3.9, 10), (3.0, 2), (6.0, 1)]);
+    // From third to second.
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(averages(&g), [(2.0, 4), (3.8, 10), (3.5, 2), (6.0, 1)]);
+}
+
+#[test]
 fn averages_only_count_the_tracks_a_player_finished() {
     let mut g = Game::with(&["ann", "bob"]);
     assert!(said(&g.chat("ann", "/avg"), "No records on this server yet!"));

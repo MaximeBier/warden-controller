@@ -1945,6 +1945,7 @@ impl Session {
             if !self.sends(remote) || (remote == Remote::Dedimania && (quiet || !self.fits_dedimania(&record))) {
                 continue;
             }
+            let mut moved = None;
             let gain = match self.remote.get_mut(&remote) {
                 Some(RemoteState::Ready { board, .. }) => match board.submit(record.clone()) {
                     Some(gain) if remote == Remote::Dedimania && gain.rank > dedimania::MAX_RANK as usize => {
@@ -1954,6 +1955,17 @@ impl Session {
                     Some(gain) => {
                         ranks.push(format!("{RANK}{}.{RECORD} {}", gain.rank, remote.name()));
                         announce_all = true;
+                        if let Some(game) = self.settings.ranking.filter(|_| remote == Remote::Rpg) {
+                            let before = gain.previous.map(|(rank, _)| rank);
+                            let passed = &board.all()[gain.rank..before.unwrap_or(board.all().len())];
+                            moved = Some(Write::RankingMoved {
+                                game,
+                                login: record.login.clone(),
+                                rank: gain.rank,
+                                before,
+                                passed: passed.iter().map(|r| r.login.clone()).collect(),
+                            });
+                        }
                         true
                     }
                     None => {
@@ -1968,6 +1980,9 @@ impl Session {
                 Some(RemoteState::Waiting | RemoteState::Loading | RemoteState::Failed) => local.is_some(),
                 Some(RemoteState::UnknownMap) | None => false,
             };
+            if let Some(moved) = moved {
+                self.save(moved);
+            }
             if gain {
                 self.deliver(remote, &record);
             }
