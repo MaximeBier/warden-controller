@@ -18,7 +18,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Sectors Live | Les dix derniers secteurs de la course regardée : leur temps, l'écart sur chacun avec le record choisi dans `/c`, et l'écart total *(0.27)*. `/w sectors` le règle en spectateur, `/w mysectors` en jouant. Absent avec l'aspect Table, qui montre presque la même chose | Montré en spectateur seulement |
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi | Montré |
-| Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)* | Montré |
+| Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
 | Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure | Caché |
 | Server name | Nom du serveur | Caché |
 | Vote | Vote en cours | Pendant un vote |
@@ -38,6 +38,10 @@ Les listes de records montrent les trois premiers, sa ligne avec celles juste au
 « Reset » remet le panneau choisi. « Reset all » les remet tous, après avoir montré la liste de ceux qui changent. *(0.10)* Une liste permet d'ajouter ou d'enlever chaque panneau. Celui des votes ne peut pas être caché.
 
 `F7` cache tout, puis remet tout.
+
+## La fenêtre `/w`
+
+Elle réunit ces choix : cacher les panneaux, les déplacer, thème, façon de montrer l'écart, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue, le lien du Discord *(0.26)* et « Add to favourites », qui ajoute le serveur aux favoris du jeu. *(0.29)* Ce dernier lien n'est montré qu'au MasterAdmin tant que `favourite_link` est éteint.
 
 ## Thèmes
 

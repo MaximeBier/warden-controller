@@ -3,6 +3,7 @@
 `/stats` ouvre un menu de plus de quarante pages, rangées en cinq sujets. `/stats` suivi d'un login ou d'un nom ouvre la fiche d'un joueur.
 
 - Deux onglets : « This server » et « All servers ». *(0.7)* La fiche d'un joueur a aussi un onglet par serveur. *(0.10)*
+- En bas de la fiche, ses points et son rang sur tmrpg.com, pour chaque serveur qui a le réglage `ranking`. *(0.27)*
 - Certaines pages se limitent à 7 ou 30 jours.
 - Une page sans rien à montrer n'apparaît pas dans le menu.
 - Les listes s'arrêtent à 100 lignes.
@@ -86,3 +87,11 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 `/avg` et `/top100` *(0.2)* font la moyenne de ses rangs sur les circuits finis. Il faut en avoir fini trois pour être classé. Un circuit non fini ne compte pas, à la différence de XAseco : le nombre de circuits est donc écrit à côté.
 
 Avec le réglage `ranking` *(0.17)*, la partie RPG vient du classement de tmrpg.com, qui connaît tous les circuits : place, score, rang moyen et circuits finis.
+
+## Listes RPG
+
+`/topsums rpg` et `/toprecs rpg` comptent tous les joueurs de tmrpg.com, même ceux qui ne sont jamais venus ici. *(0.31)*
+
+- `/toprecs rpg` reprend les nombres du site, avec `ranking`.
+- Le reste est compté sur les circuits dont le classement a été lu. Le titre dit combien.
+- Sur un serveur sans `ranking`, `/top100` et `/avg` font de même.

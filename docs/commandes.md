@@ -95,6 +95,8 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `gap` | Façon de montrer l'écart | 0.4 |
 | `theme` | Liste des thèmes, ou un thème tout de suite : `/w theme smoke`. `style` marche aussi | 0.21 |
 | `live` | Panneau Checkpoints Live | 0.1 |
+| `sectors` | Panneau Sectors Live en spectateur | 0.27 |
+| `mysectors` | Panneau Sectors Live en jouant | 0.27 |
 | `tiles` | Chiffres du serveur : visiteurs, circuits, joueurs, spectateurs, heure | 0.1 |
 | `server` | Nom du serveur | 0.1 |
 | `shortcuts` | Nom court de chaque commande. Seulement celles qu'on a le droit d'utiliser *(0.10)* | 0.1 |

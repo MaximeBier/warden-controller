@@ -348,6 +348,18 @@ mod tests {
     }
 
     #[test]
+    fn lines_of_a_table_have_as_many_cells() {
+        for (name, text) in sources() {
+            let mut before = None;
+            for line in text.lines() {
+                let cells = line.starts_with('|').then(|| line.matches('|').count());
+                assert!(before.is_none() || cells.is_none() || before == cells, "{name}: {line}");
+                before = cells;
+            }
+        }
+    }
+
+    #[test]
     fn versions_become_badges() {
         let source = ("x", "# T\n\nNew. *(0.9)* Newer. *(0.10)* *word*\n\n| A | Depuis |\n|---|---|\n| `a` | 0.10 |\n");
         let body = article(&source, (0, 9)).body;

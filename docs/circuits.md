@@ -6,6 +6,8 @@ Par défaut, un circuit n'a pas de fin. Il change par un vote, ou quand une pers
 
 Un serveur vide change de circuit tout seul après quatre heures. Warden redémarre alors le circuit un peu avant, après 3 h 50. *(0.6)* Il fait de même quand il n'y a que des spectateurs. *(0.24)* Tant que quelqu'un est en piste, même immobile, il ne fait rien. Si le jeu change quand même tout seul, Warden revient sur le circuit et l'écrit dans son journal.
 
+`/playtime` dit depuis combien de temps le circuit en cours est joué. Une relance de Warden ne remet pas ce temps à zéro. *(0.27)*
+
 ## Limite de temps et prolongation
 
 Un serveur peut fixer une durée par circuit, en Time Attack. *(0.10)*

@@ -21,6 +21,9 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
   - il relit les circuits de cette liste, un par minute ;
   - il relit aussi les circuits lus il y a le plus longtemps, répartis sur la journée. Ceux à 1 étoile n'en font pas partie : seules leurs dix premières places donnent des points.
 - Ces lectures demandent l'accord du propriétaire du site.
+- Quand le site refuse une demande (403 ou 429), Warden arrête toutes ses lectures en arrière-plan pendant un jour, ou plus longtemps si le site le demande. Une relance n'y change rien. *(0.33)*
+  - Ce qu'un joueur attend est encore demandé : les records du circuit joué, et le replay d'un record auquel il se compare.
+  - Un replay refusé attend ce même délai avant de repartir.
 - Pour envoyer les replays, Warden doit tourner sur la machine du serveur de jeu et pouvoir lire son dossier `Tracks`. Seul un meilleur temps est envoyé.
 
 ## Dedimania
@@ -32,6 +35,8 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 ## TMX
 
 TMX (`tmnf.exchange`) donne les circuits de `/add`, les récompenses, le meilleur temps publié, et les replays où Warden lit les temps intermédiaires qui manquent. `tmx_replays = false` arrête cette lecture.
+
+Le numéro TMX d'un circuit est lu dans le nom de son fichier quand il y est. *(0.32)*
 
 ## ManiaKarma
 

@@ -5,6 +5,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 - `warden check` vérifie le fichier avant de relancer.
 - Un nom inconnu empêche le démarrage. C'est voulu : une faute de frappe se voit tout de suite.
 - Un réglage arrivé avec une version empêche les versions d'avant de démarrer. Le retirer avant de revenir en arrière.
+- `tell_names`, de la 0.26, n'a plus d'effet. Il peut être retiré. *(0.27)*
 - Le fichier est lu au démarrage. Seul `level` peut changer sans relance.
 
 ## En tête du fichier
@@ -34,7 +35,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 |---|---|---|
 | `token_file` | Fichier qui contient le jeton du bot | 0.6 |
 | `invite` | Adresse d'invitation, donnée par `/discord`, `/w`, `/welcome` et le bouton Discord en haut à gauche | 0.26 |
-| `icon` | absent | Adresse publique, en `http`, d'une image carrée pour ce bouton | 0.29 |
+| `icon` | Adresse publique, en `http`, d'une image carrée pour ce bouton. Absent : une icône du jeu | 0.29 |
 | `guild` | Numéro du serveur Discord. Utile seulement si une autre personne l'a créé | 0.6 |
 | `owner` | Numéro du propriétaire. Utile seulement si une autre personne a créé le bot | 0.6 |
 | `roles` | `true` : chacun [choisit les serveurs qu'il voit](discord.md#choisir-ses-serveurs) | 0.15 |
