@@ -513,7 +513,7 @@ impl Session {
         let target = viewer.target;
         let reference = self.shown_reference(viewer, driver).cloned();
 
-        let mut choices = vec![("Next", Target::Next), ("My best", Target::Own)];
+        let mut choices = vec![("Next", Target::Next), ("PB", Target::Own)];
         for (source, name) in SOURCES.into_iter().zip(["RPG 1", "Dedi 1", "Local 1"]) {
             let on = match source {
                 Source::Local | Source::Tmx => true,
@@ -540,14 +540,13 @@ impl Session {
         // Before the start, their best run takes the place of the current one. Not that
         // of a driver they watch: its times would pass for the run to come.
         let mut run = driver.progress().to_vec();
-        let own_run = driver.login == login;
-        let mut mine = if own_run { "Me" } else { "Watched" };
-        if own_run
+        let mut mine = "Current";
+        if driver.login == login
             && run.is_empty()
             && let Some(own) = self.reference(login, Target::Own).filter(|r| !r.checkpoints.is_empty())
         {
             run = own.checkpoints;
-            mine = "Record";
+            mine = "PB";
         }
         let (title, theirs) = match &reference {
             Some(r) => (
@@ -584,10 +583,9 @@ impl Session {
             rows.push(vec![cell("No checkpoint times")]);
         }
         let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
-        let heading: Vec<&str> = ["CP", mine, "Them", "Gap", "Sect."].repeat(2);
-        let mut columns = [0.05, 0.13, 0.13, 0.11, 0.1].repeat(2);
-        // A margin: the last column went over the edge.
-        columns.push(0.04);
+        let heading: Vec<&str> = ["CP", mine, "Record", "Gap", "Sect."].repeat(2);
+        // Room between the halves, and at the end: the last column went over the edge.
+        let columns = [0.05, 0.125, 0.125, 0.1, 0.16, 0.05, 0.125, 0.125, 0.1, 0.1, 0.02];
         OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
             .wide()
             .rows_per_page(HALF_PAGE)
