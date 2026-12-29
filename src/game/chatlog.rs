@@ -101,7 +101,8 @@ impl Session {
         let mut rows = Vec::new();
         for (line, time) in self.chat_history.iter().zip(self.store.clock(&times)) {
             for (i, part) in wrap(&line.text, WIDTH).into_iter().enumerate() {
-                let (time, name) = if i == 0 { (time.as_str(), line.nickname.as_str()) } else { ("", "") };
+                let (time, name) =
+                    if i == 0 { (time.as_str(), text::colored(&line.nickname)) } else { ("", String::new()) };
                 rows.push(vec![cell(time), cell(name), cell(part)]);
             }
         }
