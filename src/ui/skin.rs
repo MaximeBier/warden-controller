@@ -452,7 +452,7 @@ impl Skin {
             return vec![part((0.0, height - 0.13), (width, 0.13), "fff4")];
         }
         vec![
-            part((0.15, 0.15), (width - 0.3, height - 0.3), "000a"),
+            part((0.15, 0.15), (width - 0.3, height - 0.3), "fff1"),
             part((0.15, 0.15), (0.25, height - 0.3), self.top),
         ]
     }
