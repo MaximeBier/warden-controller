@@ -44,7 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Dans `/secrecs`, un bouton « Reset » pour le MasterAdmin : seules les courses commencées ensuite comptent sur ce circuit. Rien n'est effacé, et « Undo reset » remet tout.
 - Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul, avec l'écart : « New secrec in sector 5: 3.20 (-0.12) ».
 - Les textes du jeu disent « sector » au lieu de « section », comme Sectors Live.
-- Quand tmrpg.com refuse une demande (403 ou 429), Warden ne lit plus rien du site en arrière-plan pendant un jour, ou plus longtemps si le site le demande. Une relance n'y change rien. Seul le circuit joué est encore demandé, et un replay refusé attend aussi ce délai avant de repartir.
+- Quand tmrpg.com refuse une demande (403 ou 429), Warden ne lit plus rien du site en arrière-plan pendant un jour, ou plus longtemps si le site le demande. Une relance n'y change rien. Seul le circuit joué est encore demandé, et les replays à envoyer attendent aussi ce délai.
 - Personne ne peut cacher le temps de section d'un autre joueur, sauf un modérateur.
 - `/help` dit que `/secrecs` accepte aussi `ideal` et `hidden`, et que `/delsec` cache un temps.
 - Base en version 22. Pour revenir à la 0.32, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE maps DROP COLUMN sections_since`, `ALTER TABLE routes DROP COLUMN time_since`, `DROP TABLE site_rest`, puis `PRAGMA user_version = 21`.

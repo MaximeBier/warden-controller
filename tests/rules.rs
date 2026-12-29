@@ -3074,6 +3074,17 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
     );
     assert!(said(&g.chat("ann", "/secrecs"), "No sector records on this track!"));
 
+    // A run that began before does not count, nor does its route.
+    g.pass("ann", 0, 9_500);
+    g.now += 10;
+    g.chat("boss", "/secrecs reset yes");
+    g.now += 20;
+    g.pass("ann", 1, 19_500);
+    let out = g.arrives("ann", 2, 29_500);
+    g.input(paths_of(&out, 1, &[("ann", &order)]));
+    assert!(said(&g.chat("ann", "/secrecs"), "No sector records on this track!"));
+    assert!(g.store.reader().unwrap().drives("uid1").routes.is_empty());
+
     // Slower times count again, with their route. The records stay.
     g.now += 100;
     let out = g.drive("ann", &[10_000, 20_000, 30_000]);

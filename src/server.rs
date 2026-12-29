@@ -676,7 +676,7 @@ impl Runner {
             Action::ReadRpgReplay { uid, login, time, from } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
-                    let read = tmrpg::checkpoints(&shared.http, &shared.config.tmrpg, &uid, &login, time, from);
+                    let read = tmrpg::checkpoints(&shared, &uid, &login, time, from);
                     let result = timed("reading a replay of tmrpg.com".into(), read).await;
                     Some(Input::RpgReplay { uid, login, time, result: result.map_err(|e| format!("{e:#}")) })
                 });
@@ -1118,7 +1118,7 @@ async fn deliver(
     let Ok(outbox) = shared.store.reader() else { return };
     loop {
         sleep(Duration::from_secs(3)).await;
-        if server.sends_rpg(&shared.config.tmrpg) {
+        if server.sends_rpg(&shared.config.tmrpg) && outbox.site_rest() <= now() {
             let next = outbox.deliveries(&server.key, Remote::Rpg.key(), now()).into_iter().next();
             if let Some(item) = next {
                 let delivery = serde_json::from_str::<tmrpg::Delivery>(&item.payload);
@@ -1133,10 +1133,9 @@ async fn deliver(
                     remove_replays(&d).await;
                     let _ = inputs.send(Input::RpgReplaySent { uid: d.uid, login: d.login, time: d.time });
                 }
-                // The site refused: not again before the date it was given.
+                // A refusal has to be known before the next one.
                 shared.store.flush();
-                let not_before = if result.is_ok() { 0 } else { outbox.site_rest() };
-                finish_delivery(&shared, item.id, item.attempts, not_before, result);
+                finish_delivery(&shared, item.id, item.attempts, result);
             }
         }
         if let Some(link) = &karma
@@ -1150,7 +1149,7 @@ async fn deliver(
             if let Ok(uid) = &result {
                 let _ = inputs.send(Input::VoteSent { uid: uid.clone() });
             }
-            finish_delivery(&shared, item.id, item.attempts, 0, result.map(|_| ()));
+            finish_delivery(&shared, item.id, item.attempts, result.map(|_| ()));
         }
         if let Some(account) = server.dedimania.as_ref().filter(|d| d.send) {
             let playing = current_map.borrow().clone();
@@ -1163,13 +1162,13 @@ async fn deliver(
             if let Some((delivery, item)) = next {
                 let result =
                     timed("sending to Dedimania".into(), dedimania::send(&shared.http, account, &delivery)).await;
-                finish_delivery(&shared, item.id, item.attempts, 0, result);
+                finish_delivery(&shared, item.id, item.attempts, result);
             }
         }
     }
 }
 
-fn finish_delivery(shared: &Shared, id: i64, attempts: u32, not_before: i64, result: Result<(), Failure>) {
+fn finish_delivery(shared: &Shared, id: i64, attempts: u32, result: Result<(), Failure>) {
     let (error, give_up) = match result {
         Ok(()) => {
             shared.store.write(Write::Delivered { id });
@@ -1181,7 +1180,6 @@ fn finish_delivery(shared: &Shared, id: i64, attempts: u32, not_before: i64, res
         Err(Failure::Final(e)) => (e, true),
     };
     tracing::warn!("delivery {id} failed{}: {error}", if give_up { ", given up" } else { "" });
-    let not_before = not_before.max(now() + retry_delay(attempts));
-    shared.store.write(Write::DeliveryFailed { id, error, not_before, give_up });
+    shared.store.write(Write::DeliveryFailed { id, error, not_before: now() + retry_delay(attempts), give_up });
     shared.store.flush();
 }

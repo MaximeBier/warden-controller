@@ -204,10 +204,6 @@ impl Drives {
         self.alone.retain(|a| a.2 != who);
     }
 
-    pub fn add_route(&mut self, gates: &[u16], time: u32) {
-        self.know_route(gates, time, Some(time));
-    }
-
     /// With its best time ever, and the one since the date.
     pub fn know_route(&mut self, gates: &[u16], time: u32, since: Option<u32>) {
         let add = |routes: &mut Vec<Route>, time: u32| {

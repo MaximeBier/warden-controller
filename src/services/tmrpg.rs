@@ -2,13 +2,13 @@
 
 use super::{Failure, replay};
 use crate::{
-    config::{Ranking, Tmrpg},
+    config::Ranking,
     game::{RemoteRecords, records::Record},
     server::{Shared, now},
     store::Write,
 };
 use anyhow::{Context, Result, ensure};
-use reqwest::{Client, Response, StatusCode, Url};
+use reqwest::{Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use time::{OffsetDateTime, format_description::well_known::Rfc2822};
@@ -128,21 +128,21 @@ fn replay_file(site: &str, uid: &str, login: &str, time: u32, from: Upload) -> O
 /// Checkpoints of a record, from its replay and where that is from. Without
 /// knowing it, both files are tried. None when the site does not have it.
 pub async fn checkpoints(
-    http: &Client,
-    config: &Tmrpg,
+    shared: &Shared,
     uid: &str,
     login: &str,
     time: u32,
     from: Option<Upload>,
 ) -> Result<Option<(Upload, Vec<u32>)>> {
     for from in Upload::ALL.into_iter().filter(|&f| from.is_none_or(|only| f == only)) {
-        let file = replay_file(&config.replays_url, uid, login, time, from).context("replays_url is wrong")?;
-        let mut response = http.get(file).send().await?;
+        let file =
+            replay_file(&shared.config.tmrpg.replays_url, uid, login, time, from).context("replays_url is wrong")?;
+        let mut response = shared.http.get(file).send().await?;
         // It refuses what it does not have.
         if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
             continue;
         }
-        response = response.error_for_status()?;
+        response = heed(shared, response).error_for_status()?;
         let mut bytes = Vec::new();
         while let Some(part) = response.chunk().await? {
             bytes.extend_from_slice(&part);

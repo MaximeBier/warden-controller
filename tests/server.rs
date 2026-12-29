@@ -772,6 +772,25 @@ async fn a_refusal_of_the_site_stops_the_reading() {
 }
 
 #[tokio::test]
+async fn replays_wait_together_when_the_site_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|_, _| (403, vec![])).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    for uid in ["one", "two", "three"] {
+        let payload = format!(r#"{{"file":"{uid}","uid":"{uid}","login":"ann","time":9000}}"#);
+        let (server, service, subject) = ("s0".into(), "tmrpg".into(), uid.into());
+        warden.store.write(Write::Deliver { server, service, subject, payload, at: 0 });
+    }
+    until("refused", || !requests.lock().unwrap().is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(warden.store.reader().unwrap().outbox_counts("tmrpg"), (3, 0));
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn ranks_are_read_again_where_the_site_has_news() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;

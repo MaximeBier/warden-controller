@@ -329,7 +329,8 @@ impl Session {
             }
             if path.finished && !gates.contains(&UNKNOWN) {
                 let time = *path.checkpoints.last().unwrap_or(&0);
-                self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time });
+                let old = here && path.start < self.drives().since * 1000;
+                self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time, old });
             }
         }
         // A better time came meanwhile, or the finish of a new route.

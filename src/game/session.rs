@@ -2131,7 +2131,9 @@ impl Session {
                 let who = drives.person(login, self.players.get(login).map_or("", |p| &p.nickname));
                 drives.places.extend(sections.iter().map(|&(i, time, from, to)| ((who, i, time), (from, to))));
             }
-            Write::Route { uid, gates, time } if uid == of => drives.add_route(gates, *time),
+            Write::Route { uid, gates, time, old } if uid == of => {
+                drives.know_route(gates, *time, (!old).then_some(*time));
+            }
             Write::Run { uid, login, checkpoints, at, .. } | Write::Attempt { uid, login, checkpoints, at, .. }
                 if uid == of && !checkpoints.is_empty() =>
             {

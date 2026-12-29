@@ -140,6 +140,8 @@ pub enum Write {
         uid: String,
         gates: Vec<u16>,
         time: u32,
+        /// It began before the sections started again.
+        old: bool,
     },
     /// Only runs that begin after this count for the sections of a map, 0 for all.
     SectionsSince {
@@ -475,14 +477,14 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 insert.execute(params![map, player, *section as i64, time, from, to])?;
             }
         }
-        Write::Route { uid, gates, time } => {
+        Write::Route { uid, gates, time, old } => {
             let gates: Vec<u8> = gates.iter().flat_map(|g| g.to_le_bytes()).collect();
             db.prepare_cached(
-                "INSERT INTO routes VALUES (?1, ?2, ?3, ?3)
+                "INSERT INTO routes VALUES (?1, ?2, ?3, iif(?4, NULL, ?3))
                  ON CONFLICT DO UPDATE SET time = min(time, excluded.time),
-                   time_since = min(coalesce(time_since, excluded.time), excluded.time)",
+                   time_since = min(coalesce(time_since, excluded.time_since), coalesce(excluded.time_since, time_since))",
             )?
-            .execute(params![map_id(db, uid)?, gates, time])?;
+            .execute(params![map_id(db, uid)?, gates, time, old])?;
         }
         Write::SectionsSince { uid, at } => {
             let map = map_id(db, uid)?;
