@@ -2,6 +2,7 @@
 //! the master admin clicks those that look right.
 
 use super::{
+    character_families::FAMILIES,
     commands::split,
     session::Session,
     windows::{OpenWindow, Row, Tab, button, cell},
@@ -13,7 +14,7 @@ const PER_ROW: usize = 12;
 const ROWS: usize = 10;
 const PER_PAGE: usize = PER_ROW * ROWS;
 
-type Ranges = &'static [(u32, u32)];
+pub(super) type Ranges = &'static [(u32, u32)];
 
 /// To try, by kind: from the first code to the last one.
 const GROUPS: &[(&str, Ranges)] = &[
@@ -96,16 +97,32 @@ const GROUPS: &[(&str, Ranges)] = &[
     ("Cherokee", &[(0x13a0, 0x13f5)]),
     ("Runes", &[(0x16a0, 0x16f8)]),
     ("Braille", &[(0x2801, 0x28ff)]),
+    // Longer codes. The game may refuse the whole page.
+    ("Emoji", &[(0x1f600, 0x1f60b), (0x1f3c1, 0x1f3c6), (0x1d400, 0x1d40b)]),
 ];
 /// The best of the others, for names.
 const DECORATION: &str = "Decoration";
 /// They need a letter to stand on.
 const ACCENTS: &str = "Accents";
+/// A few of each family.
+const NEW: &str = "New";
 /// Groups next to each other in the menu.
 const COLUMNS: usize = 4;
 
 fn characters(ranges: Ranges) -> impl Iterator<Item = char> {
     ranges.iter().flat_map(|&(first, last)| first..=last).filter_map(char::from_u32)
+}
+
+/// Those of a group or a family, with its name.
+fn characters_of(name: &str) -> Option<(&'static str, Vec<char>)> {
+    let is = |other: &str| other.eq_ignore_ascii_case(name);
+    if is(NEW) {
+        let samples = FAMILIES.iter().flat_map(|f| f.samples);
+        return Some((NEW, samples.filter_map(|&c| char::from_u32(c)).collect()));
+    }
+    let families = FAMILIES.iter().map(|f| (f.name, f.all));
+    let (name, ranges) = GROUPS.iter().copied().chain(families).find(|g| is(g.0))?;
+    Some((name, characters(ranges).collect()))
 }
 
 impl Session {
@@ -116,10 +133,9 @@ impl Session {
         if group.is_empty() {
             return self.characters_menu(login);
         }
-        let Some(&(name, ranges)) = GROUPS.iter().find(|g| g.0.eq_ignore_ascii_case(group)) else {
+        let Some((name, all)) = characters_of(group) else {
             return self.refuse(login, "Use /chars");
         };
-        let all: Vec<char> = characters(ranges).collect();
         let mut good = self.good_characters();
         let mut place = 0;
         if let Some(page) = change.strip_prefix("page") {
@@ -175,14 +191,18 @@ impl Session {
 
     fn characters_menu(&mut self, login: &str) {
         let good = self.good_characters();
-        let group = |&(name, ranges): &(&str, Ranges)| {
-            let count = good.chars().filter(|&c| ranges.iter().any(|r| (r.0..=r.1).contains(&(c as u32)))).count();
+        let is_good = |&code: &u32| char::from_u32(code).is_some_and(|c| good.contains(c));
+        let known = FAMILIES.iter().filter(|f| f.samples.iter().any(is_good)).map(|f| f.name);
+        let groups: Vec<&str> = GROUPS.iter().map(|g| g.0).chain([NEW]).chain(known).collect();
+        let group = |name: &&str| {
+            let all = characters_of(name).map_or_else(Vec::new, |(_, all)| all);
+            let count = good.chars().filter(|c| all.contains(c)).count();
             let count = if count > 0 { format!(" $0f0{count}") } else { String::new() };
             button(format!("{name}{count}"), format!("admin chars {name}"))
         };
-        let lines = GROUPS.len().div_ceil(COLUMNS);
+        let lines = groups.len().div_ceil(COLUMNS);
         let row = |i: usize| -> Row {
-            let cells = (0..COLUMNS).map(|c| GROUPS.get(i + c * lines).map_or_else(|| cell(""), group));
+            let cells = (0..COLUMNS).map(|c| groups.get(i + c * lines).map_or_else(|| cell(""), group));
             cells.collect()
         };
         let window = OpenWindow::new(
@@ -201,12 +221,23 @@ mod tests {
 
     #[test]
     fn no_character_is_there_twice() {
-        let mut all: Vec<char> = GROUPS[1..].iter().flat_map(|g| characters(g.1)).collect();
+        let families = FAMILIES.iter().map(|f| f.all);
+        let mut all: Vec<char> = GROUPS[1..].iter().map(|g| g.1).chain(families).flat_map(characters).collect();
         let count = all.len();
         all.sort_unstable();
         all.dedup();
         assert_eq!(all.len(), count);
         assert!(GROUPS.iter().all(|g| !g.0.contains(' ')));
+    }
+
+    #[test]
+    fn every_family_has_samples_of_its_own() {
+        for family in FAMILIES {
+            let all: Vec<char> = characters(family.all).collect();
+            let samples: Vec<char> = family.samples.iter().filter_map(|&c| char::from_u32(c)).collect();
+            assert!(samples.len() >= 2 && samples.iter().all(|c| all.contains(c)), "{}", family.name);
+        }
+        assert!(characters_of(NEW).unwrap().1.len() <= PER_PAGE, "one page");
     }
 
     #[test]

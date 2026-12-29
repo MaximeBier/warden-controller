@@ -4,6 +4,7 @@ pub mod activity;
 mod arrange;
 mod averages;
 mod buttons;
+mod character_families;
 mod characters;
 mod chatlog;
 mod checkpoints;

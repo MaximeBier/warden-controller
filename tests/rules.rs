@@ -3153,6 +3153,14 @@ fn the_characters_the_game_shows_are_kept() {
     assert!(texts(&marked).iter().all(|row| row.contains("$0f0")));
     let first = g.input(Input::Answer { login: "boss".into(), answer: action::PREVIOUS_PAGE });
     assert!(!texts(&first).concat().contains("$0f0"));
+    // A family opens once one of its samples is known to work.
+    let menu = g.chat("boss", "/chars");
+    assert!(!texts(&menu).concat().contains("Hexagrams"));
+    let list = g.click("boss", button(&menu, "New"));
+    g.click("boss", button(&list, "䷀"));
+    let menu = g.chat("boss", "/chars");
+    let family = g.click("boss", button(&menu, "Hexagrams $0f01"));
+    assert_eq!(texts(&family).len(), 6);
 }
 
 #[test]
