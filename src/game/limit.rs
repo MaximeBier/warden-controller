@@ -120,7 +120,7 @@ impl Session {
             }
             return;
         }
-        let at = saved.unwrap_or(self.race_since + limit);
+        let at = saved.unwrap_or(self.played_since + limit);
         let at = if at <= self.now { self.now + GRACE } else { at };
         self.end_track_at(at);
     }
@@ -195,7 +195,7 @@ impl Session {
             self.end_never();
             return self.say(format!("{who} removes the time limit."));
         }
-        self.end_track_at((self.race_since + self.time_limit()).max(self.now + GRACE));
+        self.end_track_at((self.played_since + self.time_limit()).max(self.now + GRACE));
         self.say(format!("{who} sets the time limit to {HIGHLIGHT}{}{ADMIN}.", long(self.time_limit())));
     }
 

@@ -74,6 +74,8 @@ const RANKS_PAUSE: i64 = 60;
 const RANKS_AFTER_FAILURE: i64 = 30 * 60;
 /// Where the start of the race is saved.
 const RACE_BEGAN: &str = "race began";
+/// When the track began, and which one.
+const PLAYED_SINCE: &str = "track began";
 /// Section times are read again after this long.
 const SECTIONS_AGE: i64 = 5 * 60;
 const VOTE_PAUSE: i64 = 60;
@@ -687,6 +689,8 @@ pub struct Session {
     waiting: Vec<Call>,
     held_at: i64,
     pub(super) race_since: i64,
+    /// The same, but not again when the track was only replayed to stay on it.
+    pub(super) played_since: i64,
     pub(super) limit: Limit,
     /// Strangers who wait for a member. They are not among the players.
     pub(super) door: BTreeMap<String, Waiting>,
@@ -814,6 +818,7 @@ impl Session {
             waiting: Vec::new(),
             held_at: i64::MIN / 2,
             race_since: 0,
+            played_since: 0,
             unranked: None,
             next_ranks: 0,
             chosen_at: 0,
@@ -1039,6 +1044,15 @@ impl Session {
         if !same_map {
             self.open_map(map);
         }
+        // Without any, it was a version before 0.27. That of another track says
+        // that this one began while Warden was away.
+        let saved = self.store.setting(&self.settings.key, PLAYED_SINCE);
+        self.played_since = match saved.as_deref().and_then(|s| s.split_once(' ')) {
+            Some((at, uid)) if uid == self.map.uid => at.parse().unwrap_or(self.now).min(self.now),
+            Some(_) => self.now,
+            None => self.race_since,
+        };
+        self.remember_track();
         self.resume_limit();
         let (players, waiting) = self.sort_at_start(players);
         // Warden left before it could set them free.
@@ -1556,6 +1570,7 @@ impl Session {
         self.local = Leaderboard::new(self.store.records(&map.uid));
         self.map = map;
         self.map_since = self.now;
+        self.played_since = self.now;
         // Nobody played while the scoreboard was there.
         for player in self.players.values_mut() {
             (player.driven, player.driven_until) = (0, self.now);
@@ -1822,11 +1837,29 @@ impl Session {
 
     fn race_began(&mut self) {
         self.race_since = self.now;
+        if !self.limit.goes_on {
+            self.played_since = self.now;
+            self.remember_track();
+        }
         self.begin_limit();
         if self.settings.hold_map || self.settings.time_limit > 0 {
             let (server, name) = (self.settings.key.clone(), RACE_BEGAN.to_owned());
             self.save(Write::Setting { server, name, value: self.now.to_string() });
         }
+    }
+
+    fn remember_track(&mut self) {
+        let (server, name) = (self.settings.key.clone(), PLAYED_SINCE.to_owned());
+        self.save(Write::Setting { server, name, value: format!("{} {}", self.played_since, self.map.uid) });
+    }
+
+    /// `/playtime`, in the words of XAseco.
+    pub(super) fn tell_play_time(&mut self, login: &str) {
+        let (name, time) = (text::plain(&self.map.name), text::countdown(self.now - self.played_since));
+        self.tell(
+            login,
+            format!("Current track {HIGHLIGHT}{name}{MESSAGE} has been played for {HIGHLIGHT}{time}{MESSAGE}."),
+        );
     }
 
     /// No run is lost, and the game server counts from zero again.
@@ -2341,7 +2374,7 @@ impl Session {
                 name => name.clone(),
             },
             map: self.map.uid.clone(),
-            map_since: self.map_since,
+            map_since: self.played_since,
             max_players: self.hud.server.max_players,
             players: self.players.values().map(player).collect(),
         };

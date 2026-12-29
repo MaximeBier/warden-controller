@@ -29,6 +29,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | Commande | Autres noms | Effet | Depuis |
 |---|---|---|---|
 | `/map` | `/track` | Fiche du circuit en cours | 0.1 |
+| `/playtime` | | Depuis combien de temps le circuit en cours est joué | 0.27 |
 | `/list` | `/l`, `/maps` | Circuits du serveur. Accepte `nofin`, `finished`, `new`, des mots, et [d'autres filtres](circuits.md#la-liste-des-circuits) | 0.1 |
 | `/juke` | `/j`, `/jukebox` | Met un circuit dans la file, par son numéro ou son nom. Sans rien, montre la file | 0.1 |
 | `/drop` | | Retire son circuit de la file | 0.1 |

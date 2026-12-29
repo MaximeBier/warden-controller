@@ -4083,6 +4083,42 @@ fn a_relaunch_does_not_change_the_end_of_a_track() {
 }
 
 #[test]
+fn the_time_a_track_was_played_goes_on_after_a_relaunch() {
+    let played = |g: &mut Game, time: &str| {
+        let out = g.chat("ann", "/playtime");
+        assert!(said(&out, &format!("has been played for {time}.")), "{time}: {:?}", chat(&out));
+    };
+    let mut g = Game::with(&["ann"]);
+    g.input(Input::Racing(true));
+    g.now += 8_000;
+    played(&mut g, "02:13:20");
+    let relaunch = |g: &mut Game| {
+        g.store.flush();
+        g.relaunch(settings());
+        g.now += 60;
+        g.start(&["ann"]);
+    };
+    relaunch(&mut g);
+    played(&mut g, "02:14:20");
+    let live = g.tick().into_iter().find_map(|a| match a {
+        Action::Save(Write::Live { live, .. }) => Some(live.map_since),
+        _ => None,
+    });
+    assert_eq!(live, Some(g.now - 8_061));
+    // Restarted on purpose.
+    g.input(Input::Joined(person("boss")));
+    g.chat("boss", "/restart");
+    g.input(Input::MapBegan(map(1)));
+    g.input(Input::Racing(true));
+    g.now += 100;
+    played(&mut g, "01:40");
+    // Another track came while Warden was away.
+    g.store.write(Write::Setting { server: "test".into(), name: "track began".into(), value: "5 uid9".into() });
+    relaunch(&mut g);
+    played(&mut g, "00:00");
+}
+
+#[test]
 fn words_a_command_does_not_know_are_errors() {
     let mut g = Game::with(&["ann", "boss"]);
     for line in ["/w styme classic", "/gap nothing", "/karma x", "/top100 x", "/w style nothing"] {
