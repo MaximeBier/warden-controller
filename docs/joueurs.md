@@ -16,6 +16,7 @@ Avec `access = "members"`, un inconnu n'entre que si une personne avec un rang e
 
 - `/pm <login> <message>` envoie un message privé, `/r <message>` répond au dernier. Ils ne sont écrits dans aucun journal.
 - `/ignore <login>` cache les messages d'un joueur, pour soi seul. *(0.2)*
+- `/afk` écrit « Away From Keyboard! » dans le chat et passe spectateur. *(0.11)*
 - `/chatlog` montre les derniers messages publics.
 - Avec `chat_prefix`, un signe précède chaque nom : anneau rouge pour un MasterAdmin, vert pour un Moderator, cyan pour un Friend, signe doré pour le gagnant de la semaine. *(0.4)*
 

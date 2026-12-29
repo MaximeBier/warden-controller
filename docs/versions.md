@@ -1,6 +1,6 @@
 # Versions
 
-En service sur les serveurs Warden : **0.9.0**. La version **0.10.0** est la suivante, puis la **0.11.0**.
+En service sur les serveurs Warden : **0.10.0**. La version **0.11.0** est la suivante.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
@@ -20,6 +20,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.11.0
 
+- `/afk` : prévient qu'on s'absente et passe spectateur.
+- Thème veil : plus de fond derrière le compteur et Best times.
 - Listes à l'écran : la dernière place reste visible, et un trait marque les places qui manquent.
 - `/recs` et la fenêtre Local Records montrent tous les records du serveur.
 - Tableau de bord : cette documentation, derrière le mot de passe.
