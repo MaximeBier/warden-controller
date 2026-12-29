@@ -5,6 +5,8 @@ on:
     # The documentation changes with each version of Warden.
     branches: [main, "v*"]
     paths: ["dashboard/**", "docs/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
+  # The first push of a new branch does not always start it.
+  workflow_dispatch:
   pull_request:
     paths: ["dashboard/**", "docs/**", "src/store/*.sql", ".github/workflows/dashboard.yml"]
 
