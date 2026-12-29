@@ -23,7 +23,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 - Ces lectures demandent l'accord du propriétaire du site.
 - Quand le site refuse une demande (403 ou 429), Warden arrête toutes ses lectures en arrière-plan pendant un jour, ou plus longtemps si le site le demande. Une relance n'y change rien. *(0.33)*
   - Ce qu'un joueur attend est encore demandé : les records du circuit joué, et le replay d'un record auquel il se compare.
-  - Un replay refusé attend ce même délai avant de repartir.
+  - Les replays à envoyer attendent aussi ce délai.
 - Pour envoyer les replays, Warden doit tourner sur la machine du serveur de jeu et pouvoir lire son dossier `Tracks`. Seul un meilleur temps est envoyé.
 
 ## Dedimania
