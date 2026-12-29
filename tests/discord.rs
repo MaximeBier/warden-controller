@@ -9,7 +9,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -46,6 +46,8 @@ struct FakeDiscord {
     status: Arc<AtomicU32>,
     /// Whether the bot may read messages.
     reading: Reading,
+    /// Whether it may manage roles.
+    roles: Arc<AtomicBool>,
     /// What bots say on the open connection.
     heard: Arc<Mutex<Vec<Value>>>,
     say: broadcast::Sender<Message>,
@@ -57,6 +59,8 @@ impl FakeDiscord {
         let gateway = format!("ws://{}", listener.local_addr().unwrap());
         let status = Arc::new(AtomicU32::new(0));
         let (made, failing, resume) = (AtomicUsize::new(100), status.clone(), gateway.clone());
+        let roles = Arc::new(AtomicBool::new(true));
+        let (may, given) = (roles.clone(), AtomicUsize::new(500));
         let (api, requests) = web(move |request, _| {
             let answer = match request {
                 "GET /applications/@me" => json!({ "id": "1", "owner": { "id": "42" }, "team": null,
@@ -84,6 +88,17 @@ impl FakeDiscord {
                     429 => return (429, br#"{"retry_after":0.3,"message":"slow down"}"#.to_vec()),
                     status => return (status, vec![]),
                 },
+                "GET /guilds/11/roles" => {
+                    // Everybody may see, write, and write in threads.
+                    let everybody = json!({ "id": "11", "permissions": (3 << 10 | 1u64 << 38).to_string() });
+                    let made = (500..given.load(Ordering::SeqCst)).map(|id| json!({ "id": id.to_string() }));
+                    [everybody].into_iter().chain(made).collect()
+                }
+                r if (r.contains("/roles") || r.contains("/permissions/")) && !may.load(Ordering::SeqCst) => {
+                    return (403, br#"{"message":"Missing Permissions"}"#.to_vec());
+                }
+                "POST /guilds/11/roles" => json!({ "id": given.fetch_add(1, Ordering::SeqCst).to_string() }),
+                r if r.contains("/members/") || r.contains("/permissions/") => return (204, vec![]),
                 r if r.starts_with("PUT /applications/1/guilds/11/commands") => json!([]),
                 r if r.starts_with("POST /interactions/") => return (204, vec![]),
                 r if r.starts_with("PATCH /webhooks/1/") || r.starts_with("PATCH /channels/") => json!({}),
@@ -94,7 +109,7 @@ impl FakeDiscord {
         .await;
         let heard = Arc::new(Mutex::new(Vec::new()));
         let say = broadcast::channel(100).0;
-        let fake = Self { api, requests, status, reading, heard, say };
+        let fake = Self { api, requests, status, reading, roles, heard, say };
         let accept = fake.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -493,6 +508,92 @@ async fn servers_have_their_names_there() {
     let all = json!([{ "name": "Long RPG", "value": "s0" }, { "name": "My server", "value": "s1" }]);
     let offered = || fake.asked("PUT /applications/1/guilds/11/commands");
     until("names", || offered().last().is_some_and(|c| c[0]["options"][0]["choices"] == all)).await;
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn members_choose_the_servers_they_see() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let (one, two) = (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let servers = [(&one, "discord_name = \"Long RPG\""), (&two, "access = \"members\"")];
+    let closed =
+        config(dir.path(), &fake.api, &servers).replace("[discord]\n", "[discord]\nroles = true\nsilent = true\n");
+
+    // Without the right to do it, nothing is hidden.
+    fake.roles.store(false, Ordering::SeqCst);
+    let warden = Running::start(&closed);
+    until("a try", || !fake.asked("POST /guilds/11/roles").is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(fake.asked("PUT /channels/").is_empty());
+    assert_eq!(fake.asked("POST /guilds/11/channels").len(), 6, "no buttons that do nothing");
+    warden.stop().await;
+
+    // With it: a role that gives no right, the buttons, then the channels are hidden.
+    fake.roles.store(true, Ordering::SeqCst);
+    let warden = Running::start(&closed);
+    let all = || fake.requests.lock().unwrap().iter().map(|(r, _)| r.clone()).collect::<Vec<_>>();
+    let hidden = |r: &String| r.starts_with("PUT /channels/") && r.ends_with("/permissions/11");
+    until("hidden", || all().iter().filter(|r| hidden(r)).count() == 4).await;
+    let role = json!({ "name": "Long RPG", "permissions": "0" });
+    assert_eq!(fake.asked("POST /guilds/11/roles").last(), Some(&role), "none for the private server");
+    let doors = fake.asked("POST /guilds/11/channels").pop().unwrap();
+    assert_eq!((&doors["name"], &doors["permission_overwrites"][1]["allow"]), (&json!("roles"), &json!("1024")));
+    let buttons = &fake.asked("POST /channels/106/messages")[0];
+    assert_eq!(buttons["components"][0]["components"][0]["custom_id"], "see:s0");
+    let requests = all();
+    let first = |what: &dyn Fn(&String) -> bool| requests.iter().position(what).unwrap();
+    assert!(first(&|r| r == "POST /channels/106/messages") < first(&hidden));
+    assert!(first(&|r| r == "PUT /guilds/11/members/2/roles/500") < first(&hidden), "it tried first");
+    for channel in 100..104 {
+        let rights = |who: &str| fake.asked(&format!("PUT /channels/{channel}/permissions/{who}")).pop().unwrap();
+        assert_eq!(rights("11"), json!({ "type": 0, "allow": "0", "deny": (1 << 10 | 1u64 << 38).to_string() }));
+        assert_eq!(rights("500"), json!({ "type": 0, "allow": "1024", "deny": "0" }));
+        assert_eq!(rights("2"), json!({ "type": 1, "allow": "3072", "deny": "0" }));
+    }
+    assert!(all().iter().all(|r| !r.starts_with("PUT /channels/105/")), "the logs stay as they are");
+
+    // Pressed once, then again, by a member whose other roles stay.
+    let press = |id: &str, key: &str, roles: Value| {
+        let event = json!({ "op": 0, "s": 7, "t": "INTERACTION_CREATE", "d": {
+            "id": id, "token": "answers", "type": 3, "guild_id": "11",
+            "member": { "user": { "id": "77" }, "roles": roles }, "data": { "custom_id": key }
+        }});
+        fake.say.send(Message::text(event.to_string())).unwrap();
+    };
+    press("b1", "see:s0", json!(["9"]));
+    until("seen", || fake.answers().last().is_some_and(|a| a == "You now see the channels of **Long RPG**.")).await;
+    assert_eq!(fake.asked("PUT /guilds/11/members/77/roles/500").len(), 1);
+    press("b2", "see:s0", json!(["9", "500"]));
+    until("hidden", || fake.answers().last().is_some_and(|a| a.ends_with("are hidden now."))).await;
+    assert_eq!(fake.asked("DELETE /guilds/11/members/77/roles/").len(), 1);
+    press("b3", "see:s1", json!([]));
+    until("no role", || fake.answers().last().is_some_and(|a| a.starts_with("Not ready yet"))).await;
+    assert_eq!(all().iter().filter(|r| r.contains("/members/77/")).count(), 2);
+
+    // Nobody's phone rings, but for the owner.
+    one.join("ann");
+    until("arrival", || !fake.lines(101).is_empty()).await;
+    assert_eq!(fake.asked("POST /channels/101/")[0]["flags"], 1 << 2 | 1 << 12);
+    assert_eq!(fake.asked("POST /channels/105/")[0]["flags"], 1 << 2);
+    warden.stop().await;
+
+    // Nothing is made twice.
+    let before = (fake.asked("POST /guilds/").len(), fake.asked("POST /channels/106/").len());
+    let warden = Running::start(&closed);
+    until("the same message", || !fake.asked("PATCH /channels/106/messages/9").is_empty()).await;
+    assert_eq!((fake.asked("POST /guilds/").len(), fake.asked("POST /channels/106/").len()), before);
+    until("done", || std::fs::read_to_string(dir.path().join("discord.json")).unwrap().contains("\"closed\": true"))
+        .await;
+    warden.stop().await;
+
+    // Without the choice, everybody sees all of them again.
+    let warden = Running::start(&config(dir.path(), &fake.api, &servers));
+    until("open", || std::fs::read_to_string(dir.path().join("discord.json")).unwrap().contains("\"closed\": false"))
+        .await;
+    let seen = json!({ "type": 0, "allow": "1024", "deny": "0" });
+    assert!((100..104).all(|c| fake.asked(&format!("PUT /channels/{c}/permissions/11")).last() == Some(&seen)));
     warden.stop().await;
 }
 

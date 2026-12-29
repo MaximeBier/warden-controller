@@ -5,7 +5,7 @@ use super::{
     commands,
     home::{CANNOT_READ, Home},
     rest::Problem,
-    speak,
+    roles, speak,
 };
 use crate::server::Shared;
 use futures_util::{SinkExt, StreamExt};
@@ -193,7 +193,13 @@ async fn connection(
                     }
                     Some("INTERACTION_CREATE") => {
                         let mut event = event;
-                        tokio::spawn(commands::answer(shared.clone(), home.clone(), event["d"].take()));
+                        let (shared, home, asked) = (shared.clone(), home.clone(), event["d"].take());
+                        // A button, or a command.
+                        if asked["type"] == 3 {
+                            tokio::spawn(roles::press(shared, home, asked));
+                        } else {
+                            tokio::spawn(commands::answer(shared, home, asked));
+                        }
                     }
                     _ => {}
                 }

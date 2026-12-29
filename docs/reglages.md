@@ -33,6 +33,8 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `token_file` | Fichier qui contient le jeton du bot | 0.6 |
 | `guild` | Numéro du serveur Discord. Utile seulement si une autre personne l'a créé | 0.6 |
 | `owner` | Numéro du propriétaire. Utile seulement si une autre personne a créé le bot | 0.6 |
+| `roles` | `true` : chacun [choisit les serveurs qu'il voit](discord.md#choisir-ses-serveurs) | 0.15 |
+| `silent` | `true` : arrivées, records et chat sans notification. `logs` n'est pas concerné | 0.15 |
 
 ## `[log]`
 

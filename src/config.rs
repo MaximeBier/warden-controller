@@ -57,6 +57,12 @@ pub struct Discord {
     pub guild: Option<String>,
     /// Number of the only account whose commands count. Otherwise whoever made the bot.
     pub owner: Option<String>,
+    /// Members choose the servers they see, with buttons. Needs the right to manage roles.
+    #[serde(default)]
+    pub roles: bool,
+    /// Arrivals, records and the chat call nobody's attention.
+    #[serde(default)]
+    pub silent: bool,
     #[serde(default = "default_discord")]
     pub api: String,
 }

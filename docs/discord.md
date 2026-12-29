@@ -29,6 +29,19 @@ Le réglage `discord` de chaque serveur :
 | `records` | Seul le salon des records existe |
 | `hidden` | Aucun salon public, tout va dans `logs`. Choix de départ d'un serveur de membres |
 
+## Choisir ses serveurs
+
+*(0.15)* Avec `roles = true`, un salon `roles`, visible par tous, porte un bouton par serveur. Le bouton montre les salons de ce serveur, ou les cache si on le presse à nouveau.
+
+- Sans aucun rôle, on voit tout le reste du Discord. Seuls les salons des serveurs de jeu sont cachés, avec leur catégorie.
+- Warden crée un rôle par serveur. Ces rôles ne donnent aucun autre droit, et Warden n'en donne pas d'autre.
+- On ne peut plus ouvrir de fil dans ces salons, qui restent en lecture seule.
+- Le propriétaire voit toujours tout.
+- Le bot a besoin d'un droit de plus, « Gérer les rôles ». Tant qu'il manque, rien n'est caché et le journal donne la page qui l'accorde.
+- Sans ce réglage, tout le monde revoit tous les salons à la relance de Warden.
+
+`silent = true` envoie les arrivées, les records et le chat sans notification : le salon passe seulement en non lu.
+
 ## Écrire et agir
 
 - Le propriétaire du bot écrit dans le jeu depuis le salon du chat. Son message arrive avec `[Discord]` et son nom. C'est toujours du texte, jamais une commande. Les messages des autres ne sont pas lus.
@@ -40,6 +53,6 @@ Le réglage `discord` de chaque serveur :
 2. Ajouter `[discord]` à `warden.toml`, puis relancer Warden.
 3. Lancer `deploy/warden-discord-token FICHIER` sur la machine, avec le fichier de `token_file`. Coller le jeton : il ne s'affiche pas. Le script donne ensuite la page qui ajoute le bot au serveur Discord.
 
-Le jeton ne doit être écrit nulle part ailleurs. Le bot peut voir, écrire et créer des salons, rien de plus.
+Le jeton ne doit être écrit nulle part ailleurs. Le bot peut voir, écrire et créer des salons. Avec `roles`, il gère aussi les rôles placés sous le sien. Rien de plus.
 
 Si Discord refuse le droit de lire les messages, activer « Message Content Intent » dans la page « Bot », puis relancer Warden.
