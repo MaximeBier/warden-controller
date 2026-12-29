@@ -34,6 +34,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Un thème ne change plus les couleurs choisies dans un pseudo, un nom de circuit ou de serveur, dans aucun panneau ni aucune fenêtre.
 - Serveur de membres : un inconnu qui attend n'est plus jamais expulsé. S'il repasse joueur, il est remis en spectateur, à chaque fois.
 - Tableau de bord : la page « Caractères spéciaux », dans « Docs », montre les caractères cochés dans `/chars`, par catégorie.
+- Discord : le message du salon `roles` et la réponse au bouton préviennent que les salons d'un serveur sont très actifs, et disent comment les rendre muets.
 
 ## 0.21.0
 
