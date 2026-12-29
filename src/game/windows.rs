@@ -64,7 +64,7 @@ pub(super) fn button_row(row: Row, command: &str) -> Row {
 }
 
 /// Opens a page in the browser of the player.
-fn link(text: impl Into<String>, url: String) -> Cell {
+pub(super) fn link(text: impl Into<String>, url: String) -> Cell {
     Cell { text: text.into(), command: None, url: Some(url), icon: None }
 }
 

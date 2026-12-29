@@ -3461,6 +3461,9 @@ fn every_character_goes_by_for_a_video() {
     assert!(said(&g.chat("ann", "/chars film"), "required admin rights"));
     let menu = g.chat("boss", "/chars");
     let out = g.click("boss", button(&menu, "Film"));
+    assert_eq!((film(&out), chat(&out)), (Some((0, true)), None), "the chat stays until they start");
+    let press = |answer| Input::Answer { login: "boss".into(), answer };
+    let out = g.input(press(action::FILM_PAUSE));
     assert_eq!((film(&out), chat(&out)), (Some((0, false)), Some(false)));
     let pages = |a: &Action| match a {
         Action::Show { view: View::Film(f), .. } => Some(f.pages),
@@ -3472,27 +3475,49 @@ fn every_character_goes_by_for_a_video() {
         film(&g.input(Input::Tick))
     };
     assert_eq!([tick(&mut g), tick(&mut g)], [Some((1, false)), Some((2, false))]);
-    let press = |answer| Input::Answer { login: "boss".into(), answer };
-    assert_eq!(film(&g.input(press(action::FILM_PAUSE))), Some((2, true)));
+    let out = g.input(press(action::FILM_PAUSE));
+    assert_eq!((film(&out), chat(&out)), (Some((2, true)), Some(true)));
     assert_eq!([tick(&mut g), tick(&mut g), tick(&mut g)], [None; 3]);
     g.input(press(action::FILM_PAUSE));
     let out = g.input(press(action::FILM_STOP));
     assert_eq!(chat(&out), Some(true));
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Film, .. })));
+    g.chat("boss", "/chars film");
+    g.input(press(action::FILM_PAUSE));
+    let out = g.input(press(action::TOGGLE_PANELS));
+    assert_eq!(chat(&out), Some(true), "F7 is a way out");
     // Goes on from there, even after leaving.
     g.store.flush();
-    assert_eq!(film(&g.chat("boss", "/chars film")), Some((2, false)));
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((2, true)));
     assert!(said(&g.chat("boss", "/chars film 9999"), "You must include a page from 1 to"));
-    assert_eq!(film(&g.chat("boss", "/chars film 40")), Some((39, false)));
+    assert_eq!(film(&g.chat("boss", "/chars film 40")), Some((39, true)));
     g.input(Input::Left { login: "boss".into() });
     g.input(Input::Joined(person("boss")));
     g.store.flush();
-    assert_eq!(film(&g.chat("boss", "/chars film")), Some((39, false)));
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((39, true)));
     g.chat("boss", &format!("/chars film {last}"));
+    g.input(press(action::FILM_PAUSE));
     g.now += 1;
     assert!(said(&g.input(Input::Tick), "End of the film."));
     g.store.flush();
-    assert_eq!(film(&g.chat("boss", "/chars film")), Some((0, false)));
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((0, true)));
+}
+
+#[test]
+fn players_find_the_discord() {
+    let mut g = Game::with(&["ann"]);
+    assert!(said(&g.chat("ann", "/discord"), "This server has no Discord!"));
+    assert!(!texts(&g.chat("ann", "/w")).concat().contains("Discord"));
+    let mut g = Game::new(Settings { discord_invite: "https://discord.gg/abc".into(), ..settings() });
+    g.start(&["ann"]);
+    assert!(g.chat("ann", "/discord").iter().any(
+        |a| matches!(a, Action::Chat { to: Some(to), text } if to == "ann" && text.contains("$l[https://discord.gg/abc]"))
+    ));
+    for command in ["/w", "/welcome"] {
+        let out = g.chat("ann", command);
+        let mut cells = window(&out).rows.iter().flatten();
+        assert!(cells.any(|c| c.url.as_deref() == Some("https://discord.gg/abc")), "{command}");
+    }
 }
 
 #[test]

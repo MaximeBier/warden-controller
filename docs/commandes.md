@@ -85,6 +85,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `/warden` | `/w` | Réglages de l'écran. Un mot mène droit à une partie, voir le tableau suivant | 0.1 |
 | `/cplive` | | Montre ou cache le panneau Checkpoints Live | 0.10 |
 | `/welcome` | | Fenêtre de bienvenue | 0.10 |
+| `/discord` | | Donne le lien du Discord, celui du réglage `invite` | 0.26 |
 | `/help` | `/menu` | Toutes les commandes | 0.1 |
 
 | Mot après `/w` | Effet | Depuis |

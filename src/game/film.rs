@@ -5,7 +5,7 @@ use super::{characters, session::Session};
 use crate::ui::{Film, Slot, View};
 
 /// The page to start from next time.
-const SETTING: &str = "film_page";
+const SETTING: &str = "film_from";
 /// Seconds of each page.
 const PERIOD: i64 = 1;
 /// Without its first cell, which stays empty: the program compares with it.
@@ -14,6 +14,7 @@ const PER_PAGE: usize = Film::CELLS - 1;
 /// Some that the game shows, then some that it does not.
 const KNOWN: &str = "C0-FF,410-447,16A0-16F0,13A0-13B1,9748,7063,9B83,9B81,B000-B007,C600-C607";
 /// Those nobody knows about, the most likely first: a line for each part.
+/// Without those that are invisible or turn the text around: they may break a page.
 const UNKNOWN: &str = include_str!("film.txt");
 
 /// Where a player is in it.
@@ -31,6 +32,12 @@ pub(super) fn pages() -> Vec<Vec<char>> {
     std::iter::once(known).chain(all.chunks(PER_PAGE).map(<[char]>::to_vec)).collect()
 }
 
+impl Showing {
+    pub fn rolls(self) -> bool {
+        !self.paused
+    }
+}
+
 impl Session {
     /// From the page where it stopped, or from the one they write.
     pub(super) fn film(&mut self, login: &str, page: &str) {
@@ -45,16 +52,17 @@ impl Session {
         self.close_window(login);
         let since = self.now;
         let Some(player) = self.players.get_mut(login) else { return };
-        player.film = Some(Showing { page: page - 1, since, paused: false });
+        player.film = Some(Showing { page: page - 1, since, paused: true });
         tracing::info!("film of the characters from page {page} of {count}");
-        self.show_game(login);
         self.show_film(login);
     }
 
+    /// The game only hides its chat once they clicked on the first page: they see it.
     pub(super) fn pause_film(&mut self, login: &str) {
         let now = self.now;
         if let Some(film) = self.players.get_mut(login).and_then(|p| p.film.as_mut()) {
             (film.paused, film.since) = (!film.paused, now);
+            self.show_game(login);
             self.show_film(login);
         }
     }

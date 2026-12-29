@@ -8,7 +8,7 @@ use super::{
     rank::{Rank, Right},
     session::{Action, Queued, Session, TmxResult},
     text::{self, color::*},
-    windows::{OpenWindow, RANKS, Row, button, cell},
+    windows::{Cell, OpenWindow, RANKS, Row, button, cell, link},
 };
 use crate::{
     store::Write,
@@ -284,6 +284,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             ),
             player(&["cplive"], "", "Shows or hides Checkpoints Live", |s, l, _| s.switch_live(l)),
             player(&["welcome"], "", "Shows what is special about this server", |s, l, _| s.welcome_window(l)),
+            player(&["discord"], "", "Invites you to our Discord", |s, l, _| s.invite_to_discord(l)),
             player(&["help", "menu"], "", "Shows all available commands", Session::help),
         ],
     },
@@ -1243,6 +1244,19 @@ impl Session {
         self.open(login, window);
     }
 
+    /// `/discord`
+    fn invite_to_discord(&mut self, login: &str) {
+        if self.settings.discord_invite.is_empty() {
+            return self.refuse(login, "This server has no Discord!");
+        }
+        self.tell(login, format!("Join us on $l[{}]$oDiscord$o$l.", self.settings.discord_invite));
+    }
+
+    pub(super) fn discord_link(&self) -> Option<Cell> {
+        let invite = &self.settings.discord_invite;
+        (!invite.is_empty()).then(|| link("Join us on Discord", invite.clone()))
+    }
+
     pub(super) fn warden_list(&self, login: &str) -> OpenWindow {
         let player = &self.players[login];
         let mut rows = vec![
@@ -1259,6 +1273,7 @@ impl Session {
         }
         rows.push(vec![button("Shortcuts", "warden shortcuts"), cell("")]);
         rows.push(vec![button("Welcome message", "welcome"), cell("")]);
+        rows.extend(self.discord_link().map(|link| vec![link, cell("")]));
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }

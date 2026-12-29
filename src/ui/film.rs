@@ -26,7 +26,7 @@ impl Film {
 
 pub(super) fn draw(film: &Film) -> String {
     let mut page = Page::new(Slot::Film);
-    page.open("frame", &[("posn", &"0 0 45")]);
+    page.open("frame", &[("posn", &"0 0 20")]);
     let mut square = |x: f32, y: f32, z: f32, width: f32, height: f32, colour: &str| {
         page.add(
             "quad",
@@ -62,7 +62,7 @@ pub(super) fn draw(film: &Film) -> String {
     };
     say(-56.0, 47.0, "left", "4", &format!("Page {}/{}", film.page + 1, film.pages), None);
     say(56.0, 47.0, "right", "4", &format!("U+{first:04X}"), None);
-    say(-10.0, -40.0, "center", "3", if film.paused { "$0f0Resume" } else { "Pause" }, Some(action::FILM_PAUSE));
+    say(-10.0, -40.0, "center", "3", if film.paused { "$0f0Start" } else { "Pause" }, Some(action::FILM_PAUSE));
     say(10.0, -40.0, "center", "3", "Stop", Some(action::FILM_STOP));
     let mut cell = |n: usize, text: &str| {
         let (column, row) = ((n % Film::COLUMNS) as f32, (n / Film::COLUMNS) as f32);

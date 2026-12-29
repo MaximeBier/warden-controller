@@ -34,6 +34,7 @@ impl Session {
         rows.extend(SPECIAL.into_iter().map(row));
         rows.extend([vec![], vec![cell("Click a record to compare your run with it.")], vec![]]);
         rows.extend(COMMANDS.into_iter().map(row));
+        rows.extend(self.discord_link().map(|link| vec![button("/discord", "discord"), link]));
         if self.players.get(login).is_some_and(|p| !p.knows_commands) {
             rows.push(vec![]);
             rows.push(vec![cell("$cccUse any command and this window stops opening by itself.")]);

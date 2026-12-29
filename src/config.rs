@@ -55,6 +55,9 @@ pub struct Dashboard {
 pub struct Discord {
     /// Holds the token of the bot, and nothing else. It may come later than Warden.
     pub token_file: PathBuf,
+    /// The address that invites to it. Told to players who ask.
+    #[serde(default)]
+    pub invite: String,
     /// Number of the Discord server. Otherwise the one of the owner that has the bot.
     pub guild: Option<String>,
     /// Number of the only account whose commands count. Otherwise whoever made the bot.

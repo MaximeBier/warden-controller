@@ -101,6 +101,8 @@ pub struct Settings {
     pub other_servers: String,
     /// Told to each player who joins, when there is one.
     pub join_message: String,
+    /// The address that invites to Discord. Empty: there is none.
+    pub discord_invite: String,
     /// Its name outside the game. Empty: the one it has there.
     pub plain_name: String,
     /// They take turns, in the same order at the same time on every server.
@@ -1326,7 +1328,7 @@ impl Session {
     /// What the game itself draws.
     pub(super) fn show_game(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        self.show(login, View::Game { map_box: player.panels_hidden, chat: player.film.is_none() });
+        self.show(login, View::Game { map_box: player.panels_hidden, chat: !player.film.is_some_and(|f| f.rolls()) });
     }
 
     pub(super) fn show_panels(&mut self, login: &str) {
@@ -1384,6 +1386,10 @@ impl Session {
     }
 
     pub(super) fn toggle_panels(&mut self, login: &str) {
+        // A way out, even if they do not see its buttons.
+        if self.players.get(login).is_some_and(|p| p.film.is_some()) {
+            return self.stop_film(login);
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         player.panels_hidden = !player.panels_hidden;
         let value = if player.panels_hidden { "hidden" } else { "shown" };

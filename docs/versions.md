@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.26.0 | 19 | Rien |
+| 0.26.0 | 19 | `invite` dans `[discord]`, facultatif |
 | 0.25.0 | 19 | `names`, `name_minutes` et `plain_name`, facultatifs. Le fichier `characters.json`, à côté de la base, est facultatif aussi |
 | 0.24.0 | 19 | Rien |
 | 0.23.0 | 19 | Rien |
@@ -34,6 +34,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.26.0
 
+- `/discord` donne le lien du Discord. Il est aussi dans `/w` et `/welcome`.
+- `/chars` : le film attend un clic sur « Start ». Avant, il cachait le chat même quand rien ne s'affichait.
 - Un message avec un emoji, écrit depuis Discord ou le tableau de bord, part sans lui. Le jeu refusait le message entier.
 - `/chars` : plus de page « Emoji », le jeu refuse ces codes.
 

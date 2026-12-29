@@ -41,6 +41,8 @@ chat_days = 30
 # deploy/warden-discord-token writes the file with the token of the bot.
 # [discord]
 # token_file = "discord-token"
+# The address that invites to it, for /discord, /w and /welcome.
+# invite = "https://discord.gg/..."
 # Numbers of Discord, only for a server or a bot that somebody else made.
 # guild = "123456789012345678"
 # owner = "123456789012345678"
