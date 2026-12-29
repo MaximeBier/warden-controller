@@ -270,13 +270,14 @@ impl Session {
 
     fn placings_on(&self, rpg: bool, there: impl Fn(&str) -> bool) -> Vec<Placings> {
         let mut players: HashMap<String, Placings> = HashMap::new();
-        for Placing { uid, login, nickname, rank } in self.store.placings(rpg) {
-            if !there(&uid) || !rpg && rank > LOCAL_TOP {
+        for Placing { uid, login, nickname, rank } in self.store.placings(rpg).iter() {
+            let rank = *rank;
+            if !there(uid) || !rpg && rank > LOCAL_TOP {
                 continue;
             }
-            let p = players.entry(login).or_insert_with_key(|login| Placings {
+            let p = players.entry(login.clone()).or_insert_with_key(|login| Placings {
                 login: login.clone(),
-                nickname,
+                nickname: nickname.clone(),
                 ..Placings::default()
             });
             p.ranked += 1;

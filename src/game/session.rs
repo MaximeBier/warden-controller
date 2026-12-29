@@ -1125,7 +1125,8 @@ impl Session {
 
     fn changed(&mut self, login: &str, nickname: String, spectator: bool, watching: Option<i64>) {
         let Some(player) = self.players.get(login) else { return };
-        if player.spectator != spectator {
+        let became = player.spectator != spectator;
+        if became {
             self.keep_attempt(login);
             self.count_play_time(login);
         }
@@ -1144,6 +1145,9 @@ impl Session {
         }
         if !nickname.is_empty() {
             self.players.get_mut(login).unwrap().nickname = nickname;
+        }
+        if became && self.racing {
+            self.show_records_panel(login);
         }
         if view_changed {
             self.refresh_compare(login);
@@ -1280,6 +1284,7 @@ impl Session {
             dedimania: best(self.board(Remote::Dedimania)),
             tmx: self.replays.best,
             rpg: best(self.board(Remote::Rpg)),
+            raised: player.spectator && !player.place(Panel::Times).moved,
         };
         let lists = Panel::LISTS.map(|panel| {
             let place = player.place(panel);

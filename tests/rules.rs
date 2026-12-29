@@ -3245,6 +3245,21 @@ fn a_server_without_a_track_of_the_week_says_so() {
     }
 }
 
+#[test]
+fn best_times_leave_room_for_what_the_game_shows_spectators() {
+    let raised = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Times(t), .. } => Some(t.raised),
+            _ => None,
+        })
+    };
+    let watch = |spectator| Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator, watching: None };
+    let mut g = Game::with(&["ann"]);
+    g.input(Input::Racing(true));
+    assert_eq!(raised(&g.input(watch(true))), Some(true));
+    assert_eq!(raised(&g.input(watch(false))), Some(false));
+}
+
 /// Whether Warden acts on the track.
 fn changes(out: &[Action]) -> bool {
     calls(out).iter().any(|c| c.contains("Challenge"))

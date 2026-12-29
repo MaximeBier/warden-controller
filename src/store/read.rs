@@ -10,7 +10,9 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::Instant,
 };
 
@@ -122,8 +124,12 @@ fn note(sql: &str, start: Instant) {
     }
 }
 
+type KeptPlacings = (i64, Arc<Vec<Placing>>);
+
 pub struct Reader {
     db: Connection,
+    /// Local and of tmrpg.com, with the version of the database they are from: one page asks a few times.
+    placings: [RefCell<Option<KeptPlacings>>; 2],
 }
 
 /// The track of one week on a server.
@@ -148,7 +154,7 @@ pub struct Prize {
 
 impl Reader {
     pub(super) fn new(db: Connection) -> Self {
-        Self { db }
+        Self { db, placings: Default::default() }
     }
 
     pub(super) fn list<T>(&self, sql: &str, args: impl rusqlite::Params, f: impl FnMut(&Row) -> Result<T>) -> Vec<T> {
@@ -624,7 +630,19 @@ impl Reader {
     }
 
     /// The ranks of all players on all maps. On tmrpg.com, only of those who came here.
-    pub fn placings(&self, rpg: bool) -> Vec<Placing> {
+    pub fn placings(&self, rpg: bool) -> Arc<Vec<Placing>> {
+        // Another one after each change by the thread that writes.
+        let version = self.one("PRAGMA data_version", [], |r| r.get(0)).unwrap_or(-1);
+        let mut kept = self.placings[usize::from(rpg)].borrow_mut();
+        if let Some((_, placings)) = kept.as_ref().filter(|(of, _)| *of == version && version >= 0) {
+            return placings.clone();
+        }
+        let placings = Arc::new(self.read_placings(rpg));
+        *kept = Some((version, placings.clone()));
+        placings
+    }
+
+    fn read_placings(&self, rpg: bool) -> Vec<Placing> {
         let sql = if rpg {
             // Most of those ranked never came here: starts from the few who did.
             "SELECT m.uid, p.login, p.nickname, r.rank FROM players p

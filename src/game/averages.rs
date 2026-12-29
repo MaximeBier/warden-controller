@@ -27,8 +27,8 @@ impl Session {
     fn averages(&self, rpg: bool, all: bool) -> Vec<Average> {
         let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
         let mut players: HashMap<String, (String, usize, usize)> = HashMap::new();
-        for p in self.store.placings(rpg).into_iter().filter(|p| all || here.contains(p.uid.as_str())) {
-            let sum = players.entry(p.login).or_insert((p.nickname, 0, 0));
+        for p in self.store.placings(rpg).iter().filter(|p| all || here.contains(p.uid.as_str())) {
+            let sum = players.entry(p.login.clone()).or_insert_with(|| (p.nickname.clone(), 0, 0));
             sum.1 += 1;
             sum.2 += p.rank;
         }

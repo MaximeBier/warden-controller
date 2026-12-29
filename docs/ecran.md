@@ -7,7 +7,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Panneau | Contenu | Au départ |
 |---|---|---|
 | Current Track | Nom, auteur et durée du circuit | Montré |
-| Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com | Montré |
+| Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com. Plus haut et sans « Secrecs » en spectateur *(0.14)* | Montré |
 | Time left | Temps qui reste sur le circuit, en heures, minutes et secondes *(0.13)*, sous ManiaKarma. Absent sans limite de temps, et les listes remontent *(0.12)* | Montré |
 | ManiaKarma | Note du circuit et boutons pour voter | Montré |
 | Local Records | Records du serveur | Montré |

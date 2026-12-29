@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.13.0**.
+En service sur les serveurs Warden : **0.14.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.14.0 | 17 | Rien |
 | 0.13.0 | 17 | Rien |
 | 0.12.0 | 17 | Rien |
 | 0.11.0 | 17 | `join_message`, pour un message aux joueurs qui arrivent |
@@ -19,6 +20,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.14.0
+
+- En spectateur, PB, Dedi, TMX et RPG remontent pour ne plus recouvrir le rang affiché par le jeu.
+- Dans une fenêtre étroite, les noms longs des listes de records se resserrent au lieu d'être coupés.
+- Statistiques et arrivées plus rapides.
 
 ## 0.13.0
 

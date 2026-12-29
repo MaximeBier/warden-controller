@@ -157,7 +157,7 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
         ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
     ];
     let mut page = Page::dressed(Slot::Times, skin);
-    page.open("frame", &[("posn", &"53.5 -32.7 0")]);
+    page.open("frame", &[("posn", &if panel.raised { "53.5 -27.6 0" } else { "53.5 -32.7 0" })]);
     let bare = skin.is_some_and(|s| s.bare);
     if skin.is_some() && !bare {
         quad(&mut page, (0.0, 0.6, 0.0), (11.5, 8.0), PANEL, None);
@@ -180,6 +180,10 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
     for (i, (_, time, action)) in rows.iter().enumerate() {
         let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
         label(&mut page, 5.0, row_y(i), "left", &format!("{shadow}{time}"), *action);
+    }
+    if panel.raised {
+        page.close("frame");
+        return page.finish();
     }
     // The small bar of PyXaseco, at the same height.
     quad(&mut page, (0.0, 3.95, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
@@ -343,7 +347,7 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
         }
         top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", plain));
         top_label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
-        top_label(page, (6.1, y, 0.2), (width - BEYOND - 6.1) / 0.9, &name, look("left", plain));
+        top_label(page, (6.1, y, 0.2), width - BEYOND - 6.3, &name, look("left", plain));
         page.raw = false;
         if let Some(action) = &row.action {
             click_area(page, (0.4, y + 0.3), (width - 0.8, 1.8), *action, hover(page.skin()));
