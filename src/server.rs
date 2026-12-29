@@ -1073,7 +1073,7 @@ async fn read_paths(
         let path = find_replay(&replays, &name).context("the game server did not write the file")?;
         let file = std::fs::read(&path);
         if let Err(e) = std::fs::remove_file(&path) {
-            tracing::warn!("{} stays there: {e}", path.display());
+            tracing::info!("{} stays there: {e}", path.display());
         }
         let ways = gbx::ways(&file?)?;
         Ok(route::place(&gates, &ways, end, &paths))

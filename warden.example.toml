@@ -68,7 +68,7 @@ files = 10
 # With `routes`, Warden asks the game server where the cars were, to tell which
 # checkpoints are behind each time of /secrecs. The game server stands still for
 # a moment meanwhile: when this would take more than `pause` milliseconds, Warden
-# waits for the end of the track.
+# waits for the end of the track, where it may take `pause_at_end`.
 # Moderators hide the other times of /secrecs, or bring them back. The rest is
 # for times whose checkpoints are not known. With `automatic`, those faster than `hide` percent of the best time
 # are hidden at once, never deleted. This needs the best times of `runs` players
@@ -80,6 +80,7 @@ runs = 5
 agree = 5
 routes = true
 pause = 150
+pause_at_end = 1000
 
 [tmrpg]
 read = true

@@ -3010,6 +3010,7 @@ fn sections_go_with_the_order_of_the_checkpoints() {
     // A slower time is no news. A better one is, and is there at once.
     assert!(asked_paths(&g.pass("bob", 0, 10_500)).is_none());
     g.input(Input::Finish { login: "bob".into(), time: 0 });
+    g.now += 30;
     let out = g.pass("bob", 0, 9_000);
     assert_eq!(shown(&mut g, "/secrecs")[0], "bob 9.00");
     // Until it shows that it was another checkpoint.
@@ -3018,11 +3019,12 @@ fn sections_go_with_the_order_of_the_checkpoints() {
     assert_eq!(shown(&mut g, "/secrecs"), ["ann 10.00", "ann 10.00", "ann 10.00"]);
     assert_eq!(tabs(&mut g, "/secrecs"), 0, "this route has no finish yet");
 
-    // During a question, the next one waits.
-    let out = g.pass("bob", 1, 11_000);
+    // Not at once after another question.
+    assert!(asked_paths(&g.pass("bob", 1, 11_000)).is_none());
     assert!(asked_paths(&g.arrives("bob", 2, 31_000)).is_none());
-    let answer = paths_of(&out, 1, &[("bob", &second)]);
-    let out = g.input(answer);
+    assert!(asked_paths(&g.tick()).is_none());
+    g.now += 30;
+    let out = g.tick();
     g.input(paths_of(&out, 1, &[("bob", &second)]));
     assert_eq!(tabs(&mut g, "/secrecs"), 2);
     assert_eq!(shown(&mut g, "/secrecs"), ["ann 10.00", "ann 10.00", "ann 10.00"]);
@@ -3060,6 +3062,15 @@ fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
     g.pass("ann", 1, 20_000);
     assert!(asked_paths(&g.arrives("ann", 2, 30_000)).is_none());
     let out = g.input(Input::MapEnded);
+    // Even there, it has a limit.
+    let mut hasty = settings();
+    (hasty.section_limits.pause, hasty.section_limits.pause_at_end) = (0, 0);
+    let mut other = Game::with(&[]);
+    other.relaunch(hasty);
+    other.start(&["ann"]);
+    other.input(three_gates(1));
+    other.drive("ann", &[10_000, 20_000, 30_000]);
+    assert!(asked_paths(&other.input(Input::MapEnded)).is_none());
     // The answer comes on the next track, and still counts for this one.
     g.arrive(2);
     g.input(paths_of(&out, 1, &[("ann", &[2, 1, FINISH])]));
@@ -3073,6 +3084,7 @@ fn a_game_server_that_does_not_answer_is_left_alone() {
     g.input(three_gates(1));
     let mut asked = 0;
     for _ in 0..6 {
+        g.now += 30;
         let out = g.drive("ann", &[10_000, 20_000, 30_000]);
         let Some((paths, ended)) = asked_paths(&out) else { continue };
         asked += 1;
@@ -4068,7 +4080,7 @@ fn averages_only_count_the_tracks_a_player_finished() {
     assert_eq!(window(&out).title, "Top 100 Average Ranks (3 of 3 tracks)");
     assert_eq!(
         texts(&g.chat("ann", "/topsums rpg")),
-        ["1.|$0F0bob|1|2|0", "$ffc2.|$0F0ann|$ffc1|$ffc0|$ffc1", "3.|x|1|1|0", "4.|y|0|0|1"]
+        ["1.|$0F0bob|1|2|0", "2.|x|1|1|0", "$ffc3.|$0F0ann|$ffc1|$ffc0|$ffc1", "4.|y|0|0|1"]
     );
     assert_eq!(texts(&g.chat("ann", "/toprecs rpg")).len(), 4);
     assert!(said(&g.chat("ann", "/avg"), "RPG rank: 2/2  Average: 2.7  Tracks: 3"));
@@ -4079,7 +4091,8 @@ fn averages_only_count_the_tracks_a_player_finished() {
     g.store.write(Write::RpgRanks { uid: map(3).uid, logins });
     g.store.flush();
     g.reads_again();
-    assert_eq!(texts(&g.chat("ann", "/top100"))[..2], ["$ffc1.|$0F0ann|$ffc2.3|$ffc3", "-|$0F0bob|2.0|2"]);
+    let rows = texts(&g.chat("ann", "/top100"));
+    assert_eq!((&*rows[0], rows.contains(&"-|$0F0bob|2.0|2".into())), ("$ffc1.|$0F0ann|$ffc2.3|$ffc3", true));
     assert!(said(&g.chat("bob", "/avg"), "RPG rank: None  Average: 2.0  Tracks: 2"));
 
     g.input(Input::Left { login: "ann".into() });

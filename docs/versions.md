@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.31.0 | 20 | Rien |
+| 0.31.0 | 20 | `pause_at_end` dans `[sections]`, facultatif |
 | 0.30.0 | 20 | Rien |
 | 0.29.0 | 20 | `icon` dans `[discord]`, `favourite_link`, et `routes` et `pause` dans `[sections]`, facultatifs |
 | 0.28.0 | 19 | Rien |
@@ -41,7 +41,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - `/topsums rpg` et `/toprecs rpg` comptent tous les joueurs de tmrpg.com, même ceux qui ne sont jamais venus. Sur un serveur sans `ranking`, `/top100` et `/avg` aussi.
 - `/toprecs rpg` reprend les nombres du classement du site. Les autres sont comptés sur les circuits dont le classement a été lu : le titre dit combien.
-- `pause` vaut 150 au départ.
+- Pour `/secrecs`, Warden laisse au moins 30 secondes entre deux demandes au serveur de jeu. `pause` vaut 150 au départ, et `pause_at_end` limite la demande de fin de circuit.
 
 ## 0.30.0
 

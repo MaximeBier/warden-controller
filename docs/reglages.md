@@ -63,6 +63,7 @@ Les quatre premiers réglages ne concernent que les temps dont Warden ne connaî
 | `agree` | `5` | Écart entre eux, en pourcentage | 0.1 |
 | `routes` | `true` | Demande au serveur de jeu où étaient les voitures, pour savoir quels checkpoints sont derrière chaque temps | 0.29 |
 | `pause` | `150` | Arrêt permis au serveur de jeu pour cela, en millisecondes. Au-delà, Warden attend la fin du circuit | 0.29 |
+| `pause_at_end` | `1000` | Le même arrêt à la fin du circuit, quand plus personne ne roule. Au-delà, Warden ne demande rien | 0.31 |
 
 ## `[tmrpg]`
 

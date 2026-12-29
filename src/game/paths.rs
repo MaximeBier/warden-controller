@@ -3,8 +3,8 @@
 //!
 //! The answer holds all that was driven since the track began, and the game
 //! server does nothing else meanwhile. So it is only asked when a time may be
-//! the best of its section. Once that takes too long, it is asked one last
-//! time when the track ends.
+//! the best of its section, and not again at once. When that takes too long, it
+//! is asked one last time at the end of the track.
 
 use super::{
     route::{FINISH, Gate, Path, START, UNKNOWN},
@@ -24,6 +24,8 @@ const COST: f64 = 0.02;
 const TRUST: f64 = 4_000.0;
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
+/// Seconds between two questions. Times that come meanwhile share the next one.
+const REST: i64 = 30;
 
 #[derive(Debug, Default)]
 pub(super) struct Paths {
@@ -37,6 +39,9 @@ pub(super) struct Paths {
     /// Players whose run left the known routes. If it finishes, that is a new one.
     strayed: HashSet<String>,
     asked: bool,
+    asked_at: i64,
+    /// A question that comes too early waits until then.
+    due: Option<i64>,
     failures: u32,
     /// Seconds of driving on this track, by all players.
     driven: u32,
@@ -153,6 +158,10 @@ impl Session {
         if self.paths.asked || self.gates().is_none() {
             return;
         }
+        if self.now < self.paths.asked_at + REST {
+            self.paths.due = Some(self.paths.asked_at + REST);
+            return;
+        }
         if cost > f64::from(self.settings.section_limits.pause) {
             tracing::debug!("the ways of the cars would take about {cost:.0} ms: at the end of the track");
             return;
@@ -163,9 +172,15 @@ impl Session {
     /// Nobody drives any more.
     pub(super) fn look_at_last_paths(&mut self) {
         // A finished run may be on a route nobody knows.
-        if self.paths.waiting || self.paths.ended.iter().any(|p| p.finished) {
-            self.ask_paths();
+        if !self.paths.waiting && !self.paths.ended.iter().any(|p| p.finished) {
+            return;
         }
+        let cost = self.paths.cost();
+        if cost > f64::from(self.settings.section_limits.pause_at_end) {
+            tracing::info!("the ways of the cars would take about {cost:.0} ms: not read on this track");
+            return;
+        }
+        self.ask_paths();
     }
 
     fn ask_paths(&mut self) {
@@ -183,6 +198,7 @@ impl Session {
             return;
         }
         (self.paths.asked, self.paths.waiting) = (true, false);
+        (self.paths.asked_at, self.paths.due) = (self.now, None);
         let ended = self.paths.ended.len();
         self.act(Action::ReadPaths { uid: self.map.uid.clone(), gates, paths, ended });
     }
@@ -256,6 +272,12 @@ impl Session {
     /// Every second.
     pub(super) fn count_paths(&mut self) {
         self.paths.driven += self.players.values().filter(|p| p.is_driving()).count() as u32;
+        if self.paths.due.is_some_and(|due| self.now >= due) {
+            self.paths.due = None;
+            if !self.ending {
+                self.look_at_paths();
+            }
+        }
     }
 }
 

@@ -80,7 +80,7 @@ Certains circuits laissent le choix de l'ordre des checkpoints. Chaque ordre qui
 - Seul l'ordre compte. Deux chemins différents entre deux mêmes checkpoints donnent la même section, et les raccourcis comptent.
 - Une section commune à deux routes compte dans les deux.
 - Seule une course finie crée une route. Une course non finie donne quand même ses temps de section.
-- Warden vérifie au moment où un temps peut devenir le meilleur. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit.
+- Warden vérifie au moment où un temps peut devenir le meilleur. Il laisse au moins 30 secondes entre deux vérifications : les temps faits entre-temps sont vérifiés ensemble. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit.
 - Les temps d'avant la 0.29, et ceux que Warden n'a pas pu vérifier, restent sur la première route.
 
 Un modérateur peut cacher un temps avec `/delsec`. Rien n'est jamais supprimé : il voit les temps cachés avec « Hidden » et peut les rendre. Parmi les temps non vérifiés, Warden cache de lui-même ceux qui sont beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord. Les seuils se règlent dans [`[sections]`](reglages.md#sections).

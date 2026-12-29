@@ -33,11 +33,13 @@ pub struct Limits {
     /// How long the game server may stand still, in milliseconds, to tell where
     /// the cars were. Beyond, Warden asks when the track ends.
     pub pause: u32,
+    /// The same at the end of a track, where nobody drives. Beyond, nobody asks.
+    pub pause_at_end: u32,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { automatic: true, hide: 85, runs: 5, agree: 5, routes: true, pause: 150 }
+        Self { automatic: true, hide: 85, runs: 5, agree: 5, routes: true, pause: 150, pause_at_end: 1_000 }
     }
 }
 

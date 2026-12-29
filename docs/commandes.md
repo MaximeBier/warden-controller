@@ -74,8 +74,8 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `/avg` | `/rank` | Son rang moyen, ou celui d'un joueur | 0.2 |
 | `/top100` | | Meilleurs joueurs sur tmrpg.com. `/top100 local` : sur les records du serveur | 0.2 |
 | `/week` | | Circuit de la semaine. `winners` : gagnants. `leaderboard` : classement cumulé | 0.3 |
-| `/topsums` | | Joueurs avec le plus de places dans les trois premiers. `rpg` : sur tmrpg.com | 0.1 |
-| `/toprecs` | | Joueurs avec le plus de records. `rpg` : sur tmrpg.com | 0.1 |
+| `/topsums` | | Joueurs avec le plus de places dans les trois premiers. `rpg` : tous les joueurs de tmrpg.com, sur les circuits dont le classement a été lu *(0.31)* | 0.1 |
+| `/toprecs` | | Joueurs avec le plus de records. `rpg` : tous les joueurs de tmrpg.com *(0.31)* | 0.1 |
 | `/topplayed` | | Circuits les plus joués | 0.1 |
 | `/played` | | Circuits qu'un joueur joue le plus | 0.1 |
 
