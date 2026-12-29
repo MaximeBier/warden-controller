@@ -38,6 +38,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Dans les fenêtres Local, Dedimania et RPG, un point vert devant le nom signale les joueurs connectés au serveur.
 - `/chars` sur le tableau de bord classe mieux les derniers caractères ajoutés.
+- Le journal détaillé note la voiture et l'avatar de chaque joueur qui arrive, pour chercher la cause d'un gel de l'image à ce moment.
 
 ## 0.27.0
 
