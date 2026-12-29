@@ -83,6 +83,15 @@ Certains circuits laissent le choix de l'ordre des checkpoints. Chaque ordre qui
 - Warden vérifie au moment où un temps peut devenir le meilleur. Il laisse au moins 30 secondes entre deux vérifications : les temps faits entre-temps sont vérifiés ensemble. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit.
 - Les temps d'avant la 0.29, et ceux que Warden n'a pas pu vérifier, restent sur la première route.
 
+Chacun peut cacher ses propres temps : bouton « Hide » dans `/s 5`, puis « Hidden » et « Restore » pour les rendre. *(0.32)*
+
+Warden écrit au joueur, et à lui seul, quand son temps dans une section est étonnamment rapide. *(0.32)*
+
+- Il le compare au meilleur temps de cette section dans les courses finies : records du serveur, Dedimania, RPG et TMX, quand leurs temps par checkpoint sont connus.
+- Sur un circuit qu'il n'a jamais fini, le message dit qu'il a sans doute raté un checkpoint. Sinon, il propose de cacher le temps.
+- Rien n'est caché de soi-même. Le message ne vient qu'une fois par section et par circuit.
+- Warden ne dit rien si la meilleure course dont il a les temps est à plus de 10 % du record. Les seuils sont `warn` et `warn_first`.
+
 Un modérateur peut cacher un temps avec `/delsec`. Rien n'est jamais supprimé : il voit les temps cachés avec « Hidden » et peut les rendre. Parmi les temps non vérifiés, Warden cache de lui-même ceux qui sont beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord. Les seuils se règlent dans [`[sections]`](reglages.md#sections).
 
 ## Rien ne se perd

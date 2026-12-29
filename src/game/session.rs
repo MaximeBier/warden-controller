@@ -21,7 +21,7 @@ use super::{
     replays::{ReplaySearch, TmxMap, TmxRun},
     route::{Gate, Path},
     run::{Finish, Run, is_complete},
-    sections::{Driven, Drives, Limits},
+    sections::{Choice, Driven, Drives, Limits},
     text::{self, color::*},
     vote::{Outcome, Vote},
     week::Week,
@@ -2059,6 +2059,9 @@ impl Session {
             player.reference = None;
         }
         let counts = self.path_goes_on(login, time, index);
+        if let Some(section) = self.section_time(login, time, index) {
+            self.warn_if_too_fast(login, index, section);
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         player.run.checkpoint(index, time);
         player.on_the_way = true;
@@ -2129,9 +2132,9 @@ impl Session {
                 let who = drives.person(login, self.players.get(login).map_or("", |p| &p.nickname));
                 drives.runs.push(Driven { who, at: *at, checkpoints: checkpoints.clone() });
             }
-            Write::SectionChoice { uid, login, section, time, kept, .. } if uid == of => {
+            Write::SectionChoice { uid, login, section, time, kept, by, .. } if uid == of => {
                 let who = drives.person(login, "");
-                drives.choices.insert((who, *section, *time), *kept);
+                drives.choices.insert((who, *section, *time), Choice { kept: *kept, own: by == login });
             }
             Write::DeleteRecord { uid, login } if uid == of => drives.forget(login),
             _ => {}

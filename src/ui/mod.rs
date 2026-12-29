@@ -15,6 +15,7 @@ mod skin;
 
 use std::collections::HashMap;
 
+pub use classic::LOGO;
 pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};

@@ -15,7 +15,7 @@ use super::{
 use crate::store::Write;
 use std::collections::BTreeMap;
 
-const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
+pub(super) const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
 
 /// Those with a button.
 const ROUTES: usize = 5;
@@ -403,10 +403,18 @@ impl Session {
         match rest.as_str() {
             "" => self.sections_window(login, route, moderates),
             "ideal" => self.ideal_times(login, route),
-            "hidden" if moderates => self.hidden_sections(login, route),
+            "hidden" => self.hidden_sections(login, route, moderates),
+            // Everybody may hide their own times.
+            own if own.starts_with("hide ") || own.starts_with("restore ") => {
+                let mut words = own.split(' ');
+                let (action, section, time) = (words.next(), words.next(), words.next());
+                let word = if action == Some("restore") { "restore" } else { "remove" };
+                let (section, time) = (section.unwrap_or_default(), time.unwrap_or("0"));
+                self.decide_section(login, &format!("{section} {login} {time} {word} {}", route + 1), moderates);
+            }
             section => match self.read_section(section) {
                 Some(section) => self.section_window(login, route, section, moderates),
-                None => self.refuse(login, "Use /secrecs, /secrecs 5 or /secrecs ideal"),
+                None => self.refuse(login, "Use /secrecs, /secrecs 5, /secrecs ideal or /secrecs hidden"),
             },
         }
     }
@@ -426,7 +434,9 @@ impl Session {
     }
 
     fn section_window(&mut self, login: &str, route: usize, section: usize, moderates: bool) {
-        let (judged, people) = self.judged(route);
+        let (mut judged, people) = self.judged(route);
+        Self::hidden_for(login, moderates, &mut judged, &people);
+        let buttons = moderates || judged.shown.iter().any(|t| t.section == section && people[t.who].0 == login);
         let times: Vec<&Time> = judged.shown.iter().filter(|t| t.section == section).collect();
         let name = self.section_name(section);
         let rows: Vec<Row> = times
@@ -444,15 +454,19 @@ impl Session {
                 ];
                 if moderates {
                     row.push(button("Remove", format!("admin delsec {name} {who} {} remove {}", t.time, route + 1)));
+                } else if who == login {
+                    row.push(button("Hide", format!("secrecs {}hide {name} {}", on(route), t.time)));
+                } else if buttons {
+                    row.push(cell(""));
                 }
                 row
             })
             .collect();
-        let hidden = if moderates { judged.hidden.len() } else { 0 };
+        let hidden = judged.hidden.len();
         if rows.is_empty() && hidden == 0 {
             return self.tell(login, "No section records on this track!");
         }
-        let (columns, heading): (&[f32], &[&str]) = if moderates {
+        let (columns, heading): (&[f32], &[&str]) = if buttons {
             (&[0.1, 0.38, 0.27, 0.16, 0.15, 0.16], &["Rank", "Player", "Login", "Time", "Gap", ""])
         } else {
             (&[0.1, 0.4, 0.32, 0.2, 0.2], &["Rank", "Player", "Login", "Time", "Gap"])
@@ -502,8 +516,14 @@ impl Session {
         self.open(login, window);
     }
 
-    fn hidden_sections(&mut self, login: &str, route: usize) {
-        let (judged, people) = self.judged(route);
+    /// What this player may bring back.
+    fn hidden_for(login: &str, moderates: bool, judged: &mut Judged, people: &[(String, String)]) {
+        judged.hidden.retain(|(t, why)| moderates || *why == Hidden::ByOwner && people[t.who].0 == login);
+    }
+
+    fn hidden_sections(&mut self, login: &str, route: usize, moderates: bool) {
+        let (mut judged, people) = self.judged(route);
+        Self::hidden_for(login, moderates, &mut judged, &people);
         if judged.hidden.is_empty() {
             return self.tell(login, "No hidden section times on this track!");
         }
@@ -514,8 +534,18 @@ impl Session {
                 cell(text::colored(nickname)),
                 cell(who),
                 cell(text::time(t.time)),
-                cell(if *why == Hidden::ByHand { "Removed" } else { "Too fast" }),
-                button("Restore", format!("admin delsec {name} {who} {} restore {}", t.time, route + 1)),
+                cell(match why {
+                    Hidden::ByHand => "Removed",
+                    Hidden::ByOwner => "Hidden",
+                    Hidden::TooFast => "Too fast",
+                }),
+                button(
+                    "Restore",
+                    match moderates {
+                        true => format!("admin delsec {name} {who} {} restore {}", t.time, route + 1),
+                        false => format!("secrecs {}restore {name} {}", on(route), t.time),
+                    },
+                ),
             ]
         };
         let rows: Vec<Row> = judged.hidden.iter().map(row).collect();
@@ -528,13 +558,18 @@ impl Session {
 
     /// `/admin delsec 5`, or with a login and a time from a window.
     pub(super) fn delete_section(&mut self, login: &str, arguments: &str) {
+        self.decide_section(login, arguments, true);
+    }
+
+    fn decide_section(&mut self, login: &str, arguments: &str, moderates: bool) {
         let words: Vec<&str> = arguments.split_whitespace().collect();
         let Some(section) = words.first().and_then(|s| self.read_section(s)) else {
             return self.refuse(login, "You must include a section number!");
         };
         let restore = words.get(3) == Some(&"restore");
         let route = words.get(4).and_then(|r| r.parse::<usize>().ok()).map_or(0, |r| r.saturating_sub(1));
-        let (judged, people) = self.judged(route);
+        let (mut judged, people) = self.judged(route);
+        Self::hidden_for(login, moderates, &mut judged, &people);
         let mut times: Box<dyn Iterator<Item = &Time>> =
             if restore { Box::new(judged.hidden.iter().map(|(t, _)| t)) } else { Box::new(judged.shown.iter()) };
         let found = times.find(|t| {
@@ -562,16 +597,17 @@ impl Session {
             at: self.now,
         });
         if restore && judged.hidden.len() > 1 {
-            self.hidden_sections(login, route)
+            self.hidden_sections(login, route, moderates)
         } else {
-            self.section_window(login, route, section, true)
+            self.section_window(login, route, section, moderates)
         }
     }
 
     fn sections_window(&mut self, login: &str, route: usize, moderates: bool) {
         let count = self.map.checkpoints.map(|n| n as usize);
-        let (judged, people) = self.judged(route);
-        let hidden = if moderates { judged.hidden.len() } else { 0 };
+        let (mut judged, people) = self.judged(route);
+        Self::hidden_for(login, moderates, &mut judged, &people);
+        let hidden = judged.hidden.len();
         if judged.shown.is_empty() && hidden == 0 {
             return self.tell(login, "No section records on this track!");
         }

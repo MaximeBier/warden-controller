@@ -4,7 +4,7 @@ use super::{
     Session, text,
     windows::{OpenWindow, Row, button, cell},
 };
-use crate::store::Write;
+use crate::{store::Write, ui::LOGO};
 
 /// What other servers do not have, and a few commands. A click does it.
 const SPECIAL: [(&str, &str); 6] = [
@@ -45,7 +45,7 @@ impl Session {
             name => format!("Welcome to {}!", name.trim()),
         };
         let lines = rows.len();
-        let window = OpenWindow::new(title, ("Icons128x128_1", "Browse"), &[0.25, 0.75], rows);
+        let window = OpenWindow::new(title, LOGO, &[0.25, 0.75], rows);
         self.open(login, window.rows_per_page(lines));
     }
 

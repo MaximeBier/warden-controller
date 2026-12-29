@@ -202,7 +202,7 @@ impl Panel {
             Self::Admin => (-62.0, -45.6, 24.0, 2.5),
             Self::TimeLeft => (48.9, 21.6, 15.1, 5.0),
             // Below Checkpoints Live when it is full, above the cameras of the game.
-            Self::Sectors => (-64.4, -4.4, 21.0, 22.2),
+            Self::Sectors => (-64.4, -4.4, 21.0, 22.8),
         }
     }
 }
@@ -273,7 +273,7 @@ impl Place {
         let width = width * if panel.may_widen() { self.width as f32 / 100.0 } else { 1.0 };
         let height = match panel {
             Panel::Live => 2.0 + 1.8 * self.lines as f32,
-            Panel::Sectors => 4.2 + 1.8 * self.lines as f32,
+            Panel::Sectors => sectors_height(self.lines as usize),
             _ if panel.is_list() => list_height(self.lines as usize),
             _ => height,
         };
@@ -369,6 +369,11 @@ impl Place {
             -x, -y
         )
     }
+}
+
+/// With its title and the names of its columns.
+pub fn sectors_height(rows: usize) -> f32 {
+    4.8 + rows as f32 * 1.8
 }
 
 /// The first three lines are always there.

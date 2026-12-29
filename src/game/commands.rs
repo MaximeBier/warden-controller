@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{self, DiscordButton, GAME_LINK, GapLook},
+    ui::{self, DiscordButton, GAME_LINK, GapLook, LOGO},
 };
 
 pub(super) struct Command {
@@ -1308,7 +1308,7 @@ impl Session {
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }
-        OpenWindow::new(WARDEN, ("Icons128x128_1", "Options"), &[0.5, 0.5], rows)
+        OpenWindow::new(WARDEN, LOGO, &[0.5, 0.5], rows)
     }
 }
 

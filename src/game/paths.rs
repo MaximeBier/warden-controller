@@ -7,8 +7,11 @@
 //! is asked one last time at the end of the track.
 
 use super::{
+    checkpoints::ALL_SOURCES,
     route::{FINISH, Gate, Path, START, UNKNOWN},
+    sections::is_below,
     session::{Action, Session},
+    text,
 };
 use crate::store::Write;
 use std::{
@@ -26,6 +29,8 @@ const TRUST: f64 = 4_000.0;
 const PATIENCE: u32 = 3;
 /// Seconds between two questions. Times that come meanwhile share the next one.
 const REST: i64 = 30;
+/// A run this many percent behind the best record still tells what is fast.
+const GOOD: u64 = 10;
 
 #[derive(Debug, Default)]
 pub(super) struct Paths {
@@ -43,6 +48,8 @@ pub(super) struct Paths {
     /// A question that comes too early waits until then.
     due: Option<i64>,
     failures: u32,
+    /// Player and section: told once that they are very fast there.
+    warned: HashSet<(String, usize)>,
     /// Seconds of driving on this track, by all players.
     driven: u32,
     /// How long the last answer took in milliseconds, and `driven` then.
@@ -104,17 +111,56 @@ impl Session {
         if index == 0 {
             self.paths.strayed.remove(login);
         }
-        let run = self.players.get(login).map(|p| &p.run);
-        let before = match index {
-            0 => Some(0),
-            _ => run.filter(|r| r.is_trusted() && r.checkpoints().len() == index).map(|r| r.checkpoints()[index - 1]),
-        };
-        let section = before.map(|before| time.saturating_sub(before));
+        let section = self.section_time(login, time, index);
         let counts = section.is_some_and(|time| self.may_count(index, time));
         if counts {
             tracing::debug!("section {} of {login} in {section:?} may count", index + 1);
         }
         counts
+    }
+
+    /// Since the checkpoint before, when the run is known from its start.
+    pub(super) fn section_time(&self, login: &str, time: u32, index: usize) -> Option<u32> {
+        let run = &self.players.get(login)?.run;
+        let known = index == 0 || run.is_trusted() && run.checkpoints().len() == index;
+        known.then(|| time.saturating_sub(index.checked_sub(1).map_or(0, |i| run.checkpoints()[i])))
+    }
+
+    /// Whoever misses a checkpoint is glad to know at once. Nothing is hidden.
+    pub(super) fn warn_if_too_fast(&mut self, login: &str, section: usize, time: u32) {
+        let limits = &self.settings.section_limits;
+        let first = self.personal_best(login).is_none();
+        let percent = if first { limits.warn_first } else { limits.warn };
+        // Over the finish line, no checkpoint is missing.
+        let last = self.map.checkpoints == Some(section as u32 + 1);
+        let too_fast = !last && self.best_known_section(section).is_some_and(|best| is_below(time, best, percent));
+        if !too_fast || !self.paths.warned.insert((login.to_owned(), section)) {
+            return;
+        }
+        let (name, time) = (section + 1, text::time(time));
+        tracing::info!("{login} is told that {time} in section {name} is very fast (first run: {first})");
+        let words = if first {
+            format!("{time} in section {name} beats all known times. You probably missed a checkpoint.")
+        } else {
+            format!(
+                "{time} in section {name} is unusually fast. If you missed a checkpoint, hide it with /secrecs {name}."
+            )
+        };
+        self.tell(login, words);
+    }
+
+    /// In all runs that finished and whose times are known, here or elsewhere.
+    /// None when even the best of them is slow: beating it says nothing.
+    fn best_known_section(&self, section: usize) -> Option<u32> {
+        let boards = || ALL_SOURCES.into_iter().filter_map(|s| self.source(s));
+        let record = boards().filter_map(|b| b.best()).map(|r| r.time).min()?;
+        let runs = || boards().flat_map(|b| b.all()).filter(|r| self.has_times(r));
+        let best = runs().map(|r| r.time).min()?;
+        if u64::from(best) * 100 > u64::from(record) * (100 + GOOD) {
+            return None;
+        }
+        let time = |c: &[u32]| Some(c.get(section)? - section.checked_sub(1).map_or(0, |i| c[i]));
+        runs().filter_map(|r| time(&r.checkpoints)).min()
     }
 
     pub(super) fn path_ends(&mut self, login: &str, checkpoints: &[u32], finished: bool) {

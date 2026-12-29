@@ -81,6 +81,11 @@ agree = 5
 routes = true
 pause = 150
 pause_at_end = 1000
+# Players are told, alone, when their time in a section is below this percentage
+# of the best one known, here or in the world records. `warn_first` is for a
+# track they never finished. 0: never.
+warn = 85
+warn_first = 97
 
 [tmrpg]
 read = true

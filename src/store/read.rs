@@ -5,7 +5,7 @@ use crate::{
         rank::Rank,
         records::Record,
         replays::{TmxReplay, TmxTrack},
-        sections::{Driven, Drives, Route},
+        sections::{Choice, Driven, Drives, Route},
     },
     log::SLOW_READ,
     services::ranking::Ranked,
@@ -761,7 +761,7 @@ impl Reader {
         let times = |sql| {
             self.list(sql, [uid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?, r.get(3)?)))
                 .into_iter()
-                .filter_map(|(id, section, time, kept): (_, _, u32, bool)| Some((who(id)?, section, time, kept)))
+                .filter_map(|(id, section, time, choice): (_, _, u32, i64)| Some((who(id)?, section, time, choice)))
         };
         drives.alone = times(
             "SELECT player_id, section, time, 1 FROM sections WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
@@ -769,10 +769,12 @@ impl Reader {
         .map(|(who, section, time, _)| (section, time, who))
         .collect();
         drives.choices = times(
-            "SELECT player_id, section, time, kept FROM section_choices
-             WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
+            "SELECT player_id, section, time, kept + 2 * (decided_by = login) FROM section_choices
+             JOIN players ON id = player_id WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
         )
-        .map(|(who, section, time, kept)| ((who, section, time), kept))
+        .map(|(who, section, time, choice)| {
+            ((who, section, time), Choice { kept: choice & 1 == 1, own: choice & 2 == 2 })
+        })
         .collect();
         drives.places = self
             .list(

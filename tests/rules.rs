@@ -2736,7 +2736,7 @@ fn section_records_show_who_was_the_fastest_where() {
     assert_eq!(texts(&out), rows);
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "bob") });
     assert_eq!((&*window(&out).title, window(&out).back), ("Section 2", true));
-    assert_eq!(texts(&out)[1], "$ffc2.|$0F0ann|$ffcann|$ffc11.00|$f76+2.00");
+    assert_eq!(texts(&out)[1], "$ffc2.|$0F0ann|$ffcann|$ffc11.00|$f76+2.00|Hide");
     // The arrow leads back to the list, however many sections were read.
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Section F") });
     assert_eq!((&*window(&out).title, window(&out).back), ("Section F", true));
@@ -2928,8 +2928,8 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     assert!(second(&mut g, "ann").starts_with("2|$0F0bob|10.10"));
     let out = g.chat("ann", "/secrecs 2");
     assert!(window(&out).tabs().all(|t| !t.text.starts_with("Hidden")));
-    assert_eq!(window(&out).heading.len(), 5);
-    assert!(said(&g.chat("ann", "/secrecs hidden"), "Use /secrecs"));
+    assert!(!texts(&out).iter().any(|r| r.contains("Remove")));
+    assert!(said(&g.chat("ann", "/secrecs hidden"), "No hidden"));
     assert!(said(&g.chat("ann", "/admin delsec 2"), "You don't have"));
     // Restored, removed again: always the same window with new contents.
     let click = |g: &mut Game, out: &[Action], label: &str| {
@@ -2955,6 +2955,57 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     assert!(said(&g.chat("boss", "/admin delsec 9"), "section number"));
     let out = g.input(Input::Answer { login: "ann".into(), answer: action::SECTIONS });
     assert!(window(&out).title.starts_with("Section Records"));
+}
+
+#[test]
+fn players_are_told_of_a_section_that_is_too_fast_and_may_hide_it() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    // Nothing to compare with, then only a slow run.
+    assert!(!said(&g.pass("bob", 0, 2_000), "in section 1"));
+    g.input(Input::Finish { login: "bob".into(), time: 0 });
+    g.input(loaded(Remote::Rpg, vec![remote_record("p1", 30_000, &[])]));
+    g.input(loaded(Remote::Dedimania, vec![remote_record("p2", 40_000, &[10_000, 20_000, 40_000])]));
+    assert!(!said(&g.pass("bob", 0, 2_000), "in section 1"));
+    g.input(Input::Finish { login: "bob".into(), time: 0 });
+    g.input(loaded(Remote::Dedimania, vec![remote_record("p2", 30_500, &[10_000, 20_000, 30_500])]));
+    // Never finished: also when it is only a little faster. Said once, to them alone.
+    assert!(!said(&g.pass("bob", 0, 9_800), "in section 1"));
+    let out = g.pass("bob", 1, 18_800);
+    let words = "9.00 in section 2 beats all known times. You probably missed a checkpoint.";
+    assert!(chat(&out).iter().any(|(to, t)| t.contains(words) && to == "bob"));
+    g.input(Input::Finish { login: "bob".into(), time: 0 });
+    g.pass("bob", 0, 9_800);
+    assert!(!said(&g.pass("bob", 1, 18_800), "in section 2"));
+    // The finish line is where the run ends, whatever came before.
+    assert!(!said(&g.arrives("bob", 2, 20_000), "in section 3"));
+    // Whoever finished before may be good.
+    g.drive("ann", &[10_100, 20_300, 31_500]);
+    g.pass("ann", 0, 9_000);
+    let words = "3.00 in section 2 is unusually fast. If you missed a checkpoint, hide it with /secrecs 2.";
+    assert!(said(&g.pass("ann", 1, 12_000), words));
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+
+    // Their own times, and nobody else's.
+    let out = g.chat("ann", "/secrecs 2");
+    assert_eq!(texts(&out).iter().filter(|r| r.ends_with("|Hide")).count(), 1);
+    let answer = button(&out, "Hide");
+    let out = g.click("ann", answer);
+    assert!(!texts(&out)[0].contains("3.00"), "{:?}", texts(&out));
+    // Others do not see what is hidden, moderators do.
+    assert!(window(&g.chat("bob", "/secrecs 2")).tabs().all(|t| !t.text.starts_with("Hidden")));
+    assert!(said(&g.chat("bob", "/secrecs hidden"), "No hidden"));
+    assert_eq!(texts(&g.chat("boss", "/secrecs hidden")), ["2|$0F0ann|ann|3.00|Hidden|Restore"]);
+    g.relaunch(settings());
+    g.start(&["ann", "bob", "boss"]);
+    let out = g.chat("ann", "/secrecs hidden");
+    let answer = button(&out, "Restore");
+    let out = g.click("ann", answer);
+    assert!(texts(&out)[0].contains("3.00"), "{:?}", texts(&out));
+    // What a moderator removed stays away.
+    g.chat("boss", "/admin delsec 2 ann");
+    assert!(said(&g.chat("ann", "/secrecs hidden"), "No hidden"));
+    g.chat("ann", "/secrecs restore 2 3000");
+    assert!(!texts(&g.chat("bob", "/secrecs 2"))[0].contains("3.00"));
 }
 
 /// Two checkpoints and the finish line.

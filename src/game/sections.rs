@@ -35,11 +35,26 @@ pub struct Limits {
     pub pause: u32,
     /// The same at the end of a track, where nobody drives. Beyond, nobody asks.
     pub pause_at_end: u32,
+    /// Players are told of a time below this percentage of the best one in the
+    /// runs that finished. 0: never.
+    pub warn: u32,
+    /// The same on a track they never finished.
+    pub warn_first: u32,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { automatic: true, hide: 85, runs: 5, agree: 5, routes: true, pause: 150, pause_at_end: 1_000 }
+        Self {
+            automatic: true,
+            hide: 85,
+            runs: 5,
+            agree: 5,
+            routes: true,
+            pause: 150,
+            pause_at_end: 1_000,
+            warn: 85,
+            warn_first: 97,
+        }
     }
 }
 
@@ -77,7 +92,7 @@ pub struct Drives {
     /// Section, time and player, without their run.
     pub alone: Vec<(usize, u32, usize)>,
     /// What moderators keep or not: player, section and time.
-    pub choices: HashMap<(usize, usize, u32), bool>,
+    pub choices: HashMap<(usize, usize, u32), Choice>,
     /// Between which checkpoints of the track they drove, with the same keys.
     pub places: HashMap<(usize, usize, u32), (u16, u16)>,
     /// The fastest first.
@@ -88,6 +103,16 @@ pub struct Drives {
 pub enum Hidden {
     TooFast,
     ByHand,
+    /// By the player who drove it.
+    ByOwner,
+}
+
+/// Somebody's word on a time, against the automatic rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub kept: bool,
+    /// It came from the player who drove it.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +175,7 @@ pub fn expected(runs: &[&[u32]], limits: &Limits) -> Option<Vec<Option<u32>>> {
     Some((0..route.len()).map(of_section).collect())
 }
 
-fn is_below(time: u32, expected: u32, percent: u32) -> bool {
+pub(super) fn is_below(time: u32, expected: u32, percent: u32) -> bool {
     time + CLOSE < expected && u64::from(time) * 100 < u64::from(expected) * u64::from(percent)
 }
 
@@ -220,8 +245,9 @@ impl Drives {
         for ((who, number, time), (at, too_fast)) in times {
             let (sections, sure) = self.on_route(route, (who, number, time));
             let why = match self.choices.get(&(who, number, time)) {
-                Some(true) => None,
-                Some(false) => Some(Hidden::ByHand),
+                Some(Choice { kept: true, .. }) => None,
+                Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
+                Some(_) => Some(Hidden::ByHand),
                 None => (too_fast && !sure).then_some(Hidden::TooFast),
             };
             for section in sections {
@@ -328,8 +354,8 @@ mod tests {
         let expected = expected(&good(), &limits);
         let mut d = drives(&[&[10_100, 13_000], &[9_900, 20_100]]);
         d.alone = vec![(1, 9_800, 1), (1, 5_000, 1), (9, 1, 1)];
-        d.choices.insert((0, 1, 2_900), true);
-        d.choices.insert((1, 0, 9_900), false);
+        d.choices.insert((0, 1, 2_900), Choice { kept: true, own: false });
+        d.choices.insert((1, 0, 9_900), Choice { kept: false, own: false });
         let judged = d.judge(0, Some(4), expected.as_deref(), &limits, &[]);
         assert_eq!(list(&judged), (vec![(0, 10_100), (1, 2_900), (1, 9_800)], vec![(0, 9_900), (1, 5_000)]));
         assert_eq!(judged.hidden[0].1, Hidden::ByHand);

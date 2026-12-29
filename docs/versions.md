@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.31.0**.
+En service sur les serveurs Warden : **0.32.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.32.0 | 20 | `warn` et `warn_first` dans `[sections]`, facultatifs |
 | 0.31.0 | 20 | `pause_at_end` dans `[sections]`, facultatif |
 | 0.30.0 | 20 | Rien |
 | 0.29.0 | 20 | `icon` dans `[discord]`, `favourite_link`, et `routes` et `pause` dans `[sections]`, facultatifs |
@@ -36,6 +37,13 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.32.0
+
+- Un message privé prévient le joueur dont le temps dans une section est étonnamment rapide : il a peut-être raté un checkpoint. La comparaison se fait avec les courses du serveur et les records du monde.
+- Dans `/secrecs 5`, chacun peut cacher ses propres temps avec « Hide », et les rendre.
+- Sectors Live a le même style que les listes de records.
+- L'image du réglage `logo` est aussi en haut de `/w` et `/welcome`.
 
 ## 0.31.0
 

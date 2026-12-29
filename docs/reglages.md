@@ -18,7 +18,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `tmx_replays` | `true` | Cherche sur TMX les temps intermédiaires qui manquent | 0.1 |
 | `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
 | `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
-| `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden | 0.16 |
+| `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden, et pour l'en-tête de `/w` et `/welcome` *(0.32)* | 0.16 |
 | `favourite_link` | `false` | Montre à tous, dans `/welcome` et `/w`, le lien qui ajoute le serveur aux favoris. Sinon, seul le MasterAdmin le voit | 0.29 |
 | `theme_pictures` | absent | Adresse publique des images du thème parchment, en `http` | 0.4 |
 
@@ -51,9 +51,9 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 
 ## `[sections]`
 
-Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide.
+Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide ou prévenir son auteur.
 
-Les quatre premiers réglages ne concernent que les temps dont Warden ne connaît pas les checkpoints.
+`automatic`, `hide`, `runs` et `agree` ne concernent que les temps dont Warden ne connaît pas les checkpoints.
 
 | Réglage | Valeur de départ | Effet | Depuis |
 |---|---|---|---|
@@ -64,6 +64,8 @@ Les quatre premiers réglages ne concernent que les temps dont Warden ne connaî
 | `routes` | `true` | Demande au serveur de jeu où étaient les voitures, pour savoir quels checkpoints sont derrière chaque temps | 0.29 |
 | `pause` | `150` | Arrêt permis au serveur de jeu pour cela, en millisecondes. Au-delà, Warden attend la fin du circuit | 0.29 |
 | `pause_at_end` | `1000` | Le même arrêt à la fin du circuit, quand plus personne ne roule. Au-delà, Warden ne demande rien | 0.31 |
+| `warn` | `85` | Prévient un joueur dont le temps de section est sous ce pourcentage du meilleur temps connu. `0` : jamais | 0.32 |
+| `warn_first` | `97` | Le même seuil, sur un circuit que le joueur n'a jamais fini | 0.32 |
 
 ## `[tmrpg]`
 
