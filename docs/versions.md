@@ -27,6 +27,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/thisweek off` : plus de circuit de la semaine.
 - `/s ideal` montre l'écart entre le record de chacun et son temps idéal.
 - En spectateur, la comparaison du joueur suivi revient après une relance.
+- smoke, veil et midnight : les mêmes boutons, avec une barre à gauche, et un trait sous les cases cliquables des listes.
 - veil : plus de fond noir derrière Checkpoint et Best times.
 - `/recs` et la fenêtre Local Records montrent tous les records du serveur.
 - Tableau de bord : cette documentation, derrière le mot de passe.

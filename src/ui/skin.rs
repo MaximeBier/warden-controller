@@ -35,7 +35,6 @@ pub struct Skin {
     pub own_ink: &'static str,
     /// Behind what only looks like a button.
     button: &'static str,
-    buttons: Buttons,
     pub chosen: &'static str,
     pub chosen_ink: &'static str,
     pub hover: &'static str,
@@ -56,15 +55,6 @@ pub struct Skin {
     pub on_gap: &'static str,
 }
 
-/// How the buttons of a theme look.
-#[derive(Clone, Copy)]
-enum Buttons {
-    Pictures,
-    Underlined,
-    Outlined,
-    Filled,
-}
-
 pub static PARCHMENT: Skin = Skin {
     name: "parchment",
     panel: "edaf",
@@ -79,7 +69,6 @@ pub static PARCHMENT: Skin = Skin {
     own: "821f",
     own_ink: "fecf",
     button: "9632",
-    buttons: Buttons::Pictures,
     chosen: "321f",
     chosen_ink: "fecf",
     hover: "fff6",
@@ -107,7 +96,6 @@ const DARK: Skin = Skin {
     own: "fc45",
     own_ink: "ffff",
     button: "fff2",
-    buttons: Buttons::Underlined,
     chosen: "fc4f",
     chosen_ink: "112f",
     hover: "fff4",
@@ -125,7 +113,6 @@ pub static SMOKE: Skin = DARK;
 
 pub static VEIL: Skin = Skin {
     name: "veil",
-    buttons: Buttons::Filled,
     bare: true,
     panel: "000a",
     window: "000c",
@@ -140,7 +127,6 @@ pub static VEIL: Skin = Skin {
 
 pub static MIDNIGHT: Skin = Skin {
     name: "midnight",
-    buttons: Buttons::Outlined,
     panel: "013b",
     window: "013d",
     head: "0139",
@@ -458,26 +444,17 @@ impl Skin {
             quad.push(("bgcolor", colour.to_owned()));
             ("quad", quad)
         };
-        let accent = format!("{}9", &self.top[..3]);
-        let line = |thick: f32, colour: &str| part((0.0, height - thick), (width, thick), colour);
-        match (self.buttons, in_a_list(&place)) {
-            // The lines of the paper are enough.
-            (Buttons::Pictures, _) => vec![],
-            (Buttons::Underlined, true) => vec![line(0.13, "fff4")],
-            (Buttons::Underlined, false) => vec![part((0.0, 0.0), (width, height), "0005"), line(0.2, &accent)],
-            (Buttons::Outlined, true) => vec![part((0.0, 0.25), (0.22, height - 0.5), &accent)],
-            (Buttons::Outlined, false) => vec![
-                part((0.0, 0.0), (width, 0.13), "fff7"),
-                line(0.13, "fff7"),
-                part((0.0, 0.0), (0.1, height), "fff7"),
-                part((width - 0.1, 0.0), (0.1, height), "fff7"),
-            ],
-            (Buttons::Filled, true) => vec![part((0.0, 0.12), (width, height - 0.24), "0006")],
-            (Buttons::Filled, false) => vec![
-                part((0.15, 0.15), (width - 0.3, height - 0.3), "000a"),
-                part((0.15, 0.15), (0.25, height - 0.3), self.top),
-            ],
+        // The lines of the paper are enough.
+        if self.pictures {
+            return vec![];
         }
+        if in_a_list(&place) {
+            return vec![part((0.0, height - 0.13), (width, 0.13), "fff4")];
+        }
+        vec![
+            part((0.15, 0.15), (width - 0.3, height - 0.3), "000a"),
+            part((0.15, 0.15), (0.25, height - 0.3), self.top),
+        ]
     }
 
     /// Text stays readable until the game has the picture. Torn edges hide this.

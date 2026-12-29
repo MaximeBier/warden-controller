@@ -49,7 +49,7 @@ Les onglets de la fenêtre `/w`, ou `/w style smoke`. *(0.4)*
 | midnight | Bleu nuit et vert clair |
 | parchment | Papier dessiné. Seulement pour les MasterAdmins, tant qu'il est à l'essai, et si `theme_pictures` est réglé |
 
-Chaque thème sombre a ses boutons : soulignés dans smoke, pleins dans veil, encadrés dans midnight. *(0.10)*
+Dans les thèmes sombres, un bouton a une barre de couleur à gauche, et chaque case cliquable d'une liste a un trait dessous. *(0.11)*
 
 ## Fenêtres
 
