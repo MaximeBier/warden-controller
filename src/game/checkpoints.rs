@@ -5,7 +5,7 @@ use super::{
     compare::{HALF_PAGE, Reference, SOURCES, Source, Target, compare_command},
     rank::Right,
     records::Record,
-    sections::{Hidden, Judged, Time, expected},
+    sections::{Driven, Hidden, Judged, Time, expected},
     text::{
         self,
         color::{AHEAD, BEHIND, COMPARED, HIGHLIGHT, IN_WINDOW, MESSAGE, RECORD},
@@ -16,6 +16,14 @@ use crate::store::Write;
 use std::collections::BTreeMap;
 
 const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
+
+/// Those with a button.
+const ROUTES: usize = 5;
+
+/// What stands in the commands for a route that is not the first one.
+fn on(route: usize) -> String {
+    if route == 0 { String::new() } else { format!("route {} ", route + 1) }
+}
 
 /// What a click on the time of a record runs.
 pub(super) fn times_command(source: Source, who: &str) -> String {
@@ -319,7 +327,7 @@ impl Session {
     }
 
     /// Section times that count, those that do not, and the players.
-    fn judged(&mut self) -> (Judged, Vec<(String, String)>) {
+    pub(super) fn judged(&mut self, route: usize) -> (Judged, Vec<(String, String)>) {
         let whole = |s: Source| self.source(s).into_iter().flat_map(|b| b.all()).filter(|r| self.has_times(r));
         // Several runs of the same player would only agree with themselves.
         let mut best: BTreeMap<&str, &Record> = BTreeMap::new();
@@ -335,8 +343,21 @@ impl Session {
         let expected = expected(&good, &limits);
         let count = self.map.checkpoints.map(|n| n as usize);
         let runs = good.len();
-        let drives = self.drives();
-        let judged = drives.judge(count, expected.as_deref(), &limits);
+        // The runs going on count too.
+        let on_track = |p: &&super::session::Player| p.run.is_trusted();
+        let driving: Vec<_> = self
+            .players
+            .values()
+            .filter(on_track)
+            .map(|p| (p.login.clone(), p.nickname.clone(), p.run.checkpoints().to_vec()))
+            .collect();
+        let at = self.now;
+        let drives = self.drives_mut();
+        let now: Vec<Driven> = driving
+            .into_iter()
+            .map(|(login, nickname, checkpoints)| Driven { who: drives.person(&login, &nickname), at, checkpoints })
+            .collect();
+        let judged = drives.judge(route, count, expected.as_deref(), &limits, &now);
         tracing::debug!(
             "sections: {} runs, {runs} records with times, sorted: {}, {} shown, {} hidden",
             drives.runs.len(),
@@ -351,6 +372,11 @@ impl Session {
         if self.map.checkpoints == Some(section as u32 + 1) { "F".to_owned() } else { (section + 1).to_string() }
     }
 
+    /// For the title, when there are several.
+    fn route_name(&self, route: usize) -> String {
+        if route == 0 { String::new() } else { format!(" (Route {})", route + 1) }
+    }
+
     fn read_section(&self, text: &str) -> Option<usize> {
         let count = self.map.checkpoints.map(|n| n as usize);
         let section = match text {
@@ -361,35 +387,46 @@ impl Session {
     }
 
     /// `/secrecs`: the best time of each section, or everybody in one section.
+    /// `/secrecs route 2 5` is about the second route, the fastest being the first.
     pub(super) fn sections(&mut self, login: &str, arguments: &str) {
         let moderates = self.can(login, Right::Moderate);
-        match arguments {
-            "" => self.sections_window(login, moderates),
-            "ideal" => self.ideal_times(login),
-            "hidden" if moderates => self.hidden_sections(login),
+        let words: Vec<&str> = arguments.split_whitespace().collect();
+        let (route, rest) = match words[..] {
+            ["route", number, ref rest @ ..] => {
+                (number.parse::<usize>().ok().and_then(|n| n.checked_sub(1)), rest.join(" "))
+            }
+            _ => (Some(0), arguments.to_owned()),
+        };
+        let Some(route) = route.filter(|r| *r == 0 || *r < self.drives().routes.len()) else {
+            return self.refuse(login, "No such route on this track!");
+        };
+        match rest.as_str() {
+            "" => self.sections_window(login, route, moderates),
+            "ideal" => self.ideal_times(login, route),
+            "hidden" if moderates => self.hidden_sections(login, route),
             section => match self.read_section(section) {
-                Some(section) => self.section_window(login, section, moderates),
+                Some(section) => self.section_window(login, route, section, moderates),
                 None => self.refuse(login, "Use /secrecs, /secrecs 5 or /secrecs ideal"),
             },
         }
     }
 
     /// The sections before and after, then the hidden ones.
-    fn section_tabs(&self, window: OpenWindow, hidden: usize, around: Option<usize>) -> OpenWindow {
+    fn section_tabs(&self, window: OpenWindow, route: usize, hidden: usize, around: Option<usize>) -> OpenWindow {
         let tab = |text: String, command: String| Tab { text, command, selected: false };
         let mut tabs = Vec::new();
         for section in around.into_iter().flat_map(|s| [s.checked_sub(1), Some(s + 1)]).flatten() {
             if self.map.checkpoints.is_none_or(|n| section < n as usize) {
                 let name = self.section_name(section);
-                tabs.push(tab(format!("Section {name}"), format!("secrecs {name}")));
+                tabs.push(tab(format!("Section {name}"), format!("secrecs {}{name}", on(route))));
             }
         }
-        let hidden = (hidden > 0).then(|| tab(format!("Hidden ({hidden})"), "secrecs hidden".into()));
+        let hidden = (hidden > 0).then(|| tab(format!("Hidden ({hidden})"), format!("secrecs {}hidden", on(route))));
         window.actions(tabs).actions(hidden.into_iter().collect())
     }
 
-    fn section_window(&mut self, login: &str, section: usize, moderates: bool) {
-        let (judged, people) = self.judged();
+    fn section_window(&mut self, login: &str, route: usize, section: usize, moderates: bool) {
+        let (judged, people) = self.judged(route);
         let times: Vec<&Time> = judged.shown.iter().filter(|t| t.section == section).collect();
         let name = self.section_name(section);
         let rows: Vec<Row> = times
@@ -406,7 +443,7 @@ impl Session {
                     if i == 0 { cell("") } else { gap(i64::from(t.time) - i64::from(times[0].time)) },
                 ];
                 if moderates {
-                    row.push(button("Remove", format!("admin delsec {name} {who} {}", t.time)));
+                    row.push(button("Remove", format!("admin delsec {name} {who} {} remove {}", t.time, route + 1)));
                 }
                 row
             })
@@ -420,13 +457,15 @@ impl Session {
         } else {
             (&[0.1, 0.4, 0.32, 0.2, 0.2], &["Rank", "Player", "Login", "Time", "Gap"])
         };
-        let window = OpenWindow::new(format!("Section {name}"), RECORDS_ICON, columns, rows).wide().heading(heading);
-        self.open(login, self.section_tabs(window, hidden, Some(section)));
+        let window = OpenWindow::new(format!("Section {name}{}", self.route_name(route)), RECORDS_ICON, columns, rows)
+            .wide()
+            .heading(heading);
+        self.open(login, self.section_tabs(window, route, hidden, Some(section)));
     }
 
     /// `/secrecs ideal`: the best sections of each player together.
-    fn ideal_times(&mut self, login: &str) {
-        let (judged, people) = self.judged();
+    fn ideal_times(&mut self, login: &str, route: usize) {
+        let (judged, people) = self.judged(route);
         let sections = judged.shown.iter().map(|t| t.section + 1).max().unwrap_or_default();
         let count = self.map.checkpoints.map_or(sections, |n| n as usize);
         let mut sums: BTreeMap<usize, (usize, u32)> = BTreeMap::new();
@@ -456,27 +495,27 @@ impl Session {
             ]
         };
         let rows = sums.iter().enumerate().map(row).collect();
-        let title = format!("Ideal Times on {}", text::plain(&self.map.name));
+        let title = format!("Ideal Times on {}{}", text::plain(&self.map.name), self.route_name(route));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.36, 0.28, 0.17, 0.16, 0.16], rows)
             .wide()
             .heading(&["Rank", "Player", "Login", "Time", "Gap", "PB gap"]);
         self.open(login, window);
     }
 
-    fn hidden_sections(&mut self, login: &str) {
-        let (judged, people) = self.judged();
+    fn hidden_sections(&mut self, login: &str, route: usize) {
+        let (judged, people) = self.judged(route);
         if judged.hidden.is_empty() {
             return self.tell(login, "No hidden section times on this track!");
         }
         let row = |(t, why): &(Time, Hidden)| -> Row {
             let ((who, nickname), name) = (&people[t.who], self.section_name(t.section));
             vec![
-                button(name.clone(), format!("secrecs {name}")),
+                button(name.clone(), format!("secrecs {}{name}", on(route))),
                 cell(text::colored(nickname)),
                 cell(who),
                 cell(text::time(t.time)),
                 cell(if *why == Hidden::ByHand { "Removed" } else { "Too fast" }),
-                button("Restore", format!("admin delsec {name} {who} {} restore", t.time)),
+                button("Restore", format!("admin delsec {name} {who} {} restore {}", t.time, route + 1)),
             ]
         };
         let rows: Vec<Row> = judged.hidden.iter().map(row).collect();
@@ -494,7 +533,8 @@ impl Session {
             return self.refuse(login, "You must include a section number!");
         };
         let restore = words.get(3) == Some(&"restore");
-        let (judged, people) = self.judged();
+        let route = words.get(4).and_then(|r| r.parse::<usize>().ok()).map_or(0, |r| r.saturating_sub(1));
+        let (judged, people) = self.judged(route);
         let mut times: Box<dyn Iterator<Item = &Time>> =
             if restore { Box::new(judged.hidden.iter().map(|(t, _)| t)) } else { Box::new(judged.shown.iter()) };
         let found = times.find(|t| {
@@ -502,7 +542,7 @@ impl Session {
                 && words.get(1).is_none_or(|w| people[t.who].0 == *w)
                 && words.get(2).is_none_or(|w| t.time.to_string() == *w)
         });
-        let Some(&Time { time, who, .. }) = found else {
+        let Some(&Time { time, who, number, .. }) = found else {
             return self.refuse(login, "No such section record on this track!");
         };
         drop(times);
@@ -515,22 +555,22 @@ impl Session {
         self.save(Write::SectionChoice {
             uid: self.map.uid.clone(),
             login: of,
-            section,
+            section: number,
             time,
             kept: restore,
             by: login.to_owned(),
             at: self.now,
         });
         if restore && judged.hidden.len() > 1 {
-            self.hidden_sections(login)
+            self.hidden_sections(login, route)
         } else {
-            self.section_window(login, section, true)
+            self.section_window(login, route, section, true)
         }
     }
 
-    fn sections_window(&mut self, login: &str, moderates: bool) {
+    fn sections_window(&mut self, login: &str, route: usize, moderates: bool) {
         let count = self.map.checkpoints.map(|n| n as usize);
-        let (judged, people) = self.judged();
+        let (judged, people) = self.judged(route);
         let hidden = if moderates { judged.hidden.len() } else { 0 };
         if judged.shown.is_empty() && hidden == 0 {
             return self.tell(login, "No section records on this track!");
@@ -555,7 +595,7 @@ impl Session {
                     _ => cell(""),
                 },
             ];
-            rows.push(button_row(row, &format!("secrecs {number}")));
+            rows.push(button_row(row, &format!("secrecs {}{number}", on(route))));
         }
         if count.is_none_or(|n| n == rows.len()) {
             let row = vec![
@@ -565,12 +605,19 @@ impl Session {
                 cell(mine.map_or_else(|| "--".into(), text::time)),
                 mine.map_or_else(|| cell(""), |mine| gap(i64::from(mine) - i64::from(ideal))),
             ];
-            rows.push(button_row(row, "secrecs ideal"));
+            rows.push(button_row(row, &format!("secrecs {}ideal", on(route))));
         }
         let title = format!("Section Records on {}", text::plain(&self.map.name));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)
             .wide()
             .heading(&["CP", "Player", "Best", "You", "Gap"]);
-        self.open(login, self.section_tabs(window, hidden, None));
+        let routes = self.drives().routes.len();
+        let tab = |r: usize| Tab {
+            text: format!("Route {}", r + 1),
+            command: format!("secrecs {}", on(r)).trim_end().to_owned(),
+            selected: r == route,
+        };
+        let routes = if routes > 1 { (0..routes.min(ROUTES)).map(tab).collect() } else { vec![] };
+        self.open(login, self.section_tabs(window.actions(routes), route, hidden, None));
     }
 }

@@ -15,9 +15,11 @@ use super::{
     limit::{Limit, chosen_limit},
     mode::Mode,
     news::{News, words},
+    paths::Paths,
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     replays::{ReplaySearch, TmxMap, TmxRun},
+    route::{Gate, Path},
     run::{Finish, Run, is_complete},
     sections::{Driven, Drives, Limits},
     text::{self, color::*},
@@ -105,6 +107,8 @@ pub struct Settings {
     pub join_message: String,
     /// The address that invites to Discord. Empty: there is none.
     pub discord_invite: String,
+    /// Everybody sees the link to the favourites, not only master admins.
+    pub favourite_link: bool,
     /// Its name outside the game. Empty: the one it has there.
     pub plain_name: String,
     /// They take turns, in the same order at the same time on every server.
@@ -234,6 +238,19 @@ pub enum Input {
     Ranking(Vec<ServerTime>),
     /// Answer to [`Action::ReadFacts`].
     Facts(Arc<Facts>),
+    /// Answers to [`Action::ReadGates`] and [`Action::ReadPaths`].
+    Gates {
+        uid: String,
+        gates: Result<Vec<Gate>, String>,
+    },
+    Paths {
+        uid: String,
+        paths: Vec<Path>,
+        ended: usize,
+        /// How long the game server needed, in milliseconds.
+        took: u32,
+        places: Result<Vec<Vec<u16>>, String>,
+    },
     GlobalKarma {
         uid: String,
         result: Result<GlobalKarma, String>,
@@ -329,6 +346,10 @@ impl Input {
             Input::Facts(facts) => {
                 format!("statistics of {} finishes, {} visits", facts.finishes.len(), facts.visits.len())
             }
+            Input::Gates { uid, gates } => format!("checkpoints of {uid}: {:?}", gates.as_ref().map(Vec::len)),
+            Input::Paths { paths, took, places, .. } => {
+                format!("ways of {} runs in {took} ms: {}", paths.len(), outcome(places.is_ok()))
+            }
             Input::Ranking(list) => format!("ranking of {} players", list.len()),
             Input::GlobalKarma { uid, result } => {
                 format!("ratings of all servers for {uid}: {}", outcome(result.is_ok()))
@@ -420,6 +441,19 @@ pub enum Action {
     ReadRanking,
     /// Reads what the statistics are made of.
     ReadFacts(Limits),
+    /// Reads where the checkpoints of a track are, in its file.
+    ReadGates {
+        uid: String,
+        file: String,
+    },
+    /// Asks where the cars were, to find the checkpoints of these runs. The
+    /// first `ended` of them are over.
+    ReadPaths {
+        uid: String,
+        gates: Arc<Vec<Gate>>,
+        paths: Vec<Path>,
+        ended: usize,
+    },
     /// Reads the ratings of all servers, and the votes of these players there.
     LoadKarma {
         map: MapInfo,
@@ -608,6 +642,11 @@ impl Player {
         self.finished = false;
     }
 
+    /// Not one who only stands on the track.
+    pub(super) fn is_driving(&self) -> bool {
+        self.on_the_way && !self.spectator
+    }
+
     /// Not counted yet. All of it, except when they are surely away.
     fn driving_since(&self, now: i64) -> i64 {
         let until = if self.on_the_way { now } else { now.min(self.last_active + AWAY) };
@@ -701,6 +740,9 @@ pub struct Session {
     pub(super) replays: ReplaySearch,
     /// Read when somebody asks for the sections of this map, and when that was.
     drives: Option<(String, i64, Drives)>,
+    pub(super) paths: Paths,
+    /// Milliseconds since 1970, when what is handled now came in.
+    clock: i64,
     /// When somebody last drove on the map, before it was loaded.
     pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
@@ -787,6 +829,8 @@ impl Session {
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),
             drives: None,
+            paths: Paths::default(),
+            clock: 0,
             last_driven: None,
             chat_history: VecDeque::new(),
             characters: None,
@@ -904,6 +948,8 @@ impl Session {
             }
             Input::Ranking(ranking) => self.confirm(ranking, false),
             Input::Facts(facts) => self.facts_read(facts),
+            Input::Gates { uid, gates } => self.gates_read(&uid, gates),
+            Input::Paths { uid, paths, ended, took, places } => self.paths_read(&uid, &paths, ended, took, places),
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::RpgReplaySent { uid, login, time } => self.replay_on_site(&uid, &login, time),
             Input::VoteSent { uid } => {
@@ -933,6 +979,15 @@ impl Session {
         }
         self.refresh_hud();
         std::mem::take(&mut self.out)
+    }
+
+    /// To be told before what came in then is handled.
+    pub fn set_clock(&mut self, clock: i64) {
+        self.clock = clock;
+    }
+
+    pub(super) fn clock(&self) -> i64 {
+        if self.clock == 0 { self.now * 1000 } else { self.clock }
     }
 
     // ---- output -----------------------------------------------------------
@@ -1044,6 +1099,7 @@ impl Session {
         if !same_map {
             self.open_map(map);
         }
+        self.paths.answer_lost();
         // Without any, it was a version before 0.27. That of another track says
         // that this one began while Warden was away.
         let saved = self.store.setting(&self.settings.key, PLAYED_SINCE);
@@ -1580,6 +1636,7 @@ impl Session {
         self.last_driven = self.store.time_on_map(&self.map.uid).1;
         self.record_buttons.get_mut().new_map();
         self.load_ratings();
+        self.new_paths();
         if self.settings.rpg {
             self.remote.insert(Remote::Rpg, RemoteState::Waiting);
         }
@@ -1731,6 +1788,7 @@ impl Session {
         if previous.uid == map.uid {
             // Replayed, by us or by the game server.
             self.map = previous;
+            self.new_paths();
             self.leave_queue(&map.uid);
             // Perhaps in another mode.
             self.read_server();
@@ -1772,6 +1830,7 @@ impl Session {
 
     fn map_ended(&mut self) {
         self.keep_attempts();
+        self.look_at_last_paths();
         self.read_facts();
         self.racing = false;
         self.ending = true;
@@ -1949,6 +2008,8 @@ impl Session {
             // The reference may have changed since the last run.
             player.reference = None;
         }
+        let counts = self.path_goes_on(login, time, index);
+        let Some(player) = self.players.get_mut(login) else { return };
         player.run.checkpoint(index, time);
         player.on_the_way = true;
         player.flash = Some(self.now + FLASH);
@@ -1960,12 +2021,16 @@ impl Session {
             checkpoints,
         });
         self.refresh_compare(login);
+        if counts {
+            self.look_at_paths();
+        }
     }
 
     /// Most runs end before the finish line, and still have good sections.
     fn keep_attempt(&mut self, login: &str) {
         let Some(checkpoints) = self.players.get_mut(login).and_then(|p| p.run.give_up()) else { return };
         tracing::debug!("{login} gave up after {} checkpoints", checkpoints.len());
+        self.path_ends(login, &checkpoints, false);
         self.save(Write::Attempt {
             server: self.settings.key.clone(),
             login: login.to_owned(),
@@ -1977,17 +2042,37 @@ impl Session {
 
     /// The sections of this map. Other servers may add some, so they are read again sometimes.
     pub(super) fn drives(&mut self) -> &Drives {
+        self.drives_mut()
+    }
+
+    pub(super) fn drives_mut(&mut self) -> &mut Drives {
         let (uid, now) = (&self.map.uid, self.now);
         if self.drives.as_ref().is_none_or(|(of, at, _)| of != uid || now - at > SECTIONS_AGE) {
             self.drives = Some((uid.clone(), now, self.store.drives(uid)));
         }
-        &self.drives.as_ref().unwrap().2
+        &mut self.drives.as_mut().unwrap().2
     }
 
     /// Keeps them up to date: what was just saved cannot be read yet.
     fn add_to_sections(&mut self, write: &Write) {
+        if matches!(
+            write,
+            Write::Run { .. }
+                | Write::Attempt { .. }
+                | Write::SectionPlaces { .. }
+                | Write::Route { .. }
+                | Write::SectionChoice { .. }
+                | Write::DeleteRecord { .. }
+        ) {
+            self.paths.forget_bests();
+        }
         let Some((of, _, drives)) = &mut self.drives else { return };
         match write {
+            Write::SectionPlaces { uid, login, sections } if uid == of => {
+                let who = drives.person(login, self.players.get(login).map_or("", |p| &p.nickname));
+                drives.places.extend(sections.iter().map(|&(i, time, from, to)| ((who, i, time), (from, to))));
+            }
+            Write::Route { uid, gates, time } if uid == of => drives.add_route(gates, *time),
             Write::Run { uid, login, checkpoints, at, .. } | Write::Attempt { uid, login, checkpoints, at, .. }
                 if uid == of && !checkpoints.is_empty() =>
             {
@@ -2044,6 +2129,8 @@ impl Session {
                 player.flash = Some(self.now + FLASH);
                 let nickname = player.nickname.clone();
                 self.show_compare(login);
+                // Before: what is saved cannot be read at once.
+                self.path_ends(login, &checkpoints, true);
                 self.record(ServerTime { login: login.to_owned(), nickname, time, checkpoints }, false);
             }
             Finish::ToConfirm { time } => {
@@ -2386,6 +2473,7 @@ impl Session {
     }
 
     fn tick(&mut self) {
+        self.count_paths();
         self.check_week();
         self.share_ranks();
         self.save_live();

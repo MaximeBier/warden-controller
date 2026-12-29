@@ -1,0 +1,321 @@
+//! Which checkpoints of the track a run went through.
+//!
+//! The game only tells how many were passed, and when. Where they stand comes
+//! from the file of the track, and where the cars were from the game server.
+
+use std::{cmp::Ordering, collections::HashMap};
+
+/// Stands for the start line, and for a checkpoint nobody could tell.
+pub const START: u16 = 0;
+pub const UNKNOWN: u16 = u16::MAX - 1;
+pub const FINISH: u16 = u16::MAX;
+
+/// A block of the track, in metres.
+const BLOCK: f32 = 32.0;
+const LEVEL: f32 = 8.0;
+/// The game counts a checkpoint when the middle of the car is this far from the arch.
+const REACH: f32 = 2.9;
+/// From one point to the next: the car was not driven there but put back.
+const JUMP: f32 = 15.0;
+/// How far, in milliseconds, what is seen may be from what the game told.
+const NEAR: i64 = 200;
+/// News of a checkpoint may come late.
+const LATE: i64 = 400;
+
+/// A checkpoint of the track, or its finish line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gate {
+    /// From 1, in the order of the file, or [`FINISH`].
+    pub id: u16,
+    pub place: [u16; 3],
+    /// Whether one drives through it from west to east or back.
+    pub turned: bool,
+    /// How high above the bottom of the block cars go through.
+    pub heights: [f32; 2],
+}
+
+/// What the game server kept of a player: milliseconds since the track began,
+/// and where the car was.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Way {
+    pub login: String,
+    pub points: Vec<(u32, [f32; 3])>,
+}
+
+/// A run to place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Path {
+    pub login: String,
+    /// When it began, by the clock of Warden, in milliseconds.
+    pub start: i64,
+    pub checkpoints: Vec<u32>,
+    /// The last checkpoint is the finish line.
+    pub finished: bool,
+}
+
+/// The way of a car through the checkpoints.
+struct Seen<'a> {
+    points: &'a [(u32, [f32; 3])],
+    passed: Vec<Passed>,
+}
+
+/// The car reached an arch.
+struct Passed {
+    at: i64,
+    gate: u16,
+    /// Above where cars usually are.
+    height: f32,
+}
+
+type Cells = HashMap<(i32, i32), Vec<Gate>>;
+
+/// For each run, the checkpoint behind each of its times. `end` is when the
+/// ways were asked for.
+pub fn place(gates: &[Gate], ways: &[Way], end: i64, paths: &[Path]) -> Vec<Vec<u16>> {
+    let mut cells = Cells::new();
+    for gate in gates {
+        cells.entry((i32::from(gate.place[0]), i32::from(gate.place[2]))).or_default().push(*gate);
+    }
+    let mut seen: HashMap<&str, Vec<Seen>> = HashMap::new();
+    for way in ways {
+        seen.entry(&way.login).or_default().push(Seen { points: &way.points, passed: passed(&way.points, &cells) });
+    }
+    let last = ways.iter().filter_map(|w| w.points.last()).map(|p| i64::from(p.0)).max().unwrap_or_default();
+    let Some(began) = began(&seen, paths, end - last) else {
+        return paths.iter().map(of_nobody).collect();
+    };
+    let of = |path: &Path| {
+        let ways = seen.get(path.login.as_str()).map_or(&[][..], Vec::as_slice);
+        let found = ways.iter().map(|way| follow(path, path.start - began, way, &cells));
+        found.min_by_key(|(cost, _)| *cost).map_or_else(|| of_nobody(path), |(_, gates)| gates)
+    };
+    paths.iter().map(of).collect()
+}
+
+fn of_nobody(path: &Path) -> Vec<u16> {
+    let mut gates = vec![UNKNOWN; path.checkpoints.len()];
+    if let Some(last) = gates.last_mut().filter(|_| path.finished) {
+        *last = FINISH;
+    }
+    gates
+}
+
+/// How far the car is from the arch, along the road, and how high, when it is in this block.
+fn from_arch(gate: &Gate, at: [f32; 3]) -> Option<(f32, f32)> {
+    let middle = |i: usize| f32::from(gate.place[i]) * BLOCK + BLOCK / 2.0;
+    let (x, z, height) = (at[0] - middle(0), at[2] - middle(2), at[1] - f32::from(gate.place[1]) * LEVEL);
+    ((gate.heights[0]..gate.heights[1]).contains(&height) && x.abs() <= BLOCK / 2.0 && z.abs() <= BLOCK / 2.0)
+        .then_some((if gate.turned { x } else { z }, height - gate.heights[0]))
+}
+
+fn around(cells: &Cells, at: [f32; 3]) -> &[Gate] {
+    let cell = |v: f32| (v / BLOCK).floor() as i32;
+    cells.get(&(cell(at[0]), cell(at[2]))).map_or(&[], Vec::as_slice)
+}
+
+/// Every time the car came within reach of an arch.
+fn passed(points: &[(u32, [f32; 3])], cells: &Cells) -> Vec<Passed> {
+    let mut all = Vec::new();
+    for pair in points.windows(2) {
+        let [(t0, a), (t1, b)] = [pair[0], pair[1]];
+        if a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>() > JUMP * JUMP {
+            continue;
+        }
+        for gate in around(cells, b) {
+            let (Some((to, height)), Some((from, _))) = (from_arch(gate, b), from_arch(gate, a)) else { continue };
+            // Coming nearer: on the way in, or straight through.
+            if from.abs() > REACH && (to.abs() <= REACH || from.signum() != to.signum()) {
+                let part = (from.abs() - REACH) / (from - to).abs().max(0.001);
+                let at = i64::from(t0) + (t1.saturating_sub(t0) as f32 * part) as i64;
+                all.push(Passed { at, gate: gate.id, height });
+            }
+        }
+    }
+    all
+}
+
+/// When the clock of the ways began, by the clock of Warden: what most of the
+/// checkpoints agree on. `guess` decides between equals.
+fn began(seen: &HashMap<&str, Vec<Seen>>, paths: &[Path], guess: i64) -> Option<i64> {
+    let mut found = Vec::new();
+    for path in paths {
+        for way in seen.get(path.login.as_str()).into_iter().flatten() {
+            for (at, time) in path.checkpoints.iter().enumerate() {
+                let last = path.finished && at + 1 == path.checkpoints.len();
+                let told = path.start + i64::from(*time);
+                let fits = way.passed.iter().filter(|p| p.gate == FINISH || !last);
+                found.extend(fits.map(|p| told - p.at));
+            }
+        }
+    }
+    found.sort_unstable();
+    let mut best: Option<(usize, i64, i64)> = None;
+    let mut last = 0;
+    for (first, &began) in found.iter().enumerate() {
+        while last < found.len() && found[last] - began <= NEAR {
+            last += 1;
+        }
+        // The earliest: news may come late, never early.
+        let (count, away) = (last - first, (began - guess).abs());
+        if best.is_none_or(|(c, a, _)| (count, -away) > (c, -a)) {
+            best = Some((count, away, began));
+        }
+    }
+    best.map(|(_, _, began)| began)
+}
+
+/// The checkpoints of a run on this way, and how badly they fit.
+fn follow(path: &Path, start: i64, way: &Seen, cells: &Cells) -> (i64, Vec<u16>) {
+    let near = |time: i64, by: i64| {
+        let first = way.passed.partition_point(|p| p.at < time - by);
+        way.passed[first..].iter().take_while(move |p| p.at <= time + by)
+    };
+    // The start of a run is known as late as its checkpoints were.
+    let mut shifts = vec![0];
+    for time in &path.checkpoints {
+        let time = start + i64::from(*time);
+        shifts.extend(near(time, LATE).map(|p| p.at - time));
+    }
+    shifts.sort_unstable();
+    shifts.dedup();
+    let fit = |shift: i64| {
+        let (mut cost, mut taken) = (0, Vec::with_capacity(path.checkpoints.len()));
+        // Each counts once, or once in each lap.
+        let mut lap = 0;
+        for (i, time) in path.checkpoints.iter().enumerate() {
+            let time = start + shift + i64::from(*time);
+            if path.finished && i + 1 == path.checkpoints.len() {
+                taken.push(FINISH);
+                continue;
+            }
+            let free = |gate: u16| !taken[lap..].contains(&gate);
+            // Checkpoints may stand on top of each other: the one just below the car.
+            let worse = |p: &Passed| (p.at - time).abs() + (p.height * 4.0) as i64;
+            let here = near(time, NEAR).filter(|p| free(p.gate)).min_by_key(|p| worse(p));
+            let (worse, gate) = match here {
+                Some(p) => (worse(p), p.gate),
+                None => match standing(way.points, time, cells, free) {
+                    Some(gate) => (NEAR, gate),
+                    None => (NEAR * 5, UNKNOWN),
+                },
+            };
+            cost += worse;
+            taken.push(gate);
+            if gate == FINISH {
+                lap = taken.len();
+            }
+        }
+        (cost, shift.abs(), taken)
+    };
+    let (cost, _, gates) = shifts.into_iter().map(fit).min_by_key(|f| (f.0, f.1)).unwrap();
+    (cost, gates)
+}
+
+/// The checkpoint whose block the car is in, for arches that are reached in another way.
+fn standing(points: &[(u32, [f32; 3])], time: i64, cells: &Cells, free: impl Fn(u16) -> bool) -> Option<u16> {
+    let after = points.partition_point(|(t, _)| i64::from(*t) < time);
+    let near = |p: &&(u32, [f32; 3])| (i64::from(p.0) - time).abs() <= NEAR;
+    let point =
+        points[after.saturating_sub(1)..].iter().take(2).filter(near).min_by_key(|p| (i64::from(p.0) - time).abs())?;
+    let height = |g: &&Gate| from_arch(g, point.1).filter(|_| free(g.id)).map(|(_, height)| height);
+    let found = around(cells, point.1).iter().filter(|g| height(g).is_some());
+    found.min_by(|a, b| height(a).partial_cmp(&height(b)).unwrap_or(Ordering::Equal)).map(|g| g.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gate(id: u16, x: u16, z: u16) -> Gate {
+        Gate { id, place: [x, 1, z], turned: true, heights: [-1.0, 10.0] }
+    }
+
+    /// Along the x axis, checkpoints 1 to 3 in the blocks 2, 4 and 6, the finish in 8.
+    fn track() -> Vec<Gate> {
+        vec![gate(1, 2, 0), gate(2, 4, 0), gate(3, 6, 0), gate(FINISH, 8, 0)]
+    }
+
+    /// Drives through these places at 40 m/s, from `at`, a point every 30 ms.
+    /// Gives the points, and when each arch was reached.
+    fn drive(at: u32, places: &[f32]) -> (Vec<(u32, [f32; 3])>, Vec<u32>) {
+        let (mut points, mut passed) = (Vec::new(), Vec::new());
+        let (mut x, mut time) = (places[0], at);
+        for &to in places {
+            while (x - to).abs() > 1.3 {
+                points.push((time, [x, 10.0, 16.0]));
+                let way = (to - x).signum() * 1.2;
+                let arch = (x / 32.0).floor() * 32.0 + 16.0;
+                if ((x - arch).abs() > 2.9)
+                    && ((x + way - arch).abs() <= 2.9)
+                    && ((x / 32.0) as u32).is_multiple_of(2)
+                    && x > 64.0
+                {
+                    passed.push(time + 15 - at);
+                }
+                (x, time) = (x + way, time + 30);
+            }
+        }
+        (points, passed)
+    }
+
+    fn path(login: &str, start: i64, checkpoints: &[u32], finished: bool) -> Path {
+        Path { login: login.into(), start, checkpoints: checkpoints.to_vec(), finished }
+    }
+
+    #[test]
+    fn each_time_finds_its_checkpoint() {
+        // The usual way, then after a restart 3 before 2: back and forth.
+        let (mut points, first) = drive(1_000, &[0.0, 280.0]);
+        let (more, second) = drive(20_000, &[0.0, 120.0]);
+        points.extend(more);
+        let (more, third) = drive(40_000, &[0.0, 120.0]);
+        points.extend(more);
+        // Put back beside the last arch: nobody drove there.
+        let (more, fourth) = drive(44_000, &[220.0, 180.0, 130.0]);
+        points.extend(more);
+        assert_eq!((first.len(), second.len(), third.len(), fourth.len()), (4, 1, 1, 2));
+        let other: Vec<u32> = third.iter().copied().chain(fourth.iter().map(|t| t + 4_000)).collect();
+        let ways = [Way { login: "ann".into(), points }, Way { login: "bob".into(), points: vec![] }];
+        // News of the runs came 90 ms late, and once 140.
+        let began = 5_000_000;
+        let paths = [
+            path("ann", began + 1_090, &first, true),
+            path("ann", began + 20_140, &second, false),
+            path("ann", began + 40_090, &other, false),
+            path("bob", began, &[1_000, 2_000], true),
+            path("eve", began, &[1_000], false),
+        ];
+        // How long ago the last point was does not matter.
+        for end in [began + 50_000, began + 900_000] {
+            let found = place(&track(), &ways, end, &paths);
+            assert_eq!(found[0], [1, 2, 3, FINISH]);
+            assert_eq!(found[1], [1]);
+            assert_eq!(found[2], [1, 3, 2]);
+            assert_eq!(found[3], [UNKNOWN, FINISH]);
+            assert_eq!(found[4], [UNKNOWN]);
+        }
+        assert_eq!(place(&track(), &[], began, &paths[..1]), [[UNKNOWN, UNKNOWN, UNKNOWN, FINISH]]);
+    }
+
+    #[test]
+    fn the_checkpoint_below_the_car_is_the_right_one() {
+        let mut tower = track();
+        // The same block one level lower and one higher.
+        tower.insert(0, Gate { id: 8, place: [2, 0, 0], ..tower[0] });
+        tower.push(Gate { id: 9, place: [2, 2, 0], ..tower[1] });
+        let (points, passed) = drive(0, &[0.0, 100.0]);
+        let ways = [Way { login: "ann".into(), points }];
+        assert_eq!(place(&tower, &ways, 3_000, &[path("ann", 0, &passed, false)]), [[1]]);
+    }
+
+    #[test]
+    fn a_checkpoint_counts_again_in_the_next_lap() {
+        let (points, passed) = drive(0, &[0.0, 280.0]);
+        let mut all = points.clone();
+        all.extend(points.iter().map(|(t, p)| (t + 8_000, *p)));
+        let times: Vec<u32> = passed.iter().copied().chain(passed.iter().map(|t| t + 8_000)).collect();
+        let ways = [Way { login: "ann".into(), points: all }];
+        let found = place(&track(), &ways, 16_000, &[path("ann", 0, &times, true)]);
+        assert_eq!(found, [[1, 2, 3, FINISH, 1, 2, 3, FINISH]]);
+    }
+}

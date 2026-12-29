@@ -11,15 +11,16 @@ use crate::{
         dashboard::{Origin, Reply},
         mode::Mode,
         replays::TmxRun,
+        route::{self, Gate},
         spectator_status,
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
-    services::{self, Failure, MAX_REFUSALS, dedimania, karma, replay, retry_delay, tmrpg, tmx},
+    services::{self, Failure, MAX_REFUSALS, dedimania, gbx, karma, replay, retry_delay, tmrpg, tmx},
     store::{Prize, Store, Write},
     ui::{Screens, Slot},
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -94,6 +95,7 @@ pub async fn run(
         other_servers: server.other_servers.clone(),
         join_message: server.join_message.clone(),
         discord_invite: shared.config.discord.as_ref().map(|d| d.invite.clone()).unwrap_or_default(),
+        favourite_link: shared.config.favourite_link,
         plain_name: server.plain_name.clone().unwrap_or_default(),
         names: server.names.clone(),
         name_minutes: server.name_minutes,
@@ -281,10 +283,13 @@ impl Runner {
                     Input::Tick
                 }
                 callback = callbacks.recv() => match callback {
-                    Some(callback) => match self.receive(&client, callback) {
-                        Some(input) => input,
-                        None => continue,
-                    },
+                    Some(callback) => {
+                        self.session.set_clock(milliseconds() - callback.received.elapsed().as_millis() as i64);
+                        match self.receive(&client, callback) {
+                            Some(input) => input,
+                            None => continue,
+                        }
+                    }
                     None => bail!("connection to the game server lost"),
                 },
                 Some(input) = answers.recv() => {
@@ -540,6 +545,28 @@ impl Runner {
                 let reply = client.send(&Call::new("GetCurrentRanking", vec![300.into(), 0.into()]));
                 self.answer(async move { Some(Input::Ranking(ServerTime::list(&reply.await.ok()?.ok()?))) });
             }
+            Action::ReadGates { uid, file } => {
+                let track = self.tracks.as_ref().map(|t| t.join(&file));
+                self.answer(async move {
+                    let read = move || {
+                        let track = track.context("the game server is on another machine")?;
+                        gbx::gates(&std::fs::read(track)?)
+                    };
+                    let gates = tokio::task::spawn_blocking(read).await.ok()?.map_err(|e| format!("{e:#}"));
+                    Some(Input::Gates { uid, gates })
+                });
+            }
+            Action::ReadPaths { uid, gates, paths, ended } => {
+                let (client, tracks) = (client.clone(), self.tracks.clone());
+                self.answer(async move {
+                    let (took, places) = match tracks {
+                        Some(tracks) => read_paths(&client, &tracks, gates, paths.clone()).await,
+                        None => (0, Err(anyhow!("the game server is on another machine"))),
+                    };
+                    let places = places.map_err(|e| format!("{e:#}"));
+                    Some(Input::Paths { uid, paths, ended, took, places })
+                });
+            }
             Action::ReadFacts(limits) => {
                 let shared = self.shared.clone();
                 self.answer(async move {
@@ -621,8 +648,10 @@ impl Runner {
                 self.answer(async move {
                     // Only what is needed: the answer holds the passwords too.
                     let mode = client.call("GetGameMode", vec![]).await.map(|m| Mode::from_number(m.int()));
+                    let system = client.call("GetSystemInfo", vec![]).await;
                     match client.call("GetServerOptions", vec![]).await {
                         Ok(options) => Some(Input::Server(ServerDetails {
+                            login: system.map(|s| s.get("ServerLogin").str().to_owned()).unwrap_or_default(),
                             name: options.get("Name").str().to_owned(),
                             max_players: options.get("CurrentMaxPlayers").int(),
                             max_spectators: options.get("CurrentMaxSpectators").int(),
@@ -1023,6 +1052,47 @@ async fn remove_replays(sent: &tmrpg::Delivery) {
 }
 
 /// Waits until the file is there and no longer grows.
+/// How long the game server needed, in milliseconds, and the checkpoints of each run.
+async fn read_paths(
+    client: &Client,
+    tracks: &Path,
+    gates: Arc<Vec<Gate>>,
+    paths: Vec<route::Path>,
+) -> (u32, Result<Vec<Vec<u16>>>) {
+    // The car has to be through the checkpoint.
+    sleep(Duration::from_millis(300)).await;
+    let end = milliseconds();
+    let name = format!("{REPLAYS}-{end}.Replay.Gbx");
+    let start = Instant::now();
+    let reply = client.call("SaveCurrentReplay", vec![name.as_str().into()]).await;
+    let took = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let replays = tracks.join("Replays");
+    let read = move || {
+        reply?;
+        let path = find_replay(&replays, &name).context("the game server did not write the file")?;
+        let file = std::fs::read(&path);
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::warn!("{} stays there: {e}", path.display());
+        }
+        let ways = gbx::ways(&file?)?;
+        Ok(route::place(&gates, &ways, end, &paths))
+    };
+    let places = tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.into()));
+    (took, places)
+}
+
+/// The game server puts it in a folder with its own name, which may have just changed.
+fn find_replay(replays: &Path, name: &str) -> Option<PathBuf> {
+    let folders = std::fs::read_dir(replays).ok()?.flatten().map(|f| f.path());
+    let places = folders.flat_map(|f| [f.join("Autosaves").join(name), f.join(name)]);
+    std::iter::once(replays.join(name)).chain(places).find(|p| p.is_file())
+}
+
+/// Since 1970.
+fn milliseconds() -> i64 {
+    UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis() as i64)
+}
+
 async fn wait_for_file(path: &Path) -> bool {
     let mut last = 0;
     for _ in 0..60 {

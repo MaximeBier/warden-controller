@@ -86,6 +86,7 @@ impl Extra {
 /// What the game server says about itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ServerDetails {
+    pub login: String,
     pub name: String,
     pub max_players: i64,
     pub max_spectators: i64,

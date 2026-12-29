@@ -10,7 +10,7 @@ use std::{
     },
     time::Duration,
 };
-use support::{FakeServer, web};
+use support::{FakeServer, track_file, way_of, ways_file, web};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     sync::{mpsc, watch},
@@ -19,6 +19,7 @@ use tokio::{
 use warden::{
     config::Config,
     game::replays::TmxTrack,
+    rpc::Value,
     server::{self, Shared},
     store::{Store, WeeklyPlace, Write},
 };
@@ -177,6 +178,64 @@ async fn the_map_is_held() {
     until("return", || game.state.lock().unwrap().current == 0).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(game.count("NextChallenge", ""), 1);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn the_ways_of_the_cars_tell_their_checkpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("Challenges")).unwrap();
+    std::fs::write(dir.path().join("Challenges/1.Challenge.Gbx"), track_file()).unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let mut map = support::challenge(1);
+    if let Value::Struct(m) = &mut map {
+        m.iter_mut().find(|(k, _)| k == "NbCheckpoints").unwrap().1 = 4.into();
+    }
+    // The second and the third checkpoint come first. The race is as long as the test.
+    let places = [
+        (0, [300.0, 30.0, 720.0]),
+        (350, [368.0, 28.0, 696.0]),
+        (450, [368.0, 28.0, 680.0]),
+        (750, [400.0, 45.0, 712.0]),
+        (850, [400.0, 45.0, 728.0]),
+        (1_150, [344.0, 20.0, 656.0]),
+        (1_250, [328.0, 20.0, 656.0]),
+        (1_550, [424.0, 45.0, 752.0]),
+        (1_650, [440.0, 45.0, 752.0]),
+    ];
+    let points: Vec<_> = (0..=1_650_u32)
+        .step_by(10)
+        .map(|t| {
+            let next = places.iter().position(|p| p.0 >= t).unwrap().max(1);
+            let ((from, a), (to, b)) = (places[next - 1], places[next]);
+            let part = (t - from) as f32 / (to - from) as f32;
+            (5_000 + t, [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * part))
+        })
+        .collect();
+    {
+        let mut state = game.state.lock().unwrap();
+        state.maps[0] = map;
+        state.ways = ways_file(&[way_of("ann", &points, 17)]);
+    }
+
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "ann joined").await;
+    let times = [400, 800, 1_200, 1_600];
+    let start = tokio::time::Instant::now();
+    for (i, time) in times.into_iter().enumerate() {
+        tokio::time::sleep_until(start + Duration::from_millis(time as u64)).await;
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &times);
+    let reader = warden.store.reader().unwrap();
+    until("route", || !reader.drives("uid1").routes.is_empty()).await;
+    let routes = reader.drives("uid1").routes;
+    assert_eq!((routes[0].gates.as_slice(), routes[0].time), (&[2, 3, 1, u16::MAX][..], 1_600));
+    let left = std::fs::read_dir(dir.path().join("Replays/My server/Autosaves")).unwrap().count();
+    assert_eq!(left, 0, "the files do not pile up");
     warden.stop().await;
 }
 

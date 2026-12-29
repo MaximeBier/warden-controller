@@ -499,11 +499,14 @@ pub struct Pager {
     pub actions: [Option<i64>; 4],
 }
 
+/// The start of addresses which the game follows itself.
+pub const GAME_LINK: &str = "tmtp://";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub text: String,
     pub action: Option<i64>,
-    /// Opens a web page instead.
+    /// Opens a web page instead, or a server with [`GAME_LINK`].
     pub url: Option<String>,
     /// Drawn in the middle.
     pub icon: Option<Icon>,

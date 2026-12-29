@@ -1,0 +1,276 @@
+//! Asks the game server where the cars were, to know which checkpoints are
+//! behind a section time.
+//!
+//! The answer holds all that was driven since the track began, and the game
+//! server does nothing else meanwhile. So it is only asked when a time may be
+//! the best of its section. Once that takes too long, it is asked one last
+//! time when the track ends.
+
+use super::{
+    route::{FINISH, Gate, Path, START, UNKNOWN},
+    session::{Action, Session},
+};
+use crate::store::Write;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+/// Milliseconds the game server needs in any case, and for a second of driving.
+/// It took 60 after 4 minutes of one player, and 138 after 33 minutes of four.
+const LEAST: f64 = 50.0;
+const COST: f64 = 0.02;
+/// Seconds of driving after which what was measured on this track weighs more.
+const TRUST: f64 = 4_000.0;
+/// Failures before Warden leaves this track alone.
+const PATIENCE: u32 = 3;
+
+#[derive(Debug, Default)]
+pub(super) struct Paths {
+    gates: Option<Arc<Vec<Gate>>>,
+    /// Runs that ended on this track and were not looked at.
+    ended: Vec<Path>,
+    /// When the run of each player began, in milliseconds.
+    starts: HashMap<String, i64>,
+    /// A time that may count was not looked at yet.
+    waiting: bool,
+    /// Players whose run left the known routes. If it finishes, that is a new one.
+    strayed: HashSet<String>,
+    asked: bool,
+    failures: u32,
+    /// Seconds of driving on this track, by all players.
+    driven: u32,
+    /// How long the last answer took in milliseconds, and `driven` then.
+    last: Option<(u32, u32)>,
+    /// Times to beat, on each route.
+    bests: Option<Vec<Vec<Option<u32>>>>,
+}
+
+impl Paths {
+    pub fn forget_bests(&mut self) {
+        self.bests = None;
+    }
+
+    pub fn answer_lost(&mut self) {
+        self.waiting |= std::mem::take(&mut self.asked);
+    }
+
+    /// What the next answer should take, in milliseconds.
+    fn cost(&self) -> f64 {
+        let (took, driven) = self.last.map_or((0.0, 0.0), |(took, driven)| (f64::from(took), f64::from(driven)));
+        let each = ((took - LEAST).max(0.0) + COST * TRUST) / (driven + TRUST);
+        (LEAST + each * f64::from(self.driven)).max(took)
+    }
+}
+
+impl Session {
+    /// Another track, or the same one again: the game server forgot the ways.
+    pub(super) fn new_paths(&mut self) {
+        self.paths = Paths::default();
+        if self.settings.section_limits.routes && !self.map.file.is_empty() {
+            self.act(Action::ReadGates { uid: self.map.uid.clone(), file: self.map.file.clone() });
+        }
+    }
+
+    pub(super) fn gates_read(&mut self, uid: &str, gates: Result<Vec<Gate>, String>) {
+        if uid != self.map.uid {
+            return;
+        }
+        match gates {
+            Ok(gates) => self.paths.gates = Some(Arc::new(gates)),
+            Err(e) => tracing::warn!("the checkpoints of {uid} are not known, sections go by their number: {e}"),
+        }
+    }
+
+    /// The checkpoints of the track, when they are those the game counts.
+    fn gates(&self) -> Option<Arc<Vec<Gate>>> {
+        let gates = self.paths.gates.as_ref().filter(|g| self.paths.failures < PATIENCE && !g.is_empty())?;
+        // With laps, all of them count again in each.
+        let in_a_lap = gates.iter().filter(|g| g.id != FINISH).count() as u32 + 1;
+        self.map.checkpoints.is_none_or(|n| n % in_a_lap == 0).then(|| gates.clone())
+    }
+
+    /// Before the run knows this checkpoint. Tells whether the time may count.
+    pub(super) fn path_goes_on(&mut self, login: &str, time: u32, index: usize) -> bool {
+        let start = self.clock() - i64::from(time);
+        let known = self.paths.starts.entry(login.to_owned()).or_insert(start);
+        // News may come late, never early.
+        *known = if index == 0 { start } else { start.min(*known) };
+        if index == 0 {
+            self.paths.strayed.remove(login);
+        }
+        let run = self.players.get(login).map(|p| &p.run);
+        let before = match index {
+            0 => Some(0),
+            _ => run.filter(|r| r.is_trusted() && r.checkpoints().len() == index).map(|r| r.checkpoints()[index - 1]),
+        };
+        let section = before.map(|before| time.saturating_sub(before));
+        let counts = section.is_some_and(|time| self.may_count(index, time));
+        if counts {
+            tracing::debug!("section {} of {login} in {section:?} may count", index + 1);
+        }
+        counts
+    }
+
+    pub(super) fn path_ends(&mut self, login: &str, checkpoints: &[u32], finished: bool) {
+        let Some(start) = self.paths.starts.remove(login) else { return };
+        if checkpoints.is_empty() || !self.settings.section_limits.routes {
+            return;
+        }
+        self.paths.ended.push(Path { login: login.to_owned(), start, checkpoints: checkpoints.to_vec(), finished });
+        // Only a finished run makes a route.
+        if finished && (self.paths.strayed.contains(login) || self.drives().routes.is_empty()) {
+            self.look_at_paths();
+        }
+    }
+
+    /// Whether this would be the best time of the section on some route.
+    /// Without any route, there is nothing to tell apart yet.
+    fn may_count(&mut self, section: usize, time: u32) -> bool {
+        if self.paths.gates.is_none() {
+            return false;
+        }
+        if self.paths.bests.is_none() {
+            let routes = self.drives().routes.len();
+            let best = |route| {
+                let mut times: Vec<Option<u32>> = Vec::new();
+                for t in self.judged(route).0.shown {
+                    times.resize(times.len().max(t.section + 1), None);
+                    let best = &mut times[t.section];
+                    *best = Some(best.map_or(t.time, |b| b.min(t.time)));
+                }
+                times
+            };
+            self.paths.bests = Some((0..routes).map(best).collect());
+        }
+        let bests = self.paths.bests.as_deref().unwrap_or_default();
+        bests.iter().any(|route| route.get(section).copied().flatten().is_none_or(|best| time < best))
+    }
+
+    pub(super) fn look_at_paths(&mut self) {
+        self.paths.waiting = true;
+        let cost = self.paths.cost();
+        if self.paths.asked || self.gates().is_none() {
+            return;
+        }
+        if cost > f64::from(self.settings.section_limits.pause) {
+            tracing::debug!("the ways of the cars would take about {cost:.0} ms: at the end of the track");
+            return;
+        }
+        self.ask_paths();
+    }
+
+    /// Nobody drives any more.
+    pub(super) fn look_at_last_paths(&mut self) {
+        // A finished run may be on a route nobody knows.
+        if self.paths.waiting || self.paths.ended.iter().any(|p| p.finished) {
+            self.ask_paths();
+        }
+    }
+
+    fn ask_paths(&mut self) {
+        let Some(gates) = self.gates() else { return };
+        let mut paths = self.paths.ended.clone();
+        for (login, player) in &self.players {
+            if let Some(&start) = self.paths.starts.get(login)
+                && player.run.is_trusted()
+            {
+                let checkpoints = player.run.checkpoints().to_vec();
+                paths.push(Path { login: login.clone(), start, checkpoints, finished: false });
+            }
+        }
+        if paths.is_empty() {
+            return;
+        }
+        (self.paths.asked, self.paths.waiting) = (true, false);
+        let ended = self.paths.ended.len();
+        self.act(Action::ReadPaths { uid: self.map.uid.clone(), gates, paths, ended });
+    }
+
+    /// `ended` of these runs were over when it was asked. `took` is in milliseconds.
+    pub(super) fn paths_read(
+        &mut self,
+        uid: &str,
+        paths: &[Path],
+        ended: usize,
+        took: u32,
+        places: Result<Vec<Vec<u16>>, String>,
+    ) {
+        let here = uid == self.map.uid && self.paths.asked;
+        if here {
+            self.paths.asked = false;
+            self.paths.last = Some((took, self.paths.driven));
+        }
+        let places = match places {
+            Ok(places) => places,
+            Err(e) => {
+                tracing::warn!("the ways of the cars on {uid} were not read: {e}");
+                if here {
+                    self.paths.failures += 1;
+                    self.paths.waiting = true;
+                }
+                return;
+            }
+        };
+        if here {
+            self.paths.failures = 0;
+            self.paths.ended.drain(..ended.min(self.paths.ended.len()));
+        }
+        let unknown = places.iter().flatten().filter(|g| **g == UNKNOWN).count();
+        let all: usize = places.iter().map(Vec::len).sum();
+        tracing::info!(
+            "read the ways of {} runs in {took} ms: {} of {all} checkpoints found",
+            paths.len(),
+            all - unknown
+        );
+        for (number, (path, gates)) in paths.iter().zip(&places).enumerate() {
+            let mut sections = Vec::new();
+            let (mut from, mut before) = (START, 0);
+            for (i, (&time, &to)) in path.checkpoints.iter().zip(gates).enumerate() {
+                if from != UNKNOWN && to != UNKNOWN {
+                    sections.push((i, time.saturating_sub(before), from, to));
+                }
+                (from, before) = (to, time);
+            }
+            let known = |(_, _, from, to): &(usize, u32, u16, u16)| {
+                self.drives().routes.iter().any(|r| r.sections((*from, *to)).next().is_some())
+            };
+            if here && number >= ended && !sections.iter().all(known) {
+                self.paths.strayed.insert(path.login.clone());
+            }
+            if !sections.is_empty() {
+                self.save(Write::SectionPlaces { uid: uid.to_owned(), login: path.login.clone(), sections });
+            }
+            if path.finished && !gates.contains(&UNKNOWN) {
+                let time = *path.checkpoints.last().unwrap_or(&0);
+                self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time });
+            }
+        }
+        // A better time came meanwhile, or the finish of a new route.
+        let finished = |p: &Path| p.finished && self.paths.strayed.contains(&p.login);
+        if here && !self.ending && (self.paths.waiting || self.paths.ended.iter().any(finished)) {
+            self.look_at_paths();
+        }
+    }
+
+    /// Every second.
+    pub(super) fn count_paths(&mut self) {
+        self.paths.driven += self.players.values().filter(|p| p.is_driving()).count() as u32;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_answer_costs() {
+        let cost = |last, driven| Paths { last, driven, ..Paths::default() }.cost() as u32;
+        assert_eq!(cost(None, 0), 50);
+        // As it was measured.
+        assert!((130..230).contains(&cost(Some((60, 240)), 7_920)));
+        assert_eq!(cost(Some((138, 7_920)), 7_920), 161);
+        assert!(cost(Some((138, 7_920)), 30_000) > 300);
+        assert_eq!(cost(Some((400, 240)), 300), 400, "a slow server is not asked again");
+    }
+}

@@ -1,9 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GapLook, GlobalScore, Group, KarmaPanel,
-    Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View, VotePanel, Window,
-    action, gap, layout,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GAME_LINK, GapLook, GlobalScore, Group,
+    KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View, VotePanel,
+    Window, action, gap, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
     skin::{Skin, logo},
@@ -1079,6 +1079,7 @@ fn window(skin: Dress, w: &Window) -> String {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
             let target: Option<(&'static str, &dyn Display)> = match (&cell.action, &cell.url) {
                 (Some(action), _) => Some(("action", action)),
+                (None, Some(url)) if url.starts_with(GAME_LINK) => Some(("manialink", url)),
                 (None, Some(url)) => Some(("url", url)),
                 (None, None) => None,
             };
@@ -1130,6 +1131,22 @@ fn window(skin: Dress, w: &Window) -> String {
                     ("text", &cell.text),
                 ],
             );
+            if let Some(target @ ("manialink", _)) = target {
+                // The game did not follow a link to a server from the button itself, but does from this.
+                let hover = hover(page.skin());
+                page.add(
+                    "label",
+                    &[
+                        ("pos", &format!("-{:.3} -{:.3} -0.25", 0.015 + x, y - 0.013)),
+                        ("size", &format!("{:.3} {:.3}", cell_width - 0.03, LINE + 0.005)),
+                        ("halign", &"left"),
+                        ("focusareacolor1", &"0000"),
+                        ("focusareacolor2", &hover),
+                        target,
+                        ("text", &" "),
+                    ],
+                );
+            }
             x += cell_width;
         }
     }

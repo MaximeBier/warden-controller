@@ -22,7 +22,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | `/rpgsectms` | | Temps de section des records RPG | 0.1 |
 | `/dedicptms` | | Temps aux checkpoints des records Dedimania | 0.1 |
 | `/dedisectms` | | Temps de section des records Dedimania | 0.1 |
-| `/secrecs` | `/s`, `/mysecrecs` | Meilleur temps de chaque section, courses non finies comprises. `/s 5` : tous les joueurs sur la section 5. `/s ideal` : classement des temps idéaux *(0.10)* | 0.1 |
+| `/secrecs` | `/s`, `/mysecrecs` | Meilleur temps de chaque section, courses non finies comprises. `/s 5` : tous les joueurs sur la section 5. `/s ideal` : classement des temps idéaux *(0.10)*. `/s route 2` : une autre route *(0.29)* | 0.1 |
 
 ## Circuits
 

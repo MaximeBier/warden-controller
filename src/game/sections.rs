@@ -1,10 +1,13 @@
-//! The best time of each section, on one route only: that of the fastest run.
+//! The best time of each section, from one checkpoint of the track to another.
 //!
-//! Players may take the checkpoints in another order, and most runs do not
-//! finish. Nobody knows where a car was, so a section that is much faster than
-//! in all good runs is taken for another route. Nothing is ever deleted: what
-//! counts is worked out again each time, and moderators have the last word.
+//! Players may take the checkpoints in another order: each order that led to
+//! the finish is a route, and routes share the sections they have in common.
+//! Where a car was is not known for all times. Those count on the route of the
+//! fastest run, but not when they are much faster than in all good runs.
+//! Nothing is ever deleted: what counts is worked out again each time, and
+//! moderators have the last word.
 
+use super::route::START;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Sections closer to the good runs than this are never suspicious.
@@ -25,11 +28,16 @@ pub struct Limits {
     /// How far apart, in percent, the best of these runs may be in a section.
     /// Until they agree, players are still finding out how to drive it.
     pub agree: u32,
+    /// Finds out which checkpoints of the track are behind each time.
+    pub routes: bool,
+    /// How long the game server may stand still, in milliseconds, to tell where
+    /// the cars were. Beyond, Warden asks when the track ends.
+    pub pause: u32,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { automatic: true, hide: 85, runs: 5, agree: 5 }
+        Self { automatic: true, hide: 85, runs: 5, agree: 5, routes: true, pause: 200 }
     }
 }
 
@@ -42,6 +50,22 @@ pub struct Driven {
     pub checkpoints: Vec<u32>,
 }
 
+/// An order of the checkpoints, the finish line last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    pub gates: Vec<u16>,
+    /// Of its fastest run.
+    pub time: u32,
+}
+
+impl Route {
+    /// Which of its sections go from one of these checkpoints to the other.
+    pub fn sections(&self, (from, to): (u16, u16)) -> impl Iterator<Item = usize> {
+        let before = std::iter::once(&START).chain(&self.gates);
+        before.zip(&self.gates).enumerate().filter(move |(_, p)| *p == (&from, &to)).map(|(i, _)| i)
+    }
+}
+
 /// Everything known about the sections of a map.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drives {
@@ -52,6 +76,10 @@ pub struct Drives {
     pub alone: Vec<(usize, u32, usize)>,
     /// What moderators keep or not: player, section and time.
     pub choices: HashMap<(usize, usize, u32), bool>,
+    /// Between which checkpoints of the track they drove, with the same keys.
+    pub places: HashMap<(usize, usize, u32), (u16, u16)>,
+    /// The fastest first.
+    pub routes: Vec<Route>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,8 +90,10 @@ pub enum Hidden {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Time {
-    /// From 0.
+    /// On the route, from 0.
     pub section: usize,
+    /// In the run it was driven in.
+    pub number: usize,
     pub time: u32,
     pub who: usize,
     at: i64,
@@ -136,8 +166,33 @@ impl Drives {
         self.alone.retain(|a| a.2 != who);
     }
 
-    /// `count` is the number of sections of the map, when it is known.
-    pub fn judge(&self, count: Option<usize>, expected: Option<&[Option<u32>]>, limits: &Limits) -> Judged {
+    pub fn add_route(&mut self, gates: &[u16], time: u32) {
+        match self.routes.iter_mut().find(|r| r.gates == gates) {
+            Some(route) => route.time = route.time.min(time),
+            None => self.routes.push(Route { gates: gates.to_vec(), time }),
+        }
+        self.routes.sort_by(|a, b| (a.time, &a.gates).cmp(&(b.time, &b.gates)));
+    }
+
+    /// Where a time counts on this route, and whether that is sure.
+    fn on_route(&self, route: usize, key: (usize, usize, u32)) -> (Vec<usize>, bool) {
+        match (self.routes.get(route), self.places.get(&key)) {
+            (Some(route), Some(place)) => (route.sections(*place).collect(), true),
+            (None, _) | (_, None) if route == 0 => (vec![key.1], false),
+            _ => (vec![], false),
+        }
+    }
+
+    /// `count` is the number of sections of the map, when it is known, and `now`
+    /// the runs going on.
+    pub fn judge(
+        &self,
+        route: usize,
+        count: Option<usize>,
+        expected: Option<&[Option<u32>]>,
+        limits: &Limits,
+        now: &[Driven],
+    ) -> Judged {
         let mut times: HashMap<(usize, usize, u32), (i64, bool)> = HashMap::new();
         // The same time may come from several runs: a good one is enough.
         let mut add = |key, at, too_fast| match times.entry(key) {
@@ -149,7 +204,7 @@ impl Drives {
         };
         let too_fast =
             |i: usize, time: u32| expected.and_then(|e| *e.get(i)?).is_some_and(|e| is_below(time, e, limits.hide));
-        for run in self.runs.iter().filter(|r| count.is_none_or(|n| r.checkpoints.len() <= n)) {
+        for run in self.runs.iter().chain(now).filter(|r| count.is_none_or(|n| r.checkpoints.len() <= n)) {
             for (i, time) in split(&run.checkpoints).into_iter().enumerate() {
                 add((run.who, i, time), run.at, too_fast(i, time));
             }
@@ -160,19 +215,22 @@ impl Drives {
 
         let mut best: HashMap<(usize, usize), Time> = HashMap::new();
         let mut hidden = Vec::new();
-        for ((who, section, time), (at, too_fast)) in times {
-            let here = Time { section, time, who, at };
-            let why = match self.choices.get(&(who, section, time)) {
+        for ((who, number, time), (at, too_fast)) in times {
+            let (sections, sure) = self.on_route(route, (who, number, time));
+            let why = match self.choices.get(&(who, number, time)) {
                 Some(true) => None,
                 Some(false) => Some(Hidden::ByHand),
-                None => too_fast.then_some(Hidden::TooFast),
+                None => (too_fast && !sure).then_some(Hidden::TooFast),
             };
-            match why {
-                Some(why) => hidden.push((here, why)),
-                None => {
-                    let place = best.entry((who, section)).or_insert(here);
-                    if time < place.time {
-                        *place = here;
+            for section in sections {
+                let here = Time { section, number, time, who, at };
+                match why {
+                    Some(why) => hidden.push((here, why)),
+                    None => {
+                        let place = best.entry((who, section)).or_insert(here);
+                        if time < place.time {
+                            *place = here;
+                        }
                     }
                 }
             }
@@ -249,7 +307,7 @@ mod tests {
     fn sections_of_another_route_are_hidden() {
         let limits = Limits::default();
         let expected = expected(&good(), &limits);
-        let judge = |runs: &[&[u32]]| list(&drives(runs).judge(Some(4), expected.as_deref(), &limits));
+        let judge = |runs: &[&[u32]]| list(&drives(runs).judge(0, Some(4), expected.as_deref(), &limits, &[]));
         // Far too fast, then a little too fast: that is for a moderator to say.
         let (shown, hidden) = judge(&[&[10_100, 13_000, 31_000]]);
         assert_eq!((shown, hidden), (vec![(0, 10_100), (2, 18_000)], vec![(1, 2_900)]));
@@ -259,7 +317,7 @@ mod tests {
         // Slow ones are no proof.
         assert_eq!(judge(&[&[10_100, 50_000, 68_000]]).1, []);
         // Without enough good runs, everything counts.
-        assert_eq!(list(&drives(&[&[10_100, 13_000]]).judge(Some(4), None, &limits)).0.len(), 2);
+        assert_eq!(list(&drives(&[&[10_100, 13_000]]).judge(0, Some(4), None, &limits, &[])).0.len(), 2);
     }
 
     #[test]
@@ -270,10 +328,10 @@ mod tests {
         d.alone = vec![(1, 9_800, 1), (1, 5_000, 1), (9, 1, 1)];
         d.choices.insert((0, 1, 2_900), true);
         d.choices.insert((1, 0, 9_900), false);
-        let judged = d.judge(Some(4), expected.as_deref(), &limits);
+        let judged = d.judge(0, Some(4), expected.as_deref(), &limits, &[]);
         assert_eq!(list(&judged), (vec![(0, 10_100), (1, 2_900), (1, 9_800)], vec![(0, 9_900), (1, 5_000)]));
         assert_eq!(judged.hidden[0].1, Hidden::ByHand);
         d.forget("p1");
-        assert_eq!(list(&d.judge(Some(4), expected.as_deref(), &limits)).0, [(0, 10_100), (1, 2_900)]);
+        assert_eq!(list(&d.judge(0, Some(4), expected.as_deref(), &limits, &[])).0, [(0, 10_100), (1, 2_900)]);
     }
 }

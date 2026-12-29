@@ -21,22 +21,26 @@ pub struct Replay {
 }
 
 /// Reads the little-endian values of a file, one after the other.
-struct Bytes<'a>(&'a [u8]);
+pub(super) struct Bytes<'a>(pub(super) &'a [u8]);
 
 impl<'a> Bytes<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+    pub(super) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let (part, rest) = self.0.split_at_checked(n).context("the file is cut")?;
         self.0 = rest;
         Ok(part)
     }
 
-    fn u32(&mut self) -> Result<u32> {
+    pub(super) fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
     }
 
-    fn string(&mut self) -> Result<String> {
+    pub(super) fn string_bytes(&mut self) -> Result<&'a [u8]> {
         let length = self.u32()? as usize;
-        Ok(String::from_utf8_lossy(self.take(length)?).into_owned())
+        self.take(length)
+    }
+
+    pub(super) fn string(&mut self) -> Result<String> {
+        Ok(String::from_utf8_lossy(self.string_bytes()?).into_owned())
     }
 
     /// An identifier: a new text, one seen before, or a number.

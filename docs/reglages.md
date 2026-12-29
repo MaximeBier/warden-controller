@@ -19,6 +19,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
 | `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
 | `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden | 0.16 |
+| `favourite_link` | `false` | Montre à tous, dans `/welcome` et `/w`, le lien qui ajoute le serveur aux favoris. Sinon, seul le MasterAdmin le voit | 0.29 |
 | `theme_pictures` | absent | Adresse publique des images du thème parchment, en `http` | 0.4 |
 
 ## `[dashboard]`
@@ -49,7 +50,9 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 
 ## `[sections]`
 
-Quand cacher un temps de section trop rapide dans `/secrecs`.
+Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide.
+
+Les quatre premiers réglages ne concernent que les temps dont Warden ne connaît pas les checkpoints.
 
 | Réglage | Valeur de départ | Effet | Depuis |
 |---|---|---|---|
@@ -57,6 +60,8 @@ Quand cacher un temps de section trop rapide dans `/secrecs`.
 | `hide` | `85` | Cache un temps sous ce pourcentage du meilleur temps reconnu | 0.1 |
 | `runs` | `5` | Nombre de joueurs qui doivent être d'accord | 0.1 |
 | `agree` | `5` | Écart entre eux, en pourcentage | 0.1 |
+| `routes` | `true` | Demande au serveur de jeu où étaient les voitures, pour savoir quels checkpoints sont derrière chaque temps | 0.29 |
+| `pause` | `200` | Arrêt permis au serveur de jeu pour cela, en millisecondes. Au-delà, Warden attend la fin du circuit | 0.29 |
 
 ## `[tmrpg]`
 

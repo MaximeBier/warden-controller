@@ -33,6 +33,10 @@ pub struct Config {
     pub theme_pictures: Option<String>,
     /// The address of a square picture for the button of Warden, without https.
     pub logo: Option<String>,
+    /// Shows everybody the link that keeps the server in their favourites, and
+    /// not only master admins.
+    #[serde(default)]
+    pub favourite_link: bool,
     #[serde(default)]
     pub log: Log,
     /// Without it, the dashboard only shows things.

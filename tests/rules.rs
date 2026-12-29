@@ -9,6 +9,8 @@ use warden::{
         rank::Rank,
         records::Record,
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
+        route::{FINISH, Gate, Path},
+        text,
     },
     rpc::{Call, Value},
     services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
@@ -1212,6 +1214,13 @@ impl Game {
 
     fn pass(&mut self, login: &str, index: usize, time: u32) -> Vec<Action> {
         self.input(Input::Checkpoint { login: login.into(), time, index })
+    }
+
+    /// The finish line is the last checkpoint.
+    fn arrives(&mut self, login: &str, index: usize, time: u32) -> Vec<Action> {
+        let mut out = self.pass(login, index, time);
+        out.extend(self.input(Input::Finish { login: login.into(), time }));
+        out
     }
 }
 
@@ -2942,6 +2951,140 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     assert!(window(&out).title.starts_with("Section Records"));
 }
 
+/// Two checkpoints and the finish line.
+fn three_gates(n: u32) -> Input {
+    let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+    Input::Gates { uid: map(n).uid, gates: Ok(vec![gate(1), gate(2), gate(FINISH)]) }
+}
+
+/// What Warden wants to know of the ways of the cars, if anything.
+fn asked_paths(out: &[Action]) -> Option<(Vec<Path>, usize)> {
+    out.iter().find_map(|a| match a {
+        Action::ReadPaths { paths, ended, .. } => Some((paths.clone(), *ended)),
+        _ => None,
+    })
+}
+
+/// The answer: the checkpoints each player drove through.
+fn paths_of(out: &[Action], n: u32, ways: &[(&str, &[u16])]) -> Input {
+    let (paths, ended) = asked_paths(out).expect("nothing was asked");
+    let way = |p: &Path| {
+        let way = ways.iter().find(|(login, _)| *login == p.login).unwrap_or_else(|| panic!("{} was asked", p.login)).1;
+        way[..p.checkpoints.len()].to_vec()
+    };
+    let places = Ok(paths.iter().map(way).collect());
+    Input::Paths { uid: map(n).uid, paths, ended, took: 50, places }
+}
+
+#[test]
+fn sections_go_with_the_order_of_the_checkpoints() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    g.input(three_gates(1));
+    let shown = |g: &mut Game, command: &str| {
+        let out = g.chat("ann", command);
+        let line = |l: String| text::plain(&l.split('|').skip(1).take(2).collect::<Vec<_>>().join(" "));
+        texts(&out).into_iter().take(3).map(line).collect::<Vec<_>>()
+    };
+    let tabs = |g: &mut Game, command: &str| {
+        let out = g.chat("ann", command);
+        window(&out).tabs().filter(|t| t.text.starts_with("Route")).count()
+    };
+    let first: [u16; 3] = [1, 2, FINISH];
+    let second: [u16; 3] = [2, 1, FINISH];
+
+    // Without any route, only a finished run is worth a question.
+    assert!(asked_paths(&g.pass("ann", 0, 10_000)).is_none());
+    assert!(asked_paths(&g.pass("ann", 1, 20_000)).is_none());
+    let out = g.arrives("ann", 2, 30_000);
+    assert_eq!(asked_paths(&out).unwrap().1, 1);
+    g.input(paths_of(&out, 1, &[("ann", &first)]));
+    assert_eq!(shown(&mut g, "/secrecs"), ["ann 10.00", "ann 10.00", "ann 10.00"]);
+    assert_eq!(tabs(&mut g, "/secrecs"), 0);
+
+    // A slower time is no news. A better one is, and is there at once.
+    assert!(asked_paths(&g.pass("bob", 0, 10_500)).is_none());
+    g.input(Input::Finish { login: "bob".into(), time: 0 });
+    let out = g.pass("bob", 0, 9_000);
+    assert_eq!(shown(&mut g, "/secrecs")[0], "bob 9.00");
+    // Until it shows that it was another checkpoint.
+    let answer = paths_of(&out, 1, &[("bob", &second)]);
+    assert!(asked_paths(&g.input(answer)).is_none());
+    assert_eq!(shown(&mut g, "/secrecs"), ["ann 10.00", "ann 10.00", "ann 10.00"]);
+    assert_eq!(tabs(&mut g, "/secrecs"), 0, "this route has no finish yet");
+
+    // During a question, the next one waits.
+    let out = g.pass("bob", 1, 11_000);
+    assert!(asked_paths(&g.arrives("bob", 2, 31_000)).is_none());
+    let answer = paths_of(&out, 1, &[("bob", &second)]);
+    let out = g.input(answer);
+    g.input(paths_of(&out, 1, &[("bob", &second)]));
+    assert_eq!(tabs(&mut g, "/secrecs"), 2);
+    assert_eq!(shown(&mut g, "/secrecs"), ["ann 10.00", "ann 10.00", "ann 10.00"]);
+    assert_eq!(shown(&mut g, "/secrecs route 2"), ["bob 9.00", "bob 2.00", "bob 20.00"]);
+    assert!(said(&g.chat("ann", "/secrecs route 3"), "No such route on this track!"));
+
+    // Moderators still have the last word, on each route.
+    let out = g.chat("boss", "/secrecs route 2 2");
+    let answer = button(&out, "Remove");
+    let out = g.click("boss", answer);
+    assert_eq!(window(&out).title, "Section 2 (Route 2)");
+    assert_eq!(shown(&mut g, "/secrecs route 2"), ["bob 9.00", "bob 20.00"]);
+    let out = g.chat("boss", "/secrecs route 2 hidden");
+    let answer = button(&out, "Restore");
+    g.click("boss", answer);
+    assert_eq!(shown(&mut g, "/secrecs route 2")[1], "bob 2.00");
+
+    // All of it is there after a relaunch.
+    g.relaunch(settings());
+    g.start(&["ann"]);
+    assert_eq!(shown(&mut g, "/secrecs route 2"), ["bob 9.00", "bob 2.00", "bob 20.00"]);
+}
+
+#[test]
+fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
+    let mut patient = settings();
+    patient.section_limits.pause = 0;
+    let mut g = Game::with(&["ann"]);
+    g.relaunch(patient);
+    g.start(&["ann"]);
+    g.input(three_gates(1));
+    g.pass_time(5);
+    g.pass("ann", 0, 10_000);
+    g.pass_time(5);
+    g.pass("ann", 1, 20_000);
+    assert!(asked_paths(&g.arrives("ann", 2, 30_000)).is_none());
+    let out = g.input(Input::MapEnded);
+    // The answer comes on the next track, and still counts for this one.
+    g.arrive(2);
+    g.input(paths_of(&out, 1, &[("ann", &[2, 1, FINISH])]));
+    assert_eq!(g.store.reader().unwrap().drives("uid1").routes.len(), 1);
+    assert!(g.store.reader().unwrap().drives("uid2").routes.is_empty());
+}
+
+#[test]
+fn a_game_server_that_does_not_answer_is_left_alone() {
+    let mut g = Game::with(&["ann"]);
+    g.input(three_gates(1));
+    let mut asked = 0;
+    for _ in 0..6 {
+        let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+        let Some((paths, ended)) = asked_paths(&out) else { continue };
+        asked += 1;
+        g.input(Input::Paths { uid: "uid1".into(), paths, ended, took: 5, places: Err("no".into()) });
+    }
+    assert_eq!(asked, 3);
+    // The file of this track cannot be read, or says something else than the game.
+    for gates in [Err("no".into()), Ok(vec![])] {
+        g.input(Input::MapEnded);
+        g.arrive(2);
+        g.input(Input::Gates { uid: "uid2".into(), gates });
+        assert!(asked_paths(&g.drive("ann", &[10_000, 20_000, 30_000])).is_none());
+        assert_eq!(texts(&g.chat("ann", "/secrecs")).len(), 4);
+        g.input(Input::MapEnded);
+        g.arrive(1);
+    }
+}
+
 #[test]
 fn statistics_show_who_plays_and_who_wins() {
     let mut g = Game::with(&["ann", "bob"]);
@@ -3584,6 +3727,25 @@ fn players_find_the_discord() {
         let mut cells = window(&out).rows.iter().flatten();
         assert!(cells.any(|c| c.url.as_deref() == Some("http://discord.gg/abc")), "{command}");
     }
+}
+
+#[test]
+fn a_master_admin_tries_the_link_to_the_favourites() {
+    let mut g = Game::with(&["ann", "boss"]);
+    let link = |out: &[Action]| {
+        let found = |c: &warden::ui::Cell| c.url.as_deref() == Some("tmtp://#addfavourite=server_1");
+        window(out).rows.iter().flatten().any(found)
+    };
+    assert!(!link(&g.chat("boss", "/w")), "the login of the server is not known");
+    g.input(Input::Server(ServerDetails { login: "server_1".into(), ..Default::default() }));
+    for command in ["/w", "/welcome"] {
+        assert!(link(&g.chat("boss", command)), "{command}");
+        assert!(!link(&g.chat("ann", command)), "{command}");
+    }
+    g.relaunch(Settings { favourite_link: true, ..settings() });
+    g.start(&["ann"]);
+    g.input(Input::Server(ServerDetails { login: "server_1".into(), ..Default::default() }));
+    assert!(link(&g.chat("ann", "/w")));
 }
 
 #[test]

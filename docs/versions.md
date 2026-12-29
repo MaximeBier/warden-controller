@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.28.0**.
+En service sur les serveurs Warden : **0.29.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.29.0 | 20 | `favourite_link`, et `routes` et `pause` dans `[sections]`, facultatifs |
 | 0.28.0 | 19 | Rien |
 | 0.27.0 | 19 | Rien. `tell_names` peut être retiré |
 | 0.26.0 | 19 | `invite` dans `[discord]` et `tell_names`, facultatifs |
@@ -33,6 +34,13 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.29.0
+
+- `/secrecs` reconnaît les routes. Chaque ordre des checkpoints qui mène à l'arrivée a son bouton, le plus rapide d'abord. Warden demande pour cela au serveur de jeu où étaient les voitures.
+- Les courses en cours comptent aussi dans `/secrecs`.
+- Un lien « Add to favourites » dans `/welcome` et `/w`, pour le MasterAdmin seul tant que `favourite_link` n'est pas mis.
+- Base en version 20. Pour revenir à la 0.28, remettre la sauvegarde faite avant l'installation, ou retirer les deux tables `section_places` et `routes` puis écrire `PRAGMA user_version = 19`.
 
 ## 0.28.0
 

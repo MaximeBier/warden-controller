@@ -2,6 +2,7 @@
 //! know what Warden uses, and remember what they were asked.
 
 include!("replay.rs");
+include!("gbx.rs");
 
 use std::{
     collections::HashMap,
@@ -30,6 +31,8 @@ pub struct State {
     pub players: Vec<(String, bool)>,
     pub ranking: Vec<Value>,
     pub tracks: PathBuf,
+    /// What `SaveCurrentReplay` writes.
+    pub ways: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -64,6 +67,7 @@ impl FakeServer {
             changing: false,
             ranking: vec![],
             tracks,
+            ways: vec![],
         };
         let server = Self { address, state: Arc::new(Mutex::new(state)), callbacks: broadcast::channel(1000).0 };
         let accept = server.clone();
@@ -219,6 +223,12 @@ impl FakeServer {
                 let path = s.tracks.join("Replays").join(text(1));
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(path, format!("GBX replay of {}", text(0))).unwrap();
+                true.into()
+            }
+            "SaveCurrentReplay" => {
+                let path = s.tracks.join("Replays/My server/Autosaves").join(text(0));
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, &s.ways).unwrap();
                 true.into()
             }
             _ => true.into(),

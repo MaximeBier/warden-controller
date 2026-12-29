@@ -5,7 +5,7 @@ use crate::{
         rank::Rank,
         records::Record,
         replays::{TmxReplay, TmxTrack},
-        sections::{Driven, Drives},
+        sections::{Driven, Drives, Route},
     },
     log::SLOW_READ,
     services::ranking::Ranked,
@@ -774,6 +774,28 @@ impl Reader {
         )
         .map(|(who, section, time, kept)| ((who, section, time), kept))
         .collect();
+        drives.places = self
+            .list(
+                "SELECT player_id, section, time, from_gate, to_gate FROM section_places
+                 WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
+                [uid],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?, (r.get(3)?, r.get(4)?))),
+            )
+            .into_iter()
+            .filter_map(|(id, section, time, place)| Some(((who(id)?, section, time), place)))
+            .collect();
+        drives.routes = self
+            .list(
+                "SELECT gates, time FROM routes WHERE map_id = (SELECT id FROM maps WHERE uid = ?1) ORDER BY time, gates",
+                [uid],
+                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get(1)?)),
+            )
+            .into_iter()
+            .map(|(gates, time)| Route {
+                gates: gates.as_chunks().0.iter().map(|g| u16::from_le_bytes(*g)).collect(),
+                time,
+            })
+            .collect();
         drives
     }
 

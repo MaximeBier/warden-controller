@@ -74,7 +74,16 @@ Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sie
 - La ligne « Ideal time » additionne les meilleurs temps de toutes les sections. Un clic, ou `/s ideal`, ouvre le classement des temps idéaux de chaque joueur. Il faut un temps dans chaque section pour y être. *(0.10)* La colonne « PB gap » donne l'écart entre le record du joueur sur le serveur et son temps idéal. *(0.11)*
 - `/s 5` montre tous les joueurs sur la section 5.
 
-Un temps peut venir d'un raccourci. Warden cache de lui-même les temps beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord sur ce qui est rapide. Il ne supprime jamais rien : un modérateur voit ces temps avec « Hidden » et peut les rendre, ou en cacher d'autres avec `/delsec`. Les seuils se règlent dans [`[sections]`](reglages.md#sections).
+Certains circuits laissent le choix de l'ordre des checkpoints. Chaque ordre qui mène à l'arrivée est une route. *(0.29)*
+
+- `/s` montre la route de la course la plus rapide. Les boutons « Route 1 », « Route 2 »… ou `/s route 2` montrent les autres.
+- Seul l'ordre compte. Deux chemins différents entre deux mêmes checkpoints donnent la même section, et les raccourcis comptent.
+- Une section commune à deux routes compte dans les deux.
+- Seule une course finie crée une route. Une course non finie donne quand même ses temps de section.
+- Warden vérifie au moment où un temps peut devenir le meilleur. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit.
+- Les temps d'avant la 0.29, et ceux que Warden n'a pas pu vérifier, restent sur la première route.
+
+Un modérateur peut cacher un temps avec `/delsec`. Rien n'est jamais supprimé : il voit les temps cachés avec « Hidden » et peut les rendre. Parmi les temps non vérifiés, Warden cache de lui-même ceux qui sont beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord. Les seuils se règlent dans [`[sections]`](reglages.md#sections).
 
 ## Rien ne se perd
 

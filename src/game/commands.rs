@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{self, GapLook},
+    ui::{self, GAME_LINK, GapLook},
 };
 
 pub(super) struct Command {
@@ -1271,6 +1271,13 @@ impl Session {
         (!invite.is_empty()).then(|| link("Join us on Discord", invite.replacen("https:", "http:", 1)))
     }
 
+    /// Players find the server again in their favourites.
+    pub(super) fn favourite_link(&self, login: &str) -> Option<Cell> {
+        let server = &self.hud.server.login;
+        let shown = self.settings.favourite_link || self.rank_of(login) == Rank::MasterAdmin;
+        (shown && !server.is_empty()).then(|| link("Add to favourites", format!("{GAME_LINK}#addfavourite={server}")))
+    }
+
     pub(super) fn warden_list(&self, login: &str) -> OpenWindow {
         let player = &self.players[login];
         let mut rows = vec![
@@ -1288,6 +1295,7 @@ impl Session {
         rows.push(vec![button("Shortcuts", "warden shortcuts"), cell("")]);
         rows.push(vec![button("Welcome message", "welcome"), cell("")]);
         rows.extend(self.discord_link().map(|link| vec![link, cell("")]));
+        rows.extend(self.favourite_link(login).map(|link| vec![link, cell("")]));
         if self.can(login, Right::Restart) {
             rows.push(vec![button("Relaunch Warden", "help run admin relaunch"), cell("")]);
         }

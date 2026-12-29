@@ -27,6 +27,9 @@ chat_days = 30
 
 # A square picture for the button of Warden, instead of an icon of the game.
 # logo = "http://example.org/logo.png"
+# Show everybody the link that adds the server to their favourites, in /welcome
+# and /w. Without this, only master admins see it.
+# favourite_link = true
 
 # Lets the dashboard run commands in the name of a master admin, such as
 # extending a track or lifting a ban. Only the owner and the group of this file may
@@ -59,8 +62,12 @@ level = "debug"
 max_mb = 10
 files = 10
 
-# Moderators hide the times of /secrecs that come from another route, or bring
-# them back. With `automatic`, those faster than `hide` percent of the best time
+# With `routes`, Warden asks the game server where the cars were, to tell which
+# checkpoints are behind each time of /secrecs. The game server stands still for
+# a moment meanwhile: when this would take more than `pause` milliseconds, Warden
+# waits for the end of the track.
+# Moderators hide the other times of /secrecs, or bring them back. The rest is
+# for times whose checkpoints are not known. With `automatic`, those faster than `hide` percent of the best time
 # are hidden at once, never deleted. This needs the best times of `runs` players
 # in this section within `agree` percent: on a new track, everything is shown.
 [sections]
@@ -68,6 +75,8 @@ automatic = true
 hide = 85
 runs = 5
 agree = 5
+routes = true
+pause = 200
 
 [tmrpg]
 read = true

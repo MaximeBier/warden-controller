@@ -118,6 +118,19 @@ pub enum Write {
         checkpoints: Vec<u32>,
         at: i64,
     },
+    /// Between which checkpoints of the track these times were driven: section,
+    /// time, from and to.
+    SectionPlaces {
+        uid: String,
+        login: String,
+        sections: Vec<(usize, u32, u16, u16)>,
+    },
+    /// A finished run took the checkpoints in this order.
+    Route {
+        uid: String,
+        gates: Vec<u16>,
+        time: u32,
+    },
     /// A moderator keeps a section time, or not.
     SectionChoice {
         uid: String,
@@ -399,6 +412,7 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             let ids = params![map_id(db, uid)?, player_id(db, login)?];
             db.execute("DELETE FROM records WHERE map_id = ?1 AND player_id = ?2", ids)?;
             db.execute("DELETE FROM sections WHERE map_id = ?1 AND player_id = ?2", ids)?;
+            db.execute("DELETE FROM section_places WHERE map_id = ?1 AND player_id = ?2", ids)?;
             db.execute("DELETE FROM runs WHERE map_id = ?1 AND player_id = ?2", ids)?;
             db.execute("DELETE FROM attempts WHERE map_id = ?1 AND player_id = ?2", ids)?;
         }
@@ -421,6 +435,22 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 at,
                 pack(checkpoints)
             ])?;
+        }
+        Write::SectionPlaces { uid, login, sections } => {
+            let (map, player) = (map_id(db, uid)?, player_id(db, login)?);
+            let mut insert =
+                db.prepare_cached("INSERT OR REPLACE INTO section_places VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for (section, time, from, to) in sections {
+                insert.execute(params![map, player, *section as i64, time, from, to])?;
+            }
+        }
+        Write::Route { uid, gates, time } => {
+            let gates: Vec<u8> = gates.iter().flat_map(|g| g.to_le_bytes()).collect();
+            db.prepare_cached(
+                "INSERT INTO routes VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO UPDATE SET time = min(time, excluded.time)",
+            )?
+            .execute(params![map_id(db, uid)?, gates, time])?;
         }
         Write::SectionChoice { uid, login, section, time, kept, by, at } => {
             db.prepare_cached("INSERT OR REPLACE INTO section_choices VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?

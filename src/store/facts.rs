@@ -236,7 +236,7 @@ impl Reader {
         let records = self.records(uid);
         let whole: Vec<&[u32]> =
             records.iter().map(|r| r.checkpoints.as_slice()).filter(|c| c.len() == count.unwrap_or(c.len())).collect();
-        let judged = drives.judge(count, expected(&whole, limits).as_deref(), limits);
+        let judged = drives.judge(0, count, expected(&whole, limits).as_deref(), limits, &[]);
         judged.shown.chunk_by(|a, b| a.section == b.section).map(|s| drives.people[s[0].who].0.clone()).collect()
     }
 }
