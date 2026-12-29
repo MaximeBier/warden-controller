@@ -1,32 +1,20 @@
 //! `/chars film`: every character there is, page after page, for a video. The
 //! master admin films the screen, and a program reads which ones the game drew.
 
-use super::session::Session;
+use super::{characters, session::Session};
 use crate::ui::{Film, Slot, View};
 
 /// The page to start from next time.
 const SETTING: &str = "film_page";
 /// Seconds of each page.
-const PERIOD: i64 = 2;
+const PERIOD: i64 = 1;
 /// Without its first cell, which stays empty: the program compares with it.
 const PER_PAGE: usize = Film::CELLS - 1;
 
 /// Some that the game shows, then some that it does not.
-const KNOWN: &[(u32, u32)] = &[
-    (0xc0, 0xff),
-    (0x410, 0x447),
-    (0x16a0, 0x16f0),
-    (0x13a0, 0x13b1),
-    (0xb000, 0xb007),
-    (0xc600, 0xc607),
-    (0x9748, 0x9748),
-    (0x7063, 0x7063),
-    (0x9b83, 0x9b83),
-    (0x9b81, 0x9b81),
-];
-const REST: &[(u32, u32)] = &[(0xa1, 0x4dff), (0x9fa6, 0xabff), (0xd7a4, 0xfdcf), (0xfdf0, 0xfffd)];
-/// Known from the pictures of the font. After the end, for those who go on.
-const LARGE: &[(u32, u32)] = &[(0xac00, 0xd7a3), (0x4e00, 0x9fa5)];
+const KNOWN: &str = "C0-FF,410-447,16A0-16F0,13A0-13B1,9748,7063,9B83,9B81,B000-B007,C600-C607";
+/// Those nobody knows about, the most likely first: a line for each part.
+const UNKNOWN: &str = include_str!("film.txt");
 
 /// Where a player is in it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,19 +25,10 @@ pub(super) struct Showing {
     paused: bool,
 }
 
-fn characters(ranges: &[(u32, u32)]) -> Vec<char> {
-    ranges.iter().flat_map(|&(first, last)| first..=last).filter_map(char::from_u32).collect()
-}
-
 pub(super) fn pages() -> Vec<Vec<char>> {
-    let (rest, large) = (characters(REST), characters(LARGE));
-    let after = rest.chunks(PER_PAGE).chain(large.chunks(PER_PAGE)).map(<[char]>::to_vec);
-    std::iter::once(characters(KNOWN)).chain(after).collect()
-}
-
-/// How many pages before the large ones.
-fn film_end() -> usize {
-    1 + characters(REST).len().div_ceil(PER_PAGE)
+    let all: Vec<char> = UNKNOWN.lines().flat_map(characters::read).collect();
+    let known = characters::read(KNOWN).into_iter().collect();
+    std::iter::once(known).chain(all.chunks(PER_PAGE).map(<[char]>::to_vec)).collect()
 }
 
 impl Session {
@@ -94,7 +73,7 @@ impl Session {
             if film.paused || self.now - film.since < PERIOD {
                 continue;
             }
-            if [film_end(), self.film_pages().len()].contains(&(film.page + 1)) {
+            if film.page + 1 == self.film_pages().len() {
                 self.stop_film(&login);
                 self.choose(SETTING, "1".into());
                 self.tell(&login, "End of the film.");
@@ -112,8 +91,7 @@ impl Session {
     fn show_film(&mut self, login: &str) {
         let Some(film) = self.players.get(login).and_then(|p| p.film) else { return };
         let pages = self.film_pages();
-        let count = if film.page < film_end() { film_end() } else { pages.len() };
-        let characters = pages[film.page].clone();
+        let (count, characters) = (pages.len(), pages[film.page].clone());
         self.show(login, View::Film(Film { page: film.page, pages: count, characters, paused: film.paused }));
     }
 
@@ -129,15 +107,13 @@ mod tests {
     #[test]
     fn every_character_is_there_once() {
         let pages = pages();
-        assert_eq!(pages[film_end()][0], '가');
         assert!(pages.iter().all(|p| p.len() <= PER_PAGE) && pages.len() < Film::MOST_PAGES);
         let mut all: Vec<char> = pages[1..].concat();
         let count = all.len();
         all.sort_unstable();
         all.dedup();
         assert_eq!(all.len(), count);
-        // Without halves of characters, and codes that are none.
-        assert_eq!(count, 0x10000 - 0xa1 - 0x800 - 32 - 2);
+        assert!(count > 20_000);
     }
 
     /// `FILM=file cargo test film_for_the_program` gives the program its pages.

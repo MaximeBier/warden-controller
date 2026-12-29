@@ -107,6 +107,24 @@ impl Session {
         }
     }
 
+    /// One written by an admin stays until the next turn.
+    pub(super) fn change_name(&mut self) {
+        let turn = self.now / (60 * i64::from(self.settings.name_minutes.max(1)));
+        // Not before the game told its name.
+        if self.settings.names.is_empty() || turn == self.name_turn || self.hud.server.name.is_empty() {
+            return;
+        }
+        self.name_turn = turn;
+        let names = &self.settings.names;
+        let name = names[turn.unsigned_abs() as usize % names.len()].clone();
+        if name == self.hud.server.name {
+            return;
+        }
+        tracing::info!("new name of the server: {name}");
+        self.call("SetServerName", vec![name.as_str().into()]);
+        self.server_details(ServerDetails { name, ..self.hud.server.clone() });
+    }
+
     fn show_server_name(&mut self, login: &str) {
         if !self.hud.server.name.is_empty() && self.sees(login, Extra::ServerName) {
             self.show(login, View::ServerName(text::colored(&self.hud.server.name)));

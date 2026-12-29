@@ -101,6 +101,9 @@ pub struct Settings {
     pub other_servers: String,
     /// Told to each player who joins, when there is one.
     pub join_message: String,
+    /// They take turns, in the same order at the same time on every server.
+    pub names: Vec<String>,
+    pub name_minutes: u32,
     /// Go back to the map when the game server changes it by itself.
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. 0 has no end.
@@ -147,6 +150,8 @@ pub struct Settings {
     pub news: bool,
     /// Where to save the map list, relative to the tracks folder.
     pub match_settings: String,
+    /// Guesses of what the game can show, for `/chars`.
+    pub characters_file: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -701,6 +706,11 @@ pub struct Session {
     pub(super) mode_changes: HashMap<String, String>,
     /// Those the game can show, once changed.
     pub(super) characters: Option<String>,
+    /// The turn of the name of the server, since 1970.
+    pub(super) name_turn: i64,
+    pub(super) checked: Option<String>,
+    /// Clicked since the menu: they stay in the list of the guesses.
+    pub(super) touched: HashSet<char>,
     pub(super) film_pages: Option<Vec<Vec<char>>>,
     /// What the statistics are made of, and when it was last asked for.
     pub(super) facts: Option<Arc<Facts>>,
@@ -769,6 +779,9 @@ impl Session {
             last_driven: None,
             chat_history: VecDeque::new(),
             characters: None,
+            name_turn: 0,
+            checked: None,
+            touched: HashSet::new(),
             film_pages: None,
             week,
             donating: HashSet::new(),
@@ -1580,7 +1593,7 @@ impl Session {
         // What was chosen here may not be written yet.
         let recent = self.now - self.chosen_at < CHOICES_PERIOD;
         if self.settings.settings_shared && !recent && self.now % CHOICES_PERIOD == 0 {
-            self.characters = None;
+            (self.characters, self.checked) = (None, None);
             self.mode_changes.clear();
             self.reload_buttons();
         }
@@ -2338,6 +2351,7 @@ impl Session {
         self.watch_door();
         self.end_leaving();
         self.roll_films();
+        self.change_name();
         for login in std::mem::take(&mut self.release) {
             // Gone, and back at the door.
             if self.door.contains_key(&login) {

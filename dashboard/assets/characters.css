@@ -7,6 +7,7 @@ main h2 { margin: 0 0 6px; font-size: 25px; line-height: 1.2; }
 main h3 { margin: 16px 0 8px; font-size: 16px; font-weight: 400; color: var(--quiet); }
 main p { max-width: 44em; margin: 0 0 10px; }
 #about { margin-bottom: 34px; }
+.kind { content-visibility: auto; contain-intrinsic-size: auto 600px; }
 .kind, #results { margin-bottom: 42px; scroll-margin-top: 80px; }
 .all { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 4px; }
 .all button { display: grid; place-items: center; height: 54px; padding: 0; background: var(--side); border: 1px solid transparent; cursor: pointer; font: 27px/1.2 Text, "Segoe UI", "Noto Sans", "Leelawadee UI", "Nirmala UI", "Yu Gothic UI", "Malgun Gothic", system-ui, sans-serif; unicode-bidi: isolate; }

@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.24.0**.
+En service sur les serveurs Warden : **0.25.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.25.0 | 19 | `names` et `name_minutes`, facultatifs. Le fichier `characters.json`, à côté de la base, est facultatif aussi |
 | 0.24.0 | 19 | Rien |
 | 0.23.0 | 19 | Rien |
 | 0.22.0 | 19 | Rien |
@@ -29,6 +30,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.25.0
+
+- `/chars` : ce que l'on déduit est déjà coché, en jaune. « Page OK » valide la page, « Everything OK » le reste du groupe. « Guesses » réunit tout ce qui reste à valider, en commençant par le moins sûr.
+- `/chars` : « Film » ne montre plus que les caractères dont on ne sait rien, en moins d'une minute.
+- `names` : le nom du serveur peut changer tout seul, toutes les 20 minutes. Éteint par défaut.
 
 ## 0.24.0
 

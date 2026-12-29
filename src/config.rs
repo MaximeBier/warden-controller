@@ -190,6 +190,13 @@ pub struct Server {
     /// Told to each player who joins, and to nobody else. Empty: nothing.
     #[serde(default)]
     pub join_message: String,
+    /// Names of the server in the game, that take turns. Empty: its name never
+    /// changes.
+    #[serde(default)]
+    pub names: Vec<String>,
+    /// Minutes of each of them.
+    #[serde(default = "default_name_minutes")]
+    pub name_minutes: u32,
     #[serde(default = "yes")]
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. Without it, a track has no end.
@@ -332,6 +339,10 @@ fn default_discord() -> String {
 }
 fn default_extension() -> u32 {
     30
+}
+
+fn default_name_minutes() -> u32 {
+    20
 }
 
 fn default_match_settings() -> String {

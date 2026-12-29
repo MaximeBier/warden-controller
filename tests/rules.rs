@@ -3314,6 +3314,76 @@ fn the_characters_the_game_shows_are_kept() {
 }
 
 #[test]
+fn the_name_of_the_server_changes_by_itself() {
+    let names = vec!["$F00one".to_owned(), "$0F0two".into()];
+    let mut g = Game::new(Settings { names: names.clone(), name_minutes: 15, ..settings() });
+    g.start(&["ann"]);
+    g.now = g.now / 1_800 * 1_800 + 800;
+    let named = |out: &[Action]| {
+        out.iter().find_map(|a| match a {
+            Action::Call(c) if c.method == "SetServerName" => Some(c.params[0].str().to_owned()),
+            _ => None,
+        })
+    };
+    assert_eq!(named(&g.tick()), None, "its name is not known yet");
+    g.input(Input::Server(ServerDetails { name: "old".into(), ..Default::default() }));
+    let out = g.tick();
+    assert_eq!(named(&out), Some(names[0].clone()));
+    assert!(!out.iter().any(|a| matches!(a, Action::Chat { .. })));
+    assert_eq!(named(&g.tick()), None);
+    g.now += 100;
+    assert_eq!(named(&g.tick()), Some(names[1].clone()));
+    // Warden comes back within the same turn.
+    g.relaunch(Settings { names: names.clone(), name_minutes: 15, ..settings() });
+    g.start(&["ann"]);
+    g.input(Input::Server(ServerDetails { name: names[1].clone(), ..Default::default() }));
+    assert_eq!(named(&g.tick()), None);
+}
+
+#[test]
+fn the_guesses_only_need_an_agreement() {
+    let mut g = Game::with(&["boss"]);
+    // 你 is ticked already. 一 and 丁 would be there, 丂 perhaps, and U+3400 has no group.
+    let file = g._dir.path().join("characters.json");
+    std::fs::write(&file, r#"{"visible":"4E00-4E01,3400,4F60,AC00-AC80","unsure":"4E02"}"#).unwrap();
+    g.relaunch(Settings { characters_file: Some(file), ..settings() });
+    g.start(&["boss"]);
+    g.chat("boss", "/chars ideograms 4f60");
+    let setting = |g: &Game| {
+        g.store.flush();
+        g.store.reader().unwrap().setting("test", "characters").unwrap_or_default()
+    };
+    // The guess was on: this click says no. The next one says yes.
+    assert_eq!(setting(&g), "");
+    g.chat("boss", "/chars ideograms 4f60");
+    assert_eq!(setting(&g), "你");
+    let menu = g.chat("boss", "/chars");
+    button(&menu, "Ideograms $0f01 $ff02");
+    button(&menu, "Others $ff01");
+    // The least sure one first. A guess is not kept before the agreement.
+    let list = g.click("boss", button(&menu, "Guesses $ff0132"));
+    assert!(texts(&list)[0].starts_with("$f80丂"), "{:?}", texts(&list)[0]);
+    let out = g.click("boss", button(&list, "$f80丂"));
+    let out = g.click("boss", button(&out, "$ff0一"));
+    // They stay where they are.
+    assert!(texts(&out)[0].starts_with("$0f0丂"), "{:?}", texts(&out)[0]);
+    assert_eq!(setting(&g), "你丂");
+    let out = g.click("boss", button(&out, "Page OK"));
+    assert_eq!(texts(&out).concat().matches("$ff0").count(), 13);
+    let good = setting(&g);
+    assert!(good.contains('丁') && good.contains('㐀') && !good.contains('一'));
+    assert_eq!(good.chars().count(), 2 + 118);
+    let menu = g.click("boss", button(&out, "Everything OK"));
+    assert_eq!(setting(&g).chars().count(), 133);
+    assert!(!texts(&menu).concat().contains("Guesses"));
+    button(&menu, "Ideograms $0f03");
+    // The answers stay.
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.start(&["boss"]);
+    button(&g.chat("boss", "/chars ideograms"), "一");
+}
+
+#[test]
 fn every_character_goes_by_for_a_video() {
     let mut g = Game::with(&["ann", "boss"]);
     let film = |out: &[Action]| {
@@ -3332,13 +3402,18 @@ fn every_character_goes_by_for_a_video() {
     let menu = g.chat("boss", "/chars");
     let out = g.click("boss", button(&menu, "Film"));
     assert_eq!((film(&out), chat(&out)), (Some((0, false)), Some(false)));
+    let pages = |a: &Action| match a {
+        Action::Show { view: View::Film(f), .. } => Some(f.pages),
+        _ => None,
+    };
+    let last = out.iter().find_map(pages).unwrap();
     let tick = |g: &mut Game| {
         g.now += 1;
         film(&g.input(Input::Tick))
     };
-    assert_eq!([tick(&mut g), tick(&mut g), tick(&mut g)], [None, Some((1, false)), None]);
+    assert_eq!([tick(&mut g), tick(&mut g)], [Some((1, false)), Some((2, false))]);
     let press = |answer| Input::Answer { login: "boss".into(), answer };
-    assert_eq!(film(&g.input(press(action::FILM_PAUSE))), Some((1, true)));
+    assert_eq!(film(&g.input(press(action::FILM_PAUSE))), Some((2, true)));
     assert_eq!([tick(&mut g), tick(&mut g), tick(&mut g)], [None; 3]);
     g.input(press(action::FILM_PAUSE));
     let out = g.input(press(action::FILM_STOP));
@@ -3346,16 +3421,15 @@ fn every_character_goes_by_for_a_video() {
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Film, .. })));
     // Goes on from there, even after leaving.
     g.store.flush();
-    assert_eq!(film(&g.chat("boss", "/chars film")), Some((1, false)));
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((2, false)));
     assert!(said(&g.chat("boss", "/chars film 9999"), "You must include a page from 1 to"));
-    assert_eq!(film(&g.chat("boss", "/chars film 200")), Some((199, false)));
+    assert_eq!(film(&g.chat("boss", "/chars film 40")), Some((39, false)));
     g.input(Input::Left { login: "boss".into() });
     g.input(Input::Joined(person("boss")));
     g.store.flush();
-    assert_eq!(film(&g.chat("boss", "/chars film")), Some((199, false)));
-    // The ideograms and Hangul are only for those who ask.
-    g.chat("boss", "/chars film 132");
-    g.now += 2;
+    assert_eq!(film(&g.chat("boss", "/chars film")), Some((39, false)));
+    g.chat("boss", &format!("/chars film {last}"));
+    g.now += 1;
     assert!(said(&g.input(Input::Tick), "End of the film."));
     g.store.flush();
     assert_eq!(film(&g.chat("boss", "/chars film")), Some((0, false)));

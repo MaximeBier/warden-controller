@@ -93,6 +93,8 @@ pub async fn run(
         join_servers: server.join_servers.iter().map(|s| (s.name.clone(), s.login.clone())).collect(),
         other_servers: server.other_servers.clone(),
         join_message: server.join_message.clone(),
+        names: server.names.clone(),
+        name_minutes: server.name_minutes,
         hold_map: server.hold_map,
         chat_prefix: server.chat_prefix,
         time_limit: server.time_limit,
@@ -118,6 +120,7 @@ pub async fn run(
         news: shared.config.discord.is_some(),
         section_limits: shared.config.sections.clone(),
         match_settings: server.match_settings.clone(),
+        characters_file: Some(shared.config.database.with_file_name("characters.json")),
     };
     let (current_map, map_seen) = watch::channel(String::new());
     let (inputs, mut answers) = mpsc::unbounded_channel();

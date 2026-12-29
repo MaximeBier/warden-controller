@@ -8,7 +8,11 @@ use super::{
     windows::{OpenWindow, Row, Tab, button, cell},
 };
 
+use std::collections::{BTreeSet, HashSet};
+
 const SETTING: &str = "characters";
+/// Those the master admin has judged, shown or not.
+const CHECKED: &str = "characters_checked";
 const TITLE: &str = "Characters";
 const PER_ROW: usize = 12;
 const ROWS: usize = 10;
@@ -106,6 +110,13 @@ const DECORATION: &str = "Decoration";
 const ACCENTS: &str = "Accents";
 /// A few of each family.
 const NEW: &str = "New";
+/// Guesses that no other group has.
+const OTHERS: &str = "Others";
+/// Guesses that the master admin has not judged yet.
+const LEFT: &str = "Guesses";
+const TICKED: &str = "$0f0";
+const GUESSED: &str = "$ff0";
+const UNSURE: &str = "$f80";
 /// Groups next to each other in the menu.
 const COLUMNS: usize = 4;
 
@@ -125,83 +136,228 @@ fn characters_of(name: &str) -> Option<(&'static str, Vec<char>)> {
     Some((name, characters(ranges).collect()))
 }
 
+/// What is known without the master admin, who has the last word. From the
+/// file `characters.json` next to the database, as in `4E00-4E01,4E03`.
+#[derive(Debug, Default, serde::Deserialize)]
+pub(super) struct Guess {
+    visible: String,
+    #[serde(default)]
+    unsure: String,
+}
+
+/// What is known of each character.
+struct Known {
+    /// Those that the master admin ticked, in this order.
+    good: String,
+    ticked: HashSet<char>,
+    /// Those that the master admin has the last word on.
+    checked: BTreeSet<char>,
+    visible: BTreeSet<char>,
+    unsure: BTreeSet<char>,
+}
+
+impl Known {
+    /// Only a guess, that nobody confirmed.
+    fn is_guess(&self, c: char) -> bool {
+        self.visible.contains(&c) && !self.checked.contains(&c) && !self.ticked.contains(&c)
+    }
+
+    fn is_on(&self, c: char) -> bool {
+        self.ticked.contains(&c) || self.is_guess(c)
+    }
+
+    fn is_left(&self, c: char) -> bool {
+        !self.ticked.contains(&c) && !self.checked.contains(&c)
+    }
+
+    /// As the master admin says from now on.
+    fn set(&mut self, all: &[char], on: impl Fn(&Self, char) -> bool) {
+        let on: HashSet<char> = all.iter().copied().filter(|&c| on(self, c)).collect();
+        let off: HashSet<char> = all.iter().copied().filter(|c| !on.contains(c)).collect();
+        self.good.retain(|c| !off.contains(&c));
+        self.good.extend(all.iter().filter(|c| on.contains(c) && !self.ticked.contains(c)));
+        self.ticked = self.good.chars().collect();
+        self.checked.extend(all);
+    }
+
+    /// The least sure ones first.
+    fn left(&self, touched: &HashSet<char>) -> Vec<char> {
+        let sure = self.visible.iter().filter(|c| !self.unsure.contains(c));
+        let all = self.unsure.iter().chain(sure).copied();
+        all.filter(|&c| self.is_left(c) || touched.contains(&c)).collect()
+    }
+
+    /// Guesses that no group has.
+    fn others(&self) -> Vec<char> {
+        let families = FAMILIES.iter().map(|f| f.all);
+        let elsewhere: HashSet<char> = GROUPS.iter().map(|g| g.1).chain(families).flat_map(characters).collect();
+        self.visible.union(&self.unsure).copied().filter(|c| !elsewhere.contains(c)).collect()
+    }
+
+    fn all_of(&self, name: &str, touched: &HashSet<char>) -> Option<(&'static str, Vec<char>)> {
+        match name {
+            _ if name.eq_ignore_ascii_case(LEFT) => Some((LEFT, self.left(touched))),
+            _ if name.eq_ignore_ascii_case(OTHERS) => Some((OTHERS, self.others())),
+            _ => characters_of(name),
+        }
+    }
+}
+
+/// `4E00-4E01,4E03`
+pub(super) fn read(ranges: &str) -> BTreeSet<char> {
+    let code = |text: &str| u32::from_str_radix(text.trim(), 16).ok();
+    let range = |text: &str| {
+        let (first, last) = text.split_once('-').unwrap_or((text, text));
+        Some(code(first)?..=code(last)?)
+    };
+    ranges.split(',').filter_map(range).flatten().filter_map(char::from_u32).collect()
+}
+
+fn write(characters: &BTreeSet<char>) -> String {
+    let mut ranges: Vec<(u32, u32)> = Vec::new();
+    for code in characters.iter().map(|&c| c as u32) {
+        match ranges.last_mut() {
+            Some(range) if range.1 + 1 == code => range.1 = code,
+            _ => ranges.push((code, code)),
+        }
+    }
+    let text = |&(a, b): &(u32, u32)| if a == b { format!("{a:X}") } else { format!("{a:X}-{b:X}") };
+    ranges.iter().map(text).collect::<Vec<_>>().join(",")
+}
+
 impl Session {
     /// The menu, one group with `group`, `group code` to change one of its
-    /// characters, `group page 3` to change a whole page, `film` for all of them.
+    /// characters, `group page 3` to change a whole page, `group ok` to agree
+    /// with the page, `group allok` with the group, `film` for all of them.
     pub(super) fn characters(&mut self, login: &str, arguments: &str) {
         let (group, change) = split(arguments);
         if group.is_empty() {
+            self.touched.clear();
             return self.characters_menu(login);
         }
         if group == "film" {
             return self.film(login, change);
         }
-        let Some((name, all)) = characters_of(group) else {
+        let mut known = self.known_characters();
+        let Some((name, mut all)) = known.all_of(group, &self.touched) else {
             return self.refuse(login, "Use /chars");
         };
-        let mut good = self.good_characters();
+        // The page they see.
+        let here = self.players.get(login).and_then(|p| p.window.as_ref()).map_or(0, OpenWindow::page);
+        let page_of = |page: usize| -> Vec<char> {
+            all.iter().skip(page.saturating_mul(PER_PAGE)).take(PER_PAGE).copied().collect()
+        };
         let mut place = 0;
-        if let Some(page) = change.strip_prefix("page") {
-            // The page they see, unless they wrote another one.
-            let here = self.players.get(login).and_then(|p| p.window.as_ref()).map_or(0, OpenWindow::page);
+        if change == "ok" {
+            let shown = page_of(here);
+            known.set(&shown, Known::is_on);
+            self.touched.retain(|c| !shown.contains(c));
+            tracing::info!("characters: agreed with {} of {name}, {} shown", shown.len(), known.ticked.len());
+            // Those of the list are gone from it: the next ones took their place.
+            let next = if name == LEFT { here } else { here + 1 };
+            place = (next * PER_PAGE).min(all.len().saturating_sub(1));
+            self.keep_characters(&known);
+        } else if change == "allok" {
+            let left: Vec<char> = all.iter().copied().filter(|&c| known.is_left(c)).collect();
+            known.set(&left, Known::is_on);
+            self.touched.clear();
+            tracing::info!("characters: agreed with all {} left of {name}, {} shown", left.len(), known.ticked.len());
+            self.keep_characters(&known);
+            return self.characters_menu(login);
+        } else if let Some(page) = change.strip_prefix("page") {
+            // Unless they wrote another one.
             let page = page.trim().parse::<usize>().map_or(here, |p| p.saturating_sub(1));
             place = page.saturating_mul(PER_PAGE);
-            let shown: Vec<char> = all.iter().skip(place).take(PER_PAGE).copied().collect();
-            match shown.iter().all(|&c| good.contains(c)) {
-                true => good.retain(|g| !shown.contains(&g)),
-                false => good.extend(shown.iter().filter(|&&c| !good.contains(c)).collect::<Vec<_>>()),
-            }
-            tracing::info!("characters the game shows: {} after a page of {name}", good.chars().count());
-            self.keep_characters(good.clone());
+            let shown = page_of(page);
+            let on = !shown.iter().all(|&c| known.is_on(c));
+            known.set(&shown, |_, _| on);
+            self.touched.extend(shown);
+            tracing::info!("characters the game shows: {} after a page of {name}", known.ticked.len());
+            self.keep_characters(&known);
         } else if !change.is_empty() {
             let code = u32::from_str_radix(change, 16).ok().and_then(char::from_u32);
             let Some((at, c)) = code.and_then(|c| Some((all.iter().position(|a| *a == c)?, c))) else {
                 return self.refuse(login, "Use /chars");
             };
             place = at;
-            match good.contains(c) {
-                true => good.retain(|g| g != c),
-                false => good.push(c),
+            known.set(&[c], |known, c| !known.is_on(c));
+            self.touched.insert(c);
+            tracing::info!("character {c} {:x}: {}", c as u32, known.is_on(c));
+            self.keep_characters(&known);
+        }
+        if name == LEFT {
+            all = known.left(&self.touched);
+            if all.is_empty() {
+                return self.characters_menu(login);
             }
-            tracing::info!("character {c} {:x}: {}", c as u32, good.contains(c));
-            self.keep_characters(good.clone());
         }
         let show = |&c: &char| {
             let on = if name == ACCENTS { "o" } else { "" };
-            let text = if good.contains(c) { format!("$0f0{on}{c}") } else { format!("{on}{c}") };
-            button(text, format!("admin chars {name} {:x}", c as u32))
+            let colour = match () {
+                () if known.ticked.contains(&c) => TICKED,
+                () if known.is_guess(c) => GUESSED,
+                () if known.unsure.contains(&c) && known.is_left(c) => UNSURE,
+                () => "",
+            };
+            button(format!("{colour}{on}{c}"), format!("admin chars {name} {:x}", c as u32))
         };
         let rows: Vec<Row> = all.chunks(PER_ROW).map(|row| row.iter().map(show).collect()).collect();
         let window = OpenWindow::new(
-            format!("{TITLE}: click those that show correctly"),
+            format!("{TITLE}: {TICKED}yes$z$s  {GUESSED}I think so$z$s  {UNSURE}not sure"),
             ("Icons128x128_1", "Browse"),
             &[1.0 / PER_ROW as f32; PER_ROW],
             rows,
         );
-        let page =
-            Tab { text: "All on this page".into(), command: format!("admin chars {name} page"), selected: false };
-        self.open(login, window.wide().rows_per_page(ROWS).at_row(place / PER_ROW).actions(vec![page]));
+        let tab = |text: &str, what: &str| Tab {
+            text: text.into(),
+            command: format!("admin chars {name} {what}"),
+            selected: false,
+        };
+        let mut tabs = vec![tab("All on this page", "page")];
+        if all.iter().any(|&c| known.is_left(c)) {
+            tabs = vec![tab("Page OK", "ok"), tabs.remove(0), tab("Everything OK", "allok")];
+        }
+        self.open(login, window.wide().rows_per_page(ROWS).at_row(place / PER_ROW).actions(tabs));
     }
 
-    fn good_characters(&self) -> String {
-        self.characters.clone().or_else(|| self.choice(SETTING)).unwrap_or_default()
+    fn known_characters(&self) -> Known {
+        let good = self.characters.clone().or_else(|| self.choice(SETTING)).unwrap_or_default();
+        let guess = self.settings.characters_file.as_ref().and_then(|file| {
+            let text = std::fs::read(file).ok()?;
+            let guess = serde_json::from_slice::<Guess>(&text);
+            guess.inspect_err(|e| tracing::warn!("cannot read {}: {e}", file.display())).ok()
+        });
+        let guess = guess.unwrap_or_default();
+        Known {
+            ticked: good.chars().collect(),
+            good,
+            checked: read(&self.checked.clone().or_else(|| self.choice(CHECKED)).unwrap_or_default()),
+            visible: read(&guess.visible),
+            unsure: read(&guess.unsure),
+        }
     }
 
-    fn keep_characters(&mut self, good: String) {
-        self.choose(SETTING, good.clone());
-        self.characters = Some(good);
+    fn keep_characters(&mut self, known: &Known) {
+        let checked = write(&known.checked);
+        self.choose(SETTING, known.good.clone());
+        self.choose(CHECKED, checked.clone());
+        (self.characters, self.checked) = (Some(known.good.clone()), Some(checked));
     }
 
     fn characters_menu(&mut self, login: &str) {
-        let good = self.good_characters();
-        let is_good = |&code: &u32| char::from_u32(code).is_some_and(|c| good.contains(c));
-        let known = FAMILIES.iter().filter(|f| f.samples.iter().any(is_good)).map(|f| f.name);
-        let groups: Vec<&str> = GROUPS.iter().map(|g| g.0).chain([NEW]).chain(known).collect();
+        let known = self.known_characters();
+        let is_good = |&code: &u32| char::from_u32(code).is_some_and(|c| known.is_on(c));
+        let families = FAMILIES.iter().filter(|f| f.samples.iter().any(is_good)).map(|f| f.name);
+        let nothing = HashSet::new();
+        let guessed = [OTHERS, LEFT].into_iter().filter(|g| known.all_of(g, &nothing).is_some_and(|g| !g.1.is_empty()));
+        let groups: Vec<&str> = GROUPS.iter().map(|g| g.0).chain([NEW]).chain(families).chain(guessed).collect();
         let group = |name: &&str| {
-            let all = characters_of(name).map_or_else(Vec::new, |(_, all)| all);
-            let count = good.chars().filter(|c| all.contains(c)).count();
-            let count = if count > 0 { format!(" $0f0{count}") } else { String::new() };
-            button(format!("{name}{count}"), format!("admin chars {name}"))
+            let all = known.all_of(name, &nothing).map_or_else(Vec::new, |(_, all)| all);
+            let count =
+                |colour: &str, count: usize| if count > 0 { format!(" {colour}{count}") } else { String::new() };
+            let ticked = count(TICKED, all.iter().filter(|c| known.ticked.contains(c)).count());
+            let guessed = count(GUESSED, all.iter().filter(|&&c| known.is_guess(c)).count());
+            button(format!("{name}{ticked}{guessed}"), format!("admin chars {name}"))
         };
         let lines = groups.len().div_ceil(COLUMNS);
         let row = |i: usize| -> Row {
@@ -232,6 +388,14 @@ mod tests {
         all.dedup();
         assert_eq!(all.len(), count);
         assert!(GROUPS.iter().all(|g| !g.0.contains(' ')));
+    }
+
+    #[test]
+    fn ranges_are_read_and_written() {
+        let text = "41-43,45,4E00-4E01";
+        assert_eq!(read(text).iter().collect::<String>(), "ABCE一丁");
+        assert_eq!(write(&read(text)), text);
+        assert!(read("").is_empty() && read("x,1-").is_empty() && write(&read("")).is_empty());
     }
 
     #[test]
