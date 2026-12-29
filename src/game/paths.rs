@@ -346,6 +346,17 @@ impl Session {
         }
     }
 
+    /// Warden comes back in the middle of a track: the game server still has all
+    /// that was driven since then, also by those who left.
+    pub(super) fn count_paths_before(&mut self, since: i64, drivers: usize) {
+        let (driven, seen) = self.store.driven_since(&self.settings.key, &self.map.uid, since);
+        // Nobody counted while Warden was away.
+        let away = (self.now - seen.unwrap_or(since)).max(0) * drivers as i64;
+        let driven = u32::try_from(driven + away).unwrap_or(u32::MAX);
+        self.paths.driven = self.paths.driven.max(driven);
+        tracing::info!("{}: about {} s were driven on this track before", self.settings.key, self.paths.driven);
+    }
+
     /// Every second.
     pub(super) fn count_paths(&mut self) {
         self.paths.driven += self.players.values().filter(|p| p.is_driving()).count() as u32;

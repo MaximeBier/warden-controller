@@ -521,7 +521,7 @@ impl Session {
         self.going_back = false;
         self.racing = true;
         // A race that is older than possible is not the one going on.
-        let began = self.store.setting(&self.settings.key, RACE_BEGAN).and_then(|at| at.parse().ok());
+        let began: Option<i64> = self.store.setting(&self.settings.key, RACE_BEGAN).and_then(|at| at.parse().ok());
         self.race_since = began.filter(|at| (0..4 * 3600).contains(&(self.now - at))).unwrap_or(self.now);
         self.ending = false;
         self.waiting.clear();
@@ -537,6 +537,10 @@ impl Session {
             Some(_) => self.now,
             None => self.race_since,
         };
+        // Whatever track they are of, this one did not begin before.
+        let played = saved.as_deref().and_then(|s| s.split(' ').next()?.parse().ok());
+        let drivers = players.iter().filter(|p| !p.spectator).count();
+        self.count_paths_before(began.max(played).unwrap_or(self.now), drivers);
         self.remember_track();
         self.resume_limit();
         let (players, waiting) = self.sort_at_start(players);

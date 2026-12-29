@@ -3234,6 +3234,54 @@ fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
 }
 
 #[test]
+fn what_was_driven_before_a_relaunch_counts() {
+    // For so long, these players drive. Those who stay are there when Warden comes back.
+    let relaunched = |seconds: i64, players: &[&str], stay: &[&str]| {
+        let mut g = Game::with(players);
+        g.input(Input::Racing(true));
+        for _ in 0..seconds / 300 {
+            for login in players {
+                g.pass(login, 0, 10_000);
+            }
+            g.wait(300);
+        }
+        for login in players.iter().filter(|p| !stay.contains(p)) {
+            g.input(Input::Left { login: (*login).into() });
+        }
+        g.input(Input::Stopping);
+        g.relaunch(settings());
+        g.now += 5;
+        g.start(stay);
+        g.input(three_gates(1));
+        g
+    };
+    let run = [10_000, 20_000, 30_000];
+
+    // Too long a pause while they play, but not at the end.
+    let mut g = relaunched(8_400, &["ann", "bob", "cid", "dan"], &["ann", "bob", "cid", "dan"]);
+    assert!(asked_paths(&g.drive("ann", &run)).is_none());
+    assert!(asked_paths(&g.wait(60)).is_none());
+    assert!(asked_paths(&g.input(Input::MapEnded)).is_some());
+    // The next track begins from nothing.
+    g.arrive(2);
+    g.input(three_gates(2));
+    assert!(asked_paths(&g.drive("ann", &run)).is_some());
+
+    // Those who left before drove too.
+    let mut g = relaunched(8_400, &["ann", "bob", "cid", "dan"], &["ann"]);
+    assert!(asked_paths(&g.drive("ann", &run)).is_none());
+
+    // More than 4 hours, and too long for the end as well.
+    let mut g = relaunched(15_000, &["ann", "bob", "cid", "dan"], &["ann", "bob", "cid", "dan"]);
+    assert!(asked_paths(&g.drive("ann", &run)).is_none());
+    assert!(asked_paths(&g.input(Input::MapEnded)).is_none());
+
+    // Not much was driven yet: nothing to wait for.
+    let mut g = relaunched(600, &["ann", "bob"], &["ann", "bob"]);
+    assert!(asked_paths(&g.drive("ann", &run)).is_some());
+}
+
+#[test]
 fn a_game_server_that_does_not_answer_is_left_alone() {
     let mut g = Game::with(&["ann"]);
     g.input(three_gates(1));
