@@ -58,6 +58,7 @@ impl Session {
         if counts {
             self.look_at_paths();
         }
+        self.look_for_other_route(login);
     }
 
     /// Most runs end before the finish line, and still have good sections.

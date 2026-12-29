@@ -1,4 +1,4 @@
-use super::unpack;
+use super::{unpack, unpack_gates};
 use crate::{
     config::Ranking,
     game::{
@@ -417,6 +417,17 @@ impl Reader {
              WHERE m.uid = ?1 AND (r.checkpoints <> x'' OR r.checked_at > ?2)",
             params![uid, since],
             |r| Ok(((r.get(0)?, r.get(1)?), unpack(&r.get::<_, Vec<u8>>(2)?))),
+        )
+    }
+
+    /// The time of the best run and the order of its checkpoints. None were found
+    /// when they are empty, which counts only after `since`.
+    pub fn record_route(&self, uid: &str, since: i64) -> Option<(u32, Vec<u16>)> {
+        self.one(
+            "SELECT r.time, r.gates FROM record_routes r JOIN maps m ON m.id = r.map_id
+             WHERE m.uid = ?1 AND (r.gates <> x'' OR r.read_at > ?2)",
+            params![uid, since],
+            |r| Ok((r.get(0)?, unpack_gates(&r.get::<_, Vec<u8>>(1)?))),
         )
     }
 
@@ -846,7 +857,7 @@ impl Reader {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         );
         for (gates, time, since) in routes {
-            let gates: Vec<u16> = gates.as_chunks().0.iter().map(|g| u16::from_le_bytes(*g)).collect();
+            let gates = unpack_gates(&gates);
             drives.know_route(&gates, time, since);
         }
         drives

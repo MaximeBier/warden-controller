@@ -65,7 +65,7 @@ Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide o
 | `routes` | `true` | Demande au serveur de jeu où étaient les voitures, pour savoir quels checkpoints sont derrière chaque temps | 0.29 |
 | `pause` | `150` | Arrêt permis au serveur de jeu pour cela, en millisecondes. Au-delà, Warden attend la fin du circuit | 0.29 |
 | `pause_at_end` | `1000` | Le même arrêt à la fin du circuit, quand plus personne ne roule. Au-delà, Warden ne demande rien | 0.31 |
-| `warn` | `85` | Prévient un joueur dont le temps de section est sous ce pourcentage du meilleur temps connu. `0` : jamais | 0.32 |
+| `warn` | `85` | Prévient un joueur dont le temps de section est sous ce pourcentage du meilleur temps connu. `0` : jamais, et pas de message non plus quand il quitte la route du record | 0.32 |
 | `warn_first` | `97` | Le même seuil, sur un circuit que le joueur n'a jamais fini | 0.32 |
 
 ## `[tmrpg]`

@@ -34,7 +34,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 
 ## TMX
 
-TMX (`tmnf.exchange`) donne les circuits de `/add`, les récompenses, le meilleur temps publié, et les replays où Warden lit les temps intermédiaires qui manquent. `tmx_replays = false` arrête cette lecture.
+TMX (`tmnf.exchange`) donne les circuits de `/add`, les récompenses, le meilleur temps publié, et les replays où Warden lit les temps intermédiaires qui manquent et, une fois par circuit, la route du record *(0.35)*. `tmx_replays = false` arrête cette lecture.
 
 Le numéro TMX d'un circuit est lu dans le nom de son fichier quand il y est. *(0.32)*
 

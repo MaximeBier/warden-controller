@@ -1454,7 +1454,7 @@ fn tmx_is_asked_only_for_the_record_somebody_compares_with() {
     let list = [(7, 28_000), (8, 28_500), (9, 28_000)].map(|(id, time)| on(id, time));
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list.into())) });
     assert!(asked_tmx(&g.wait(1)).is_empty(), "never two questions in a row");
-    let read = Action::ReadReplay { uid: "uid1".into(), login: "x".into(), time: 28_000, ids: vec![7, 9] };
+    let read = Action::ReadReplay { uid: "uid1".into(), login: "x".into(), time: 28_000, ids: vec![7, 9], gates: None };
     assert_eq!(asked_tmx(&g.wait(3)), [read]);
     let times = Ok(vec![run("x", &[9_000, 19_000, 28_000])]);
     let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "x".into(), time: 28_000, result: times });
@@ -1501,7 +1501,7 @@ fn the_replay_of_tmrpg_comes_before_those_of_tmx() {
     assert!(said(&g.chat("ann", "/c 1"), "Getting RPG 1 checkpoint times"));
     assert_eq!(asked(&g.wait(1)), [("x".into(), 28_000)]);
     assert!(asked(&g.wait(5)).is_empty(), "one question at a time");
-    let out = g.input(answer("x", 28_000, Ok(Some((Upload::Tmrpg, vec![9_000, 19_000, 28_000])))));
+    let out = g.input(answer("x", 28_000, Ok(Some((Upload::Tmrpg, vec![9_000, 19_000, 28_000], vec![])))));
     assert!(said(&out, "Comparing with RPG 1: x 28.00"));
     g.store.flush();
     assert_eq!(g.store.reader().unwrap().site_replays("uid1"), [("x".to_owned(), 28_000)]);
@@ -1548,7 +1548,7 @@ fn the_best_time_of_tmx_is_read_once_per_map() {
 }
 
 fn run(login: &str, checkpoints: &[u32]) -> TmxRun {
-    TmxRun { id: 0, login: login.into(), checkpoints: checkpoints.into() }
+    TmxRun { id: 0, login: login.into(), checkpoints: checkpoints.into(), gates: vec![] }
 }
 
 /// What `/c 1` ends with when the only replay in this time is of `driver`.
@@ -2192,7 +2192,7 @@ fn a_run_is_compared_with_a_replay_of_tmx() {
     assert!(said(&g.chat("ann", "/c tmx 1"), "Getting TMX records"));
     assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, 29_000), on(7, 28_000)])) });
-    let read = Action::ReadReplay { uid: "uid1".into(), login: "#7".into(), time: 28_000, ids: vec![7] };
+    let read = Action::ReadReplay { uid: "uid1".into(), login: "#7".into(), time: 28_000, ids: vec![7], gates: None };
     assert_eq!(asked_tmx(&g.wait(5)), [read]);
     let result = Ok(vec![run("somebody", &[9_000, 19_000, 28_000])]);
     let out = g.input(Input::ReplayTimes { uid: "uid1".into(), login: "#7".into(), time: 28_000, result });
@@ -2448,8 +2448,13 @@ fn replays_in_the_time_of_an_rpg_record_are_read_ahead_without_hurry() {
     g.wait(1);
     let list = [(7, 28_000), (8, 28_500), (9, 29_000)].map(|(id, time)| on(id, time));
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list.into())) });
-    let read =
-        |login: &str, time, id| Action::ReadReplay { uid: "uid1".into(), login: login.into(), time, ids: vec![id] };
+    let read = |login: &str, time, id| Action::ReadReplay {
+        uid: "uid1".into(),
+        login: login.into(),
+        time,
+        ids: vec![id],
+        gates: None,
+    };
     let found = |login: &str, time| Input::ReplayTimes {
         uid: "uid1".into(),
         login: login.into(),
@@ -2828,10 +2833,10 @@ fn a_replay_of_somebody_else_is_not_read_twice() {
     let mut read = Vec::new();
     for _ in 0..60 {
         for a in g.wait(1) {
-            let Action::ReadReplay { uid, login, time, ids } = a else { continue };
+            let Action::ReadReplay { uid, login, time, ids, .. } = a else { continue };
             read.push((login.clone(), ids));
             let id = if login == "nil" { 7 } else { 8 };
-            let found = TmxRun { id, login: login.clone(), checkpoints: vec![9_000, 19_000, 30_000] };
+            let found = TmxRun { id, login: login.clone(), checkpoints: vec![9_000, 19_000, 30_000], gates: vec![] };
             g.input(Input::ReplayTimes { uid, login, time, result: Ok(vec![found]) });
         }
     }
@@ -3199,6 +3204,108 @@ fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
     }
 }
 
+/// A track of five checkpoints, whose record is on TMX with its route.
+fn with_a_record_on_tmx(settings: Settings, gates: &[u16]) -> Game {
+    let mut g = Game::new(settings);
+    let long = MapInfo { checkpoints: Some(6), ..map(1) };
+    g.input(Input::Started { map: long, maps: vec![], players: vec![person("ann"), person("bob")], ranking: vec![] });
+    let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+    g.input(Input::Gates { uid: map(1).uid, gates: Ok([1, 2, 3, 4, 5, FINISH].map(gate).to_vec()) });
+    g.input(loaded(Remote::Rpg, vec![]));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, 90_000), on(7, 80_000)])) });
+    let asked = asked_tmx(&g.wait(5));
+    let [Action::ReadReplay { uid, login, time: 80_000, ids, gates: Some(_) }] = &asked[..] else {
+        panic!("{asked:?}")
+    };
+    assert_eq!((login.as_str(), &ids[..]), ("#7", &[7][..]));
+    let checkpoints = vec![10_000, 20_000, 40_000, 45_000, 60_000, 80_000];
+    let found = TmxRun { id: 7, login: "zed".into(), checkpoints, gates: gates.to_vec() };
+    g.input(Input::ReplayTimes { uid: uid.clone(), login: login.clone(), time: 80_000, result: Ok(vec![found]) });
+    g.now += 200;
+    g
+}
+
+const LEFT: &str = "You left the route of the world record.";
+
+#[test]
+fn players_are_told_once_for_each_run_that_they_left_the_route_of_the_record() {
+    let record: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let other: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
+    let mut g = with_a_record_on_tmx(settings(), &record);
+    // On the route, slower everywhere, and nobody has to be asked.
+    for (i, time) in [12_000, 24_000, 48_000, 54_000, 72_000].into_iter().enumerate() {
+        assert!(asked_paths(&g.pass("ann", i, time)).is_none());
+    }
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+
+    // The third section takes 6 seconds instead of 20: something is different.
+    let told =
+        |out: &[Action]| chat(out).into_iter().filter(|(_, t)| t.contains(LEFT)).map(|(to, _)| to).collect::<Vec<_>>();
+    let run = [10_500, 21_000, 27_000, 57_000, 63_000, 85_000];
+    let leaves = |g: &mut Game| {
+        g.now += 60;
+        g.pass("ann", 0, run[0]);
+        g.pass("ann", 1, run[1]);
+        let out = g.pass("ann", 2, run[2]);
+        // One checkpoint is no proof, two are.
+        assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other)]))), [""; 0]);
+        g.now += 30;
+        let out = g.pass("ann", 3, run[3]);
+        told(&g.input(paths_of(&out, 1, &[("ann", &other)])))
+    };
+    assert_eq!(leaves(&mut g), ["ann"]);
+    // Nothing more in this run, though the finish is looked at.
+    g.now += 60;
+    assert!(asked_paths(&g.pass("ann", 4, run[4])).is_none());
+    let out = g.arrives("ann", 5, run[5]);
+    assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other)]))), [""; 0]);
+    // Again in the next one.
+    assert_eq!(leaves(&mut g), ["ann"]);
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+
+    // It may only be known after the finish. Not for the holder of a new record.
+    for (last, to) in [(86_000, vec!["bob"]), (79_000, vec![])] {
+        g.now += 60;
+        g.pass("bob", 0, run[0]);
+        g.pass("bob", 1, run[1]);
+        let out = g.pass("bob", 2, run[2]);
+        assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other), ("bob", &other)]))), [""; 0]);
+        g.pass("bob", 3, run[3]);
+        g.pass("bob", 4, run[4]);
+        assert!(asked_paths(&g.arrives("bob", 5, last)).is_none(), "too early for another question");
+        let out = g.wait(31);
+        assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other), ("bob", &other)]))), to, "{last}");
+    }
+}
+
+#[test]
+fn nobody_asks_where_players_are_when_that_takes_too_long() {
+    let mut patient = settings();
+    patient.section_limits.pause = 0;
+    let mut g = with_a_record_on_tmx(patient, &[1, 2, 3, 4, 5, FINISH]);
+    for (i, time) in [10_500, 21_000, 27_000, 57_000].into_iter().enumerate() {
+        assert!(asked_paths(&g.pass("ann", i, time)).is_none());
+    }
+}
+
+#[test]
+fn the_route_of_the_record_is_read_once() {
+    // Also when the replay does not tell it.
+    for route in [&[1, 2, 3, 4, 5, FINISH][..], &[]] {
+        let mut g = with_a_record_on_tmx(settings(), route);
+        assert!(asked_tmx(&g.wait(60)).is_empty());
+        g.store.flush();
+        assert_eq!(g.store.reader().unwrap().record_route("uid1", 0), Some((80_000, route.to_vec())));
+        g.arrive(2);
+        g.arrive(1);
+        g.input(loaded(Remote::Rpg, vec![]));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        assert!(asked_tmx(&g.wait(60)).is_empty());
+    }
+}
+
 /// Two checkpoints and the finish line.
 fn three_gates(n: u32) -> Input {
     let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
@@ -3509,13 +3616,13 @@ fn the_table_of_tmx_reads_its_replays() {
     let mut rows = Vec::new();
     for _ in 0..20 {
         for a in asked_tmx(&g.wait(1)) {
-            let Action::ReadReplay { uid, login, time, ids } = a else { continue };
+            let Action::ReadReplay { uid, login, time, ids, .. } = a else { continue };
             asked.push(login.clone());
             let who = if ids == [8] { "hugo" } else { "x" };
             let runs = if ids == [9] {
                 vec![]
             } else {
-                vec![TmxRun { id: ids[0], login: who.into(), checkpoints: vec![9_000, 19_000, time] }]
+                vec![TmxRun { id: ids[0], login: who.into(), checkpoints: vec![9_000, 19_000, time], gates: vec![] }]
             };
             rows = texts(&g.input(Input::ReplayTimes { uid, login, time, result: Ok(runs) }));
         }

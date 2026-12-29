@@ -92,6 +92,34 @@ pub fn place(gates: &[Gate], ways: &[Way], end: i64, paths: &[Path]) -> Vec<Vec<
     paths.iter().map(of).collect()
 }
 
+/// Whether a run took other checkpoints than the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaves {
+    No,
+    /// Two that stand together may be taken in any order: the next one tells.
+    Perhaps,
+    Yes,
+}
+
+pub fn leaves(record: &[u16], run: &[u16]) -> Leaves {
+    let mut apart: HashMap<u16, i32> = HashMap::new();
+    let (mut unknown, mut in_a_row) = (0, 0);
+    for (&expected, &taken) in record.iter().zip(run) {
+        if expected == UNKNOWN || taken == UNKNOWN {
+            unknown += 1;
+        } else {
+            *apart.entry(expected).or_default() += 1;
+            *apart.entry(taken).or_default() -= 1;
+        }
+        let missed: i32 = apart.values().map(|n| n.max(&0)).sum();
+        in_a_row = if missed > unknown { in_a_row + 1 } else { 0 };
+        if in_a_row == 2 {
+            return Leaves::Yes;
+        }
+    }
+    if in_a_row == 1 { Leaves::Perhaps } else { Leaves::No }
+}
+
 fn of_nobody(path: &Path) -> Vec<u16> {
     let mut gates = vec![UNKNOWN; path.checkpoints.len()];
     if let Some(last) = gates.last_mut().filter(|_| path.finished) {
@@ -306,6 +334,25 @@ mod tests {
         let (points, passed) = drive(0, &[0.0, 100.0]);
         let ways = [Way { login: "ann".into(), points }];
         assert_eq!(place(&tower, &ways, 3_000, &[path("ann", 0, &passed, false)]), [[1]]);
+    }
+
+    #[test]
+    fn two_checkpoints_in_a_row_tell_another_route() {
+        let record = [1, 2, 3, 4, 5, 6, FINISH];
+        for (run, left) in [
+            (&[1, 2, 3, 4][..], Leaves::No),
+            (&[], Leaves::No),
+            // The other way round, for two that stand together.
+            (&[1, 3, 2, 4, 5], Leaves::No),
+            (&[1, 2, 5], Leaves::Perhaps),
+            (&[1, 2, 5, 6], Leaves::Yes),
+            (&[1, 3, 4, 2], Leaves::Yes),
+            (&[1, UNKNOWN, 3, 4], Leaves::No),
+            (&[1, UNKNOWN, 2, 4], Leaves::No),
+            (&[1, UNKNOWN, 5, 6], Leaves::Perhaps),
+        ] {
+            assert_eq!(leaves(&record, run), left, "{run:?}");
+        }
     }
 
     #[test]

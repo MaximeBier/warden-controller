@@ -6,7 +6,7 @@ use super::{
     hud::ServerDetails,
     news::News,
     records::Record,
-    replays::{TmxMap, TmxRun},
+    replays::{SiteRun, TmxMap, TmxRun},
     route::{Gate, Path},
     sections::Limits,
     text,
@@ -135,7 +135,7 @@ pub enum Input {
         uid: String,
         login: String,
         time: u32,
-        result: Result<Option<(Upload, Vec<u32>)>, String>,
+        result: Result<Option<SiteRun>, String>,
     },
     ReplayTimes {
         uid: String,
@@ -334,12 +334,15 @@ pub enum Action {
         time: u32,
         /// When it is known.
         from: Option<Upload>,
+        /// The checkpoints of the track, to find its route.
+        gates: Option<Arc<Vec<Gate>>>,
     },
     ReadReplay {
         uid: String,
         login: String,
         time: u32,
         ids: Vec<i64>,
+        gates: Option<Arc<Vec<Gate>>>,
     },
     /// Reads the records in Rounds at Dedimania, for their checkpoints.
     LoadRounds(MapInfo),

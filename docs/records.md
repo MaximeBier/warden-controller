@@ -105,6 +105,13 @@ Warden écrit au joueur, et à lui seul, quand son temps dans une section est é
 - Rien n'est caché de soi-même. Le message ne vient qu'une fois par section et par circuit.
 - Warden ne dit rien si la meilleure course dont il a les temps est à plus de 10 % du record. Les seuils sont `warn` et `warn_first`.
 
+Warden écrit aussi au joueur, une fois par course, quand il prend une autre route que le meilleur temps connu, tous classements confondus : « You left the route of the world record. » *(0.35)*
+
+- La route du record vient de son replay sur TMX, lu une fois, ou de tmrpg.com quand un joueur s'y compare. Si le record a été fait ici, Warden la connaît déjà. Sans replay, il ne dit rien.
+- Il faut deux checkpoints différents : deux checkpoints côte à côte se prennent dans n'importe quel ordre.
+- Pour savoir où est le joueur, Warden lit son parcours quand ses temps ne ressemblent plus à ceux du record. Le message peut donc arriver un peu plus tard. Quand il y a trop de parcours à lire (`pause`), il ne vient pas.
+- `warn = 0` l'arrête aussi.
+
 Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul : « New secrec in sector 5: 3.20 (-0.12) ». Rien si la section n'avait encore aucun temps, ni si Warden trouve le temps étonnamment rapide. Avec plusieurs routes, il faut battre le temps de toutes. *(0.33)* Quand le joueur suit un autre ordre que les routes connues, ou que son temps est beaucoup trop rapide, Warden lit d'abord son parcours : le message arrive jusqu'à 30 secondes plus tard, avec le numéro que la section a dans `/secrecs`, et seulement si elle va bien d'un même checkpoint à l'autre. Quand il y a trop de parcours à lire pendant la course (`pause`), ce message ne vient pas. La première section où le joueur quitte une route connue peut encore être annoncée à tort, si son temps est à moins de 15 % du meilleur. *(0.34)* Les spectateurs qui le regardent à cet instant lisent le même message, mais pas en caméra libre. *(0.34)*
 
 Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `/secrecs`, avec une confirmation. Seules les courses commencées ensuite comptent. Rien n'est effacé, les records ne changent pas, et « Undo reset » remet tous les temps. *(0.33)*

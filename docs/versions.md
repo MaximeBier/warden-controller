@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.35.0 | 22 | Rien |
+| 0.35.0 | 23 | Rien |
 | 0.34.0 | 22 | Rien |
 | 0.33.0 | 22 | Rien |
 | 0.32.0 | 21 | `warn` et `warn_first` dans `[sections]`, `refresh_ranks` dans `[tmrpg]`, facultatifs |
@@ -43,7 +43,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.35.0
 
-- La base ne change pas.
+- Un joueur qui prend une autre route que le record du monde le lit dans le chat, lui seul, une fois par course : « You left the route of the world record. »
+- Base en version 23. Pour revenir à la 0.34, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE record_routes`, puis `PRAGMA user_version = 22`.
 
 ## 0.34.0
 

@@ -219,6 +219,11 @@ impl Drives {
         }
     }
 
+    /// The route whose fastest run of all times took this long.
+    pub fn route_in(&self, time: u32) -> Option<&[u16]> {
+        self.all_routes.iter().find(|r| r.time == time).map(|r| &r.gates[..])
+    }
+
     /// Only what is driven from now on counts, or everything again with 0.
     pub fn count_from(&mut self, since: i64) {
         self.since = since;
