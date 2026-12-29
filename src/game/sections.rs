@@ -67,6 +67,13 @@ pub struct Driven {
     pub checkpoints: Vec<u32>,
 }
 
+impl Driven {
+    /// Not later than it did.
+    fn began(&self) -> i64 {
+        self.at - i64::from(self.checkpoints.last().copied().unwrap_or(0) / 1000)
+    }
+}
+
 /// An order of the checkpoints, the finish line last.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
@@ -97,6 +104,10 @@ pub struct Drives {
     pub places: HashMap<(usize, usize, u32), (u16, u16)>,
     /// The fastest first.
     pub routes: Vec<Route>,
+    /// Those of all times, when only the runs after a date count.
+    all_routes: Vec<Route>,
+    /// This date, or 0.
+    pub since: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,11 +205,28 @@ impl Drives {
     }
 
     pub fn add_route(&mut self, gates: &[u16], time: u32) {
-        match self.routes.iter_mut().find(|r| r.gates == gates) {
-            Some(route) => route.time = route.time.min(time),
-            None => self.routes.push(Route { gates: gates.to_vec(), time }),
+        self.know_route(gates, time, Some(time));
+    }
+
+    /// With its best time ever, and the one since the date.
+    pub fn know_route(&mut self, gates: &[u16], time: u32, since: Option<u32>) {
+        let add = |routes: &mut Vec<Route>, time: u32| {
+            match routes.iter_mut().find(|r| r.gates == gates) {
+                Some(route) => route.time = route.time.min(time),
+                None => routes.push(Route { gates: gates.to_vec(), time }),
+            }
+            routes.sort_by(|a, b| (a.time, &a.gates).cmp(&(b.time, &b.gates)));
+        };
+        add(&mut self.all_routes, time);
+        if let Some(time) = if self.since == 0 { Some(time) } else { since } {
+            add(&mut self.routes, time);
         }
-        self.routes.sort_by(|a, b| (a.time, &a.gates).cmp(&(b.time, &b.gates)));
+    }
+
+    /// Only what is driven from now on counts, or everything again with 0.
+    pub fn count_from(&mut self, since: i64) {
+        self.since = since;
+        self.routes = if since == 0 { self.all_routes.clone() } else { vec![] };
     }
 
     /// Where a time counts on this route, and whether that is sure.
@@ -231,12 +259,15 @@ impl Drives {
         };
         let too_fast =
             |i: usize, time: u32| expected.and_then(|e| *e.get(i)?).is_some_and(|e| is_below(time, e, limits.hide));
-        for run in self.runs.iter().chain(now).filter(|r| count.is_none_or(|n| r.checkpoints.len() <= n)) {
+        let counts = |r: &&Driven| {
+            (self.since == 0 || r.began() >= self.since) && count.is_none_or(|n| r.checkpoints.len() <= n)
+        };
+        for run in self.runs.iter().chain(now).filter(counts) {
             for (i, time) in split(&run.checkpoints).into_iter().enumerate() {
                 add((run.who, i, time), run.at, too_fast(i, time));
             }
         }
-        for &(i, time, who) in self.alone.iter().filter(|a| count.is_none_or(|n| a.0 < n)) {
+        for &(i, time, who) in self.alone.iter().filter(|a| self.since == 0 && count.is_none_or(|n| a.0 < n)) {
             add((who, i, time), 0, too_fast(i, time));
         }
 

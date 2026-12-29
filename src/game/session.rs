@@ -2059,8 +2059,10 @@ impl Session {
             player.reference = None;
         }
         let counts = self.path_goes_on(login, time, index);
-        if let Some(section) = self.section_time(login, time, index) {
-            self.warn_if_too_fast(login, index, section);
+        if let Some(section) = self.section_time(login, time, index)
+            && !self.warn_if_too_fast(login, index, section)
+        {
+            self.tell_section_record(login, index, section);
         }
         let Some(player) = self.players.get_mut(login) else { return };
         player.run.checkpoint(index, time);
@@ -2115,6 +2117,7 @@ impl Session {
                 | Write::SectionPlaces { .. }
                 | Write::Route { .. }
                 | Write::SectionChoice { .. }
+                | Write::SectionsSince { .. }
                 | Write::DeleteRecord { .. }
         ) {
             self.paths.forget_bests();
@@ -2136,6 +2139,7 @@ impl Session {
                 let who = drives.person(login, "");
                 drives.choices.insert((who, *section, *time), Choice { kept: *kept, own: by == login });
             }
+            Write::SectionsSince { uid, at } if uid == of => drives.count_from(*at),
             Write::DeleteRecord { uid, login } if uid == of => drives.forget(login),
             _ => {}
         }

@@ -137,6 +137,11 @@ pub enum Write {
         gates: Vec<u16>,
         time: u32,
     },
+    /// Only runs that begin after this count for the sections of a map, 0 for all.
+    SectionsSince {
+        uid: String,
+        at: i64,
+    },
     /// A moderator keeps a section time, or not.
     SectionChoice {
         uid: String,
@@ -463,10 +468,16 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::Route { uid, gates, time } => {
             let gates: Vec<u8> = gates.iter().flat_map(|g| g.to_le_bytes()).collect();
             db.prepare_cached(
-                "INSERT INTO routes VALUES (?1, ?2, ?3)
-                 ON CONFLICT DO UPDATE SET time = min(time, excluded.time)",
+                "INSERT INTO routes VALUES (?1, ?2, ?3, ?3)
+                 ON CONFLICT DO UPDATE SET time = min(time, excluded.time),
+                   time_since = min(coalesce(time_since, excluded.time), excluded.time)",
             )?
             .execute(params![map_id(db, uid)?, gates, time])?;
+        }
+        Write::SectionsSince { uid, at } => {
+            let map = map_id(db, uid)?;
+            db.execute("UPDATE maps SET sections_since = ?2 WHERE id = ?1", params![map, at])?;
+            db.execute("UPDATE routes SET time_since = NULL WHERE map_id = ?1", [map])?;
         }
         Write::SectionChoice { uid, login, section, time, kept, by, at } => {
             db.prepare_cached("INSERT OR REPLACE INTO section_choices VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?

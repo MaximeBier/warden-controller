@@ -2,8 +2,9 @@
 
 use super::{
     Remote, Session,
+    commands::NO_RIGHT,
     compare::{HALF_PAGE, Reference, SOURCES, Source, Target, compare_command},
-    rank::Right,
+    rank::{Rank, Right},
     records::Record,
     sections::{Driven, Hidden, Judged, Time, expected},
     text::{
@@ -40,7 +41,7 @@ pub(super) enum Shown {
 }
 
 const SHOWN: [(Shown, &str, &str); 3] =
-    [(Shown::Times, "times", "Times"), (Shown::Sections, "sections", "Sections"), (Shown::Gaps, "gaps", "Gaps")];
+    [(Shown::Times, "times", "Times"), (Shown::Sections, "sections", "Sectors"), (Shown::Gaps, "gaps", "Gaps")];
 const TABLE_ROWS: usize = 14;
 
 /// All records with all their checkpoints: `/cptms rpg sections 11`.
@@ -315,7 +316,7 @@ impl Session {
             format!("Checkpoints: {} {}$z {}", record.label, text::plain(&record.nickname), text::time(record.time));
         let mine = own.map_or(String::new(), |r| format!("You {}", text::time(r.time)));
         let mine_section = if mine.is_empty() { "" } else { "Sect." };
-        let heading: Vec<&str> = ["CP", "Time", "Section", &mine, mine_section].repeat(2);
+        let heading: Vec<&str> = ["CP", "Time", "Sector", &mine, mine_section].repeat(2);
         let columns = [0.05, 0.12, 0.11, 0.13, 0.11].repeat(2);
         let window = OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
             .wide()
@@ -368,7 +369,7 @@ impl Session {
         (judged, drives.people.clone())
     }
 
-    fn section_name(&self, section: usize) -> String {
+    pub(super) fn section_name(&self, section: usize) -> String {
         if self.map.checkpoints == Some(section as u32 + 1) { "F".to_owned() } else { (section + 1).to_string() }
     }
 
@@ -404,6 +405,7 @@ impl Session {
             "" => self.sections_window(login, route, moderates),
             "ideal" => self.ideal_times(login, route),
             "hidden" => self.hidden_sections(login, route, moderates),
+            "reset" | "reset yes" | "reset undo" => self.reset_sections(login, &rest),
             // Everybody may hide their own times.
             own if own.starts_with("hide ") || own.starts_with("restore ") => {
                 let mut words = own.split(' ');
@@ -419,6 +421,26 @@ impl Session {
         }
     }
 
+    /// The best times of this track start again, for the master admin. Nothing is
+    /// deleted.
+    fn reset_sections(&mut self, login: &str, step: &str) {
+        if self.rank_of(login) != Rank::MasterAdmin {
+            return self.refuse(login, NO_RIGHT);
+        }
+        let at = match step {
+            "reset yes" => self.now,
+            "reset undo" => 0,
+            _ => {
+                let question = "Reset all sector records of this track?";
+                return self.ask(login, question, "Reset", "secrecs reset yes".into());
+            }
+        };
+        tracing::info!("{login} makes the sections of {} count since {at}", self.map.uid);
+        self.save(Write::SectionsSince { uid: self.map.uid.clone(), at });
+        self.tell(login, if at == 0 { "Sector records are back." } else { "Sector records were reset." });
+        self.sections_window(login, 0, true);
+    }
+
     /// The sections before and after, then the hidden ones.
     fn section_tabs(&self, window: OpenWindow, route: usize, hidden: usize, around: Option<usize>) -> OpenWindow {
         let tab = |text: String, command: String| Tab { text, command, selected: false };
@@ -426,7 +448,7 @@ impl Session {
         for section in around.into_iter().flat_map(|s| [s.checked_sub(1), Some(s + 1)]).flatten() {
             if self.map.checkpoints.is_none_or(|n| section < n as usize) {
                 let name = self.section_name(section);
-                tabs.push(tab(format!("Section {name}"), format!("secrecs {}{name}", on(route))));
+                tabs.push(tab(format!("Sector {name}"), format!("secrecs {}{name}", on(route))));
             }
         }
         let hidden = (hidden > 0).then(|| tab(format!("Hidden ({hidden})"), format!("secrecs {}hidden", on(route))));
@@ -464,14 +486,14 @@ impl Session {
             .collect();
         let hidden = judged.hidden.len();
         if rows.is_empty() && hidden == 0 {
-            return self.tell(login, "No section records on this track!");
+            return self.tell(login, "No sector records on this track!");
         }
         let (columns, heading): (&[f32], &[&str]) = if buttons {
             (&[0.1, 0.38, 0.27, 0.16, 0.15, 0.16], &["Rank", "Player", "Login", "Time", "Gap", ""])
         } else {
             (&[0.1, 0.4, 0.32, 0.2, 0.2], &["Rank", "Player", "Login", "Time", "Gap"])
         };
-        let window = OpenWindow::new(format!("Section {name}{}", self.route_name(route)), RECORDS_ICON, columns, rows)
+        let window = OpenWindow::new(format!("Sector {name}{}", self.route_name(route)), RECORDS_ICON, columns, rows)
             .wide()
             .heading(heading);
         self.open(login, self.section_tabs(window, route, hidden, Some(section)));
@@ -493,7 +515,7 @@ impl Session {
             sums.into_iter().filter(|(_, (n, _))| *n == count).map(|(who, (_, sum))| (sum, who)).collect();
         sums.sort_unstable();
         let Some(&(first, _)) = sums.first() else {
-            return self.tell(login, "No player has a time in every section!");
+            return self.tell(login, "No player has a time in every sector!");
         };
         let row = |(i, &(time, who)): (usize, &(u32, usize))| -> Row {
             let (who, nickname) = &people[who];
@@ -525,7 +547,7 @@ impl Session {
         let (mut judged, people) = self.judged(route);
         Self::hidden_for(login, moderates, &mut judged, &people);
         if judged.hidden.is_empty() {
-            return self.tell(login, "No hidden section times on this track!");
+            return self.tell(login, "No hidden sector times on this track!");
         }
         let row = |(t, why): &(Time, Hidden)| -> Row {
             let ((who, nickname), name) = (&people[t.who], self.section_name(t.section));
@@ -549,7 +571,7 @@ impl Session {
             ]
         };
         let rows: Vec<Row> = judged.hidden.iter().map(row).collect();
-        let title = format!("Hidden Section Times on {}", text::plain(&self.map.name));
+        let title = format!("Hidden Sector Times on {}", text::plain(&self.map.name));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.38, 0.27, 0.16, 0.15, 0.16], rows)
             .wide()
             .heading(&["CP", "Player", "Login", "Time", "", ""]);
@@ -564,7 +586,7 @@ impl Session {
     fn decide_section(&mut self, login: &str, arguments: &str, moderates: bool) {
         let words: Vec<&str> = arguments.split_whitespace().collect();
         let Some(section) = words.first().and_then(|s| self.read_section(s)) else {
-            return self.refuse(login, "You must include a section number!");
+            return self.refuse(login, "You must include a sector number!");
         };
         let restore = words.get(3) == Some(&"restore");
         let route = words.get(4).and_then(|r| r.parse::<usize>().ok()).map_or(0, |r| r.saturating_sub(1));
@@ -578,7 +600,7 @@ impl Session {
                 && words.get(2).is_none_or(|w| t.time.to_string() == *w)
         });
         let Some(&Time { time, who, number, .. }) = found else {
-            return self.refuse(login, "No such section record on this track!");
+            return self.refuse(login, "No such sector record on this track!");
         };
         drop(times);
         let of = people[who].0.clone();
@@ -608,8 +630,10 @@ impl Session {
         let (mut judged, people) = self.judged(route);
         Self::hidden_for(login, moderates, &mut judged, &people);
         let hidden = judged.hidden.len();
-        if judged.shown.is_empty() && hidden == 0 {
-            return self.tell(login, "No section records on this track!");
+        let since = self.drives().since;
+        let resets = self.rank_of(login) == Rank::MasterAdmin;
+        if judged.shown.is_empty() && hidden == 0 && !(resets && since > 0) {
+            return self.tell(login, "No sector records on this track!");
         }
         let mut rows: Vec<Row> = Vec::new();
         let (mut ideal, mut mine) = (0, Some(0));
@@ -633,7 +657,9 @@ impl Session {
             ];
             rows.push(button_row(row, &format!("secrecs {}{number}", on(route))));
         }
-        if count.is_none_or(|n| n == rows.len()) {
+        if rows.is_empty() {
+            rows.push(vec![cell("No sector records since the reset.")]);
+        } else if count.is_none_or(|n| n == rows.len()) {
             let row = vec![
                 cell(""),
                 cell("Ideal time"),
@@ -643,7 +669,7 @@ impl Session {
             ];
             rows.push(button_row(row, &format!("secrecs {}ideal", on(route))));
         }
-        let title = format!("Section Records on {}", text::plain(&self.map.name));
+        let title = format!("Sector Records on {}", text::plain(&self.map.name));
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)
             .wide()
             .heading(&["CP", "Player", "Best", "You", "Gap"]);
@@ -654,6 +680,19 @@ impl Session {
             selected: r == route,
         };
         let routes = if routes > 1 { (0..routes.min(ROUTES)).map(tab).collect() } else { vec![] };
-        self.open(login, self.section_tabs(window.actions(routes), route, hidden, None));
+        let window = self.section_tabs(window.actions(routes), route, hidden, None);
+        let action = |text: &str, step: &str| Tab {
+            text: text.into(),
+            command: format!("secrecs reset{step}"),
+            selected: false,
+        };
+        let mut actions = Vec::new();
+        if resets && !judged.shown.is_empty() {
+            actions.push(action("Reset", ""));
+        }
+        if resets && since > 0 {
+            actions.push(action("Undo reset", " undo"));
+        }
+        self.open(login, window.actions(actions));
     }
 }

@@ -32,7 +32,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 | Average rank | Meilleurs rangs moyens (`/top100`) |
 | Top 3 records | Places dans les trois premiers (`/topsums`) |
 | Records | Nombre de records (`/toprecs`) |
-| Section records | Meilleurs temps de section |
+| Sector records | Meilleurs temps de section |
 | Finishes | Nombre d'arrivées |
 | Tracks finished | Nombre de circuits finis |
 | 1st places taken | Premières places prises |
@@ -70,7 +70,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 | Time spent | Temps passé par joueur |
 | Your finishes | Ses arrivées |
 | Give ups by CP | Où les joueurs abandonnent |
-| Section records | Meilleurs temps de section (`/secrecs`) |
+| Sector records | Meilleurs temps de section (`/secrecs`) |
 
 ## Server
 

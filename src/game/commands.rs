@@ -167,24 +167,24 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 Session::times,
             )
             .asks(&[choose("Records", BOARDS).or("Local").or_write("rpg 3")]),
-            player(&["sectms"], "", "Displays all section times of the records", |s, l, _| s.times(l, "sections")),
+            player(&["sectms"], "", "Displays all sector times of the records", |s, l, _| s.times(l, "sections")),
             player(&["dedicptms"], "", "Displays all checkpoint times of the Dedimania records", |s, l, _| {
                 s.times(l, "dedi")
             }),
-            player(&["dedisectms"], "", "Displays all section times of the Dedimania records", |s, l, _| {
+            player(&["dedisectms"], "", "Displays all sector times of the Dedimania records", |s, l, _| {
                 s.times(l, "dedi sections")
             }),
             player(&["rpgcptms"], "", "Displays all checkpoint times of the RPG records", |s, l, _| s.times(l, "rpg")),
-            player(&["rpgsectms"], "", "Displays all section times of the RPG records", |s, l, _| {
+            player(&["rpgsectms"], "", "Displays all sector times of the RPG records", |s, l, _| {
                 s.times(l, "rpg sections")
             }),
             player(
                 &["secrecs", "s", "mysecrecs"],
-                "[section]",
-                "Displays the best time of each section",
+                "[sector|ideal|hidden]",
+                "Displays the best time of each sector",
                 Session::sections,
             )
-            .asks(&[write("Section", "5").or("All sections")]),
+            .asks(&[write("Sector", "5").or("All sectors")]),
         ],
     },
     Group {
@@ -336,14 +336,8 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 |s, l, a| s.choose_week(l, a, true),
             )
             .asks(&[choose("Track", Pick::Tracks)]),
-            admin(
-                &["delsec"],
-                "<section>",
-                "Deletes the best time of a section",
-                Right::Moderate,
-                Session::delete_section,
-            )
-            .asks(&[write("Section", "5")]),
+            admin(&["delsec"], "<sector>", "Hides the best time of a sector", Right::Moderate, Session::delete_section)
+                .asks(&[write("Sector", "5")]),
             admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record)
                 .asks(&[choose("Record", Pick::LocalRecords)]),
         ],

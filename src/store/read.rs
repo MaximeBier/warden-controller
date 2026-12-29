@@ -5,7 +5,7 @@ use crate::{
         rank::Rank,
         records::Record,
         replays::{TmxReplay, TmxTrack},
-        sections::{Choice, Driven, Drives, Route},
+        sections::{Choice, Driven, Drives},
     },
     log::SLOW_READ,
     services::ranking::Ranked,
@@ -819,18 +819,17 @@ impl Reader {
             .into_iter()
             .filter_map(|(id, section, time, place)| Some(((who(id)?, section, time), place)))
             .collect();
-        drives.routes = self
-            .list(
-                "SELECT gates, time FROM routes WHERE map_id = (SELECT id FROM maps WHERE uid = ?1) ORDER BY time, gates",
-                [uid],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get(1)?)),
-            )
-            .into_iter()
-            .map(|(gates, time)| Route {
-                gates: gates.as_chunks().0.iter().map(|g| u16::from_le_bytes(*g)).collect(),
-                time,
-            })
-            .collect();
+        drives.since =
+            self.one("SELECT sections_since FROM maps WHERE uid = ?1", [uid], |r| r.get(0)).unwrap_or_default();
+        let routes: Vec<(Vec<u8>, u32, Option<u32>)> = self.list(
+            "SELECT gates, time, time_since FROM routes WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
+            [uid],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        );
+        for (gates, time, since) in routes {
+            let gates: Vec<u16> = gates.as_chunks().0.iter().map(|g| u16::from_le_bytes(*g)).collect();
+            drives.know_route(&gates, time, since);
+        }
         drives
     }
 

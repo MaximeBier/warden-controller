@@ -226,7 +226,7 @@ impl OpenWindow {
         let name = |w: &Self| {
             let name = w.title.split(':').next().unwrap_or_default().to_owned();
             // One section takes the place of another.
-            if name.starts_with("Section ") && !name.contains(" on ") { "Section".to_owned() } else { name }
+            if name.starts_with("Sector ") && !name.contains(" on ") { "Sector".to_owned() } else { name }
         };
         self.icon == other.icon && name(self) == name(other)
     }

@@ -31,6 +31,8 @@ const PATIENCE: u32 = 3;
 const REST: i64 = 30;
 /// A run this many percent behind the best record still tells what is fast.
 const GOOD: u64 = 10;
+/// The blue of the original messages about sections.
+const SECTOR: &str = "$29f";
 
 #[derive(Debug, Default)]
 pub(super) struct Paths {
@@ -56,11 +58,14 @@ pub(super) struct Paths {
     last: Option<(u32, u32)>,
     /// Times to beat, on each route.
     bests: Option<Vec<Vec<Option<u32>>>>,
+    /// Better ones of the runs going on, by section.
+    beaten: HashMap<usize, u32>,
 }
 
 impl Paths {
     pub fn forget_bests(&mut self) {
         self.bests = None;
+        self.beaten.clear();
     }
 
     pub fn answer_lost(&mut self) {
@@ -127,7 +132,8 @@ impl Session {
     }
 
     /// Whoever misses a checkpoint is glad to know at once. Nothing is hidden.
-    pub(super) fn warn_if_too_fast(&mut self, login: &str, section: usize, time: u32) {
+    /// Tells whether the time is that fast, also when it was said before.
+    pub(super) fn warn_if_too_fast(&mut self, login: &str, section: usize, time: u32) -> bool {
         let limits = &self.settings.section_limits;
         let first = self.personal_best(login).is_none();
         let percent = if first { limits.warn_first } else { limits.warn };
@@ -135,18 +141,31 @@ impl Session {
         let last = self.map.checkpoints == Some(section as u32 + 1);
         let too_fast = !last && self.best_known_section(section).is_some_and(|best| is_below(time, best, percent));
         if !too_fast || !self.paths.warned.insert((login.to_owned(), section)) {
-            return;
+            return too_fast;
         }
         let (name, time) = (section + 1, text::time(time));
         tracing::info!("{login} is told that {time} in section {name} is very fast (first run: {first})");
         let words = if first {
-            format!("{time} in section {name} beats all known times. You probably missed a checkpoint.")
+            format!("{time} in sector {name} beats all known times. You probably missed a checkpoint.")
         } else {
             format!(
-                "{time} in section {name} is unusually fast. If you missed a checkpoint, hide it with /secrecs {name}."
+                "{time} in sector {name} is unusually fast. If you missed a checkpoint, hide it with /secrecs {name}."
             )
         };
         self.tell(login, words);
+        true
+    }
+
+    /// Only the player who beats the best time of a section is told. Which way
+    /// they went is not known yet, so it has to be the best on all routes.
+    pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) {
+        let known = self.best_sections().iter().filter_map(|route| *route.get(section)?).min();
+        let beaten = self.paths.beaten.get(&section).copied();
+        let Some(old) = known.into_iter().chain(beaten).min().filter(|old| time < *old) else { return };
+        self.paths.beaten.insert(section, time);
+        let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
+        tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
+        self.tell(login, format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time)));
     }
 
     /// In all runs that finished and whose times are known, here or elsewhere.
@@ -178,24 +197,28 @@ impl Session {
     /// Whether this would be the best time of the section on some route.
     /// Without any route, there is nothing to tell apart yet.
     fn may_count(&mut self, section: usize, time: u32) -> bool {
-        if self.paths.gates.is_none() {
+        if self.paths.gates.is_none() || self.drives().routes.is_empty() {
             return false;
         }
+        self.best_sections().iter().any(|route| route.get(section).copied().flatten().is_none_or(|best| time < best))
+    }
+
+    /// On each route, or as if there were one.
+    fn best_sections(&mut self) -> &[Vec<Option<u32>>] {
         if self.paths.bests.is_none() {
-            let routes = self.drives().routes.len();
+            let routes = self.drives().routes.len().max(1);
             let best = |route| {
                 let mut times: Vec<Option<u32>> = Vec::new();
+                // The best of each section comes first.
                 for t in self.judged(route).0.shown {
                     times.resize(times.len().max(t.section + 1), None);
-                    let best = &mut times[t.section];
-                    *best = Some(best.map_or(t.time, |b| b.min(t.time)));
+                    times[t.section].get_or_insert(t.time);
                 }
                 times
             };
             self.paths.bests = Some((0..routes).map(best).collect());
         }
-        let bests = self.paths.bests.as_deref().unwrap_or_default();
-        bests.iter().any(|route| route.get(section).copied().flatten().is_none_or(|best| time < best))
+        self.paths.bests.as_deref().unwrap_or_default()
     }
 
     pub(super) fn look_at_paths(&mut self) {

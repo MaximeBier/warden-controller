@@ -9,7 +9,7 @@ use crate::{store::Write, ui::LOGO};
 /// What other servers do not have, and a few commands. A click does it.
 const SPECIAL: [(&str, &str); 6] = [
     ("c", "Compare your run live with any record"),
-    ("secrecs", "Best time of each section"),
+    ("secrecs", "Best time of each sector"),
     ("cptms", "Checkpoint times of all records"),
     ("list", "Tracks by stars, length or your RPG rank"),
     ("stats", "Statistics of players and tracks"),

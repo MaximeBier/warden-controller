@@ -92,6 +92,10 @@ Warden écrit au joueur, et à lui seul, quand son temps dans une section est é
 - Rien n'est caché de soi-même. Le message ne vient qu'une fois par section et par circuit.
 - Warden ne dit rien si la meilleure course dont il a les temps est à plus de 10 % du record. Les seuils sont `warn` et `warn_first`.
 
+Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul : « New secrec in sector 5: 3.20 (-0.12) ». Rien si la section n'avait encore aucun temps, ni si Warden trouve le temps étonnamment rapide. Avec plusieurs routes, il faut battre le temps de toutes. *(0.33)*
+
+Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `/secrecs`, avec une confirmation. Seules les courses commencées ensuite comptent. Rien n'est effacé, les records ne changent pas, et « Undo reset » remet tous les temps. *(0.33)*
+
 Un modérateur peut cacher un temps avec `/delsec`. Rien n'est jamais supprimé : il voit les temps cachés avec « Hidden » et peut les rendre. Parmi les temps non vérifiés, Warden cache de lui-même ceux qui sont beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord. Les seuils se règlent dans [`[sections]`](reglages.md#sections).
 
 ## Rien ne se perd

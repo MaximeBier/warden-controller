@@ -2723,7 +2723,7 @@ fn the_time_of_a_record_opens_all_its_checkpoints() {
 #[test]
 fn section_records_show_who_was_the_fastest_where() {
     let mut g = Game::with(&["ann", "bob"]);
-    assert!(said(&g.chat("ann", "/secrecs"), "No section records"));
+    assert!(said(&g.chat("ann", "/secrecs"), "No sector records"));
     g.drive("ann", &[9_000, 20_000, 30_000]);
     g.drive("bob", &[10_000, 19_000, 31_000]);
     let out = g.chat("ann", "/secrecs");
@@ -2735,20 +2735,20 @@ fn section_records_show_who_was_the_fastest_where() {
     ];
     assert_eq!(texts(&out), rows);
     let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "bob") });
-    assert_eq!((&*window(&out).title, window(&out).back), ("Section 2", true));
+    assert_eq!((&*window(&out).title, window(&out).back), ("Sector 2", true));
     assert_eq!(texts(&out)[1], "$ffc2.|$0F0ann|$ffcann|$ffc11.00|$f76+2.00|Hide");
     // The arrow leads back to the list, however many sections were read.
-    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Section F") });
-    assert_eq!((&*window(&out).title, window(&out).back), ("Section F", true));
+    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Sector F") });
+    assert_eq!((&*window(&out).title, window(&out).back), ("Sector F", true));
     let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
     let w = window(&out);
-    assert!(w.title.starts_with("Section Records"));
+    assert!(w.title.starts_with("Sector Records"));
     // The whole line of a section is one button.
     let actions: Vec<_> = w.rows[1].iter().map(|c| c.action).collect();
     assert!(actions[0].is_some() && actions.iter().all(|a| *a == actions[0]));
     assert_ne!(w.rows[0][0].action, w.rows[1][0].action);
     assert_eq!(warden::ui::theme("classic").draw(&View::Window(w.clone())).matches("NavButton").count(), 4);
-    assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Section F");
+    assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Sector F");
 }
 
 #[test]
@@ -2894,7 +2894,7 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     let out = g.input(Input::Answer { login: "ann".into(), answer: last.actions[3].unwrap() });
     let w = window(&out);
     assert_eq!((w.page, w.heading[3..].join(" ")), (0, "21 22 23 F".into()));
-    let out = click(&mut g, &out, "Sections");
+    let out = click(&mut g, &out, "Sectors");
     assert_eq!(texts(&out)[2], "3.|p2|24.04|1.00|1.00|1.00|1.00");
     let out = click(&mut g, &out, "Gaps");
     assert_eq!(texts(&out)[0], "1.|p0|24.00|21.00|22.00|23.00|24.00");
@@ -2907,7 +2907,7 @@ fn all_records_show_all_their_checkpoints_in_one_table() {
     let out = click(&mut g, &out, "Local");
     assert_eq!(window(&out).title, "Local Checkpoint Times on Map 1");
     assert_eq!(window(&out).heading[3], "21");
-    assert!(window(&g.chat("ann", "/sectms")).tabs().any(|t| t.text == "Sections" && t.selected));
+    assert!(window(&g.chat("ann", "/sectms")).tabs().any(|t| t.text == "Sectors" && t.selected));
 }
 
 #[test]
@@ -2952,36 +2952,36 @@ fn section_times_of_another_route_are_hidden_until_a_moderator_decides() {
     assert!(second(&mut g, "ann").starts_with("2|$0F0bob|10.10"));
     g.chat("boss", "/admin delsec 2");
     assert!(second(&mut g, "ann").starts_with("2|$0F0ann|$ffc10.20"));
-    assert!(said(&g.chat("boss", "/admin delsec 9"), "section number"));
+    assert!(said(&g.chat("boss", "/admin delsec 9"), "sector number"));
     let out = g.input(Input::Answer { login: "ann".into(), answer: action::SECTIONS });
-    assert!(window(&out).title.starts_with("Section Records"));
+    assert!(window(&out).title.starts_with("Sector Records"));
 }
 
 #[test]
 fn players_are_told_of_a_section_that_is_too_fast_and_may_hide_it() {
     let mut g = Game::with(&["ann", "bob", "boss"]);
     // Nothing to compare with, then only a slow run.
-    assert!(!said(&g.pass("bob", 0, 2_000), "in section 1"));
+    assert!(!said(&g.pass("bob", 0, 2_000), "in sector 1"));
     g.input(Input::Finish { login: "bob".into(), time: 0 });
     g.input(loaded(Remote::Rpg, vec![remote_record("p1", 30_000, &[])]));
     g.input(loaded(Remote::Dedimania, vec![remote_record("p2", 40_000, &[10_000, 20_000, 40_000])]));
-    assert!(!said(&g.pass("bob", 0, 2_000), "in section 1"));
+    assert!(!said(&g.pass("bob", 0, 2_000), "in sector 1"));
     g.input(Input::Finish { login: "bob".into(), time: 0 });
     g.input(loaded(Remote::Dedimania, vec![remote_record("p2", 30_500, &[10_000, 20_000, 30_500])]));
     // Never finished: also when it is only a little faster. Said once, to them alone.
-    assert!(!said(&g.pass("bob", 0, 9_800), "in section 1"));
+    assert!(!said(&g.pass("bob", 0, 9_800), "in sector 1"));
     let out = g.pass("bob", 1, 18_800);
-    let words = "9.00 in section 2 beats all known times. You probably missed a checkpoint.";
+    let words = "9.00 in sector 2 beats all known times. You probably missed a checkpoint.";
     assert!(chat(&out).iter().any(|(to, t)| t.contains(words) && to == "bob"));
     g.input(Input::Finish { login: "bob".into(), time: 0 });
     g.pass("bob", 0, 9_800);
-    assert!(!said(&g.pass("bob", 1, 18_800), "in section 2"));
+    assert!(!said(&g.pass("bob", 1, 18_800), "in sector 2"));
     // The finish line is where the run ends, whatever came before.
-    assert!(!said(&g.arrives("bob", 2, 20_000), "in section 3"));
+    assert!(!said(&g.arrives("bob", 2, 20_000), "in sector 3"));
     // Whoever finished before may be good.
     g.drive("ann", &[10_100, 20_300, 31_500]);
     g.pass("ann", 0, 9_000);
-    let words = "3.00 in section 2 is unusually fast. If you missed a checkpoint, hide it with /secrecs 2.";
+    let words = "3.00 in sector 2 is unusually fast. If you missed a checkpoint, hide it with /secrecs 2.";
     assert!(said(&g.pass("ann", 1, 12_000), words));
     g.input(Input::Finish { login: "ann".into(), time: 0 });
 
@@ -3006,6 +3006,79 @@ fn players_are_told_of_a_section_that_is_too_fast_and_may_hide_it() {
     assert!(said(&g.chat("ann", "/secrecs hidden"), "No hidden"));
     g.chat("ann", "/secrecs restore 2 3000");
     assert!(!texts(&g.chat("bob", "/secrecs 2"))[0].contains("3.00"));
+}
+
+#[test]
+fn only_the_player_who_beats_a_section_is_told() {
+    let mut g = Game::with(&["ann", "bob"]);
+    let told = |out: &[Action]| chat(out).into_iter().filter(|(_, t)| t.contains("New secrec")).collect::<Vec<_>>();
+    // Nothing to beat yet.
+    for (i, time) in [9_000, 19_000, 29_000].into_iter().enumerate() {
+        assert_eq!(told(&g.pass("ann", i, time)), []);
+    }
+    g.input(Input::Finish { login: "ann".into(), time: 29_000 });
+    assert_eq!(told(&g.pass("bob", 0, 9_000)), []);
+    let out = told(&g.pass("bob", 1, 18_880));
+    assert_eq!(out, [("bob".to_owned(), "> New secrec in sector 2: 9.88 (-0.12).".to_owned())]);
+    // The run of the other goes on, and its time is the one to beat.
+    g.pass("ann", 0, 9_100);
+    assert_eq!(told(&g.pass("ann", 1, 19_000)), []);
+    let out = told(&g.arrives("ann", 2, 28_900));
+    assert!(matches!(&out[..], [(to, t)] if to == "ann" && t.ends_with("sector F: 9.90 (-0.10).")), "{out:?}");
+    // Their own time too, and only one message when it is too fast.
+    let out = told(&g.pass("ann", 0, 8_900));
+    assert!(out[0].1.ends_with("sector 1: 8.90 (-0.10)."));
+    let out = g.pass("ann", 1, 12_000);
+    assert!(said(&out, "unusually fast"));
+    assert_eq!(told(&out), []);
+}
+
+#[test]
+fn the_master_admin_starts_the_sections_of_a_track_again() {
+    let mut g = Game::with(&["ann", "mod", "boss"]);
+    g.chat("boss", "/mod mod");
+    g.input(three_gates(1));
+    let order: [u16; 3] = [1, 2, FINISH];
+    let out = g.drive("ann", &[9_000, 19_000, 29_000]);
+    g.input(paths_of(&out, 1, &[("ann", &order)]));
+    let tabs = |out: &[Action]| window(out).tabs().map(|t| t.text.clone()).collect::<Vec<_>>();
+    for login in ["ann", "mod"] {
+        assert!(!tabs(&g.chat(login, "/secrecs")).contains(&"Reset".into()));
+        for step in ["reset", "reset yes", "reset undo"] {
+            assert!(said(&g.chat(login, &format!("/secrecs {step}")), "required admin rights"));
+        }
+    }
+    g.now += 100;
+    let out = g.chat("boss", "/secrecs");
+    let ask = g.click("boss", window(&out).tabs().find(|t| t.text == "Reset").unwrap().action);
+    assert_eq!(texts(&ask)[0], "Reset all sector records of this track?");
+    let answer = button(&ask, "Reset");
+    let out = g.click("boss", answer);
+    assert!(said(&out, "Sector records were reset."));
+    assert_eq!(
+        (texts(&out), tabs(&out)),
+        (vec!["No sector records since the reset.".into()], vec!["Undo reset".into()])
+    );
+    assert!(said(&g.chat("ann", "/secrecs"), "No sector records on this track!"));
+
+    // Slower times count again, with their route. The records stay.
+    g.now += 100;
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    g.input(paths_of(&out, 1, &[("ann", &order)]));
+    let first = |g: &mut Game| texts(&g.chat("ann", "/secrecs"))[0].clone();
+    assert!(first(&mut g).contains("10.00"));
+    assert!(texts(&g.chat("ann", "/recs"))[0].contains("29.00"));
+    // Also after a relaunch, and all of it comes back.
+    g.relaunch(settings());
+    g.start(&["ann", "boss"]);
+    assert!(first(&mut g).contains("10.00"));
+    let drives = g.store.reader().unwrap().drives("uid1");
+    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [30_000]);
+    assert!(said(&g.chat("boss", "/secrecs reset undo"), "Sector records are back."));
+    assert!(first(&mut g).contains("9.00"));
+    g.store.flush();
+    let drives = g.store.reader().unwrap().drives("uid1");
+    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [29_000]);
 }
 
 /// Two checkpoints and the finish line.
@@ -3086,7 +3159,7 @@ fn sections_go_with_the_order_of_the_checkpoints() {
     let out = g.chat("boss", "/secrecs route 2 2");
     let answer = button(&out, "Remove");
     let out = g.click("boss", answer);
-    assert_eq!(window(&out).title, "Section 2 (Route 2)");
+    assert_eq!(window(&out).title, "Sector 2 (Route 2)");
     assert_eq!(shown(&mut g, "/secrecs route 2"), ["bob 9.00", "bob 20.00"]);
     let out = g.chat("boss", "/secrecs route 2 hidden");
     let answer = button(&out, "Restore");

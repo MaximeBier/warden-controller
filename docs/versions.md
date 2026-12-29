@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.32.0**.
+En service sur les serveurs Warden : **0.33.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.33.0 | 22 | Rien |
 | 0.32.0 | 21 | `warn` et `warn_first` dans `[sections]`, `refresh_ranks` dans `[tmrpg]`, facultatifs |
 | 0.31.0 | 20 | `pause_at_end` dans `[sections]`, facultatif |
 | 0.30.0 | 20 | Rien |
@@ -37,6 +38,14 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.33.0
+
+- Dans `/secrecs`, un bouton « Reset » pour le MasterAdmin : seules les courses commencées ensuite comptent sur ce circuit. Rien n'est effacé, et « Undo reset » remet tout.
+- Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul, avec l'écart : « New secrec in sector 5: 3.20 (-0.12) ».
+- Les textes du jeu disent « sector » au lieu de « section », comme Sectors Live.
+- `/help` dit que `/secrecs` accepte aussi `ideal` et `hidden`, et que `/delsec` cache un temps.
+- Base en version 22. Pour revenir à la 0.32, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE maps DROP COLUMN sections_since`, `ALTER TABLE routes DROP COLUMN time_since`, puis `PRAGMA user_version = 21`.
 
 ## 0.32.0
 
