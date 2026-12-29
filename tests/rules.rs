@@ -597,8 +597,10 @@ fn nothing_lets_a_waiting_stranger_play() {
     }
     assert_eq!(forced(&g.input(Input::MapBegan(map(2))), "stranger"), [1]);
     // Whoever still finds a way is sent away the third time.
-    assert_eq!(calls(&g.input(changed("stranger", false))), ["ForceSpectator stranger"]);
-    g.input(changed("stranger", true));
+    for _ in 0..2 {
+        assert_eq!(calls(&g.input(changed("stranger", false))), ["ForceSpectator stranger"]);
+        g.input(changed("stranger", true));
+    }
     assert_eq!(calls(&g.input(changed("stranger", false))), ["Kick stranger"]);
     // Leaving and coming back.
     g.input(Input::Left { login: "stranger".into() });
