@@ -1229,11 +1229,14 @@ impl Session {
         self.show_vote(login);
     }
 
-    /// For a theme made of pictures.
+    /// For a theme made of pictures, or a logo.
     pub(super) fn fetch_pictures(&mut self, login: &str) {
         let Some(player) = self.players.get_mut(login) else { return };
-        if crate::ui::theme(&player.theme).has_pictures() {
+        let pictures = crate::ui::theme(&player.theme).has_pictures();
+        if pictures || crate::ui::logo().is_some() {
             player.redraws = REDRAWS.map(|wait| self.now + wait).into();
+        }
+        if pictures {
             self.show(login, View::Pictures);
         }
     }
@@ -2242,6 +2245,7 @@ impl Session {
             action::TMX_RECORDS => self.command(login, "tmxrecs"),
             action::OWN_BEST => self.command(login, "compare me"),
             action::MENU => self.command(login, "help"),
+            action::WARDEN => self.command(login, "warden"),
             action::MAP => self.command(login, "map"),
             action::SECTIONS => self.command(login, "secrecs"),
             action::KARMA => self.karma_window(login, "details"),

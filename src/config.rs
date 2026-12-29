@@ -31,6 +31,8 @@ pub struct Config {
     /// The address of the folder with the pictures of the themes. The game of
     /// each player reads them there, without https.
     pub theme_pictures: Option<String>,
+    /// The address of a square picture for the button of Warden, without https.
+    pub logo: Option<String>,
     #[serde(default)]
     pub log: Log,
     /// Without it, the dashboard only shows things.
@@ -318,6 +320,8 @@ impl Config {
         ensure!(config.sections.hide <= 100, "[sections] needs hide <= 100");
         let http = config.theme_pictures.as_ref().is_none_or(|a| a.starts_with("http://"));
         ensure!(http, "theme_pictures starts with http://, the game cannot read https");
+        let http = config.logo.as_ref().is_none_or(|a| a.starts_with("http://"));
+        ensure!(http, "logo starts with http://, the game cannot read https");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
         let mut old: Vec<_> = config.servers.iter().filter_map(|s| s.old_key.as_deref()).collect();
         ensure!(old.iter().all(|k| !k.is_empty() && !keys.contains(k)), "an old_key is still the key of a server");

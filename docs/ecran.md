@@ -17,7 +17,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote | Montré |
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi | Montré |
-| Menu | Accès aux fenêtres | Montré |
+| Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)* | Montré |
 | Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure | Caché |
 | Server name | Nom du serveur | Caché |
 | Vote | Vote en cours | Pendant un vote |

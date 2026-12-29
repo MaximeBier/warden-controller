@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
-pub use skin::find_pictures_at;
+pub use skin::{find_pictures_at, logo, use_logo};
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
 /// From [`action::DYNAMIC`] on, numbers belong to the open window.
@@ -46,6 +46,7 @@ pub mod action {
     pub const KARMA_VOTES: std::ops::RangeInclusive<i64> = 31..=36;
     pub const TRACKS: i64 = 40;
     pub const LIVE: i64 = 41;
+    pub const WARDEN: i64 = 42;
     pub const TOGGLE_PANELS: i64 = 90;
     /// Clicks while the panels are being arranged.
     pub const EDIT: std::ops::RangeInclusive<i64> = 500..=999;

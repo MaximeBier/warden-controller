@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.15.0**.
+En service sur les serveurs Warden : **0.16.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.16.0 | 17 | `logo`, facultatif |
 | 0.15.0 | 17 | `roles` et `silent` dans `[discord]`, éteints par défaut |
 | 0.14.0 | 17 | Rien |
 | 0.13.0 | 17 | Rien |
@@ -21,6 +22,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.16.0
+
+- En haut à gauche, trois boutons : Warden, Help (l'ancien Menu) et Edit. Le réglage `logo` met une image sur Warden.
 
 ## 0.15.0
 

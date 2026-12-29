@@ -18,6 +18,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `tmx_replays` | `true` | Cherche sur TMX les temps intermédiaires qui manquent | 0.1 |
 | `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
 | `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
+| `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden | 0.16 |
 | `theme_pictures` | absent | Adresse publique des images du thème parchment, en `http` | 0.4 |
 
 ## `[dashboard]`

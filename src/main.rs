@@ -49,6 +49,9 @@ fn main() -> Result<()> {
             if let Some(address) = &config.theme_pictures {
                 warden::ui::find_pictures_at(address);
             }
+            if let Some(address) = &config.logo {
+                warden::ui::use_logo(address);
+            }
             let result = tokio::runtime::Runtime::new()?.block_on(run(config, &path, &log));
             if let Err(e) = &result {
                 tracing::error!("{e:#}");

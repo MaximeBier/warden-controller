@@ -6,7 +6,7 @@ use super::{
     action, gap, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
-    skin::Skin,
+    skin::{Skin, logo},
 };
 use crate::game::{karma::STEPS, text};
 use std::fmt::Display;
@@ -510,13 +510,25 @@ fn image(address: &str) -> String {
 fn menu(skin: Dress) -> String {
     let mut page = Page::dressed(Slot::Menu, skin);
     page.open("frame", &[("posn", &"-64.2 47.8 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (7.7, 2.1), outside(skin), Some(action::MENU));
-    quad(&mut page, (0.8, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "Manialink"), None);
-    label(&mut page, (2.9, -1.05, 0.1), 4.4, "$sMenu", Label::default());
-    let edit = Some(layout::Edit::Open.action());
-    quad(&mut page, (7.9, 0.0, 0.0), (6.3, 2.1), outside(skin), edit);
-    quad(&mut page, (8.6, -0.1, 0.1), (1.7, 1.9), ("Icons128x128_1", "NewTrack"), None);
-    label(&mut page, (10.6, -1.05, 0.1), 3.2, "$sEdit", Label::default());
+    let mut left = 0.0;
+    for (name, width, icon, action) in [
+        ("Warden", 8.8, ("Icons128x128_1", "Options"), action::WARDEN),
+        ("Help", 6.5, ("Icons64x64_1", "TrackInfo"), action::MENU),
+        ("Edit", 6.3, ("Icons128x128_1", "NewTrack"), layout::Edit::Open.action()),
+    ] {
+        quad(&mut page, (left, 0.0, 0.0), (width, 2.1), outside(skin), Some(action));
+        let place = (left + 0.7, -0.1, 0.1);
+        match logo().filter(|_| action == action::WARDEN) {
+            Some(logo) => {
+                let at = format!("{:.2} {:.2} {:.2}", place.0 + 0.1, place.1, place.2);
+                // Square on a wide screen.
+                page.add("quad", &[("posn", &at), ("sizen", &"1.45 1.9"), ("image", &logo)]);
+            }
+            None => quad(&mut page, place, (1.7, 1.9), icon, None),
+        }
+        label(&mut page, (left + 2.7, -1.05, 0.1), width - 3.1, &format!("$s{name}"), Label::default());
+        left += width + 0.2;
+    }
     page.close("frame");
     page.finish()
 }

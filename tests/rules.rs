@@ -605,6 +605,13 @@ fn clicks(g: &mut Game, login: &str, mut out: Vec<Action>, labels: &[&str]) -> V
 }
 
 #[test]
+fn a_button_opens_the_choices_of_warden() {
+    let mut g = Game::with(&["ann"]);
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::WARDEN });
+    assert_eq!(window(&out).title, "Warden");
+}
+
+#[test]
 fn commands_run_from_the_menu() {
     let mut g = Game::with(&["ann", "bob", "boss"]);
     let home = g.chat("ann", "/help");

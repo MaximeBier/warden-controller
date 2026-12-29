@@ -13,6 +13,17 @@ pub fn find_pictures_at(address: &str) {
     let _ = PICTURES.set(format!("{}/", address.trim_end_matches('/')));
 }
 
+/// The picture on the button of Warden, instead of an icon of the game.
+static LOGO: OnceLock<String> = OnceLock::new();
+
+pub fn use_logo(address: &str) {
+    let _ = LOGO.set(address.into());
+}
+
+pub fn logo() -> Option<&'static str> {
+    LOGO.get().map(String::as_str)
+}
+
 /// Colours are `rgba` with one hexadecimal digit each, as the game wants them.
 /// Empty means nothing is drawn.
 pub struct Skin {
@@ -335,6 +346,9 @@ impl Skin {
                 (_, Some(icon)) if self.pictures => {
                     let name = ICONS.contains(&icon).then(|| format!("icon-{icon}"));
                     vec![("quad", name.map_or(attributes.clone(), |name| self.icon(&name, attributes)))]
+                }
+                _ if value(&attributes, "image").is_some_and(|i| logo().is_some_and(|l| i == l)) => {
+                    vec![("quad", attributes)]
                 }
                 _ if self.pictures => {
                     // The cups of ManiaKarma.
