@@ -28,6 +28,8 @@ pub struct Skin {
     pub dim: &'static str,
     /// The first three records and the names of values.
     top: &'static str,
+    /// No panel behind the counter and the best times, which stand over the track.
+    pub(super) bare: bool,
     /// The line of the player.
     pub own: &'static str,
     pub own_ink: &'static str,
@@ -73,6 +75,7 @@ pub static PARCHMENT: Skin = Skin {
     ink: "321f",
     dim: "754f",
     top: "821f",
+    bare: false,
     own: "821f",
     own_ink: "fecf",
     button: "9632",
@@ -100,6 +103,7 @@ const DARK: Skin = Skin {
     ink: "ffff",
     dim: "dddf",
     top: "fc4f",
+    bare: false,
     own: "fc45",
     own_ink: "ffff",
     button: "fff2",
@@ -122,6 +126,7 @@ pub static SMOKE: Skin = DARK;
 pub static VEIL: Skin = Skin {
     name: "veil",
     buttons: Buttons::Filled,
+    bare: true,
     panel: "000a",
     window: "000c",
     line: "5fbf",

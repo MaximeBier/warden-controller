@@ -75,14 +75,19 @@ fn outside(skin: Dress) -> (&'static str, &'static str) {
 /// The counter as PyXaseco draws it: 16 wide, with the comparison below it.
 fn counter(skin: Dress, counter: Counter) -> String {
     let total = counter.total.map(|n| format!(" $oof$o {n}")).unwrap_or_default();
-    let count = format!("$o{}{total}", counter.passed);
     let mut page = Page::dressed(Slot::Counter, skin);
     page.open("frame", &[("posn", &format!("0 {:.1} 0", counter_top(counter.raised)))]);
-    quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), if skin.is_some() { BANNER } else { FRAME }, None);
+    let bare = skin.is_some_and(|s| s.bare);
+    if !bare {
+        quad(&mut page, (-8.0, 0.0, 0.0), (16.0, 4.0), if skin.is_some() { BANNER } else { FRAME }, None);
+    }
+    let shadow = if bare { "$s" } else { "" };
     // The picture behind them is dark in every theme.
     page.raw = skin.is_some_and(|s| s.pictures);
     let below = if page.raw { ("-1.65", 0.8) } else { ("-1.8", 0.9) };
-    let lines = [("-0.65", 0.6, "fc0f", "CHECKPOINT"), (below.0, below.1, "ddef", &*count)];
+    let count = format!("{shadow}$o{}{total}", counter.passed);
+    let title = format!("{shadow}CHECKPOINT");
+    let lines = [("-0.65", 0.6, "fc0f", &*title), (below.0, below.1, "ddef", &*count)];
     for (y, scale, colour, text) in lines {
         page.add(
             "label",
@@ -152,9 +157,11 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
     ];
     let mut page = Page::dressed(Slot::Times, skin);
     page.open("frame", &[("posn", &"53.5 -32.7 0")]);
-    if skin.is_some() {
+    let bare = skin.is_some_and(|s| s.bare);
+    if skin.is_some() && !bare {
         quad(&mut page, (0.0, 0.6, 0.0), (11.5, 8.0), PANEL, None);
     }
+    let shadow = if bare { "$s" } else { "" };
     let label = |page: &mut Page, x: f32, y: f32, align: &str, text: &str, action: Option<i64>| {
         let (pos, size) = (format!("{x} {y} 2"), format!("{} 2", if align == "right" { 4.5 } else { 4.9 }));
         let mut attributes: Vec<(&'static str, &dyn Display)> =
@@ -166,12 +173,12 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
     };
     page.add("format", &[("textsize", &1), ("textcolor", &"dddf")]);
     for (i, (name, ..)) in rows.iter().enumerate() {
-        label(&mut page, 4.5, row_y(i), "right", name, None);
+        label(&mut page, 4.5, row_y(i), "right", &format!("{shadow}{name}"), None);
     }
     page.add("format", &[("textsize", &1), ("textcolor", &"ffff")]);
     for (i, (_, time, action)) in rows.iter().enumerate() {
         let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
-        label(&mut page, 5.0, row_y(i), "left", &time, *action);
+        label(&mut page, 5.0, row_y(i), "left", &format!("{shadow}{time}"), *action);
     }
     // The small bar of PyXaseco, at the same height.
     quad(&mut page, (0.0, 3.95, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
