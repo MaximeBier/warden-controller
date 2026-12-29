@@ -29,6 +29,14 @@ Les personnes avec un rang ont une rangée de boutons sous le chat, dix au plus.
 
 `/buttons` les change : icône, commande, ordre, et rang qui voit chaque bouton. « Allow » donne à un Friend un bouton de Moderator, pour rejouer, gérer la file, les votes ou les circuits, et rien d'autre.
 
+## Nom du serveur
+
+`/name` change le nom dans le jeu. Avec le réglage `names`, plusieurs noms passent à tour de rôle. *(0.25)*
+
+- `/names 20` donne à chacun vingt minutes, sur tous les serveurs à la fois. `/names off` arrête le changement, `/names` seul dit où l'on en est. *(0.26)*
+- Rien ne l'annonce dans le chat. *(0.27)*
+- Hors du jeu, le nom reste le même : c'est `plain_name`, sur Discord, le tableau de bord et dans les statistiques. *(0.25)*
+
 ## Modes de jeu
 
 `/mode` *(0.2)* propose Time Attack, Rounds et Cup.
@@ -50,8 +58,15 @@ Le mode démarre avec le circuit suivant, ou tout de suite en redémarrant celui
 
 ## Caractères et images
 
-- `/chars` montre des groupes de caractères spéciaux. On clique ceux que le jeu affiche bien. *(0.2)* Les familles courantes y sont en entier, avec des pages. *(0.10)* « New » montre quelques exemples des familles rares, sur une page : cocher un exemple ajoute sa famille au menu. Les codes au-delà de U+FFFF, comme les emojis, n'y sont pas : le jeu les refuse. *(0.26)* « Film » fait défiler les caractères dont on ne sait rien, une page par seconde, pour les lire dans une vidéo de l'écran. `/chars film 20` part de la page 20. *(0.24)* En vert, ce qui est coché ; en jaune, ce qui est déduit du fichier `characters.json`, à côté de la base ; en orange, ce qui n'est pas sûr. Un clic corrige. « Page OK » valide la page et passe à la suivante, « Everything OK » valide le reste du groupe. Rien de déduit n'est enregistré avant. *(0.25)*
-- `/image http://...` dit si son propre jeu charge une image. *(0.3)* Elle sert avant d'activer un thème à images. Le jeu refuse les adresses en `https`.
+`/chars` montre des groupes de caractères spéciaux. On clique ceux que le jeu affiche bien. *(0.2)*
+
+- Les familles courantes y sont en entier, avec des pages. *(0.10)*
+- « New » montre quelques exemples des familles rares, sur une page : cocher un exemple ajoute sa famille au menu.
+- Les codes au-delà de U+FFFF, comme les emojis, n'y sont pas : le jeu les refuse. *(0.26)*
+- « Film » fait défiler les caractères dont on ne sait rien, une page par seconde, pour les lire dans une vidéo de l'écran. `/chars film 20` part de la page 20. *(0.24)*
+- En vert, ce qui est coché ; en jaune, ce qui est déduit du fichier `characters.json`, à côté de la base ; en orange, ce qui n'est pas sûr. Un clic corrige. « Page OK » valide la page et passe à la suivante, « Everything OK » valide le reste du groupe. Rien de déduit n'est enregistré avant. *(0.25)*
+
+`/image http://...` dit si son propre jeu charge une image. *(0.3)* Elle sert avant d'activer un thème à images. Le jeu refuse les adresses en `https`.
 
 ## Relancer Warden
 

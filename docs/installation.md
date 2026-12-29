@@ -30,7 +30,7 @@ L'import reprend les joueurs, circuits, records, courses, sections, votes et tem
 ## Mettre à jour
 
 1. Lire la page [Versions](versions.md) : certaines demandent une ligne de plus dans `warden.toml`.
-2. Copier la base, `warden.toml` et `discord.json`.
+2. Copier la base, `warden.toml` et `discord.json`. La copie de la base est obligatoire quand son numéro change.
 3. Remplacer le programme.
 4. `warden check`, puis relancer le service.
 
@@ -38,7 +38,7 @@ La base se met à niveau au premier démarrage. Le jeu continue pendant la relan
 
 ## Revenir en arrière
 
-Remettre le programme d'avant suffit quand le numéro de base ne change pas (voir le tableau des [versions](versions.md)). Retirer d'abord les réglages que cette version ne connaît pas. Quand le numéro de base change, remettre aussi la copie de la base.
+Remettre le programme d'avant suffit quand le numéro de base ne change pas (voir le tableau des [versions](versions.md)). Retirer d'abord les réglages que cette version ne connaît pas. Quand le numéro de base change, remettre aussi la copie de la base : les temps faits depuis sont perdus. La page [Versions](versions.md) donne parfois des lignes SQL qui évitent cette perte.
 
 ## Sauvegardes
 

@@ -4,9 +4,9 @@ Les commandes habituelles gardent leur nom, et le premier thème reprend l'aspec
 
 ## Ce qui est nouveau
 
-- Comparer sa course en direct avec n'importe quel record, RPG compris, et six façons de montrer l'écart.
+- Comparer sa course en direct avec n'importe quel record, RPG compris, six façons de montrer l'écart, et un panneau des dix derniers secteurs.
 - Un seul tableau pour tous les temps intermédiaires, quel que soit leur nombre.
-- Meilleurs temps de section avec les courses non finies, et classement des temps idéaux.
+- Meilleurs temps de section avec les courses non finies, pour chaque route du circuit, et classement des temps idéaux.
 - Chaque joueur déplace, agrandit et cache ses panneaux, et choisit son thème.
 - Une course en cours continue pendant une relance du contrôleur.
 - Plusieurs serveurs dans un seul programme, avec les mêmes joueurs, rangs et records.

@@ -8,11 +8,11 @@ C'est un programme à part, dans le dossier `dashboard/`. Il lit la base de Ward
 
 | Partie | Contenu |
 |---|---|
-| Servers | État de chaque serveur, circuit en cours, joueurs, file |
+| Servers | État de chaque serveur, circuit en cours, depuis combien de temps, temps qui reste *(0.26)*, joueurs, file |
 | Logs | Journal, avec des filtres par serveur, sorte, joueur et mots |
 | Chat | Chat public de chaque serveur, avec les messages non lus |
 | Tracks | Circuits du serveur. Seulement si les actions sont activées |
-| Players | Joueurs et sanctions. Seulement si les actions sont activées |
+| Players | Joueurs et sanctions, avec leurs points et leur rang sur tmrpg.com *(0.27)*. Seulement si les actions sont activées |
 
 « Docs », en haut à droite, ouvre cette documentation. *(0.11)*
 

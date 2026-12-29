@@ -4,13 +4,13 @@
 
 Un message annonce chaque arrivée avec le rang, la région et la place au classement du jeu. Un autre annonce les départs avec la durée de la visite. Une nouvelle personne est annoncée comme « New Player ».
 
-Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)*
+Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)* Elle donne aussi le lien du Discord *(0.26)* et celui qui ajoute le serveur aux favoris *(0.29)*, quand ils sont réglés.
 
 Un joueur immobile reste en piste : Warden ne l'envoie plus parmi les spectateurs. *(0.24)*
 
 ## Temps de jeu
 
-*(0.24)* Le temps en piste compte toujours, sauf quand le joueur est sûrement absent :
+Le temps en piste compte toujours, sauf quand le joueur est sûrement absent *(0.24)* :
 
 - il n'a passé aucun checkpoint dans sa course,
 - et il n'a donné aucun signe de vie depuis quinze minutes : ni restart, ni arrivée, ni message, ni commande, ni bouton de Warden.

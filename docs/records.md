@@ -11,7 +11,11 @@ Warden montre quatre classements pour chaque circuit.
 | Dedimania | Les 30 premiers de Dedimania |
 | TMX | Les meilleurs replays publiés sur TMX |
 
-Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)* Dans ces grandes fenêtres, un point vert devant le nom signale les joueurs connectés au serveur, sauf pour TMX, qui ne donne pas les logins. *(0.28)*
+Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)*
+
+Dans ces grandes fenêtres, un point vert devant le nom signale les joueurs connectés au serveur, sauf pour TMX, qui ne donne pas les logins. *(0.28)*
+
+Dans RPG Records, un petit bouton lecture ouvre la course dans le navigateur, sur le lecteur de tmrpg.com. Dans `/rpgrecs`, c'est « Replay ». Le bouton n'est là que si le replay existe à coup sûr : sur TMX dans le même temps, ou envoyé à tmrpg.com. *(0.18)*
 
 ## Annonces
 
@@ -34,12 +38,21 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 | `/c tmx 1` | Le premier sur TMX |
 | `/c off` | Rien |
 
-- `/c` seul ouvre la fenêtre de comparaison : tous les checkpoints, et les mêmes choix en onglets.
+- `/c` seul ouvre la fenêtre de comparaison : tous les checkpoints, avec le temps de la course, celui du record, l'écart total et l'écart sur la section. Les mêmes choix y sont en onglets.
+- La fenêtre se met à jour à chaque checkpoint et suit la page. *(0.25)*
 - Le choix reste d'un circuit à l'autre et après une relance de Warden.
 - Cliquer sur un record fait la même chose. Un second clic arrête.
-- En spectateur, l'écart affiché est celui du pilote suivi. Avec un choix à soi, c'est ce choix qui compte. *(0.10)*
+- En spectateur, l'écart affiché est celui du pilote suivi, avec le record que l'on a choisi soi-même. *(0.10)*
+- « Next » en spectateur donne le record juste devant celui du pilote suivi, ou le dernier s'il n'en a pas, même s'il se compare à un autre. *(0.27)*
+- Le panneau Sectors Live montre les dix derniers secteurs, voir [Écran et thèmes](ecran.md#panneaux). *(0.27)*
 
-Les records de tmrpg.com n'ont pas de temps intermédiaires. Warden retrouve la même course ailleurs : sur Dedimania, dans les records locaux, ou dans un replay de TMX, même si le joueur y a un autre compte. Quand elle n'existe nulle part, Warden le dit.
+Le classement de tmrpg.com ne donne pas les temps intermédiaires. Warden les cherche ailleurs :
+
+- la même course sur Dedimania ou dans les records locaux ;
+- son replay sur tmrpg.com, avec le réglage `replays` *(0.17)* ;
+- un replay de TMX dans le même temps, même si le joueur y a un autre compte.
+
+Quand ils n'existent nulle part, Warden le dit.
 
 ## Façons de montrer l'écart
 
@@ -68,7 +81,7 @@ Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sie
 
 ## Meilleur temps de chaque section
 
-`/secrecs` ou `/s`. Une section est la partie entre deux checkpoints. Les courses non finies comptent aussi.
+`/secrecs` ou `/s`. Une section est la partie entre deux checkpoints. Le jeu écrit « sector ». Les courses non finies comptent aussi.
 
 - Chaque ligne donne le meilleur temps, son auteur, son propre temps et l'écart.
 - La ligne « Ideal time » additionne les meilleurs temps de toutes les sections. Un clic, ou `/s ideal`, ouvre le classement des temps idéaux de chaque joueur. Il faut un temps dans chaque section pour y être. *(0.10)* La colonne « PB gap » donne l'écart entre le record du joueur sur le serveur et son temps idéal. *(0.11)*
