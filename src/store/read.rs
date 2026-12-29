@@ -522,6 +522,20 @@ impl Reader {
         )
     }
 
+    /// Seconds all players drove on a track since then, rather too many than too
+    /// few, and when that was last saved.
+    pub fn driven_since(&self, server: &str, uid: &str, since: i64) -> (i64, Option<i64>) {
+        self.one(
+            "SELECT sum(min(v.driving, v.left_at - max(v.joined_at, ?3), t.seconds)), max(v.left_at)
+             FROM visits v JOIN servers s ON s.id = v.server_id LEFT JOIN maps m ON m.uid = ?2
+             LEFT JOIN play_time t ON t.map_id = m.id AND t.player_id = v.player_id AND t.mode = 1
+             WHERE s.key = ?1 AND v.left_at > ?3",
+            params![server, uid, since],
+            |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or_default(), r.get(1)?)),
+        )
+        .unwrap_or_default()
+    }
+
     /// Everybody who spent time here.
     /// On the tracks of a server, or on all.
     pub fn active_players(&self, server: Option<&str>) -> Vec<ActivePlayer> {
