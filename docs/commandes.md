@@ -33,7 +33,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | `/juke` | `/j`, `/jukebox` | Met un circuit dans la file, par son numéro ou son nom. Sans rien, montre la file | 0.1 |
 | `/drop` | | Retire son circuit de la file | 0.1 |
 | `/skip` | | Lance un vote pour passer le circuit | 0.1 |
-| `/extend` | | Lance un vote pour rester plus longtemps. Seulement si le serveur a une limite de temps | 0.10 |
+| `/extend` | `/extends` | Prolonge le circuit, à tout moment. Avec un rang, tout de suite. Sinon par un vote, aussi en spectateur *(0.11)*. Seulement si le serveur a une limite de temps | 0.10 |
 | `/y` | `/yes` | Vote oui (touche `F5`) | 0.1 |
 | `/n` | `/no` | Vote non (touche `F6`) | 0.1 |
 
@@ -118,7 +118,7 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/add` | | Ajoute un circuit de TMX : `/add <numéro TMX>`. Il entre dans la file | Moderator | 0.1 |
 | `/remove` | | Retire un circuit du serveur, après confirmation. Les temps restent | Moderator | 0.1 |
 | `/nextweek` | | Choisit le prochain circuit de la semaine. `auto` : au hasard *(0.10)* | MasterAdmin | 0.3 |
-| `/thisweek` | | Change celui de cette semaine. `auto` : au hasard *(0.10)* | MasterAdmin | 0.3 |
+| `/thisweek` | | Change celui de cette semaine. `auto` : au hasard *(0.10)*. `off` : plus de circuit de la semaine *(0.11)* | MasterAdmin | 0.3 |
 | `/delsec` | | Cache le meilleur temps d'une section. Peut être rendu | Moderator | 0.1 |
 | `/delrec` | | Supprime un record local, et tous les temps de ce joueur sur ce circuit | MasterAdmin | 0.1 |
 
@@ -149,6 +149,7 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/specpassword` | | Mot de passe des spectateurs. Vide : aucun | MasterAdmin | 0.1 |
 | `/maxplayers` | | Nombre de places pour les joueurs | MasterAdmin | 0.1 |
 | `/maxspecs` | | Nombre de places pour les spectateurs | MasterAdmin | 0.1 |
+| `/timelimit` | | Durée d'un circuit en minutes, puis minutes ajoutées par `/extend` : `/timelimit 180 60`. `0` : pas de fin | MasterAdmin | 0.11 |
 | `/relaunch` | | Relance Warden, pas le jeu. S'écrit aussi `/w relaunch` | MasterAdmin | 0.1 |
 | `/buttons` | | Boutons sous le chat | MasterAdmin | 0.1 |
 | `/mode` | | Mode de jeu : Time Attack, Rounds ou Cup | MasterAdmin | 0.2 |

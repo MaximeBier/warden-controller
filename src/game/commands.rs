@@ -108,6 +108,8 @@ const PLACES: Pick = Pick::List(&[
     ("50", "50"),
     ("100", "100"),
 ]);
+const LIMITS: Pick =
+    Pick::List(&[("No limit", "0"), ("30 minutes", "30"), ("1 hour", "60"), ("2 hours", "120"), ("3 hours", "180")]);
 const AMOUNTS: Pick = Pick::List(&[
     ("20", "20"),
     ("50", "50"),
@@ -203,7 +205,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["drop"], "[map]", "Drops your track from the jukebox", Session::drop_map)
                 .asks(&[choose("Track", Pick::Jukebox)]),
             player(&["skip"], "", "Starts a vote to skip this track", |s, l, _| s.start_vote(l, false)),
-            player(&["extend"], "", "Starts a vote to stay longer on this track", |s, l, _| s.ask_to_extend(l)),
+            player(&["extend", "extends"], "", "Makes this track last longer", |s, l, _| s.ask_to_extend(l)),
             player(&["y", "yes"], "", "Votes Yes (F5)", |s, l, _| s.cast(l, true)),
             player(&["n", "no"], "", "Votes No (F6)", |s, l, _| s.cast(l, false)),
         ],
@@ -323,7 +325,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             .asks(&[choose("Track", Pick::Tracks)]),
             admin(
                 &["thisweek"],
-                "[number|auto]",
+                "[number|auto|off]",
                 "Changes the track of this week",
                 Right::ServerSettings,
                 |s, l, a| s.choose_week(l, a, true),
@@ -416,6 +418,14 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 s.set_number(l, "SetMaxSpectators", a)
             })
             .asks(&[choose("Number", PLACES).or_write("24")]),
+            admin(
+                &["timelimit"],
+                "<minutes> [extension]",
+                "Changes how long a track lasts",
+                Right::ServerSettings,
+                Session::choose_limit,
+            )
+            .asks(&[choose("Minutes", LIMITS).or_write("180 60")]),
             admin(&["relaunch"], "", "Relaunches Warden", Right::Restart, |s, l, _| s.restart(l))
                 .shown("w relaunch")
                 .sure("Relaunch Warden"),

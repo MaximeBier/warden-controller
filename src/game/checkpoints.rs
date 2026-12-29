@@ -451,13 +451,15 @@ impl Session {
                 cell(format!("{m}{who}")),
                 cell(format!("{m}{}", text::time(time))),
                 if i == 0 { cell("") } else { gap(i64::from(time) - i64::from(first)) },
+                // The sections come from the runs here, and so does the record.
+                self.local.of(who).map_or_else(|| cell(""), |(_, pb)| gap(i64::from(pb.time) - i64::from(time))),
             ]
         };
         let rows = sums.iter().enumerate().map(row).collect();
         let title = format!("Ideal Times on {}", text::plain(&self.map.name));
-        let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.4, 0.32, 0.2, 0.2], rows)
+        let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.36, 0.28, 0.17, 0.16, 0.16], rows)
             .wide()
-            .heading(&["Rank", "Player", "Login", "Time", "Gap"]);
+            .heading(&["Rank", "Player", "Login", "Time", "Gap", "PB gap"]);
         self.open(login, window);
     }
 

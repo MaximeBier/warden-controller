@@ -11,7 +11,7 @@ use super::{
     hud::{Extra, Hud, ServerDetails},
     ignore,
     karma::{self, STEPS, SharedKarma},
-    limit::Limit,
+    limit::{Limit, chosen_limit},
     mode::Mode,
     news::{News, words},
     rank::{Rank, Right},
@@ -655,7 +655,11 @@ pub(super) enum RemoteState {
 }
 
 impl Session {
-    pub fn new(settings: Settings, store: Reader) -> Self {
+    pub fn new(mut settings: Settings, store: Reader) -> Self {
+        if let Some(chosen) = chosen_limit(&store, &settings.key) {
+            (settings.time_limit, settings.extension) = chosen;
+        }
+        let week = Week::read(&store, &settings.key);
         let visitors = store.visitors();
         let queue = store.queue(&settings.key).into_iter().map(|(uid, login)| Queued { uid, login }).collect();
         Self {
@@ -686,7 +690,7 @@ impl Session {
             last_driven: None,
             chat_history: VecDeque::new(),
             characters: None,
-            week: Week::default(),
+            week,
             donating: HashSet::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
@@ -2042,13 +2046,14 @@ impl Session {
         if wait > 0 {
             return self.refuse(login, format!("Next vote available in {wait} seconds!"));
         }
-        if !self.voters().contains(&login) {
+        // One who watches may want to stay as well.
+        if !extends && !self.voters().contains(&login) {
             return self.refuse(login, "Spectators not allowed to start votes!");
         }
         self.vote = Some(Vote::new(login, self.now, extends));
         let what = if extends { "extend" } else { "skip" };
         self.note(Kind::Vote, login, format!("Asked to {what} the track"));
-        if self.voters().len() > 1 {
+        if self.voters().iter().any(|v| *v != login) {
             let name = self.name_of(login);
             let keys = format!("{HIGHLIGHT}F5{VOTE}: yes, {HIGHLIGHT}F6{VOTE}: no.");
             self.say(format!("{HIGHLIGHT}{name}$z$s{VOTE} is requesting to {what} this track. {keys}"));

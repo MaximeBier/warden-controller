@@ -4,11 +4,17 @@
 //! the time and changes the track itself.
 
 use super::{
+    activity::Kind,
+    commands::split,
     mode::Mode,
+    rank::Right,
     session::{Action, CHANGE_WINDOW, Session},
-    text::{self, color::*},
+    text::color::*,
 };
-use crate::{rpc::Call, store::Write};
+use crate::{
+    rpc::Call,
+    store::{Reader, Write},
+};
 
 /// The track, and when it ends. Kept for the case that Warden is relaunched.
 const TRACK_ENDS: &str = "track ends";
@@ -18,6 +24,10 @@ const LONGEST: i64 = 4 * 3600;
 const REMINDERS: [i64; 2] = [600, 60];
 /// Before the game server changes the track, to get the same one again.
 const STAY_BEFORE: i64 = 120;
+/// What a master admin chose in the game, before what the configuration says.
+const CHOSEN: &str = "time limit";
+/// A day, for the case of a wrong number.
+const MOST: u32 = 1440;
 /// Left when the time was over while Warden was away.
 const GRACE: i64 = 600;
 
@@ -36,6 +46,13 @@ pub(super) struct Limit {
 fn long(seconds: i64) -> String {
     let count = |n: i64, unit: &str| format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
     if seconds % 3600 == 0 { count(seconds / 3600, "hour") } else { count((seconds + 59) / 60, "minute") }
+}
+
+/// Minutes of a track, and those that `/extend` adds.
+pub(super) fn chosen_limit(store: &Reader, server: &str) -> Option<(u32, u32)> {
+    let saved = store.setting(server, CHOSEN)?;
+    let (limit, extension) = saved.split_once(' ')?;
+    Some((limit.parse().ok()?, extension.parse().ok()?))
 }
 
 impl Session {
@@ -72,7 +89,7 @@ impl Session {
         let saved = self.store.setting(&self.settings.key, TRACK_ENDS);
         let saved = saved.as_deref().and_then(|s| s.split_once(' ')).filter(|(_, uid)| *uid == self.map.uid);
         let at = saved.and_then(|(at, _)| at.parse().ok()).unwrap_or(self.race_since + limit);
-        let at = if at <= self.now { self.now + GRACE } else { at.min(self.now + limit) };
+        let at = if at <= self.now { self.now + GRACE } else { at };
         self.end_track_at(at);
     }
 
@@ -114,23 +131,53 @@ impl Session {
 
     /// `/extend`
     pub(super) fn ask_to_extend(&mut self, login: &str) {
-        let Some(left) = self.time_left() else { return self.refuse(login, "This track has no time limit!") };
-        // One player alone does not keep a track for days.
-        let early = left + self.extension() - self.time_limit();
-        if early > 0 && self.vote.is_none() {
-            let wait = text::duration(early + 59);
-            return self.refuse(login, format!("This track can be extended in {wait}!"));
+        if self.time_left().is_none() {
+            return self.refuse(login, "This track has no time limit!");
         }
-        self.start_vote(login, true);
+        if !self.can(login, Right::SkipMap) {
+            return self.start_vote(login, true);
+        }
+        if self.vote.as_ref().is_some_and(|v| v.extends) {
+            self.end_vote();
+        }
+        self.add_time();
+        let (who, time) = (self.signed(login), long(self.extension()));
+        self.keep(Kind::Track, login, &format!("Extended the track by {time}"), "");
+        self.say(format!("{who} extends this track by {HIGHLIGHT}{time}{ADMIN}."));
+    }
+
+    /// `/timelimit <minutes> [extension]`
+    pub(super) fn choose_limit(&mut self, login: &str, arguments: &str) {
+        let (limit, extension) = split(arguments);
+        let old = self.settings.extension.to_string();
+        let extension = if extension.is_empty() { &*old } else { extension };
+        let minutes = |text: &str| text.parse::<u32>().ok().filter(|n| *n <= MOST);
+        let (Some(limit), Some(extension)) = (minutes(limit), minutes(extension).filter(|n| *n > 0)) else {
+            return self.refuse(login, format!("You must include minutes from 0 to {MOST}, like 180 or 180 60!"));
+        };
+        (self.settings.time_limit, self.settings.extension) = (limit, extension);
+        let (server, name) = (self.settings.key.clone(), CHOSEN.to_owned());
+        self.save(Write::Setting { server, name, value: format!("{limit} {extension}") });
+        let who = self.signed(login);
+        if limit == 0 {
+            self.limit = Limit::default();
+            return self.say(format!("{who} removes the time limit."));
+        }
+        self.end_track_at((self.race_since + self.time_limit()).max(self.now + GRACE));
+        self.say(format!("{who} sets the time limit to {HIGHLIGHT}{}{ADMIN}.", long(self.time_limit())));
     }
 
     fn extension(&self) -> i64 {
         (i64::from(self.settings.extension) * 60).min(self.time_limit())
     }
 
-    pub(super) fn extend(&mut self) {
-        let Some(at) = self.limit.ends_at else { return };
+    fn add_time(&mut self) {
+        let at = self.limit.ends_at.unwrap_or(self.now);
         self.end_track_at(at.max(self.now) + self.extension());
+    }
+
+    pub(super) fn extend(&mut self) {
+        self.add_time();
         self.say(format!("This track lasts {HIGHLIGHT}{}{MESSAGE} longer.", long(self.extension())));
     }
 }

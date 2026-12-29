@@ -11,8 +11,10 @@ Le serveur de jeu impose un changement toutes les quatre heures. Warden revient 
 Un serveur peut fixer une durée par circuit, en Time Attack. *(0.10)*
 
 - Warden prévient dix minutes et une minute avant la fin.
-- `/extend` lance un vote pour ajouter des minutes. Le temps restant ne dépasse jamais la durée prévue pour un circuit.
-- Le vote est refusé tant qu'il reste trop de temps pour qu'une prolongation serve.
+- `/extend` ajoute des minutes, à tout moment. *(0.11)*
+- Un ami, un modérateur ou un administrateur prolonge tout de suite, sans vote. *(0.11)*
+- Pour les autres, `/extend` lance un vote. Un spectateur peut le lancer aussi. *(0.11)*
+- `/timelimit` change la durée sans toucher au fichier de réglages. *(0.11)*
 - Le temps est compté par Warden et continue après une relance.
 
 Voir `time_limit` et `extension` dans les [réglages](reglages.md).
@@ -22,7 +24,7 @@ Voir `time_limit` et `extension` dans les [réglages](reglages.md).
 `/skip` et `/extend` lancent un vote de 60 secondes. `/y` ou `F5` pour oui, `/n` ou `F6` pour non.
 
 - Il faut plus de la moitié des voix des joueurs en piste et actifs depuis moins de dix minutes. Si personne ne roule, tout le monde vote.
-- Un spectateur ne peut ni lancer un vote ni voter quand quelqu'un roule.
+- Un spectateur ne peut ni lancer un vote ni voter quand quelqu'un roule. Seule exception : lancer `/extend`. *(0.11)*
 - Seul sur le serveur, le vote passe tout de suite.
 - Un seul vote à la fois, et une minute d'attente après un vote refusé.
 - Un modérateur peut le faire passer (`/pass`) ou l'annuler (`/cancel`).

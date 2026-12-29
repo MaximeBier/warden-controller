@@ -22,6 +22,11 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Listes à l'écran : la dernière place reste visible, et un trait marque les places qui manquent.
 - `/afk` : prévient qu'on s'absente et passe en spectateur.
+- `/extend` à tout moment. Sans vote pour les amis, modérateurs et administrateurs, et possible en spectateur.
+- `/timelimit` : durée des circuits réglable en jeu.
+- `/thisweek off` : plus de circuit de la semaine.
+- `/s ideal` montre l'écart entre le record de chacun et son temps idéal.
+- En spectateur, la comparaison du joueur suivi revient après une relance.
 - veil : plus de fond noir derrière Checkpoint et Best times.
 - `/recs` et la fenêtre Local Records montrent tous les records du serveur.
 - Tableau de bord : cette documentation, derrière le mot de passe.

@@ -76,8 +76,8 @@ Un bloc par serveur de jeu.
 | `access` | `open` | `open`, ou `members` pour un [serveur de membres](joueurs.md#serveur-de-membres) | 0.1 |
 | `other_servers` | vide | Texte pour les personnes refusées | 0.1 |
 | `hold_map` | `true` | Reste sur le circuit malgré la limite de quatre heures du jeu | 0.1 |
-| `time_limit` | `0` | Durée d'un circuit en minutes. `0` : pas de fin | 0.10 |
-| `extension` | `30` | Minutes ajoutées par `/extend` | 0.10 |
+| `time_limit` | `0` | Durée d'un circuit en minutes. `0` : pas de fin. Un choix fait en jeu avec `/timelimit` passe avant *(0.11)* | 0.10 |
+| `extension` | `30` | Minutes ajoutées par `/extend`. Même règle | 0.10 |
 | `vote_needs_finish` | `false` | Il faut avoir fini le circuit pour le noter | 0.1 |
 | `match_settings` | `MatchSettings/warden.txt` | Liste des circuits, dans le dossier `Tracks` | 0.1 |
 | `weekly_track` | `true` | [Circuit de la semaine](semaine.md) | 0.3 |

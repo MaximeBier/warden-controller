@@ -13,7 +13,7 @@ use super::{
     text::{self, color::*},
     windows::{OpenWindow, Row, Tab, cell},
 };
-use crate::store::{Prize, WeeklyPlace, WeeklyTrack, Write};
+use crate::store::{Prize, Reader, WeeklyPlace, WeeklyTrack, Write};
 use std::{
     collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
@@ -22,6 +22,8 @@ use std::{
 const DAY: i64 = 86_400;
 /// The setting with the track a master admin chose.
 const NEXT: &str = "next track of the week";
+/// Until which Monday there is none, in days like the weeks.
+const OFF: &str = "no track of the week";
 /// A track comes back by itself after this many weeks at least.
 const NOT_AGAIN: usize = 20;
 /// Seconds before a prize that could not be paid is tried again.
@@ -34,6 +36,8 @@ pub(super) struct Week {
     current: Option<WeeklyTrack>,
     /// Who won the week before.
     winner: Option<String>,
+    /// None before this Monday, which may never come.
+    off_until: Option<i64>,
     /// The last minute it was looked at.
     checked: i64,
     /// One prize at a time.
@@ -42,6 +46,12 @@ pub(super) struct Week {
     pay_at: i64,
     /// Coppers that are missing on the game server.
     missing: Option<i64>,
+}
+
+impl Week {
+    pub fn read(store: &Reader, server: &str) -> Self {
+        Self { off_until: store.setting(server, OFF).and_then(|week| week.parse().ok()), ..Self::default() }
+    }
 }
 
 /// The coppers were asked for, or the prize left.
@@ -91,11 +101,14 @@ impl Session {
         }
         self.week.checked = minute;
         let Some(week) = self.local_now().map(monday) else { return };
+        match self.week.off_until {
+            Some(until) if week < until => return,
+            Some(_) => self.week_off_until(None),
+            None => {}
+        }
         if self.week.current.is_none() {
-            let last = self.store.weekly_tracks(&self.settings.key, 2);
-            self.week.winner =
-                last.iter().find(|w| w.week == week - 7).and_then(|w| Some(w.winner.as_ref()?.0.clone()));
-            self.week.current = last.into_iter().next();
+            self.week.winner = self.winner_before(week);
+            self.week.current = self.store.weekly_tracks(&self.settings.key, 1).into_iter().next();
         }
         match self.week.current.clone() {
             // The clock may go back.
@@ -108,11 +121,58 @@ impl Session {
             }
             current => {
                 let Some(map) = self.track_for(week) else { return };
-                if let Some(over) = current {
+                // One that has its winner was over before some weeks without any.
+                if let Some(over) = current.filter(|w| w.winner.is_none()) {
                     self.end_week(&over, week);
                 }
                 self.begin_week(week, &map);
             }
+        }
+    }
+
+    fn winner_before(&self, week: i64) -> Option<String> {
+        let last = self.store.weekly_tracks(&self.settings.key, 2).into_iter().find(|w| w.week == week - 7)?;
+        Some(last.winner?.0)
+    }
+
+    pub(super) fn week_is_off(&self) -> bool {
+        self.week.off_until.is_some()
+    }
+
+    fn week_off_until(&mut self, week: Option<i64>) {
+        self.week.off_until = week;
+        let (server, name) = (self.settings.key.clone(), OFF.to_owned());
+        self.save(Write::Setting { server, name, value: week.map_or_else(String::new, |w| w.to_string()) });
+    }
+
+    /// `/thisweek off`: until somebody chooses a track, or lets Warden choose.
+    fn no_week(&mut self, login: &str) {
+        self.close_window(login);
+        if let Some(current) = self.week.current.take() {
+            self.save(Write::NoWeeklyTrack { server: self.settings.key.clone(), week: current.week });
+        }
+        self.week.winner = None;
+        self.choose_next("");
+        self.week_off_until(Some(i64::MAX));
+        self.keep(Kind::Track, login, "No track of the week any more", "");
+        self.tell(login, format!("Track of the Week: {HIGHLIGHT}off{MESSAGE}."));
+    }
+
+    /// The track of the week that `/thisweek` begins, also when there was none.
+    fn change_week(&mut self, week: i64, map: &MapInfo) {
+        if self.week_is_off() {
+            self.week_off_until(None);
+            self.week.winner = self.winner_before(week);
+        }
+        self.begin_week(week, map);
+    }
+
+    /// After weeks without any.
+    fn week_is_back_on_monday(&mut self) {
+        if self.week_is_off()
+            && let Some(week) = self.local_now().map(monday)
+        {
+            self.week_off_until(Some(week + 7));
         }
     }
 
@@ -397,23 +457,27 @@ impl Session {
         self.open(login, window);
     }
 
-    /// `/nextweek <track>` and `/thisweek <track>`
+    fn this_week(&self) -> Option<i64> {
+        self.week.current.as_ref().map(|w| w.week).or_else(|| self.local_now().map(monday))
+    }
+
     /// Warden chooses.
     fn choose_no_week(&mut self, login: &str, now: bool) {
         self.close_window(login);
         if !now {
             self.choose_next("");
+            self.week_is_back_on_monday();
             return self.tell(login, "Next Track of the Week: chosen by Warden.");
         }
-        let current = self.week.current.clone();
+        let week = self.this_week();
         // One chosen for the next week stays there.
-        let map = current.as_ref().and_then(|w| self.any_track(w.week));
-        match current.zip(map) {
-            Some((current, map)) => self.begin_week(current.week, &map),
+        match week.and_then(|week| Some((week, self.any_track(week)?))) {
+            Some((week, map)) => self.change_week(week, &map),
             None => self.refuse(login, "There is no track of the week yet!"),
         }
     }
 
+    /// `/nextweek <track>` and `/thisweek <track>`
     pub(super) fn choose_week(&mut self, login: &str, track: &str, now: bool) {
         if track.is_empty() {
             let next = self.next_of_week().and_then(|uid| self.find_map(&uid).map(|m| text::colored(&m.name)));
@@ -425,18 +489,21 @@ impl Session {
         if track.eq_ignore_ascii_case("auto") {
             return self.choose_no_week(login, now);
         }
+        if now && track.eq_ignore_ascii_case("off") {
+            return self.no_week(login);
+        }
         let Some(map) = self.pick_map(login, track) else { return };
         let name = text::colored(&map.name);
         self.close_window(login);
         if !now {
             self.choose_next(&map.uid);
+            self.week_is_back_on_monday();
             return self.tell(login, format!("Next Track of the Week: {HIGHLIGHT}{name}"));
         }
-        let week = self.week.current.as_ref().map(|w| w.week);
-        let Some(week) = week.filter(|_| self.store.map_facts().contains_key(&map.uid)) else {
+        let Some(week) = self.this_week().filter(|_| self.store.map_facts().contains_key(&map.uid)) else {
             return self.refuse(login, "The tracks are still being read, try again in a minute!");
         };
-        self.begin_week(week, &map);
+        self.change_week(week, &map);
     }
 }
 

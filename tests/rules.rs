@@ -3104,7 +3104,6 @@ fn a_track_ends_unless_a_vote_extends_it() {
     let mut g = Game::new(Settings { time_limit: 180, extension: 60, ..settings() });
     g.start(&["ann"]);
     g.input(Input::Racing(true));
-    assert!(said(&g.chat("ann", "/extend"), "can be extended in 1h 00min"));
     g.wait(2 * 3600);
     assert!(!said(&g.wait(2_999), "ends in"));
     let out = g.wait(1);
@@ -3144,6 +3143,52 @@ fn only_one_vote_goes_on_at_a_time() {
     assert!(calls(&g.wait(20)).is_empty());
     assert!(said(&g.chat("bob", "/extend"), "30 minutes longer"));
     assert!(calls(&g.wait(60)).is_empty());
+}
+
+#[test]
+fn a_track_can_be_extended_at_any_time() {
+    let mut g = Game::new(Settings { time_limit: 180, extension: 60, ..settings() });
+    g.start(&["ann", "bob", "boss"]);
+    g.input(Input::Racing(true));
+    for login in ["ann", "bob"] {
+        g.pass(login, 0, 1_000);
+    }
+    for login in ["bob", "boss"] {
+        g.input(Input::Changed { login: login.into(), nickname: login.into(), spectator: true, watching: None });
+    }
+    // Those with a rank need no vote, also while they watch.
+    let out = g.chat("boss", "/extend");
+    assert!(said(&out, "MasterAdmin boss extends this track by 1 hour."), "{:?}", chat(&out));
+    g.chat("boss", "/admin friend bob");
+    assert!(said(&g.chat("bob", "/extends"), "Friend bob extends this track by 1 hour."));
+    // Other spectators ask those who drive.
+    g.chat("boss", "/admin unfriend bob");
+    let out = g.chat("bob", "/extend");
+    assert!(said(&out, "bob is requesting to extend this track") && !said(&out, "longer"), "{:?}", chat(&out));
+    assert!(said(&g.chat("ann", "/y"), "This track lasts 1 hour longer."));
+    assert!(said(&g.chat("bob", "/skip"), "Spectators not allowed"));
+    // Six hours in all, whatever the relaunch.
+    g.store.flush();
+    let limited = Settings { time_limit: 180, extension: 60, ..settings() };
+    g.session = Session::new(limited, g.store.reader().unwrap());
+    g.start(&["ann"]);
+    assert!(texts(&g.chat("ann", "/map")).iter().any(|t| t.contains("6h 00min") || t.contains("5h 59min")));
+}
+
+#[test]
+fn the_time_limit_is_changed_in_the_game() {
+    let mut g = Game::with(&["ann", "boss"]);
+    g.input(Input::Racing(true));
+    assert!(!said(&g.chat("ann", "/timelimit 60"), "sets the time limit"));
+    assert!(said(&g.chat("boss", "/timelimit x"), "You must include minutes"));
+    assert!(said(&g.chat("boss", "/timelimit 60 20"), "MasterAdmin boss sets the time limit to 1 hour."));
+    assert!(said(&g.wait(3_000), "ends in 10 minutes"));
+    g.store.flush();
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.start(&["boss"]);
+    assert!(said(&g.chat("boss", "/extend"), "by 20 minutes."));
+    assert!(said(&g.chat("boss", "/timelimit 0"), "removes the time limit."));
+    assert!(!calls(&g.wait(4 * 3600)).contains(&"NextChallenge".into()));
 }
 
 #[test]
@@ -3208,10 +3253,12 @@ fn ideal_times_have_a_ranking() {
     g.drive("ann", &[9_000, 20_000, 30_000]);
     g.input(Input::Joined(person("bob")));
     g.drive("bob", &[10_000, 19_000, 31_000]);
+    // Slower, but not in the first section.
+    g.drive("bob", &[8_000, 20_000, 32_000]);
     let out = g.chat("ann", "/secrecs");
     let out = g.click("ann", button(&out, "Ideal time"));
     assert!(window(&out).title.starts_with("Ideal Times"));
-    assert_eq!(texts(&out), ["$ffc1.|$0f0ann|$ffcann|$ffc30.00|", "2.|$0f0bob|bob|31.00|$f76+1.00"]);
+    assert_eq!(texts(&out), ["1.|$0f0bob|bob|29.00||$f76+2.00", "$ffc2.|$0f0ann|$ffcann|$ffc30.00|$f76+1.00|$6bf0.00"]);
 }
 
 fn from_dashboard(g: &mut Game, by: &str, command: &str) -> (Vec<Action>, Option<Reply>) {
@@ -3454,6 +3501,42 @@ fn the_track_of_the_week_has_a_winner_on_sunday() {
     let out = g.wait(60);
     assert!(!said(&out, "wins") && said(&out, "Track of the Week: "), "{:?}", chat(&out));
     assert!(!said(&g.input(Input::Joined(person("ann"))), "Weekly Winner"));
+}
+
+#[test]
+fn the_track_of_the_week_can_be_removed() {
+    let mut g = weekly(&["boss", "ann"]);
+    g.wait(60);
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    let relaunched = |g: &mut Game| {
+        g.store.flush();
+        g.session = Session::new(Settings { weekly_track: true, ..settings() }, g.store.reader().unwrap());
+        g.start(&["boss", "ann"]);
+    };
+    assert!(said(&g.chat("boss", "/thisweek off"), "Track of the Week: off."));
+    g.store.flush();
+    assert!(g.store.reader().unwrap().weekly_tracks("test", 5).is_empty());
+    assert!(window_after(&g.chat("ann", "/week"), "ann").is_none());
+    // Not after a relaunch, nor the next weeks.
+    relaunched(&mut g);
+    assert!(!said(&g.wait(60), "Track of the Week"));
+    g.now += 7 * 86_400;
+    let out = g.wait(60);
+    assert!(!said(&out, "Track of the Week"), "{:?}", chat(&out));
+    // One for the next week: back on Monday.
+    assert!(said(&g.chat("boss", "/nextweek 3"), "Next Track of the Week: "));
+    relaunched(&mut g);
+    assert!(!said(&g.wait(60), "Track of the Week"));
+    g.now += 7 * 86_400;
+    let out = g.wait(60);
+    assert!(said(&out, "Track of the Week: ") && !said(&out, "wins"), "{:?}", chat(&out));
+    g.store.flush();
+    assert_eq!(g.store.reader().unwrap().weekly_tracks("test", 1)[0].uid, map(3).uid);
+    // Warden may choose again at any time.
+    g.chat("boss", "/thisweek off");
+    assert!(said(&g.chat("boss", "/thisweek auto"), "Track of the Week: "));
+    g.wait(60);
+    assert!(window(&g.chat("ann", "/week")).title.contains("Track of the Week"));
 }
 
 #[test]

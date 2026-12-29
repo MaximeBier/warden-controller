@@ -136,6 +136,8 @@ impl Session {
         };
         // In the game, these would open a window to choose from.
         let clear = match name {
+            "nextweek" | "thisweek" if arguments == "auto" => true,
+            "thisweek" if arguments == "off" => true,
             "juke" | "drop" | "remove" | "nextweek" | "thisweek" => arguments.starts_with("uid:"),
             "ban" => {
                 let length = split(split(arguments).1).0;

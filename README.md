@@ -10,7 +10,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 
 - Records with all their checkpoints, the local ranking, and the records of tmrpg.com and Dedimania. One chat message covers all rankings.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for tmrpg.com or Dedimania stay on disk until they are delivered.
-- No time limit by default: the map changes only by a vote, or when somebody with the right to do so asks for it. With `time_limit`, a track lasts that many minutes, and `/extend` starts a vote for more.
+- No time limit by default: the map changes only by a vote, or when somebody with the right to do so asks for it. With `time_limit`, a track lasts that many minutes, and `/extend` asks for more: at once for friends and admins, with a vote for others.
 - `/compare` (`/c`, `/ztrack`): the run against any record, at each checkpoint. `/c 1` takes the first one on tmrpg.com, or on Dedimania when only that one has checkpoint times. The checkpoints of an RPG record come from the same run on Dedimania or in a TMX replay, also when the player drove it with another account. By default, the record just ahead of the player's own.
 - `/gap`: six ways to show how far ahead or behind the run is, from a line above the race time to a table of the last checkpoints.
 - `/cplive`: shows or hides Checkpoints Live, where everybody is on the map.

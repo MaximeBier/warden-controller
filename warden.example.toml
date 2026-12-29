@@ -90,7 +90,8 @@ other_servers = ""
 hold_map = true
 
 # Minutes a track lasts in Time Attack, 0 for no end. Players are told 10
-# minutes and 1 minute before, and may vote with /extend for more minutes.
+# minutes and 1 minute before, and /extend adds minutes. What a master admin
+# chooses in the game with /timelimit comes before these two.
 time_limit = 0
 extension = 30
 

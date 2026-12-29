@@ -71,7 +71,7 @@ Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sie
 `/secrecs` ou `/s`. Une section est la partie entre deux checkpoints. Les courses non finies comptent aussi.
 
 - Chaque ligne donne le meilleur temps, son auteur, son propre temps et l'écart.
-- La ligne « Ideal time » additionne les meilleurs temps de toutes les sections. Un clic, ou `/s ideal`, ouvre le classement des temps idéaux de chaque joueur. Il faut un temps dans chaque section pour y être. *(0.10)*
+- La ligne « Ideal time » additionne les meilleurs temps de toutes les sections. Un clic, ou `/s ideal`, ouvre le classement des temps idéaux de chaque joueur. Il faut un temps dans chaque section pour y être. *(0.10)* La colonne « PB gap » donne l'écart entre le record du joueur sur le serveur et son temps idéal. *(0.11)*
 - `/s 5` montre tous les joueurs sur la section 5.
 
 Un temps peut venir d'un raccourci. Warden cache de lui-même les temps beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord sur ce qui est rapide. Il ne supprime jamais rien : un modérateur voit ces temps avec « Hidden » et peut les rendre, ou en cacher d'autres avec `/delsec`. Les seuils se règlent dans [`[sections]`](reglages.md#sections).

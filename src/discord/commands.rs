@@ -20,6 +20,9 @@ const LONGEST_CHOICE: usize = 100;
 const SOON: Duration = Duration::from_secs(5);
 /// Only the one who asked reads the answer.
 const PRIVATE: u64 = 1 << 6;
+/// Instead of a track, with what is shown.
+const AUTO: (&str, &str) = ("auto", "Chosen by Warden");
+const OFF: (&str, &str) = ("off", "Off: no track of the week");
 const NOT_FOUND: &str = "Track not found!";
 
 /// Key and name of the servers with a track of the week.
@@ -41,7 +44,7 @@ pub fn list(shared: &Shared) -> Value {
         }));
     }
     options.push(json!({
-        "type": 3, "name": "track", "description": "A part of its name", "required": true, "autocomplete": true
+        "type": 3, "name": "track", "description": "A part of its name, or auto", "required": true, "autocomplete": true
     }));
     let command = |(name, description)| {
         // Without a permission, only the administrators see it.
@@ -125,12 +128,15 @@ pub async fn answer(shared: Arc<Shared>, home: Arc<Home>, interaction: Value) {
     let track = option("track").unwrap_or_default();
 
     if interaction["type"] == 4 {
-        let found = match server.filter(|_| allowed) {
-            Some(server) => find(&shared, server, track).await,
-            None => Vec::new(),
-        };
         let choice = |(uid, name): &(String, String)| json!({ "name": short(name), "value": format!("uid:{uid}") });
-        let choices: Vec<_> = found.iter().take(CHOICES).map(choice).collect();
+        let mut choices = Vec::new();
+        if let Some(server) = server.filter(|_| allowed) {
+            let typed = track.trim().to_lowercase();
+            let words = words(command).iter().filter(|(word, _)| word.starts_with(&typed));
+            choices.extend(words.map(|(word, name)| json!({ "name": name, "value": word })));
+            choices.extend(find(&shared, server, track).await.iter().map(choice));
+            choices.truncate(CHOICES);
+        }
         respond(json!({ "type": 8, "data": { "choices": choices } })).await;
         return;
     }
@@ -157,23 +163,29 @@ pub async fn answer(shared: Arc<Shared>, home: Arc<Home>, interaction: Value) {
     }
 }
 
+fn words(command: Option<&str>) -> &'static [(&'static str, &'static str)] {
+    if command == Some("thisweek") { &[AUTO, OFF] } else { &[AUTO] }
+}
+
 async fn find(shared: &Arc<Shared>, server: String, words: String) -> Vec<(String, String)> {
     let shared = shared.clone();
     tokio::task::spawn_blocking(move || search(&shared, &server, &words)).await.unwrap_or_default()
 }
 
 async fn run(shared: &Arc<Shared>, server: String, command: &str, track: String) -> String {
-    let uid = match track.strip_prefix("uid:") {
-        Some(uid) => uid.to_owned(),
+    let word = words(Some(command)).iter().find(|(word, _)| track.trim().eq_ignore_ascii_case(word));
+    let choice = match word {
+        Some((word, _)) => (*word).to_owned(),
+        None if track.starts_with("uid:") => track,
         // Sent before a choice was made.
         None => match &find(shared, server.clone(), track).await[..] {
             [] => return NOT_FOUND.into(),
-            [(uid, _)] => uid.clone(),
+            [(uid, _)] => format!("uid:{uid}"),
             [..] => return "Several tracks have these words. Choose one in the list!".into(),
         },
     };
     let Some(by) = shared.config.master_admins.first() else { return "There is no master admin!".into() };
-    let line = format!("{command} uid:{uid}");
+    let line = format!("{command} {choice}");
     let reply = shared.desks.ask(&server, by.clone(), Origin::Discord, line).await;
     reply.text.join("\n").replace("$$", "$")
 }

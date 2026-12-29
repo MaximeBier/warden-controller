@@ -333,6 +333,12 @@ async fn an_evening_on_discord() {
     assert!(fake.this_week("uid:uid2").await.contains("Map 2 & co"));
     open.expect("ChatSendServerMessage", "Track of the Week: Map 2 & co").await;
     until("in the logs", || fake.lines(105).contains("/admin thisweek Map 2 & co (Discord)")).await;
+    fake.command("i6", "42", 4, "thisweek", words("of"));
+    until("the word", || !fake.asked("POST /interactions/i6/").is_empty()).await;
+    assert_eq!(fake.asked("POST /interactions/i6/")[0]["data"]["choices"][0]["value"], "off");
+    assert!(fake.this_week("off").await.contains("Track of the Week: off."));
+    fake.this_week("auto").await;
+    open.expect("ChatSendServerMessage", "Track of the Week: ").await;
     // Several tracks, and somebody else.
     let answered = fake.answers().len();
     fake.command("i3", "42", 2, "nextweek", words("map"));

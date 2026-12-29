@@ -111,6 +111,11 @@ pub enum Write {
         server: String,
         track: WeeklyTrack,
     },
+    /// This week has no track any more.
+    NoWeeklyTrack {
+        server: String,
+        week: i64,
+    },
     /// The first of a week that is over.
     WeeklyPlaces {
         server: String,
@@ -368,6 +373,10 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::WeeklyTrack { server, track } => {
             let ids = (server_id(db, server)?, map_id(db, &track.uid)?);
             db.execute("INSERT OR REPLACE INTO weekly_tracks VALUES (?1, ?2, ?3)", params![ids.0, track.week, ids.1])?;
+        }
+        Write::NoWeeklyTrack { server, week } => {
+            let server = server_id(db, server)?;
+            db.execute("DELETE FROM weekly_tracks WHERE server_id = ?1 AND week = ?2", params![server, week])?;
         }
         Write::WeeklyPlaces { server, week, places } => {
             let server = server_id(db, server)?;

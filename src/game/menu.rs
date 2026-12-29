@@ -150,7 +150,8 @@ impl Session {
     /// Whether this server has what the command is about.
     pub(super) fn is_here(&self, command: &Command) -> bool {
         match command.names[0] {
-            "week" | "thisweek" | "nextweek" => self.settings.weekly_track,
+            "week" => self.settings.weekly_track && !self.week_is_off(),
+            "thisweek" | "nextweek" => self.settings.weekly_track,
             "extend" => self.settings.time_limit > 0,
             _ => true,
         }
@@ -255,6 +256,15 @@ impl Session {
         let mut tabs = Vec::new();
         if matches!(param.from, Pick::Tracks) {
             tabs.push(Tab { text: "Search".into(), command: format!("help search {line}"), selected: words.is_some() });
+        }
+        let mut word = |text: &str, value: &str| {
+            tabs.push(Tab { text: text.into(), command: format!("{line} {value}"), selected: false });
+        };
+        if matches!(command.names[0], "thisweek" | "nextweek") {
+            word("Chosen by Warden", "auto");
+        }
+        if command.names[0] == "thisweek" {
+            word("Off", "off");
         }
         self.open(login, OpenWindow::new(title, ICON, &[0.6, 0.4], rows).wide().actions(tabs).passing());
     }
