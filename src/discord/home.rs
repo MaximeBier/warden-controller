@@ -16,14 +16,16 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::Duration,
 };
 use tokio::time::sleep;
 
-const VIEW: u64 = 1 << 10;
-const SEND: u64 = 1 << 11;
+pub const VIEW: u64 = 1 << 10;
+pub const SEND: u64 = 1 << 11;
 const MANAGE_CHANNELS: u64 = 1 << 4;
-const CATEGORY: &str = "category";
+const MANAGE_ROLES: u64 = 1 << 28;
+pub const CATEGORY: &str = "category";
 /// Seconds to wait for the name of a new server.
 const MEETING: usize = 15;
 /// Of a channel, for Discord.
@@ -36,11 +38,14 @@ const READS: [u64; 2] = [1 << 18, 1 << 19];
 pub struct Home {
     pub rest: Rest,
     pub application: String,
+    pub bot: String,
     pub guild: String,
     pub owner: String,
     pub rooms: BTreeMap<Room, String>,
     /// What is written in the channels can be read.
     pub reads: bool,
+    /// The role that shows the channels of each server, by its key.
+    pub roles: Mutex<BTreeMap<String, String>>,
 }
 
 pub const CANNOT_READ: &str =
@@ -87,6 +92,11 @@ fn take_new_keys(known: &mut Known, servers: &[config::Server]) {
                 known.channels.insert(key, channel);
             }
         }
+        if !known.roles.contains_key(&server.key)
+            && let Some(role) = known.roles.remove(old)
+        {
+            known.roles.insert(server.key.clone(), role);
+        }
     }
 }
 
@@ -114,40 +124,62 @@ fn better_names(
 
 /// The channels made before. Whoever renames or moves them changes nothing here.
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct Known {
+pub struct Known {
     guild: String,
-    channels: BTreeMap<String, String>,
+    pub channels: BTreeMap<String, String>,
+    /// By the key of their server.
+    #[serde(default)]
+    pub roles: BTreeMap<String, String>,
+    /// The message with the buttons.
+    #[serde(default)]
+    pub buttons: Option<String>,
+    /// Whether only those with a role see the channels of a server.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 impl Known {
-    fn path(database: &Path) -> PathBuf {
+    pub fn path(database: &Path) -> PathBuf {
         database.with_file_name("discord.json")
     }
 
-    fn load(path: &Path) -> Result<Self> {
-        match std::fs::read(path) {
+    pub fn load(path: &Path) -> Result<Self, Trouble> {
+        let read = match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
-        }
+        };
+        read.map_err(setup)
     }
 
-    fn save(&self, path: &Path) -> Result<()> {
+    pub fn save(&self, path: &Path) -> Result<(), Trouble> {
         let part = path.with_extension("json.part");
-        std::fs::write(&part, serde_json::to_vec_pretty(self)?)
+        let bytes = serde_json::to_vec_pretty(self).map_err(|e| setup(e.into()))?;
+        std::fs::write(&part, bytes)
             .and_then(|()| std::fs::rename(&part, path))
             .with_context(|| format!("cannot write {}", path.display()))
+            .map_err(setup)
     }
 }
 
+fn setup(e: anyhow::Error) -> Trouble {
+    Trouble::Setup(format!("{e:#}"))
+}
+
+/// Whether a list of Discord does not have this number.
+pub fn missing(list: &Value, id: &str) -> bool {
+    !list.as_array().into_iter().flatten().any(|x| x["id"] == id)
+}
+
 /// Numbers come as text. Anything else never becomes a part of an address.
-fn id(value: &Value) -> Result<String, Problem> {
+pub fn id(value: &Value) -> Result<String, Problem> {
     let id = value.as_str().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
     id.map(str::to_owned).ok_or_else(|| Problem::Down("an answer without its number".into()))
 }
 
-fn invitation(application: &str) -> String {
-    let permissions = VIEW | SEND | MANAGE_CHANNELS;
+/// The page that adds the bot, or gives it the rights it does not have yet.
+pub fn invitation(application: &str, roles: bool) -> String {
+    let permissions = VIEW | SEND | MANAGE_CHANNELS | if roles { MANAGE_ROLES } else { 0 };
     format!(
         "https://discord.com/oauth2/authorize?client_id={application}&scope=bot+applications.commands&permissions={permissions}"
     )
@@ -167,17 +199,16 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     let application = id(&application["id"])?;
 
     let path = Known::path(&shared.config.database);
-    let setup = |e: anyhow::Error| Trouble::Setup(format!("{e:#}"));
-    let mut known = Known::load(&path).map_err(setup)?;
+    let mut known = Known::load(&path)?;
     let guild = guild(&rest, config, &owner, &known.guild).await?;
-    let guild = guild.ok_or_else(|| Trouble::NotInvited(invitation(&application)))?;
+    let guild = guild.ok_or_else(|| Trouble::NotInvited(invitation(&application, config.roles)))?;
     if known.guild != guild {
-        known = Known { guild: guild.clone(), channels: BTreeMap::new() };
+        known = Known { guild: guild.clone(), ..Known::default() };
     }
     share_out(&mut known, servers);
     take_new_keys(&mut known, servers);
     // Otherwise each start would make them again.
-    known.save(&path).map_err(setup)?;
+    known.save(&path)?;
 
     let there = rest.get(&format!("/guilds/{guild}/channels")).await?;
     let mut known_names = names(shared);
@@ -221,7 +252,7 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     }
     let rooms = rooms.into_iter().filter_map(|r| Some((r, known.channels.get(&name(r))?.clone()))).collect();
 
-    let home = Home { rest, application, guild, owner, rooms, reads };
+    let home = Home { rest, application, bot, guild, owner, rooms, reads, roles: Mutex::default() };
     commands::offer(&home, &commands::list(shared)).await?;
     Ok(home)
 }
@@ -287,5 +318,5 @@ async fn make(
 ) -> Result<(), Trouble> {
     let (made, _) = rest.call(Method::POST, &format!("/guilds/{guild}/channels"), Some(channel)).await?;
     known.channels.insert(key.to_owned(), id(&made["id"])?);
-    known.save(path).map_err(|e| Trouble::Setup(format!("{e:#}")))
+    known.save(path)
 }

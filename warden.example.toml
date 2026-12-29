@@ -41,6 +41,11 @@ chat_days = 30
 # Numbers of Discord, only for a server or a bot that somebody else made.
 # guild = "123456789012345678"
 # owner = "123456789012345678"
+# Members choose the servers they see, with buttons in the channel "roles". The
+# bot needs one more right, to manage roles: Warden tells the page that gives it.
+# roles = true
+# Arrivals, records and the chat call nobody's attention.
+# silent = true
 
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.

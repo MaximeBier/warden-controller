@@ -1,0 +1,274 @@
+//! Each member chooses the game servers whose channels they see, with one button
+//! for each. The bot makes a role for each server, which gives no right by
+//! itself, and gives or takes no other role.
+
+use super::{
+    LOOK_AGAIN, PRIVATE, Room, SILENT, Said,
+    home::{CATEGORY, Home, Known, SEND, Trouble, VIEW, id, invitation, missing},
+    lines::safe,
+    named, names,
+    rest::Problem,
+};
+use crate::{config::Shown, server::Shared};
+use reqwest::Method;
+use serde_json::{Value, json};
+use std::{convert::Infallible, sync::Arc, time::Duration};
+use tokio::time::sleep;
+
+/// By then, Warden has met the game servers that run.
+const SOON: Duration = Duration::from_secs(5);
+/// The channel with the buttons.
+const DOORS: &str = "roles";
+const TEXT: &str = "**Choose what you see here**\nPress a button to see the channels of a server: who joins, new records and the chat. Press it again to hide them.";
+/// Before the key of a server, in a button.
+const SEE: &str = "see:";
+/// Discord shows no more, in rows of five, with no longer names.
+const BUTTONS: usize = 25;
+const ROW: usize = 5;
+const LONGEST: usize = 80;
+/// To open threads, public or private, and to write in them. Otherwise, whoever
+/// may not write in a channel still does in its threads.
+const THREADS: u64 = 1 << 35 | 1 << 36 | 1 << 38;
+/// Of a permission in a channel.
+const ROLE: u64 = 0;
+const MEMBER: u64 = 1;
+
+/// Key and name of the servers with channels. Those without a name yet come later.
+fn servers(shared: &Shared) -> Vec<(String, String)> {
+    let names = names(shared);
+    let shown = shared.config.servers.iter().filter(|s| s.shown_on_discord() != Shown::Hidden);
+    let all = shown.filter_map(|s| Some((s.key.clone(), names.get(&s.key)?.chars().take(LONGEST).collect())));
+    all.take(BUTTONS).collect()
+}
+
+/// Makes what is missing, now and when the right to do it comes. Without
+/// `roles`, everybody sees all channels again.
+pub async fn keep(shared: &Shared, home: &Home) -> Infallible {
+    let wanted = shared.config.discord.as_ref().is_some_and(|d| d.roles);
+    let mut done = None;
+    let mut said = Said::default();
+    let mut wait = SOON;
+    loop {
+        sleep(wait).await;
+        wait = LOOK_AGAIN;
+        let servers = if wanted { servers(shared) } else { Vec::new() };
+        if done.as_ref() == Some(&servers) || wanted && servers.is_empty() {
+            continue;
+        }
+        let end = if wanted { close(shared, home, &servers).await } else { open(shared, home).await };
+        match end {
+            Ok(()) => done = Some(servers),
+            Err(Trouble::Problem(Problem::Refused(403, _))) => said.warn(format!(
+                "the choice of channels needs the right to manage roles. Allow it with {}",
+                invitation(&home.application, true)
+            )),
+            Err(Trouble::Problem(e)) => said.warn(format!("the choice of channels is not ready: {e}")),
+            Err(Trouble::Setup(why) | Trouble::NotInvited(why)) => said.warn(why),
+        }
+    }
+}
+
+/// Waits when Discord asks for it: there are many small requests in a row.
+async fn call(home: &Home, method: Method, path: &str, body: Option<&Value>) -> Result<Value, Problem> {
+    let mut tries = 0;
+    loop {
+        match home.rest.call(method.clone(), path, body).await {
+            Err(Problem::Wait(time)) if tries < 5 => {
+                tries += 1;
+                sleep(time).await;
+            }
+            answer => return answer.map(|(value, _)| value),
+        }
+    }
+}
+
+/// Only those with the role of a server see its channels.
+async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Result<(), Trouble> {
+    let path = Known::path(&shared.config.database);
+    let mut known = Known::load(&path)?;
+    let guild = &home.guild;
+
+    // First of all, because it needs the right that may be missing.
+    let there = home.rest.get(&format!("/guilds/{guild}/roles")).await?;
+    known.roles.retain(|_, role| !missing(&there, role));
+    // The bot may only deny what it has, and it has what everybody has.
+    let everybody = there.as_array().into_iter().flatten().find(|r| r["id"] == guild.as_str());
+    let everybody = everybody.and_then(|r| r["permissions"].as_str()?.parse::<u64>().ok()).unwrap_or(0);
+    let threads = everybody & THREADS;
+    for (key, name) in servers {
+        if !known.roles.contains_key(key) {
+            let role = json!({ "name": name, "permissions": "0" });
+            let made = call(home, Method::POST, &format!("/guilds/{guild}/roles"), Some(&role)).await?;
+            known.roles.insert(key.clone(), id(&made["id"])?);
+            known.save(&path)?;
+        }
+    }
+    // Nothing is hidden before the bot has given such a role, to itself.
+    if !known.closed {
+        for role in known.roles.values() {
+            let path = format!("/guilds/{guild}/members/{}/roles/{role}", home.bot);
+            call(home, Method::PUT, &path, None).await?;
+            call(home, Method::DELETE, &path, None).await?;
+        }
+    }
+
+    // The buttons, before anything is hidden.
+    let there = home.rest.get(&format!("/guilds/{guild}/channels")).await?;
+    let doors = match known.channels.get(DOORS).filter(|c| !missing(&there, c)) {
+        Some(channel) => channel.clone(),
+        None => {
+            let channel = json!({
+                "name": DOORS,
+                "type": 0,
+                "topic": "Choose the servers you see here.",
+                "position": 0,
+                "permission_overwrites": [
+                    { "id": home.bot, "type": MEMBER, "allow": (VIEW | SEND).to_string() },
+                    { "id": guild, "type": ROLE, "allow": VIEW.to_string(), "deny": (SEND | threads).to_string() },
+                ],
+            });
+            let made = call(home, Method::POST, &format!("/guilds/{guild}/channels"), Some(&channel)).await?;
+            let channel = id(&made["id"])?;
+            known.channels.insert(DOORS.to_owned(), channel.clone());
+            known.buttons = None;
+            known.save(&path)?;
+            channel
+        }
+    };
+    let message = message(servers);
+    let messages = format!("/channels/{doors}/messages");
+    let kept = match &known.buttons {
+        Some(old) => match call(home, Method::PATCH, &format!("{messages}/{old}"), Some(&message)).await {
+            Ok(_) => true,
+            Err(Problem::Refused(404, _)) => false,
+            Err(e) => return Err(e.into()),
+        },
+        None => false,
+    };
+    if !kept {
+        let made = call(home, Method::POST, &messages, Some(&message)).await?;
+        known.buttons = Some(id(&made["id"])?);
+    }
+    known.closed = true;
+    known.save(&path)?;
+    if let Ok(mut roles) = home.roles.lock() {
+        roles.clone_from(&known.roles);
+    }
+
+    for (key, _) in servers {
+        for channel in channels(shared, home, &known, key) {
+            // Whoever may see it comes before nobody does.
+            allow(home, &there, &channel, &home.bot, MEMBER, VIEW | SEND, 0).await?;
+            allow(home, &there, &channel, &known.roles[key], ROLE, VIEW, 0).await?;
+            allow(home, &there, &channel, guild, ROLE, 0, VIEW | threads).await?;
+        }
+    }
+    tracing::info!("the members of Discord choose the servers they see");
+    Ok(())
+}
+
+/// As before: everybody sees the channels. The roles and the buttons stay.
+async fn open(shared: &Shared, home: &Home) -> Result<(), Trouble> {
+    let path = Known::path(&shared.config.database);
+    let mut known = Known::load(&path)?;
+    if !known.closed {
+        return Ok(());
+    }
+    let there = home.rest.get(&format!("/guilds/{}/channels", home.guild)).await?;
+    for server in shared.config.servers.iter().filter(|s| s.shown_on_discord() != Shown::Hidden) {
+        for channel in channels(shared, home, &known, &server.key) {
+            allow(home, &there, &channel, &home.guild, ROLE, VIEW, 0).await?;
+        }
+    }
+    known.closed = false;
+    known.save(&path)?;
+    tracing::info!("everybody on Discord sees all servers again");
+    Ok(())
+}
+
+/// Those of a server, with their category.
+fn channels(shared: &Shared, home: &Home, known: &Known, key: &str) -> Vec<String> {
+    let servers = &shared.config.servers;
+    let category = servers.iter().find(|s| s.key == key).and_then(|s| known.channels.get(&named(CATEGORY, s)));
+    let of = |room: &Room| room.server(servers).is_some_and(|s| s.key == key);
+    let rooms = home.rooms.iter().filter(|(room, _)| of(room)).map(|(_, channel)| channel);
+    category.into_iter().chain(rooms).cloned().collect()
+}
+
+/// Changes these rights of somebody in a channel, and leaves their others.
+async fn allow(
+    home: &Home,
+    there: &Value,
+    channel: &str,
+    who: &str,
+    kind: u64,
+    yes: u64,
+    no: u64,
+) -> Result<(), Problem> {
+    let find = |list: &Value, id: &str| list.as_array()?.iter().find(|x| x["id"] == id).cloned();
+    let Some(channel_now) = find(there, channel) else { return Ok(()) };
+    let now = find(&channel_now["permission_overwrites"], who).unwrap_or_default();
+    let rights = |name: &str| now[name].as_str().and_then(|r| r.parse::<u64>().ok()).unwrap_or(0);
+    let (allowed, denied) = (rights("allow"), rights("deny"));
+    let then = (allowed & !no | yes, denied & !yes | no);
+    if then == (allowed, denied) {
+        return Ok(());
+    }
+    let body = json!({ "type": kind, "allow": then.0.to_string(), "deny": then.1.to_string() });
+    call(home, Method::PUT, &format!("/channels/{channel}/permissions/{who}"), Some(&body)).await.map(|_| ())
+}
+
+fn message(servers: &[(String, String)]) -> Value {
+    let button = |(key, name): &(String, String)| json!({ "type": 2, "style": 2, "label": name, "custom_id": format!("{SEE}{key}") });
+    let row = |row: &[(String, String)]| json!({ "type": 1, "components": row.iter().map(button).collect::<Vec<_>>() });
+    json!({
+        "content": TEXT,
+        "components": servers.chunks(ROW).map(row).collect::<Vec<_>>(),
+        "allowed_mentions": { "parse": [] },
+        "flags": SILENT,
+    })
+}
+
+/// Somebody pressed a button: they see the channels of this server, or no longer.
+pub async fn press(shared: Arc<Shared>, home: Arc<Home>, interaction: Value) {
+    let (Some(number), Some(token)) = (interaction["id"].as_str(), interaction["token"].as_str()) else { return };
+    // Discord waits three seconds for this, then much longer for the rest.
+    let body = json!({ "type": 5, "data": { "flags": PRIVATE } });
+    if let Err(e) = home.rest.call(Method::POST, &format!("/interactions/{number}/{token}/callback"), Some(&body)).await
+    {
+        return tracing::warn!("Discord did not take an answer: {e}");
+    }
+    let text = choose(&shared, &home, &interaction).await;
+    let body = json!({ "content": text, "allowed_mentions": { "parse": [] } });
+    let path = format!("/webhooks/{}/{token}/messages/@original", home.application);
+    if let Err(e) = home.rest.call(Method::PATCH, &path, Some(&body)).await {
+        tracing::warn!("Discord did not take the answer to a button: {e}");
+    }
+}
+
+async fn choose(shared: &Shared, home: &Home, interaction: &Value) -> String {
+    if !shared.config.discord.as_ref().is_some_and(|d| d.roles) {
+        return "Everybody sees all channels now.".into();
+    }
+    let member = &interaction["member"];
+    let key = interaction["data"]["custom_id"].as_str().and_then(|b| b.strip_prefix(SEE)).unwrap_or_default();
+    let server = servers(shared).into_iter().find(|(k, _)| k == key);
+    let role = home.roles.lock().ok().and_then(|roles| roles.get(key).cloned());
+    let (Some((_, name)), Some(role), Ok(user)) = (server, role, id(&member["user"]["id"])) else {
+        return "Not ready yet, try again in a minute!".into();
+    };
+    if interaction["guild_id"] != home.guild.as_str() {
+        return "Not possible here!".into();
+    }
+    let has = member["roles"].as_array().is_some_and(|roles| roles.iter().any(|r| *r == role));
+    let method = if has { Method::DELETE } else { Method::PUT };
+    let path = format!("/guilds/{}/members/{user}/roles/{role}", home.guild);
+    match call(home, method, &path, None).await {
+        Ok(_) if has => format!("The channels of **{}** are hidden now.", safe(&name)),
+        Ok(_) => format!("You now see the channels of **{}**.", safe(&name)),
+        Err(e) => {
+            tracing::warn!("Discord: a role was not changed: {e}");
+            "This did not work, try again later!".into()
+        }
+    }
+}

@@ -1,7 +1,7 @@
 //! `/thisweek` and `/nextweek` in Discord: the same as in the game, with the
 //! same checks, for the owner of the bot alone.
 
-use super::{LOOK_AGAIN, home::Home, lines::safe, rest::Problem};
+use super::{LOOK_AGAIN, PRIVATE, home::Home, lines::safe, rest::Problem};
 use crate::{
     game::{dashboard::Origin, text},
     server::Shared,
@@ -18,8 +18,6 @@ const CHOICES: usize = 25;
 const LONGEST_CHOICE: usize = 100;
 /// By then, Warden has met the game servers that run.
 const SOON: Duration = Duration::from_secs(5);
-/// Only the one who asked reads the answer.
-const PRIVATE: u64 = 1 << 6;
 /// Instead of a track, with what is shown.
 const AUTO: (&str, &str) = ("auto", "Chosen by Warden");
 const OFF: (&str, &str) = ("off", "Off: no track of the week");

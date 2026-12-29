@@ -10,6 +10,7 @@ mod home;
 mod letters;
 mod lines;
 mod rest;
+mod roles;
 mod speak;
 
 use crate::{
@@ -46,6 +47,13 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 const LONGEST_PAUSE: Duration = Duration::from_secs(120);
 /// At the end of Warden.
 const LAST_WORDS: Duration = Duration::from_secs(2);
+
+/// No page is shown below a link.
+const PLAIN: u64 = 1 << 2;
+/// No phone rings and no window opens: the channel only becomes unread.
+const SILENT: u64 = 1 << 12;
+/// Only the one who asked reads the answer.
+const PRIVATE: u64 = 1 << 6;
 
 /// The channels. Each server has its own, by its place in the configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -231,6 +239,7 @@ async fn settle(
                 let why = tokio::select! {
                     why = gateway::run(shared, &home) => why,
                     never = commands::keep(shared, &home) => match never {},
+                    never = roles::keep(shared, &home) => match never {},
                 };
                 at_home.send_replace(None);
                 said.warn(format!("the token was refused, {why}"));
@@ -420,13 +429,14 @@ impl Post<'_> {
             numbers.to_string()
         };
         let Some((text, number)) = queue.next_message(number) else { return true };
+        let silent = room != Room::Logs && self.shared.config.discord.as_ref().is_some_and(|d| d.silent);
         let body = json!({
             "content": text,
             "nonce": number,
             "enforce_nonce": true,
-            // Nobody is ever called, and no page is shown below a link.
+            // Nobody is ever called.
             "allowed_mentions": { "parse": [] },
-            "flags": 1 << 2,
+            "flags": if silent { PLAIN | SILENT } else { PLAIN },
         });
         let sent = home.rest.call(Method::POST, &format!("/channels/{channel}/messages"), Some(&body)).await;
         let now = Instant::now();
