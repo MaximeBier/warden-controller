@@ -9,6 +9,7 @@ use crate::{
         Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
         Settings, TmxResult,
         dashboard::{Origin, Reply},
+        looks,
         mode::Mode,
         replays::TmxRun,
         spectator_status,
@@ -401,7 +402,10 @@ impl Runner {
                 let details = client.send(&Call::new("GetDetailedPlayerInfo", vec![login.as_str().into()]));
                 self.answer(async move {
                     match details.await {
-                        Ok(Ok(v)) => Some(Input::Joined(PlayerInfo::from_detailed(&v))),
+                        Ok(Ok(v)) => {
+                            tracing::debug!("{login} arrives with {}", looks(&v));
+                            Some(Input::Joined(PlayerInfo::from_detailed(&v)))
+                        }
                         _ => None,
                     }
                 });
