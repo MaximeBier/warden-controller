@@ -363,7 +363,18 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
             click_area(page, (0.4, y + 0.3), (width - 0.4 - end, 1.8), *action, hover(page.skin()));
         }
         if let Some(url) = &row.replay {
-            quad(page, (width - end, y + 0.2, 0.2), (1.8, 1.8), PLAY, None);
+            if page.skin().is_some_and(|s| s.pictures) {
+                // Its ink is as red as the line of the player, and smaller than the icon of the game.
+                if row.own {
+                    let place = format!("{:.2} {:.2} 0.15", width - end - 0.1, y + 0.05);
+                    page.raw = true;
+                    page.add("quad", &[("posn", &place), ("sizen", &"1.9 1.5"), ("bgcolor", &plain)]);
+                    page.raw = false;
+                }
+                quad(page, (width - end - 0.4, y + 0.6, 0.2), (2.6, 2.6), PLAY, None);
+            } else {
+                quad(page, (width - end, y + 0.2, 0.2), (1.8, 1.8), PLAY, None);
+            }
             click(page, (width - end, y + 0.3), (1.8, 1.8), ("url", url), hover(page.skin()));
         }
     }
