@@ -49,6 +49,12 @@ pub enum Write {
         uid: String,
         logins: Vec<String>,
     },
+    /// tmrpg.com has the replay of this record.
+    SiteReplay {
+        uid: String,
+        login: String,
+        time: u32,
+    },
     /// Everybody on a ranking of tmrpg.com, best first.
     Ranking {
         game: Ranking,
@@ -326,6 +332,12 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             for (login, rank) in logins.iter().zip(1i64..) {
                 insert.execute(params![map, login, rank])?;
             }
+        }
+        Write::SiteReplay { uid, login, time } => {
+            db.execute(
+                "INSERT OR IGNORE INTO site_replays VALUES (?1, ?2, ?3)",
+                params![map_id(db, uid)?, login, time],
+            )?;
         }
         Write::Ranking { game, players } => {
             db.execute("DELETE FROM site_ranking WHERE game = ?1", [game.key()])?;

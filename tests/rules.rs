@@ -2315,8 +2315,10 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
     g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(Some(rpg)) });
     let out = g.chat("ann", "/rpgrecs");
     assert_eq!(window(&out).title, "RPG Records on [Rpg] a]b $$5 (1)");
-    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(1, 29_000)])) });
-    // Each record can be watched on the site.
+    // Without the button before its replay is known.
+    assert!(window(&out).rows[0].last().unwrap().url.is_none());
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(1, 28_000)])) });
+    let out = g.chat("ann", "/rpgrecs");
     let replay = window(&out).rows[0].last().unwrap().url.clone().unwrap();
     let file = "https%3A%2F%2Freplays.tmrpg.com%2Fuid1%2Fhugo_28000";
     assert_eq!(
@@ -3149,6 +3151,35 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
     );
     g.input(Input::Left { login: "ann".into() });
     assert!(said(&g.input(Input::Joined(person("ann"))), line));
+}
+
+#[test]
+fn only_records_with_a_replay_have_the_button() {
+    let mut g = Game::new(Settings { tmx_replays: true, ..settings() });
+    g.start(&["ann"]);
+    let records = [("x", 28_000), ("y", 31_000), ("w", 31_000), ("z", 40_000)];
+    g.remote(Remote::Rpg, records.map(|(login, time)| record(login, &[time])).to_vec());
+    let buttons = |g: &mut Game| -> Vec<bool> {
+        texts(&g.chat("ann", "/rpgrecs")).iter().map(|row| row.ends_with("|Replay")).collect()
+    };
+    assert_eq!(buttons(&mut g), [false; 4]);
+    // The same time on TMX: of the only one with it, or of the one with that name.
+    let replay = |id, time, driver: &str| TmxReplay { id, time, driver: driver.into() };
+    let replays = vec![replay(1, 28_000, "Someone"), replay(2, 31_000, "W"), replay(3, 50_000, "z")];
+    let track = Some(TmxTrack { id: 5, awards: 0 });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, replays }) });
+    assert_eq!(buttons(&mut g), [true, false, true, false]);
+    // Sent by Warden, and still known when the map comes back.
+    let out = g.input(Input::RpgReplaySent { uid: "uid1".into(), login: "z".into(), time: 40_000 });
+    let panel = out.iter().find_map(|a| match a {
+        Action::Show { view: View::Records(p), .. } if p.panel == Panel::Rpg => Some(p.list.rows.clone()),
+        _ => None,
+    });
+    let pages: Vec<_> = panel.unwrap().into_iter().map(|r| r.replay).collect();
+    assert_eq!(pages.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, true, true, false]);
+    assert!(pages[3].as_ref().unwrap().contains("z_40000_tmrpg.Replay.Gbx"));
+    g.store.flush();
+    assert_eq!(g.store.reader().unwrap().site_replays("uid1"), [("z".to_owned(), 40_000)]);
 }
 
 #[test]

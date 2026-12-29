@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.17.0**.
+En service sur les serveurs Warden : **0.18.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.18.0 | 19 | Rien |
 | 0.17.0 | 18 | `replays` dans `[tmrpg]` et `ranking` dans `[[servers]]`, facultatifs, avec l'accord du site |
 | 0.16.0 | 17 | `logo`, facultatif |
 | 0.15.0 | 17 | `roles` et `silent` dans `[discord]`, éteints par défaut |
@@ -23,6 +24,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.18.0
+
+- Dans « RPG Records », un petit bouton lecture sur les records dont le replay est connu : une pression ouvre le lecteur de tmrpg.com. Dans `/rpgrecs`, « Replay » n'est plus que sur ceux-là.
+- Un replay est connu quand TMX a un replay du même temps, quand Warden l'a envoyé à tmrpg.com, ou quand il l'y a lu. Aucune requête de plus.
+- La base passe en version 19 : un retour à la 0.17 demande la sauvegarde d'avant.
 
 ## 0.17.0
 

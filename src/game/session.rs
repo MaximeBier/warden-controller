@@ -222,6 +222,12 @@ pub enum Input {
     VoteSent {
         uid: String,
     },
+    /// The replay of this record reached tmrpg.com.
+    RpgReplaySent {
+        uid: String,
+        login: String,
+        time: u32,
+    },
     RemoteRecords {
         remote: Remote,
         uid: String,
@@ -308,6 +314,7 @@ impl Input {
                 format!("ratings of all servers for {uid}: {}", outcome(result.is_ok()))
             }
             Input::VoteSent { uid } => format!("vote sent for {uid}"),
+            Input::RpgReplaySent { uid, login, time } => format!("replay of {login} in {time} sent for {uid}"),
             Input::RemoteRecords { remote, uid, result } => {
                 let count = result.as_ref().map(|r| r.as_ref().map(|r| r.records.len()));
                 format!("{} records of {uid}: {count:?}", remote.name())
@@ -814,6 +821,7 @@ impl Session {
             Input::Ranking(ranking) => self.confirm(ranking, false),
             Input::Facts(facts) => self.facts_read(facts),
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
+            Input::RpgReplaySent { uid, login, time } => self.replay_on_site(&uid, &login, time),
             Input::VoteSent { uid } => {
                 if uid == self.map.uid {
                     self.shared_karma.wanted = true;
@@ -1402,6 +1410,7 @@ impl Session {
             own: r.login == login,
             compared: self.compares_with(login, source, &r.login),
             action: Some(self.record_buttons.borrow_mut().action(source, &r.login)),
+            replay: (source == Source::Remote(Remote::Rpg)).then(|| self.replay_page(r)).flatten(),
         };
         let last = missing.then(|| RecordRow {
             rank: None,
@@ -1410,6 +1419,7 @@ impl Session {
             own: true,
             compared: false,
             action: None,
+            replay: None,
         });
         RecordList { title: title.into(), action, rows: rows.map(row).chain(last).collect() }
     }

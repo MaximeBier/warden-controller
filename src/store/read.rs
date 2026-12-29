@@ -409,6 +409,12 @@ impl Reader {
         )
     }
 
+    /// The records whose replay is known to be on tmrpg.com.
+    pub fn site_replays(&self, uid: &str) -> Vec<(String, u32)> {
+        let sql = "SELECT r.login, r.time FROM site_replays r JOIN maps m ON m.id = r.map_id WHERE m.uid = ?1";
+        self.list(sql, [uid], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
     /// Whether tmrpg.com has this map, when that is known.
     pub fn on_tmrpg(&self, uid: &str) -> Option<bool> {
         self.one("SELECT on_tmrpg FROM maps WHERE uid = ?1", [uid], |r| r.get(0)).flatten()

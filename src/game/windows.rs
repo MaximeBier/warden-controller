@@ -16,10 +16,7 @@ use super::{
         color::{COMPARED, IN_WINDOW},
     },
 };
-use crate::{
-    services::tmrpg,
-    ui::{self, Slot, View, action},
-};
+use crate::ui::{self, Slot, View, action};
 
 const ROWS: usize = 15;
 pub(super) const RECORDS_ICON: ui::Icon = ("BgRaceScore2", "Podium");
@@ -535,7 +532,7 @@ impl Session {
         let mut rows = self.record_rows(&board, Source::Remote(remote), login, usize::MAX);
         if remote == Remote::Rpg {
             for (row, record) in rows.iter_mut().zip(board.all()) {
-                let page = tmrpg::viewer(&self.map.uid, &record.login, record.time);
+                let page = self.replay_page(record);
                 row.push(page.map_or_else(|| cell(""), |page| link("Replay", page)));
             }
         }

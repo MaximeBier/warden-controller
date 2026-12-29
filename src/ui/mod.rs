@@ -296,6 +296,8 @@ pub struct RecordRow {
     pub compared: bool,
     /// Compares with it.
     pub action: Option<i64>,
+    /// The page that plays it.
+    pub replay: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

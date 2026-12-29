@@ -1053,6 +1053,7 @@ async fn deliver(
                 {
                     tracing::info!("replay of {} sent to tmrpg.com", d.login);
                     remove_replays(&d).await;
+                    let _ = inputs.send(Input::RpgReplaySent { uid: d.uid, login: d.login, time: d.time });
                 }
                 finish_delivery(&shared, item.id, item.attempts, result);
             }

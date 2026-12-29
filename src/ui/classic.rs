@@ -233,6 +233,7 @@ const MAP_Y: f32 = 48.0;
 const KARMA_Y: f32 = 32.5;
 const LOCALS_Y: f32 = 21.35;
 const KARMA_HEIGHT: f32 = 10.75;
+const PLAY: (&str, &str) = ("Icons64x64_1", "ClipPlay");
 const PANEL_X: f32 = 48.9;
 const PANEL_WIDTH: f32 = 15.8;
 /// The panels go a little beyond the screen, where no text can be.
@@ -270,7 +271,17 @@ fn hover(skin: Dress) -> &'static str {
 const HOVER: &str = "fff4";
 
 /// Invisible, except for the colour it has under the mouse.
-pub(super) fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (f32, f32), action: i64, hover: &str) {
+pub(super) fn click_area(page: &mut Page, at: (f32, f32), size: (f32, f32), action: i64, hover: &str) {
+    click(page, at, size, ("action", &action), hover);
+}
+
+fn click(
+    page: &mut Page,
+    (x, y): (f32, f32),
+    (width, height): (f32, f32),
+    target: (&'static str, &dyn Display),
+    hover: &str,
+) {
     let (position, size) = (format!("{x} {y:.2} 0.3"), format!("{width:.1} {height:.1}"));
     page.add(
         "label",
@@ -279,7 +290,7 @@ pub(super) fn click_area(page: &mut Page, (x, y): (f32, f32), (width, height): (
             ("sizen", &size),
             ("focusareacolor1", &"0000"),
             ("focusareacolor2", &hover),
-            ("action", &action),
+            target,
             ("text", &" "),
         ],
     );
@@ -343,10 +354,17 @@ fn record_list(page: &mut Page, width: f32, list: &RecordList) {
         }
         top_label(page, (2.3, y, 0.2), 1.7, &rank, look("right", plain));
         top_label(page, (5.9, y, 0.2), 3.8, &time, look("right", colour));
-        top_label(page, (6.1, y, 0.2), width - BEYOND - 6.3, &name, look("left", plain));
+        // The button that plays it takes the end of the line, so the name is shorter.
+        let button = if row.replay.is_some() { 1.8 } else { 0.0 };
+        top_label(page, (6.1, y, 0.2), width - BEYOND - 6.3 - button, &name, look("left", plain));
         page.raw = false;
+        let end = if row.replay.is_some() { BEYOND + button } else { 0.4 };
         if let Some(action) = &row.action {
-            click_area(page, (0.4, y + 0.3), (width - 0.8, 1.8), *action, hover(page.skin()));
+            click_area(page, (0.4, y + 0.3), (width - 0.4 - end, 1.8), *action, hover(page.skin()));
+        }
+        if let Some(url) = &row.replay {
+            quad(page, (width - end, y + 0.2, 0.2), (1.8, 1.8), PLAY, None);
+            click(page, (width - end, y + 0.3), (1.8, 1.8), ("url", url), hover(page.skin()));
         }
     }
     page.close("frame");
@@ -1099,6 +1117,7 @@ mod tests {
                     own: rank.is_none(),
                     compared: rank == Some(5),
                     action: rank.map(|_| 1_000_000),
+                    replay: rank.map(|_| "http://x/?replay=a&replay=b".into()),
                 })
                 .into(),
         };

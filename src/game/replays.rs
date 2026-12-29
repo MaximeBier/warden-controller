@@ -17,8 +17,9 @@ use super::{
     records::{Leaderboard, Record},
     run::is_complete,
     session::{Action, RemoteState, Session},
+    text,
 };
-use crate::store::Write;
+use crate::{services::tmrpg, store::Write};
 use std::collections::{HashMap, HashSet};
 
 /// Seconds between two questions, and after a failure.
@@ -76,6 +77,8 @@ pub(super) struct ReplaySearch {
     known: HashMap<(String, u32), Vec<u32>>,
     /// Records whose replay on tmrpg.com was asked for since this map began.
     site_asked: HashSet<(String, u32)>,
+    /// Records whose replay is known to be there.
+    on_site: HashSet<(String, u32)>,
     list: Option<Vec<TmxReplay>>,
     /// The same list as records, once it is there.
     board: Option<Leaderboard>,
@@ -123,7 +126,9 @@ impl Session {
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
         let rounds_wanted =
             self.settings.dedimania && self.store.rounds_read_at(&self.map.uid) <= self.now - SEARCH_AGAIN;
-        self.replays = ReplaySearch { known, track, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
+        let on_site = self.store.site_replays(&self.map.uid).into_iter().collect();
+        self.replays =
+            ReplaySearch { known, on_site, track, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
         // An old list still shows the records until the new one comes.
         if self.settings.tmx_replays && checked_at > 0 {
             let list = self.store.tmx_replays(&self.map.uid);
@@ -169,7 +174,10 @@ impl Session {
             self.replays.site_asked.insert((login.clone(), time));
         }
         match result {
-            Ok(checkpoints) if !checkpoints.is_empty() => return self.replay_found(uid, login, time, checkpoints),
+            Ok(checkpoints) if !checkpoints.is_empty() => {
+                self.replay_on_site(&uid, &login, time);
+                return self.replay_found(uid, login, time, checkpoints);
+            }
             Ok(_) => tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}"),
             Err(e) => tracing::warn!("replay of tmrpg.com unavailable: {e}"),
         }
@@ -177,6 +185,34 @@ impl Session {
         if here {
             self.tell_waiting();
         }
+    }
+
+    /// tmrpg.com has the replay of this record: Warden sent it, or read it there.
+    pub(super) fn replay_on_site(&mut self, uid: &str, login: &str, time: u32) {
+        self.save(Write::SiteReplay { uid: uid.into(), login: login.into(), time });
+        if uid == self.map.uid && self.replays.on_site.insert((login.into(), time)) {
+            self.refresh_records_panels();
+        }
+    }
+
+    /// The page that plays an RPG record, when its replay is known to be there.
+    /// tmrpg.com has those of TMX too, which gives another name to the driver:
+    /// the time says which one it is, and the name when two records have it.
+    pub(super) fn replay_page(&self, record: &Record) -> Option<String> {
+        let on_tmx = || {
+            let mut drivers = self.replays.board()?.all().iter().filter(|r| r.time == record.time).peekable();
+            drivers.peek()?;
+            let rpg = self.board(Remote::Rpg)?.all();
+            let alone = rpg.iter().filter(|r| r.time == record.time).count() == 1;
+            let name = text::plain(&record.nickname).to_lowercase();
+            let same = |driver: &str| {
+                let driver = driver.to_lowercase();
+                driver == record.login.to_lowercase() || name.contains(&driver)
+            };
+            (alone || drivers.any(|d| same(&d.nickname))).then_some(())
+        };
+        let there = self.replays.on_site.contains(&(record.login.clone(), record.time)) || on_tmx().is_some();
+        there.then(|| tmrpg::viewer(&self.map.uid, &record.login, record.time)).flatten()
     }
 
     /// The record this player compares with, when TMX may have its checkpoints.
