@@ -7,7 +7,7 @@ use super::{
     Remote, Session,
     checkpoints::times_command,
     commands::WARDEN,
-    compare::{Source, compare_command},
+    compare::{Source, WINDOW as COMPARE, compare_command},
     rank::{Rank, Right},
     records::{Leaderboard, Record},
     session::RemoteState,
@@ -120,6 +120,8 @@ pub(super) struct OpenWindow {
     /// Below the rows of every page, when there are several.
     last_row: Option<Row>,
     page: usize,
+    /// Where it opened, or would open now.
+    natural_page: usize,
     block: i64,
     commands: Vec<String>,
     pub question: Option<Question>,
@@ -143,6 +145,7 @@ impl OpenWindow {
             rows_per_page: ROWS,
             last_row: None,
             page: 0,
+            natural_page: 0,
             block: 0,
             commands: Vec::new(),
             question: None,
@@ -230,6 +233,7 @@ impl OpenWindow {
     /// Opens on the page that holds this row.
     pub fn at_row(mut self, row: usize) -> Self {
         self.page = row / self.rows_per_page;
+        self.natural_page = self.page;
         self
     }
 
@@ -341,6 +345,34 @@ impl Session {
         self.show(login, view);
     }
 
+    /// Shows what changed in an open window. It follows the page where things
+    /// happen, unless the player turned to another one. Never opens it again.
+    pub(super) fn refresh_window(
+        &mut self,
+        login: &str,
+        is_it: impl Fn(&OpenWindow) -> bool,
+        again: impl Fn(&Self, &str) -> OpenWindow,
+    ) {
+        if !self.players.get(login).and_then(|p| p.window.as_ref()).is_some_and(is_it) {
+            return;
+        }
+        let mut window = again(self, login);
+        let Some(player) = self.players.get_mut(login) else { return };
+        let Some(before) = player.window.take() else { return };
+        (window.back, window.block) = (before.back, before.block);
+        if before.page != before.natural_page {
+            window.page = before.page;
+        }
+        let mut view = window.view();
+        // The buttons keep their numbers: a click may be on its way.
+        if window.commands != before.commands {
+            window.block = player.next_block(BLOCKS);
+            view = window.view();
+        }
+        player.window = Some(window);
+        self.show(login, view);
+    }
+
     /// Runs the command of a button, or one that was finished in the chat.
     pub(super) fn click(&mut self, login: &str, command: &str) {
         let Some(origin) = self.players.get(login).and_then(|p| p.window.clone()) else { return };
@@ -392,6 +424,8 @@ impl Session {
         // A rank may have changed since.
         let again = if window.title.starts_with(PLAYERS) {
             Some(self.players_list(login))
+        } else if window.title.starts_with(COMPARE) {
+            Some(self.comparison(login))
         } else if window.title == RANKS {
             self.ranks_list(login)
         } else if window.title == WARDEN {

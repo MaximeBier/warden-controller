@@ -295,6 +295,7 @@ impl Session {
     }
 
     fn show_line(&mut self, login: &str) {
+        self.refresh_window(login, |w| w.title.starts_with(WINDOW), Self::comparison);
         let Some(viewer) = self.players.get(login) else { return };
         let Some(driver) = self.driver(viewer) else {
             self.hide(login, Slot::Counter);
@@ -501,6 +502,12 @@ impl Session {
     }
 
     pub(super) fn compare_window(&mut self, login: &str) {
+        let window = self.comparison(login);
+        self.open(login, window);
+    }
+
+    /// Every checkpoint of the run this player sees.
+    pub(super) fn comparison(&self, login: &str) -> OpenWindow {
         let viewer = &self.players[login];
         let driver = self.driver(viewer).unwrap_or(viewer);
         let target = viewer.target;
@@ -575,15 +582,16 @@ impl Session {
         }
         let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
         let heading: Vec<&str> = ["CP", mine, "Them", "Gap", "Sect."].repeat(2);
-        let columns = [0.05, 0.13, 0.13, 0.11, 0.1].repeat(2);
-        let window = OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
+        let mut columns = [0.05, 0.13, 0.13, 0.11, 0.1].repeat(2);
+        // A margin: the last column went over the edge.
+        columns.push(0.04);
+        OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
             .wide()
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
             .actions(vec![Tab { text: "Look".into(), command: "gap".into(), selected: false }])
-            .at_row(page * HALF_PAGE);
-        self.open(login, window);
+            .at_row(page * HALF_PAGE)
     }
 }
 

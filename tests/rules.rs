@@ -3314,6 +3314,54 @@ fn the_characters_the_game_shows_are_kept() {
 }
 
 #[test]
+fn the_comparison_follows_the_run() {
+    let mut g = Game::new(settings());
+    let long = MapInfo { checkpoints: Some(60), ..map(1) };
+    let players = vec![person("ann"), person("bob")];
+    g.input(Input::Started { map: long.clone(), maps: vec![long], players, ranking: vec![] });
+    let times: Vec<u32> = (1..=60).map(|n| n * 10_000).collect();
+    g.remote(Remote::Rpg, vec![record("x", &times)]);
+    let id = person("ann").id;
+    let watch = |watching| Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching };
+    g.input(watch(Some(id)));
+    let live = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::Window(w), .. } if to == "bob" => Some(w.clone()),
+            _ => None,
+        })
+    };
+    let watched = |w: &warden::ui::Window, row: usize| w.rows[row][1].text.clone();
+    // Not open: it does not open by itself.
+    assert!(live(&g.pass("ann", 0, 9_000)).is_none());
+    let opened = live(&g.chat("bob", "/c 1")).or_else(|| live(&g.chat("bob", "/compare"))).unwrap();
+    assert_eq!((watched(&opened, 0).as_str(), watched(&opened, 1).as_str(), opened.page), ("9.00", "--", 0));
+    let next = live(&g.pass("ann", 1, 19_000)).unwrap();
+    assert_eq!(watched(&next, 1), "19.00");
+    // The same buttons, that still work.
+    let actions = |w: &warden::ui::Window| w.bars[0][0].tabs.iter().map(|t| t.action).collect::<Vec<_>>();
+    assert_eq!(actions(&next), actions(&opened));
+    // It turns to the page of the last checkpoint.
+    let mut last = next;
+    for n in 2..27 {
+        last = live(&g.pass("ann", n, (n as u32 + 1) * 10_000 - 1_000)).unwrap();
+    }
+    assert_eq!((last.page, last.pages), (1, 3));
+    // Unless the spectator turned to another one, until they are back.
+    let turn = |answer| Input::Answer { login: "bob".into(), answer };
+    g.input(turn(action::NEXT_PAGE));
+    assert_eq!(live(&g.pass("ann", 27, 279_000)).unwrap().page, 2);
+    g.input(turn(action::PREVIOUS_PAGE));
+    assert_eq!(live(&g.pass("ann", 28, 289_000)).unwrap().page, 1);
+    // Another run, from its start.
+    assert_eq!(live(&g.input(Input::Finish { login: "ann".into(), time: 0 })).unwrap().page, 0);
+    // Closed, it stays closed. Another window is left alone.
+    g.input(turn(action::CLOSE));
+    assert!(live(&g.pass("ann", 0, 9_000)).is_none());
+    g.chat("bob", "/help");
+    assert!(live(&g.pass("ann", 1, 19_000)).is_none());
+}
+
+#[test]
 fn the_name_of_the_server_changes_by_itself() {
     let names = vec!["$F00one".to_owned(), "$0F0two".into()];
     let mut g = Game::new(Settings { names: names.clone(), name_minutes: 15, ..settings() });

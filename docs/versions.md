@@ -33,6 +33,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.25.0
 
+- `/ztrack` : la fenêtre ouverte se met à jour à chaque checkpoint, le sien ou celui du joueur regardé, et suit la page.
 - `/chars` : ce que l'on déduit est déjà coché, en jaune. « Page OK » valide la page, « Everything OK » le reste du groupe. « Guesses » réunit tout ce qui reste à valider, en commençant par le moins sûr.
 - `/chars` : « Film » ne montre plus que les caractères dont on ne sait rien, en moins d'une minute.
 - `names` : le nom du serveur peut changer tout seul, toutes les 20 minutes. Éteint par défaut.
