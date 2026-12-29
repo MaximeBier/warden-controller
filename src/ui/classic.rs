@@ -1013,17 +1013,33 @@ fn window(skin: Dress, w: &Window) -> String {
             if let Some(target) = target.filter(|_| first) {
                 let others = row[i + 1..].iter().take_while(|c| same(Some(c))).count();
                 let more: f32 = w.columns.iter().skip(i + 1).take(others).map(|c| c / total * width).sum();
-                page.add(
-                    "quad",
-                    &[
-                        ("pos", &format!("-{:.3} -{:.3} -0.15", 0.015 + x, y - 0.013)),
-                        ("size", &format!("{:.3} {:.3}", cell_width + more - 0.03, LINE + 0.005)),
-                        ("halign", &"left"),
-                        ("style", &"Bgs1InRace"),
-                        ("substyle", &"NavButton"),
-                        target,
-                    ],
-                );
+                let left = 0.015 + x;
+                let place = |depth: f32| format!("-{left:.3} -{:.3} -{depth}", y - 0.013);
+                let size = format!("{:.3} {:.3}", cell_width + more - 0.03, LINE + 0.005);
+                let button: &[(&'static str, &dyn Display)] = &[
+                    ("pos", &place(0.15)),
+                    ("size", &size),
+                    ("halign", &"left"),
+                    ("style", &"Bgs1InRace"),
+                    ("substyle", &"NavButton"),
+                ];
+                // The game followed a link to a server from a label without a style, not from one with. Skins make one of every button.
+                if target.0 == "manialink" && page.skin().is_none() {
+                    page.add("quad", button);
+                    page.add(
+                        "label",
+                        &[
+                            ("pos", &place(0.17)),
+                            ("size", &size),
+                            ("focusareacolor1", &"0000"),
+                            ("focusareacolor2", &HOVER),
+                            target,
+                            ("text", &" "),
+                        ],
+                    );
+                } else {
+                    page.add("quad", &[button, &[target]].concat());
+                }
             }
             if let Some(icon) = cell.icon {
                 page.add(

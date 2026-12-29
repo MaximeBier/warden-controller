@@ -539,7 +539,12 @@ fn strangers_wait_for_a_member() {
     assert_eq!(join.url.as_deref(), Some("tmtp://#join=other_login"));
     for name in ["classic", "veil", "smoke", "midnight"] {
         let page = warden::ui::theme(name).draw(&View::Window(shown.clone()));
-        assert!(page.contains("manialink=\"tmtp://#join=other_login\""), "{name}");
+        let tag = page.split('<').find(|tag| tag.contains("manialink=\"tmtp://#join=other_login\"")).unwrap();
+        // The form that was seen to work in the game.
+        assert!(
+            tag.starts_with("label ") && tag.contains("focusareacolor2") && !tag.contains("style="),
+            "{name}: {tag}"
+        );
     }
 
     let out = g.input(Input::Joined(person("friend")));
