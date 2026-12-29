@@ -69,13 +69,12 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 |---|---|
 | `main` | The version in service |
 | `next` | The version being prepared |
-| `v0.31` | A branch from which this version was built |
-| `v0.31.0` | A tag on what was installed |
+| `v0.31` | The branch from which this version was built, kept as it was |
 
 1. A change goes to `next` in a pull request, merged once its checks are green: format, clippy and all tests, and those of the dashboard when it is concerned.
 2. A version starts with its number in `Cargo.toml` and its part in `docs/versions.md`, then a branch `v0.x` from `next`. GitHub tests and builds the programs there. A failed test gives no program.
 3. The new program is tried on a copy of the database, then installed after a copy of the real one.
-4. Once it is in service, its commit gets the tag, and `main` moves forward to it. Nothing is ever pushed there by force.
+4. Once it is in service, `main` moves forward to it. Nothing is ever pushed there by force.
 
 To go back, put the program of the version before in place. When the number of the database changed, `docs/versions.md` says how to bring it back.
 
