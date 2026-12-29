@@ -16,7 +16,7 @@ Un circuit est mis en avant du lundi au dimanche soir. *(0.3)*
 |---|---|
 | `/nextweek 12` | Le numéro 12 sera celui de la semaine prochaine |
 | `/thisweek 12` | Remplace celui de cette semaine |
-| `/nextweek auto`, `/thisweek auto` | Revient au hasard *(0.10)* |
+| `/nextweek auto`, `/thisweek auto` | Revient au hasard *(0.10)*. `on` marche aussi *(0.14)* |
 | `/thisweek off` | Plus de circuit de la semaine *(0.11)* |
 
 Après `/thisweek off`, rien ne s'affiche et aucun circuit n'est choisi, même après une relance ou la semaine suivante. Il revient avec `/thisweek` suivi d'un numéro ou de `auto`, ou lundi prochain avec `/nextweek`. *(0.11)*

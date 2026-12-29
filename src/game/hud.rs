@@ -86,6 +86,8 @@ pub(super) struct Hud {
     clock_at: (i64, i64),
     /// The time left as everybody sees it.
     time_left: Option<TimeLeft>,
+    /// When it ends, when somebody looks at the time.
+    ends: Option<i64>,
     timed: bool,
     live: (Option<u32>, Vec<LiveRow>),
     live_at: i64,
@@ -162,7 +164,11 @@ impl Session {
         if self.players.is_empty() {
             return;
         }
-        self.refresh_time_left();
+        // Between two seconds, only for another end: each event would else
+        // show the next second early.
+        if self.ends() != self.hud.ends || self.time_left().is_some() != self.hud.timed {
+            self.refresh_time_left();
+        }
         let spectators = self.players.values().filter(|p| p.spectator).count();
         let tiles = Tiles {
             visitors: self.hud.visitors,
@@ -204,6 +210,10 @@ impl Session {
         }
     }
 
+    fn ends(&self) -> Option<i64> {
+        self.time_left().filter(|_| self.racing).map(|left| self.now + left)
+    }
+
     fn countdown(&self) -> Option<TimeLeft> {
         let left = self.time_left().filter(|_| self.racing)?;
         let colour = match left {
@@ -222,6 +232,7 @@ impl Session {
                 self.show_records_panel(&login);
             }
         }
+        self.hud.ends = self.ends();
         let now = self.countdown();
         if self.hud.time_left != now {
             self.hud.time_left = now;

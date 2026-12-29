@@ -31,7 +31,7 @@ use std::{
 };
 use tokio::{
     sync::{mpsc, oneshot, watch},
-    time::{Instant, MissedTickBehavior, interval, sleep, timeout},
+    time::{Instant, interval, sleep, timeout},
 };
 
 /// Calls grouped in one request to the game server.
@@ -42,6 +42,13 @@ const REPLAYS: &str = "Warden";
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Until the clock of this machine shows another second.
+fn to_next_second() -> Duration {
+    let part = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_micros());
+    // A little after, not to be there just before.
+    Duration::from_micros(u64::from(1_002_000 - part))
 }
 
 /// What all game servers share.
@@ -252,8 +259,7 @@ impl Runner {
         self.apply(&client, started);
         let mut desk = self.shared.desks.open(&self.server.key);
 
-        let mut tick = interval(Duration::from_secs(1));
-        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut second = Box::pin(sleep(to_next_second()));
         let mut minute = interval(Duration::from_secs(60));
         minute.tick().await;
         let mut dedimania = interval(DEDIMANIA_UPDATE);
@@ -261,6 +267,11 @@ impl Runner {
         loop {
             let input = tokio::select! {
                 biased;
+                // Before the rest, for the clock of the players.
+                () = &mut second => {
+                    second.set(sleep(to_next_second()));
+                    Input::Tick
+                }
                 callback = callbacks.recv() => match callback {
                     Some(callback) => match self.receive(&client, callback) {
                         Some(input) => input,
@@ -286,7 +297,6 @@ impl Runner {
                         Origin::Discord => Input::Discord { id, by, command },
                     }
                 }
-                _ = tick.tick() => Input::Tick,
                 _ = minute.tick() => {
                     self.sum_up();
                     continue;

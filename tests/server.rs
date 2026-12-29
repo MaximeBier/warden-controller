@@ -603,3 +603,43 @@ async fn the_chat_goes_back_to_the_game_server() {
     warden.stop().await;
     assert!(routing(false));
 }
+
+#[tokio::test]
+async fn the_clock_goes_on_every_second_whatever_players_do() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], "time_limit = 60\n"), "http://127.0.0.1:1");
+    game.join("ann");
+    game.expect("SendDisplayManialinkPageToLogin", "59:5").await;
+
+    // A lot happens in one second out of two, and the whole screen changes.
+    let start = std::time::Instant::now();
+    let mut seen: Vec<(String, f64)> = Vec::new();
+    let mut n = 0;
+    while start.elapsed() < Duration::from_secs(6) {
+        let busy = server::now() % 2 == 0;
+        if busy && n % 9 == 0 {
+            game.checkpoint("ann", 0, 1000 + n);
+        }
+        if busy && n % 60 == 0 {
+            game.chat("ann", if n % 120 == 0 { "/w style smoke" } else { "/w style veil" });
+        }
+        n += 1;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let pages = game.calls("SendDisplayManialinkPageToLogin");
+        for page in pages.iter().rev().take(60).rev() {
+            let Some(at) = page[1].str().find("$fff59:") else { continue };
+            let text = page[1].str()[at + 4..at + 9].to_owned();
+            if seen.iter().all(|(t, _)| *t != text) {
+                seen.push((text, start.elapsed().as_secs_f64()));
+            }
+        }
+    }
+    // The first one was there before.
+    let gaps: Vec<f64> = seen[1..].windows(2).map(|two| two[1].1 - two[0].1).collect();
+    println!("between two seconds: {gaps:.3?}");
+    assert!(gaps.len() >= 4, "{seen:?}");
+    assert!(gaps.iter().all(|gap| (0.6..1.4).contains(gap)), "{gaps:.3?}");
+    warden.stop().await;
+}

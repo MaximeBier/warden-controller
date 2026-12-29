@@ -23,8 +23,9 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.14.0
 
-- En spectateur, PB, Dedi, TMX et RPG remontent pour ne plus recouvrir le rang affiché par le jeu.
+- L'horloge du temps restant avance à chaque seconde pile, quoi que fassent les joueurs.
 - Dans une fenêtre étroite, les noms longs des listes de records se resserrent au lieu d'être coupés.
+- `/thisweek on` et `/nextweek on` font comme `auto`.
 - Statistiques et arrivées plus rapides.
 
 ## 0.13.0

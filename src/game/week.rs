@@ -486,7 +486,7 @@ impl Session {
             }
             return self.command(login, if now { "help do admin thisweek" } else { "help do admin nextweek" });
         }
-        if track.eq_ignore_ascii_case("auto") {
+        if ["auto", "on"].iter().any(|word| track.eq_ignore_ascii_case(word)) {
             return self.choose_no_week(login, now);
         }
         if now && track.eq_ignore_ascii_case("off") {

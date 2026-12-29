@@ -265,8 +265,6 @@ pub struct BestTimes {
     pub dedimania: Option<u32>,
     pub tmx: Option<u32>,
     pub rpg: Option<u32>,
-    /// Higher, without its button: the game shows spectators who they watch there.
-    pub raised: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
