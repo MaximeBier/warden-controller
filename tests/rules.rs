@@ -3164,6 +3164,49 @@ fn a_track_ends_unless_a_vote_extends_it() {
     assert_eq!(calls(&g.wait(60)), ["NextChallenge"]);
 }
 
+#[test]
+fn the_time_left_is_on_the_screen() {
+    let left = |out: &[Action], login: &str| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { to, view: View::TimeLeft(t), .. } if to == login => Some((t.text.clone(), t.last)),
+            _ => None,
+        })
+    };
+    let shown = |text: &str, last| Some((text.to_owned(), last));
+    let mut g = Game::new(Settings { time_limit: 60, extension: 60, ..settings() });
+    let out = g.start(&["ann", "bob"]);
+    assert_eq!(left(&out, "ann"), shown("1h 00min", false));
+    let out = g.input(Input::Racing(true));
+    assert_eq!(left(&out, "ann"), None, "the same as before");
+    assert_eq!(left(&g.wait(30), "ann"), None, "only once a minute");
+    assert_eq!(left(&g.wait(40), "ann"), shown("59min", false));
+    assert_eq!(left(&g.wait(3_600 - 70 - 599), "bob"), shown("9:59", false));
+    assert_eq!(left(&g.wait(540), "bob"), shown("0:59", true));
+    g.chat("ann", "/extend");
+    assert_eq!(left(&g.chat("bob", "/y"), "bob"), shown("1h 01min", false));
+    // After a relaunch, and for those who arrive.
+    g.store.flush();
+    let limited = Settings { time_limit: 60, extension: 60, ..settings() };
+    g.session = Session::new(limited, g.store.reader().unwrap());
+    assert_eq!(left(&g.start(&["ann"]), "ann"), shown("1h 01min", false));
+    assert_eq!(left(&g.input(Input::Joined(person("eve"))), "eve"), shown("1h 01min", false));
+    // Not on the scoreboard, and back with the race.
+    let ended = g.input(Input::MapEnded);
+    assert!(ended.contains(&Action::Hide { to: "ann".into(), slot: Slot::TimeLeft }));
+    assert_eq!(left(&g.arrive(1), "ann"), shown("1h 01min", false));
+    // Nothing without a limit, not even in the list of panels.
+    let editor = |out: &[Action]| {
+        out.iter().find_map(|a| match a {
+            Action::Show { view: View::Editor(e), .. } => Some(e.panels.iter().any(|(p, _)| *p == Panel::TimeLeft)),
+            _ => None,
+        })
+    };
+    assert_eq!(editor(&g.chat("ann", "/w edit")), Some(true));
+    let mut g = Game::with(&["ann"]);
+    assert_eq!(left(&g.input(Input::Racing(true)), "ann"), None);
+    assert_eq!(editor(&g.chat("ann", "/w edit")), Some(false));
+}
+
 /// Whether Warden acts on the track.
 fn changes(out: &[Action]) -> bool {
     calls(out).iter().any(|c| c.contains("Challenge"))

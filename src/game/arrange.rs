@@ -42,6 +42,7 @@ impl Session {
         let panels = Panel::ALL
             .into_iter()
             .filter(|&panel| panel != Panel::Admin || player.rank > Rank::Player)
+            .filter(|&panel| panel != Panel::TimeLeft || self.time_limit() > 0)
             .map(|panel| {
                 let place = Place { hidden: player.place(panel).hidden, ..player.place_now(panel) };
                 let off = panel.extra().is_some_and(|extra| !player.extras.contains(&extra));

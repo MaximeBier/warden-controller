@@ -86,6 +86,7 @@ pub enum Slot {
     Grid,
     Image,
     Pictures,
+    TimeLeft,
 }
 
 impl Slot {
@@ -112,6 +113,7 @@ impl Slot {
             Slot::TmxRecords => 19,
             Slot::Image => 20,
             Slot::Pictures => 21,
+            Slot::TimeLeft => 22,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -159,6 +161,8 @@ pub enum View {
     Grid,
     /// Whether the game shows the picture of this address.
     Image(String),
+    /// Until the track ends.
+    TimeLeft(TimeLeft),
     /// All pictures of the themes, out of sight: the game fetches them early.
     Pictures,
 }
@@ -186,8 +190,16 @@ impl View {
             View::Grid => Slot::Grid,
             View::Image(_) => Slot::Image,
             View::Pictures => Slot::Pictures,
+            View::TimeLeft(_) => Slot::TimeLeft,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimeLeft {
+    pub text: String,
+    /// The last minute.
+    pub last: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

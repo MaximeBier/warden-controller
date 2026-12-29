@@ -6,6 +6,7 @@
 use super::{
     GapLook, Slot, action,
     manialink::{Label, Page, label, quad, top_label},
+    skin::Skin,
 };
 use std::fmt::Display;
 
@@ -27,6 +28,7 @@ pub enum Panel {
     Live,
     Admin,
     Compare,
+    TimeLeft,
 }
 
 /// Left, top, width and height. The screen goes from -64 to 64, and from 48 at
@@ -46,11 +48,11 @@ const STEPS: [i32; 2] = [2, 20];
 /// Between two lists, in tenths, and from one column of lists to the next.
 const GAP: i32 = 4;
 const NEXT_COLUMN: i32 = 180;
-/// Lists end here: the best times are below.
-const LISTS_END: i32 = -280;
+/// Lists end here: the time left and the best times are below.
+const LISTS_END: i32 = -240;
 
 impl Panel {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -66,6 +68,7 @@ impl Panel {
         Self::Live,
         Self::Admin,
         Self::Compare,
+        Self::TimeLeft,
     ];
 
     /// The lists of records. They stand below each other until they are moved.
@@ -88,6 +91,7 @@ impl Panel {
             Slot::ServerName => Self::ServerName,
             Slot::Live => Self::Live,
             Slot::Admin => Self::Admin,
+            Slot::TimeLeft => Self::TimeLeft,
             Slot::Window | Slot::Keys | Slot::Game | Slot::Editor | Slot::Grid | Slot::Image | Slot::Pictures => {
                 return None;
             }
@@ -115,6 +119,7 @@ impl Panel {
             Self::ServerName => &[Slot::ServerName],
             Self::Live => &[Slot::Live],
             Self::Admin => &[Slot::Admin],
+            Self::TimeLeft => &[Slot::TimeLeft],
         }
     }
 
@@ -135,6 +140,7 @@ impl Panel {
             Self::ServerName => "Server name",
             Self::Live => "CP Live",
             Self::Admin => "Admin",
+            Self::TimeLeft => "Time left",
         }
     }
 
@@ -181,6 +187,7 @@ impl Panel {
             Self::ServerName => (-64.4, 22.7, 21.0, 2.2),
             Self::Live => (-64.4, 20.0, 21.0, 17.0),
             Self::Admin => (-62.0, -45.6, 24.0, 2.5),
+            Self::TimeLeft => (53.5, -24.4, 9.9, 4.0),
         }
     }
 }
@@ -506,7 +513,7 @@ pub fn grid() -> String {
 }
 
 impl Editor {
-    pub fn draw(&self) -> String {
+    pub fn draw(&self, skin: Option<&Skin>) -> String {
         let mut page = Page::new(Slot::Editor);
         for &(panel, place) in self.panels.iter().filter(|(_, place)| !place.hidden) {
             let (x, y, width, height) = place.area(panel);
@@ -530,8 +537,8 @@ impl Editor {
             }
         }
         match self.picked.and_then(|p| self.panels.iter().find(|(panel, _)| *panel == p)) {
-            Some(&(panel, place)) => Self::change_box(&mut page, panel, place),
-            None => self.list_box(&mut page),
+            Some(&(panel, place)) => Self::change_box(&mut page, panel, place, skin),
+            None => self.list_box(&mut page, skin),
         }
         page.finish()
     }
@@ -550,8 +557,17 @@ impl Editor {
         label(page, (x + width / 2.0, y - 1.8, BOX + 0.2), width - 0.8, text, look);
     }
 
+    /// In the colour of what is chosen in the theme: the way out must be seen first.
+    fn done(page: &mut Page, (x, y, width): (f32, f32, f32), edit: Edit, skin: Option<&Skin>) {
+        let (back, ink) = skin.map_or(("fc0f", "111f"), |s| (s.chosen, s.chosen_ink));
+        fill(page, (x, y, BOX + 0.1), (width, 3.4), back);
+        target(page, (x, y, BOX + 0.2), (width, 3.4), edit.action(), ["0000", "fff5"]);
+        let look = Label { align: "center", size: 2, colour: ink, ..Label::default() };
+        label(page, (x + width / 2.0, y - 1.7, BOX + 0.3), width - 0.8, "$oDone", look);
+    }
+
     /// Every panel there is, to add or to remove.
-    fn list_box(&self, page: &mut Page) {
+    fn list_box(&self, page: &mut Page, skin: Option<&Skin>) {
         const COLUMNS: usize = 3;
         const LINE: f32 = 3.0;
         const TOP: f32 = -6.4;
@@ -571,11 +587,11 @@ impl Editor {
             label(page, (x + 3.0, y - LINE / 2.0, BOX + 0.2), width - 3.8, panel.title(), look);
         }
         Self::button(page, (1.0, bottom, 13.0), "Reset all", Edit::ResetAll);
-        Self::button(page, (WIDTH - 14.3, bottom, 13.0), "Done", Edit::Done);
+        Self::done(page, (WIDTH - 21.3, bottom, 20.0), Edit::Done, skin);
         page.close("frame");
     }
 
-    fn change_box(page: &mut Page, panel: Panel, place: Place) {
+    fn change_box(page: &mut Page, panel: Panel, place: Place, skin: Option<&Skin>) {
         const MIDDLE: Label = Label { align: "center", scale: 1.0, size: 1, colour: "ffff", action: None };
         Self::open_box(page, 17.6, &format!("$fd0{}", panel.title()));
         // Between the buttons, a click changes nothing: it must not reach the grid.
@@ -621,7 +637,7 @@ impl Editor {
             Self::button(page, (1.0, -13.5, 10.0), "Remove", Edit::Toggle(panel));
         }
         Self::button(page, (17.0, -13.5, 10.0), "Reset", Edit::Reset);
-        Self::button(page, (WIDTH - 11.0, -13.5, 10.0), "Done", Edit::Back);
+        Self::done(page, (WIDTH - 15.0, -13.5, 14.0), Edit::Back, skin);
         page.close("frame");
     }
 }

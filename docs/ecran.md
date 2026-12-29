@@ -8,6 +8,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 |---|---|---|
 | Current Track | Nom, auteur et durée du circuit | Montré |
 | Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com | Montré |
+| Time left | Temps qui reste sur le circuit : à la minute, puis à la seconde les dix dernières minutes. Absent sans limite de temps *(0.12)* | Montré |
 | ManiaKarma | Note du circuit et boutons pour voter | Montré |
 | Local Records | Records du serveur | Montré |
 | RPG Records | Records de tmrpg.com, avec les étoiles. Laisse la place à Dedimania si le circuit n'est pas sur tmrpg.com | Montré |
@@ -31,7 +32,7 @@ Les listes de records montrent les trois premiers, les lignes autour de la sienn
 1. Cliquer sur un panneau.
 2. Cliquer une case de la grille pour le placer. Les flèches le déplacent d'un petit pas.
 3. Régler sa taille. Pour les listes, la largeur et le nombre de lignes aussi. *(0.3)*
-4. Finir avec « Done ». *(0.10)*
+4. Finir avec « Done », dans la couleur du thème. *(0.12)*
 
 « Reset » remet le panneau choisi. « Reset all » les remet tous, après avoir montré la liste de ceux qui changent. *(0.10)* Une liste permet d'ajouter ou d'enlever chaque panneau. Celui des votes ne peut pas être caché.
 

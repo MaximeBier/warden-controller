@@ -47,7 +47,7 @@ pub(super) fn chosen_limit(store: &Reader, server: &str) -> Option<(u32, u32)> {
 }
 
 impl Session {
-    fn time_limit(&self) -> i64 {
+    pub(super) fn time_limit(&self) -> i64 {
         i64::from(self.settings.time_limit) * 60
     }
 

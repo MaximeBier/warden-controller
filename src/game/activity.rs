@@ -174,8 +174,9 @@ impl Session {
         }
         let map_name = |uid: &str| self.find_map(uid).map(|m| m.name.clone());
         let refused = self.refused_by_help(login, line);
-        // The pages and filters of `/logs` itself say nothing.
-        let own = self.click.is_some() && split(line).0 == "logs";
+        // The pages and filters of `/logs` itself say nothing, nor does each character of `/chars`.
+        let words = line.strip_prefix("admin ").unwrap_or(line);
+        let own = self.click.is_some() && matches!(split(words).0, "logs" | "chars");
         let what = describe(refused.unwrap_or(line), map_name, |l| self.players.contains_key(l)).filter(|_| !own);
         let from = self.asked.as_ref().map_or_else(String::new, |a| format!(" ({})", a.origin.name()));
         self.running = what.map(|(text, private)| Running {

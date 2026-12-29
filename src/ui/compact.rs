@@ -36,6 +36,7 @@ impl Theme for Compact {
             | View::Grid
             | View::Image(_)
             | View::Pictures
+            | View::TimeLeft(_)
             | View::Keys => Classic.draw(view),
         }
     }

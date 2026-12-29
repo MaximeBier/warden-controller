@@ -2,8 +2,8 @@
 
 use super::{
     AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, GapLook, GlobalScore, Group, KarmaPanel,
-    Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, View, VotePanel, Window, action, gap,
-    layout,
+    Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View, VotePanel, Window,
+    action, gap, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
     skin::Skin,
@@ -44,7 +44,8 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Clock(c) => clock(skin, c),
         View::ServerName(name) => server_name(skin, name),
         View::Live(l) => live(skin, l),
-        View::Editor(e) => e.draw(),
+        View::Editor(e) => e.draw(skin),
+        View::TimeLeft(t) => time_left(skin, t),
         View::Grid => layout::grid(),
         View::Pictures => super::skin::all_pictures(),
         View::Image(address) => image(address),
@@ -192,6 +193,37 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
             ("text", &if skin.is_some() { "Secrecs" } else { "$i$sSecrecs" }),
         ],
     );
+    page.close("frame");
+    page.finish()
+}
+
+/// Above the best times, drawn like the counter.
+fn time_left(skin: Dress, left: &TimeLeft) -> String {
+    let mut page = Page::dressed(Slot::TimeLeft, skin);
+    page.open("frame", &[("posn", &"53.5 -24.4 0")]);
+    let bare = skin.is_some_and(|s| s.bare);
+    // The paper of the counter only exists in its size.
+    let drawn = skin.is_some_and(|s| s.pictures);
+    if !bare {
+        let back = if drawn { ("Bgs1InRace", "BgWindow1") } else { outside(skin) };
+        quad(&mut page, (0.0, 0.0, 0.0), (9.9, 4.0), back, None);
+    }
+    let shadow = if bare { "$s" } else { "" };
+    let colour = if left.last { "f44f" } else { "ddef" };
+    let (title, time) = (format!("{shadow}TIME LEFT"), format!("{shadow}$o{}", left.text));
+    for (y, scale, colour, text) in [(-0.65, 0.6, "fc0f", &title), (-1.8, 0.9, colour, &time)] {
+        page.add(
+            "label",
+            &[
+                ("posn", &format!("4.95 {y} 0.01")),
+                ("halign", &"center"),
+                ("textsize", &1),
+                ("scale", &scale),
+                ("textcolor", &colour),
+                ("text", text),
+            ],
+        );
+    }
     page.close("frame");
     page.finish()
 }

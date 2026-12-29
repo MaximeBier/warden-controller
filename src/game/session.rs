@@ -1220,6 +1220,7 @@ impl Session {
             self.show(login, View::Menu);
             self.show_bar(login);
         }
+        self.show_time_left(login);
         self.refresh_compare(login);
         self.show_vote(login);
     }

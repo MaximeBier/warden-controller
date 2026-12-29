@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{Clock, Live, LiveRow, Panel, Slot, Tiles, View, action},
+    ui::{Clock, Live, LiveRow, Panel, Slot, Tiles, TimeLeft, View, action},
 };
 
 const LIVE_ROWS: usize = 250;
@@ -84,6 +84,8 @@ pub(super) struct Hud {
     clock: Option<Clock>,
     /// The minute and the beat of the clock.
     clock_at: (i64, i64),
+    /// The time left as everybody sees it.
+    time_left: Option<TimeLeft>,
     live: (Option<u32>, Vec<LiveRow>),
     live_at: i64,
 }
@@ -159,6 +161,7 @@ impl Session {
         if self.players.is_empty() {
             return;
         }
+        self.refresh_time_left();
         let spectators = self.players.values().filter(|p| p.spectator).count();
         let tiles = Tiles {
             visitors: self.hud.visitors,
@@ -197,6 +200,31 @@ impl Session {
                     self.show_live(&login);
                 }
             }
+        }
+    }
+
+    /// Minutes, then seconds near the end: nothing is sent while it stays the same.
+    fn countdown(&self) -> Option<TimeLeft> {
+        let left = self.time_left().filter(|_| self.racing)?;
+        let text = if left >= 600 { text::duration(left + 59) } else { format!("{}:{:02}", left / 60, left % 60) };
+        Some(TimeLeft { text, last: left < 60 })
+    }
+
+    pub(super) fn refresh_time_left(&mut self) {
+        let now = self.countdown();
+        if self.hud.time_left != now {
+            self.hud.time_left = now;
+            for login in self.logins() {
+                self.show_time_left(&login);
+            }
+        }
+    }
+
+    pub(super) fn show_time_left(&mut self, login: &str) {
+        let hidden = self.players.get(login).is_none_or(|p| p.panels_hidden);
+        match self.hud.time_left.clone().filter(|_| !hidden) {
+            Some(left) => self.show(login, View::TimeLeft(left)),
+            None => self.hide(login, Slot::TimeLeft),
         }
     }
 
