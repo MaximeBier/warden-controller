@@ -50,6 +50,11 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
+## 0.45.0
+
+- `/best-cps` ou `/bcp` : le meilleur temps auquel chaque joueur est arrivé à chaque checkpoint, courses non finies comprises, pour chaque route. Les courses déjà faites y sont. Rien dans le chat. Voir [Meilleur passage](records.md#meilleur-passage-à-chaque-checkpoint-045).
+- Un bouton « Best CPs » au-dessus de « Secrecs ». Il se déplace, s'agrandit et se cache seul dans Edit HUD. Des listes de records agrandies qui descendraient sous lui passent dans une colonne à côté.
+
 ## 0.44.0
 
 - Ce qui se cache en roulant ne part plus qu'au premier checkpoint, jamais au départ. La liste des temps du jeu à chaque checkpoint, en bas à droite, part aussi avec « All panels ». Voir [Écran et thèmes](ecran.md#cacher-en-roulant-041).

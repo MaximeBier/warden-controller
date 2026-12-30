@@ -143,6 +143,19 @@ Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `
 
 Un modérateur peut cacher un temps avec `/delsec`. Rien n'est jamais supprimé : il voit les temps cachés avec « Hidden » et peut les rendre. Parmi les temps non vérifiés, Warden cache de lui-même ceux qui sont beaucoup trop rapides, une fois que plusieurs joueurs sont d'accord. Les seuils se règlent dans [`[sections]`](reglages.md#sections).
 
+## Meilleur passage à chaque checkpoint *(0.45)*
+
+`/best-cps` ou `/bcp`, et le bouton « Best CPs » au-dessus de « Secrecs ». Là où `/secrecs` donne le temps entre deux checkpoints, cet écran donne le temps depuis le départ : au checkpoint 3, le meilleur temps auquel chaque joueur y est arrivé.
+
+- Les courses non finies comptent, aussi celles en cours et celles d'avant la 0.45. Rien ne s'écrit dans le chat.
+- Chaque ligne donne le meilleur temps, son auteur, son propre temps et l'écart. Un clic, ou `/bcp 5`, montre tous les joueurs à ce checkpoint.
+- Un temps vient toujours d'une seule course. Warden n'additionne pas des sections de courses différentes.
+- Les routes sont celles de `/secrecs`, avec les mêmes numéros et les mêmes boutons. Leurs temps sont communs tant qu'elles sont pareilles.
+- Là où les routes se séparent, un temps ne s'affiche qu'une fois le parcours lu. Warden ne lit jamais un parcours pendant la course pour ce seul écran : il profite des lectures de `/secrecs`, et lit ce qui manque à la fin du circuit, quand plus personne ne roule.
+- « Hide » dans `/bcp 5` cache son propre temps, « Remove » celui de n'importe qui pour un modérateur. « Hidden » et « Restore » le rendent. Rien n'est effacé.
+- Les temps cachés sont les mêmes que dans `/secrecs`. Une section cachée dans l'un l'est dans l'autre, et la course ne compte plus ici à partir de cette section.
+- « Reset » et « Undo reset » de `/secrecs` valent aussi pour cet écran.
+
 ## Rien ne se perd
 
 - Une course en cours continue pendant une relance de Warden.

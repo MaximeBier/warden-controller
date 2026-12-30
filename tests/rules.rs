@@ -3537,6 +3537,141 @@ fn section_records_show_who_was_the_fastest_where() {
 }
 
 #[test]
+fn best_cps_show_how_soon_each_player_got_there() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    assert!(said(&g.chat("ann", "/best-cps"), "No checkpoint times on this track!"));
+    g.drive("ann", &[9_000, 20_000, 30_000]);
+    // The run that fails counts, and nobody reads anything about it.
+    g.now += 100;
+    let mut out = g.pass("bob", 0, 9_500);
+    out.extend(g.pass("bob", 1, 18_000));
+    // Also while it goes on.
+    assert!(texts(&g.chat("ann", "/bcp"))[1].starts_with("2|$0F0bob|18.00"));
+    out.extend(g.input(Input::Finish { login: "bob".into(), time: 0 }));
+    // Only the warning about the sector itself.
+    assert!(chat(&out).iter().all(|(_, t)| t.contains(" in sector 2 beats all")), "{:?}", chat(&out));
+    g.drive("bob", &[10_000, 21_000, 31_000]);
+
+    let rows = ["1|$0F0ann|$ffc9.00|9.00|", "2|$0F0bob|18.00|20.00|$f76+2.00", "F|$0F0ann|$ffc30.00|30.00|"];
+    for command in ["/best-cps", "/bcp", "/BEST-CPS", "/BCP"] {
+        assert_eq!(texts(&g.chat("ann", command)), rows);
+    }
+    let out = g.click("ann", action::BEST_CPS);
+    assert_eq!(texts(&out), rows);
+    let answer = button(&out, "bob");
+    let out = g.click("ann", answer);
+    assert_eq!((&*window(&out).title, window(&out).back), ("Best CPs: CP 2", true));
+    assert_eq!(texts(&out), ["1.|$0F0bob|bob|18.00||", "$ffc2.|$0F0ann|$ffcann|$ffc20.00|$f76+2.00|Hide"]);
+    let answer = button(&out, "Finish");
+    assert_eq!(window(&g.click("ann", answer)).title, "Best CPs: Finish");
+    for wrong in ["/bcp 9", "/bcp 0", "/bcp x", "/bcp route"] {
+        assert!(chat(&g.chat("ann", wrong)).iter().any(|(_, t)| t.contains("Use /best-cps") || t.contains("No such")));
+    }
+
+    // Nobody hides the times of others, but for a moderator.
+    g.chat("ann", "/bcp hide 2 bob 8500");
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+    let out = g.chat("boss", "/bcp 2");
+    let answer = button(&out, "Remove");
+    let out = g.click("boss", answer);
+    assert!(texts(&out)[1].starts_with("2.|$0F0bob|bob|21.00|"), "{:?}", texts(&out));
+    assert!(said(&g.chat("ann", "/bcp hidden"), "No hidden"));
+    g.relaunch(settings());
+    g.start(&["ann", "bob", "boss"]);
+    let out = g.chat("boss", "/bcp hidden");
+    assert_eq!(texts(&out), ["2|$0F0bob|bob|18.00|Removed|Restore"]);
+    let answer = button(&out, "Restore");
+    g.click("boss", answer);
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+    // Their own ones come back the same way.
+    let out = g.chat("bob", "/bcp 2");
+    let answer = button(&out, "Hide");
+    g.click("bob", answer);
+    assert!(texts(&g.chat("ann", "/bcp"))[1].starts_with("2|$0F0ann|$ffc20.00"));
+    let out = g.chat("bob", "/bcp hidden");
+    let answer = button(&out, "Restore");
+    g.click("bob", answer);
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+
+    // They start again with the secrecs, and come back with them.
+    g.now += 100;
+    g.chat("boss", "/secrecs reset yes");
+    assert!(said(&g.chat("ann", "/bcp"), "No checkpoint times on this track!"));
+    g.chat("boss", "/secrecs reset undo");
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+}
+
+#[test]
+fn best_cps_of_another_route_are_read_when_nobody_drives() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(three_gates(1));
+    let ways: [(&str, &[u16]); 2] = [("ann", &[1, 2, FINISH]), ("bob", &[2, 1, FINISH])];
+    for (login, times) in [("ann", [10_000, 20_000, 30_000]), ("bob", [9_000, 12_000, 31_000])] {
+        drive_and_read(&mut g, login, &times, &ways);
+    }
+    let shown = |g: &mut Game, route: u32| {
+        texts(&g.chat("ann", &format!("/bcp route {route}"))).iter().map(|l| text::plain(l)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&mut g, 1), ["1|ann|10.00|10.00|", "2|ann|20.00|20.00|", "F|ann|30.00|30.00|"]);
+    let second = shown(&mut g, 2);
+    assert_eq!(second, ["1|bob|9.00|--|", "2|bob|12.00|--|", "F|bob|31.00|--|"]);
+    assert!(said(&g.chat("ann", "/bcp route 3"), "No such route on this track!"));
+
+    // Slower than both in each sector, but earlier than before for this player: that is not worth a
+    // pause of those who drive.
+    g.now += 100;
+    drive_and_read(&mut g, "ann", &[11_000, 23_000, 35_000], &[("ann", &[2, 1, FINISH])]);
+    g.now += 100;
+    for (index, time) in [(0, 10_500), (1, 22_000)] {
+        assert!(asked_paths(&g.pass("ann", index, time)).is_none());
+    }
+    assert!(asked_paths(&g.input(Input::Finish { login: "ann".into(), time: 0 })).is_none());
+    let own = |g: &mut Game| shown(g, 2)[1].split('|').nth(3).unwrap().to_owned();
+    assert_eq!(own(&mut g), "23.00");
+    let out = g.input(Input::MapEnded);
+    g.input(paths_of(&out, 1, &[("ann", &[2, 1, FINISH])]));
+    assert_eq!(own(&mut g), "22.00");
+    // Nothing is left to read.
+    assert!(asked_paths(&g.input(Input::MapEnded)).is_none());
+}
+
+#[test]
+fn the_button_of_the_best_cps_goes_with_the_one_of_the_secrecs() {
+    use warden::ui::Edit;
+    let visit = |g: &mut Game| {
+        g.store.flush();
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    let mut g = Game::with(&["bob"]);
+    let usual = place_of(&visit(&mut g), Slot::BestCps);
+    assert_eq!(usual.map(|p| (p.right, p.up)), Some((0, 0)));
+    // Those who hid the other one do not get this one.
+    for (saved, there) in [("0 0 100 100 10 0 1", false), ("-200 100 100 100 10 1 0", true)] {
+        let name = "place secrecs".into();
+        g.store.write(Write::Preference { login: "ann".into(), name, value: saved.into() });
+        let place = place_of(&visit(&mut g), Slot::BestCps);
+        assert_eq!(place.map(|p| (p.right, p.up)), there.then_some((-200, 100)));
+    }
+    // From then on, each has its own place.
+    g.click("ann", Edit::Open.action());
+    g.click("ann", Edit::Pick(Panel::Secrecs).action());
+    g.click("ann", Edit::Drop(0).action());
+    g.click("ann", Edit::Done.action());
+    let out = visit(&mut g);
+    assert_eq!(place_of(&out, Slot::BestCps).map(|p| (p.right, p.up)), Some((-200, 100)));
+    assert_ne!(place_of(&out, Slot::Secrecs).map(|p| (p.right, p.up)), Some((-200, 100)));
+    // It leaves the screen with the others.
+    let gone = |out: &[Action]| {
+        out.iter().any(|a| matches!(a, Action::Hide { to, slot } if to == "ann" && *slot == Slot::BestCps))
+    };
+    g.chat("ann", "/w driving");
+    assert!(gone(&g.pass("ann", 0, 10_000)));
+    assert!(place_of(&g.input(Input::Finish { login: "ann".into(), time: 0 }), Slot::BestCps).is_some());
+    assert!(gone(&g.click("ann", action::TOGGLE_PANELS)));
+}
+
+#[test]
 fn a_track_is_queued_by_a_part_of_its_name() {
     let mut g = Game::new(settings());
     let named = |n, name: &str| MapInfo { name: name.into(), ..map(n) };

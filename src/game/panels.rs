@@ -42,7 +42,7 @@ impl Session {
         // Warden shows the same things at the same place.
         self.show_game(login);
         if hidden {
-            for slot in [Slot::Times, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
+            for slot in [Slot::Times, Slot::BestCps, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
             for panel in Panel::LISTS {
@@ -146,6 +146,7 @@ impl Session {
             (panel, place, list)
         });
         self.show(login, View::Times(times));
+        self.show(login, View::BestCps);
         self.show(login, View::Secrecs);
         for (panel, place, list) in lists {
             match list {
