@@ -9,7 +9,7 @@ Warden montre quatre classements pour chaque circuit.
 | Local | Les temps faits sur les serveurs de Warden. Tous sont gardés, les 100 premiers sont annoncés à tout le monde |
 | RPG | Les records de tmrpg.com, avec les étoiles du circuit |
 | Dedimania | Les 30 premiers de Dedimania |
-| TMX | Les meilleurs replays publiés sur TMX |
+| TMX | Les meilleurs replays publiés sur TMX, sans ceux d'une ancienne version du circuit *(0.40)* |
 
 Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)*
 

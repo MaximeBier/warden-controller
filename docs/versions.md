@@ -48,6 +48,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.40.0
 
+- Les records de TMX n'affichent plus les temps faits sur une ancienne version du circuit.
+- Warden ne lit plus ces replays, ni ceux d'une course dont il connaît déjà la route et les temps intermédiaires grâce à l'autre site ou au serveur.
 - La base ne change pas.
 
 ## 0.39.0
