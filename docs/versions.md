@@ -47,6 +47,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.39.0
 
+- Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu est mieux aidé : Warden lit son parcours régulièrement, et lui dit quand il a peut-être raté un checkpoint. Rien s'il suit une route que quelqu'un a déjà finie sur le serveur.
 - La base ne change pas.
 
 ## 0.38.0

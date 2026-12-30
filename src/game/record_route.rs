@@ -2,7 +2,7 @@
 //!
 //! Its replay tells it, or the game server when it was driven here. Where a
 //! player is costs a pause of the game: it is only asked when their times look
-//! like those of other sections.
+//! like those of other sections, or when they discover the track.
 
 use super::{
     checkpoints::ALL_SOURCES,
@@ -232,13 +232,21 @@ impl Session {
     }
 
     /// After a checkpoint: whether this one seems to be elsewhere than on the route of the record.
+    /// The times of those who discover the track tell nothing, so their way is always read, once two
+    /// checkpoints may differ.
     pub(super) fn seems_off_record(&mut self, login: &str) -> bool {
         let left = self.paths.last_course(login).map_or(Leaves::Yes, |c| c.left);
         if self.settings.section_limits.warn == 0 || left == Leaves::Yes || self.record_route().is_none() {
             return false;
         }
         let Some((player, record)) = self.driver_to_read(login).zip(self.record_run()) else { return false };
-        left == Leaves::Perhaps || self.is_odd(player, record)
+        let discovers = self.discovers(login) && player.run.checkpoints().len() > 1;
+        left == Leaves::Perhaps || discovers || self.is_odd(player, record)
+    }
+
+    /// Whether this player never finished here, nor anywhere known.
+    fn discovers(&self, login: &str) -> bool {
+        self.personal_best(login).is_none()
     }
 
     /// The same for the record they compare with. Without several routes, there is none to tell apart.
@@ -262,12 +270,16 @@ impl Session {
         }
     }
 
-    /// The way of this run was read. Once for each, to the player alone.
+    /// The way of this run was read. Once for each, to the player alone. Who discovers the track may
+    /// be lost, but not on a route that led somebody to the finish. They are told once for each place.
     pub(super) fn tell_if_left(&mut self, path: &Path) {
         if self.settings.section_limits.warn == 0 {
             return;
         }
         let Some(record) = self.record_route() else { return };
+        let discovers = self.discovers(&path.login);
+        let finished = self.drives().routes.iter().filter(|r| discovers && r.time.is_some());
+        let routes: Vec<Vec<u16>> = finished.map(|r| r.gates.clone()).collect();
         // Not about a run that ended long ago, or when another one began meanwhile.
         let last = path.start + i64::from(path.checkpoints.last().copied().unwrap_or(0));
         let news = path.finished && self.clock() - last < OLD && self.players.contains_key(&path.login);
@@ -277,11 +289,23 @@ impl Session {
             return;
         }
         if course.left != Leaves::Yes {
-            course.left = leaves(&record, &course.way);
-            if course.left == Leaves::Yes {
-                tracing::info!("{} is told that they left the route of the record: {:?}", path.login, course.way);
-                self.tell(&path.login, "You left the route of the world record.");
+            let way = course.way.clone();
+            let of_all = routes.iter().chain([&record]).map(|route| leaves(route, &way));
+            course.left = of_all.min().unwrap_or(Leaves::No);
+            if course.left != Leaves::Yes {
+                return;
             }
+            let parted = way.iter().zip(&record).position(|(a, b)| a != b && ![*a, *b].contains(&UNKNOWN));
+            if discovers && !self.paths.warned.insert((path.login.clone(), parted.unwrap_or_default())) {
+                return;
+            }
+            tracing::info!("{} is told that they left the route of the record: {way:?}", path.login);
+            let words = if discovers {
+                "You may have missed a checkpoint: you left the route of the world record."
+            } else {
+                "You left the route of the world record."
+            };
+            self.tell(&path.login, words);
         }
     }
 }
