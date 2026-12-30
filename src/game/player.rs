@@ -1,7 +1,7 @@
 //! Somebody on the server: what they chose, and the run they are in.
 
 use super::{
-    clear::Moving,
+    clear::{Moving, OfTheGame},
     compare::{Reference, Target},
     hud::Extra,
     rank::Rank,
@@ -43,8 +43,8 @@ pub(super) struct Player {
     pub(super) moving: Moving,
     /// They never want the chat of the game.
     pub chat_hidden: bool,
-    /// Whether the game was told to show it.
-    pub chat_there: bool,
+    /// What was last asked for of what the game draws.
+    pub(super) of_the_game: OfTheGame,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
     /// Those that follow each other.
