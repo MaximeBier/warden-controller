@@ -24,8 +24,16 @@ use std::{
 /// It took 60 after 4 minutes of one player, and 138 after 33 minutes of four.
 const LEAST: f64 = 50.0;
 const COST: f64 = 0.02;
-/// Seconds of driving after which what was measured on this track weighs more.
+/// The most that was seen for each second of driving, with the detailed positions of some servers.
+const WORST: f64 = 0.25;
+/// Seconds of driving after which what was measured on this track weighs more than `COST`.
 const TRUST: f64 = 4_000.0;
+/// The same against what this server needed before: its settings may have changed since.
+const LEARNT: f64 = 500.0;
+/// What this server needs for each second of driving, in the database.
+const PACE: &str = "paths cost";
+/// The finished runs whose way was not read, in the database: their track, then one on each line.
+const TO_READ: &str = "paths to read";
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
 /// Seconds between two questions. Times that come meanwhile share the next one.
@@ -79,6 +87,10 @@ pub(super) struct Paths {
     driven: u32,
     /// How long the last answer took in milliseconds, and `driven` then.
     last: Option<(u32, u32)>,
+    /// Milliseconds for each second of driving, as this server needed them before.
+    learnt: Option<f64>,
+    /// Players drove on this track before Warden came.
+    driven_before: bool,
     /// Times to beat, those of the runs going on included.
     bests: Option<HashMap<Place, Best>>,
 }
@@ -113,16 +125,36 @@ impl Paths {
 
     /// What the next answer should take, in milliseconds.
     fn cost(&self) -> f64 {
+        let took = self.last.map_or(0.0, |(took, _)| f64::from(took));
+        (LEAST + self.each(self.before()) * f64::from(self.driven)).max(took)
+    }
+
+    /// The part of it for each second of driving, and the seconds after which this track tells more.
+    fn before(&self) -> (f64, f64) {
+        match self.learnt {
+            Some(each) => (each, LEARNT),
+            // No early answer told what a long track costs.
+            None if self.driven_before => (WORST, LEARNT),
+            None => (COST, TRUST),
+        }
+    }
+
+    /// The same, once this track told its own.
+    fn each(&self, (before, trust): (f64, f64)) -> f64 {
         let (took, driven) = self.last.map_or((0.0, 0.0), |(took, driven)| (f64::from(took), f64::from(driven)));
-        let each = ((took - LEAST).max(0.0) + COST * TRUST) / (driven + TRUST);
-        (LEAST + each * f64::from(self.driven)).max(took)
+        ((took - LEAST).max(0.0) + before * trust) / (driven + trust)
+    }
+
+    /// What to remember of it.
+    fn learn(&self) -> Option<f64> {
+        self.last.map(|_| self.each((self.before().0, LEARNT))).or(self.learnt)
     }
 }
 
 impl Session {
     /// Another track, or the same one again: the game server forgot the ways.
     pub(super) fn new_paths(&mut self) {
-        self.paths = Paths::default();
+        self.paths = Paths { learnt: self.paths.learn(), ..Paths::default() };
         if self.settings.section_limits.routes && !self.map.file.is_empty() {
             self.act(Action::ReadGates { uid: self.map.uid.clone(), file: self.map.file.clone() });
         }
@@ -350,9 +382,55 @@ impl Session {
         let checkpoints = checkpoints.to_vec();
         course.to_read = Some(Path { login: login.to_owned(), start: course.start, checkpoints, finished });
         let way = course.way.clone();
+        if finished {
+            self.keep_paths_to_read();
+        }
         // Only a finished run makes a route.
         if finished && (self.paths.unplaced || self.drives().is_new(&way)) {
             self.look_at_paths();
+        }
+    }
+
+    /// The game server still has their ways when Warden is relaunched.
+    fn keep_paths_to_read(&mut self) {
+        let mut value = self.map.uid.clone();
+        for path in self.paths.courses.iter().filter_map(|c| c.to_read.as_ref()).filter(|p| p.finished) {
+            let times: Vec<String> = path.checkpoints.iter().map(u32::to_string).collect();
+            value += &format!("\n{} {} {}", path.start, times.join(","), path.login);
+        }
+        self.save(Write::Setting { server: self.settings.key.clone(), name: TO_READ.into(), value });
+    }
+
+    /// Those of this track, which began at this date.
+    fn find_paths_to_read(&mut self, since: i64) {
+        if !self.settings.section_limits.routes {
+            return;
+        }
+        let saved = self.store.setting(&self.settings.key, TO_READ).unwrap_or_default();
+        let mut lines = saved.lines();
+        if lines.next() != Some(&self.map.uid) {
+            return;
+        }
+        for line in lines {
+            let mut words = line.splitn(3, ' ');
+            let (Some(start), Some(times), Some(login)) = (words.next(), words.next(), words.next()) else { continue };
+            let Ok(start) = start.parse() else { continue };
+            let Ok(checkpoints) = times.split(',').map(str::parse).collect::<Result<Vec<u32>, _>>() else { continue };
+            let path = Path { login: login.to_owned(), start, checkpoints, finished: true };
+            if start < since * 1_000 || self.paths.course_of(&path).is_some() {
+                continue;
+            }
+            tracing::info!("{}: the way of a run of {login} is still to read", self.settings.key);
+            self.paths.courses.push(Course {
+                login: login.to_owned(),
+                start,
+                way: vec![],
+                compared: path.checkpoints.len(),
+                left: Leaves::Yes,
+                over: true,
+                to_read: Some(path),
+            });
+            self.paths.due = Some(self.now + REST);
         }
     }
 
@@ -439,6 +517,10 @@ impl Session {
         if here {
             self.paths.asked = false;
             self.paths.last = Some((took, self.paths.driven));
+            // For the next tracks, and when Warden is relaunched.
+            let (server, name) = (self.settings.key.clone(), PACE.to_owned());
+            let value = self.paths.learn().map_or_else(String::new, |each| format!("{each:.4}"));
+            self.save(Write::Setting { server, name, value });
         }
         let places = match places {
             Ok(places) => places,
@@ -498,6 +580,9 @@ impl Session {
         for course in courses.iter_mut().filter(|c| full.contains(&c.login)) {
             course.to_read = None;
         }
+        if paths.iter().any(|p| p.finished) {
+            self.keep_paths_to_read();
+        }
         self.tell_new_routes(found);
         if self.ending {
             return;
@@ -530,6 +615,10 @@ impl Session {
         let away = (self.now - seen.unwrap_or(since)).max(0) * drivers as i64;
         let driven = u32::try_from(driven + away).unwrap_or(u32::MAX);
         self.paths.driven = self.paths.driven.max(driven);
+        self.paths.driven_before = self.paths.driven > 0;
+        let saved = || self.store.setting(&self.settings.key, PACE)?.parse().ok();
+        self.paths.learnt = self.paths.learnt.or_else(saved);
+        self.find_paths_to_read(since);
         tracing::info!("{}: about {} s were driven on this track before", self.settings.key, self.paths.driven);
     }
 
@@ -558,5 +647,11 @@ mod tests {
         assert_eq!(cost(Some((138, 7_920)), 7_920), 161);
         assert!(cost(Some((138, 7_920)), 30_000) > 300);
         assert_eq!(cost(Some((400, 240)), 300), 400, "a slow server is not asked again");
+        // What it needed before, until this track tells more.
+        let cost =
+            |learnt, last, driven| Paths { learnt: Some(learnt), last, driven, ..Paths::default() }.cost() as u32;
+        assert_eq!(cost(0.236, None, 3_600), 899);
+        assert_eq!(cost(0.02, None, 4_400), 138);
+        assert!(cost(0.236, Some((60, 2_000)), 2_000) < 250, "its settings changed");
     }
 }
