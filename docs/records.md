@@ -48,7 +48,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 - Cliquer sur un record fait la même chose. Un second clic arrête.
 - En spectateur, l'écart affiché est celui du pilote suivi, avec le record que l'on a choisi soi-même. *(0.10)*
 - « Next » en spectateur donne le record juste devant celui du pilote suivi, ou le dernier s'il n'en a pas, même s'il se compare à un autre. *(0.27)*
-- Le panneau Gap History montre les dix derniers écarts du pilote suivi, voir [Écran et thèmes](ecran.md#panneaux). *(0.37)*
+- Le panneau Gap History montre les neuf derniers écarts du pilote suivi, voir [Écran et thèmes](ecran.md#panneaux). *(0.37)*
 
 Le classement de tmrpg.com ne donne pas les temps intermédiaires. Warden les cherche ailleurs :
 

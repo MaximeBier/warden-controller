@@ -4,7 +4,7 @@ Les commandes habituelles gardent leur nom, et le premier thème reprend l'aspec
 
 ## Ce qui est nouveau
 
-- Comparer sa course en direct avec n'importe quel record, RPG compris, et un panneau des dix derniers secteurs.
+- Comparer sa course en direct avec n'importe quel record, RPG compris, et un panneau des neuf derniers écarts du pilote regardé.
 - Un seul tableau pour tous les temps intermédiaires, quel que soit leur nombre.
 - Meilleurs temps de section avec les courses non finies, pour chaque route du circuit, et classement des temps idéaux.
 - Chaque joueur déplace, agrandit et cache ses panneaux, et choisit son thème.
