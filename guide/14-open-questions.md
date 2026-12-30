@@ -19,6 +19,7 @@ Remove a line when the answer is written, with its evidence, in the right chapte
 | 11 | Trigger of `StadiumCheckpointRingHRoad`, and of the dirt and grass checkpoints | a replay on a track that has one | [9](09-trajectories.md#from-points-to-checkpoints) |
 | 12 | Does `Ignore` always keep the chat lines from the controller? | mute, type, read the log | [4](04-callbacks-players.md#chat) |
 | 13 | Do `$l[https://…]` links open? | one in the chat, one in a label | [7](07-text.md#links) |
+| 14 | What does `#join=` do when the server is **full**? Does the player come in as a spectator, or go back to the menu? | a server with one place, two players | [6](06-manialinks.md#links) |
 
 ## To check with documents or people
 

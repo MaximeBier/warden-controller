@@ -89,6 +89,7 @@ impl Session {
             driven: 0,
             driven_until: self.now,
             on_the_way: false,
+            asked_before_leaving: false,
             placed_at: None,
             film: None,
             run: Run::default(),

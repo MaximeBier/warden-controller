@@ -44,6 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
+- Nouveau panneau « Server switch », sous les boutons : les autres serveurs publics avec leur nombre de joueurs. Un clic y emmène, après une question si une course est en cours. La croix le ferme, `/w switch` le remet.
 - La base ne change pas.
 
 ## 0.35.0

@@ -34,6 +34,7 @@ impl Theme for Compact {
             | View::ServerName(_)
             | View::Live(_)
             | View::Sectors(_)
+            | View::Servers(_)
             | View::Editor(_)
             | View::Grid
             | View::Image(_)
