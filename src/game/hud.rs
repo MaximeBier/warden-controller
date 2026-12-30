@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{Clock, Live, LiveRow, Panel, Slot, Tiles, TimeLeft, View, action},
+    ui::{Clock, Live, LiveRow, Panel, Place, Slot, Tiles, TimeLeft, View, action},
 };
 
 const LIVE_ROWS: usize = 250;
@@ -217,6 +217,7 @@ impl Session {
             self.show_hud(login);
         } else {
             self.hide_extra(login, extra);
+            self.stack_left(login);
         }
     }
 
@@ -247,6 +248,13 @@ impl Session {
     /// For a player who arrives, or shows the panels again.
     pub(super) fn show_hud(&mut self, login: &str) {
         self.show_server_name(login);
+        self.show_live(login);
+        self.show_sectors(login);
+        self.show_others(login);
+        self.show_own_tiles(login);
+    }
+
+    fn show_own_tiles(&mut self, login: &str) {
         if self.sees(login, Extra::Tiles) {
             if let Some(tiles) = self.hud.tiles.clone() {
                 self.show(login, View::Tiles(tiles));
@@ -255,9 +263,29 @@ impl Session {
                 self.show(login, View::Clock(clock));
             }
         }
-        self.show_live(login);
-        self.show_sectors(login);
-        self.show_others(login);
+    }
+
+    /// The tiles stand below the server switch, or in its place without it.
+    pub(super) fn stack_left(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        // While they are arranged, it has the room it may need.
+        let least = usize::from(player.editing.is_some() && self.has_others());
+        let servers = self.others.shown.len().max(least);
+        let column = Panel::LEFT.map(|panel| {
+            let place = player.place(panel);
+            let on = match panel {
+                Panel::Servers => servers > 0 && player.extras.contains(&Extra::Servers),
+                _ => true,
+            };
+            (panel, Place { hidden: place.hidden || !on, ..place }, servers)
+        });
+        let before = player.place_now(Panel::Tiles);
+        if let Some(player) = self.players.get_mut(login) {
+            player.stack.extend(Place::stacked(column, 0));
+            if player.place_now(Panel::Tiles) != before {
+                self.show_own_tiles(login);
+            }
+        }
     }
 
     pub(super) fn hide_hud(&mut self, login: &str) {

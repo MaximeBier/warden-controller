@@ -8,6 +8,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 |---|---|---|
 | Current Track | Nom, auteur et durée du circuit | Montré |
 | Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com | Montré |
+| Secrecs | Bouton qui ouvre `/secrecs`, au-dessus de Best times. Un panneau à part *(0.37)* | Montré |
 | Time left | Temps qui reste sur le circuit, en heures, minutes et secondes *(0.13)*, sous ManiaKarma. Absent sans limite de temps, et les listes remontent *(0.12)* | Montré |
 | ManiaKarma | Note du circuit et boutons pour voter | Montré |
 | Local Records | Records du serveur | Montré |
@@ -20,7 +21,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi, et à côté, en plus petit, l'écart sur le dernier secteur *(0.37)* | Montré |
 | Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
-| Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure | Caché |
+| Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure. Sous Server switch, ou sous les boutons quand il n'est pas là *(0.37)* | Caché |
 | Server name | Nom du serveur | Caché |
 | Vote | Vote en cours | Pendant un vote |
 | Admin | Boutons sous le chat | Pour les joueurs avec un rang |
@@ -29,7 +30,7 @@ Les listes de records montrent les trois premiers, sa ligne avec celles juste au
 
 ## Passer d'un serveur à l'autre
 
-Le panneau Server switch est sous les boutons, à la place des Server tiles. Qui veut les deux en déplace un avec `/w edit`. *(0.36)*
+Le panneau Server switch est sous les boutons *(0.36)*, et les Server tiles sont juste en dessous. Elles remontent sous les boutons quand il est fermé, déplacé, ou qu'aucun autre serveur ne répond. Des Server tiles déplacées avec `/w edit` restent où elles sont. *(0.37)*
 
 - Il montre une ligne pour chaque autre serveur de Warden avec `access = "open"`. Un serveur de membres n'y est jamais, mais ses joueurs voient les serveurs publics.
 - Un clic quitte le serveur et rejoint l'autre. Si le joueur a passé un checkpoint dans sa course, une fenêtre demande d'abord confirmation, car la course est perdue.

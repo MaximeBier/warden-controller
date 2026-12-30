@@ -90,6 +90,7 @@ pub enum Slot {
     ServerName,
     Live,
     Times,
+    Secrecs,
     Editor,
     Grid,
     Image,
@@ -128,6 +129,7 @@ impl Slot {
             Slot::Film => 23,
             Slot::Sectors => 24,
             Slot::Servers => 25,
+            Slot::Secrecs => 26,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -153,6 +155,8 @@ pub enum View {
     Records(RecordsPanel),
     /// The best time of each list, at the bottom right.
     Times(BestTimes),
+    /// The button that opens the best times of each section.
+    Secrecs,
     /// The map being played.
     Map(MapPanel),
     /// The box of the game itself that shows the map at the top right.
@@ -210,6 +214,7 @@ impl View {
             View::Sectors(_) => Slot::Sectors,
             View::Servers(_) => Slot::Servers,
             View::Times(_) => Slot::Times,
+            View::Secrecs => Slot::Secrecs,
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
             View::Image(_) => Slot::Image,

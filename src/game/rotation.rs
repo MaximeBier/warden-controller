@@ -229,7 +229,7 @@ impl Session {
             self.players.get_mut(&login).unwrap().wait_for_start();
             self.close_window(&login);
             // The scoreboard comes now.
-            for slot in [Slot::Times, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
+            for slot in [Slot::Times, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
                 self.hide(&login, slot);
             }
             self.hide_lists(&login);

@@ -37,8 +37,8 @@ pub(super) struct Player {
     pub panels_hidden: bool,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
-    /// Where the lists of records are now: those not moved follow each other.
-    pub stack: Vec<(Panel, Place)>,
+    /// Where those that follow each other are now, see [`Place::stacked`].
+    pub stack: BTreeMap<Panel, Place>,
     /// Arranging the panels, and the one that was clicked.
     pub editing: Option<Option<Panel>>,
     /// Panels that are off until the player asks for them.
@@ -102,6 +102,12 @@ pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, P
             }
         }
     }
+    if let Some(&together) = places.get(&Panel::Times)
+        && !places.contains_key(&Panel::Secrecs)
+    {
+        places.insert(Panel::Secrecs, together);
+        places.insert(Panel::Times, together.without_secrecs());
+    }
     if other_look && let Some(place) = places.get_mut(&Panel::Compare) {
         *place = Place { right: 0, up: 0, moved: false, ..*place };
     }
@@ -116,8 +122,7 @@ impl Player {
 
     /// Where it is on the screen now.
     pub fn place_now(&self, panel: Panel) -> Place {
-        let stacked = self.stack.iter().find(|(p, _)| *p == panel).map(|(_, place)| *place);
-        stacked.unwrap_or_else(|| self.place(panel))
+        self.stack.get(&panel).copied().unwrap_or_else(|| self.place(panel))
     }
 
     pub fn name(&self) -> String {

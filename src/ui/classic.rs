@@ -38,6 +38,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Admin(buttons) => admin(skin, buttons),
         View::Records(r) => records(skin, r),
         View::Times(r) => best_times(skin, r),
+        View::Secrecs => secrecs(skin),
         View::Vote(v) => vote(skin, v),
         View::Keys => keys(),
         View::Tiles(t) => tiles(skin, t),
@@ -204,12 +205,19 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
         let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
         label(&mut page, 5.0, row_y(i), "left", &format!("{shadow}{time}"), *action);
     }
-    // The small bar of PyXaseco, at the same height.
-    quad(&mut page, (0.0, 3.95, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
+    page.close("frame");
+    page.finish()
+}
+
+/// The small bar of PyXaseco, at the same height: above the best times.
+fn secrecs(skin: Dress) -> String {
+    let mut page = Page::dressed(Slot::Secrecs, skin);
+    page.open("frame", &[("posn", &"53.5 -28.75 0")]);
+    quad(&mut page, (0.0, 0.0, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
     page.add(
         "label",
         &[
-            ("posn", &"4.95 2.9 0.2"),
+            ("posn", &"4.95 -1.05 0.2"),
             ("sizen", &"9 2"),
             ("halign", &"center"),
             ("valign", &"center"),
@@ -1372,6 +1380,7 @@ mod tests {
                     picked: (page == 1).then_some(Panel::Local),
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),
+                View::Secrecs,
                 View::Records(RecordsPanel { panel: Panel::Rpg, width: 130, list: list("RPG & co") }),
                 View::Counter(Counter { passed: 0, total: None, raised: false }),
                 View::Counter(Counter { passed: 2, total: Some(9), raised: true }),

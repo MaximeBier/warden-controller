@@ -156,8 +156,17 @@ impl Session {
     }
 
     fn keep_place(&mut self, login: &str, panel: Panel) {
-        let place = self.players[login].place(panel);
-        self.save(Write::Preference { login: login.into(), name: panel.preference(), value: place.save() });
+        // Those that were one panel: without a place of its own, the other
+        // one would take this place at the next visit, see `places`.
+        let other = match panel {
+            Panel::Counter => Some(Panel::Compare),
+            Panel::Times => Some(Panel::Secrecs),
+            _ => None,
+        };
+        for panel in other.into_iter().chain([panel]) {
+            let place = self.players[login].place(panel);
+            self.save(Write::Preference { login: login.into(), name: panel.preference(), value: place.save() });
+        }
         // From now on, it is not the place of an old look: see `places`.
         if panel == Panel::Compare {
             self.save(Write::Preference { login: login.into(), name: "gap".into(), value: "classic".into() });
