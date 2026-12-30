@@ -63,7 +63,7 @@ Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide o
 | `runs` | `5` | Nombre de joueurs qui doivent être d'accord | 0.1 |
 | `agree` | `5` | Écart entre eux, en pourcentage | 0.1 |
 | `routes` | `true` | Demande au serveur de jeu où étaient les voitures, pour savoir quels checkpoints sont derrière chaque temps. `false` : `/secrecs` n'a qu'une liste, par numéro de section | 0.29 |
-| `pause` | `300` | Arrêt permis au serveur de jeu pour cela, en millisecondes. Au-delà, Warden attend la fin du circuit. `150` jusqu'à la 0.38 | 0.29 |
+| `pause` | `300` | Arrêt permis au serveur de jeu pour cela, en millisecondes. Au-delà, Warden attend la fin du circuit, sauf pour une course finie : il la demande seule, ce qui est bien plus court *(0.47)*. `150` jusqu'à la 0.38 | 0.29 |
 | `pause_at_finish` | `500` | Le même arrêt quand quelqu'un vient de finir : son parcours donne toute la route | 0.39 |
 | `pause_at_end` | `10000` | Le même arrêt à la fin du circuit, quand plus personne ne roule. Au-delà, Warden ne demande rien. `1000` jusqu'à la 0.38 | 0.31 |
 | `warn` | `85` | Prévient un joueur dont le temps de section est sous ce pourcentage du meilleur temps connu. `0` : jamais, et pas de message non plus quand il quitte la route du record | 0.32 |

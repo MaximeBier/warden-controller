@@ -126,6 +126,13 @@ pub enum Input {
         /// Players whose way the game server no longer keeps on this track.
         full: Vec<String>,
     },
+    /// Answer to [`Action::ReadRun`].
+    Run {
+        uid: String,
+        path: Path,
+        took: u32,
+        places: Result<Vec<u16>, String>,
+    },
     GlobalKarma {
         uid: String,
         result: Result<GlobalKarma, String>,
@@ -229,6 +236,9 @@ impl Input {
             Input::Gates { uid, gates } => format!("checkpoints of {uid}: {:?}", gates.as_ref().map(Vec::len)),
             Input::Paths { paths, took, places, .. } => {
                 format!("ways of {} runs in {took} ms: {}", paths.len(), outcome(places.is_ok()))
+            }
+            Input::Run { path, took, places, .. } => {
+                format!("way of one run of {} in {took} ms: {}", path.login, outcome(places.is_ok()))
             }
             Input::Ranking(list) => format!("ranking of {} players", list.len()),
             Input::GlobalKarma { uid, result } => {
@@ -355,6 +365,12 @@ pub enum Action {
         gates: Arc<Vec<Gate>>,
         paths: Vec<Path>,
         ended: usize,
+    },
+    /// The same for one run alone, the best one of its player since the track began.
+    ReadRun {
+        uid: String,
+        gates: Arc<Vec<Gate>>,
+        path: Path,
     },
     /// Reads the ratings of all servers, and the votes of these players there.
     LoadKarma {

@@ -708,6 +708,16 @@ impl Runner {
                     Some(Input::Paths { uid, paths, ended, took, places, full })
                 });
             }
+            Action::ReadRun { uid, gates, path } => {
+                let (client, tracks) = (client.clone(), self.tracks.clone());
+                self.answer(async move {
+                    let (took, places) = match tracks {
+                        Some(tracks) => read_run(&client, &tracks, gates, path.clone()).await,
+                        None => (0, Err(anyhow!("the game server is on another machine"))),
+                    };
+                    Some(Input::Run { uid, path, took, places: places.map_err(|e| format!("{e:#}")) })
+                });
+            }
             Action::ReadFacts(limits) => {
                 let shared = self.shared.clone();
                 self.answer(async move {
@@ -1326,6 +1336,34 @@ async fn read_paths(
     };
     let places = tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.into()));
     (took, places)
+}
+
+/// The same for the best run of a player since the track began, when it is this one.
+async fn read_run(client: &Client, tracks: &Path, gates: Arc<Vec<Gate>>, run: route::Path) -> (u32, Result<Vec<u16>>) {
+    let name = format!("{REPLAYS}-{}-run.Replay.Gbx", milliseconds());
+    let start = Instant::now();
+    let reply = client.call("SaveBestGhostsReplay", vec![run.login.as_str().into(), name.as_str().into()]).await;
+    let took = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let path = tracks.join("Replays").join(&name);
+    if let Err(e) = reply {
+        return (took, Err(e.into()));
+    }
+    let complete = wait_for_file(&path).await;
+    let read = move || {
+        let file = std::fs::read(&path);
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::info!("{} stays there: {e}", path.display());
+        }
+        anyhow::ensure!(complete, "the game server did not write the file");
+        let file = file?;
+        let saved = replay::read(&file)?;
+        let same = saved.login.eq_ignore_ascii_case(&run.login) && saved.checkpoints == run.checkpoints;
+        anyhow::ensure!(same, "the game server gave another run, of {} ms", saved.time);
+        let order = replay::order(&file, &saved, &gates);
+        anyhow::ensure!(order.len() == run.checkpoints.len(), "the car was not where the game says");
+        Ok(order)
+    };
+    (took, tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.into())))
 }
 
 /// The game server puts it in a folder with its own name, which may have just changed.

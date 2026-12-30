@@ -446,6 +446,7 @@ impl Session {
                 self.ways_end(&uid, full);
                 self.paths_read(&uid, &paths, ended, took, places);
             }
+            Input::Run { uid, path, took, places } => self.run_read(&uid, path, took, places),
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::RpgReplaySent { uid, login, time } => self.replay_on_site(&uid, &login, time),
             Input::VoteSent { uid } => {
