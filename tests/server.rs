@@ -579,9 +579,14 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
             200,
             br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"zed","nickname_raw":"Zed","best_score":28000}]}"#.to_vec(),
         ),
-        r if r.starts_with("GET /api/tracks?") => (200, br#"{"More":false,"Results":[{"TrackId":5,"Awards":3}]}"#.to_vec()),
+        r if r.starts_with("GET /api/tracks?") => {
+            (200, br#"{"More":false,"Results":[{"TrackId":5,"Awards":3,"UpdatedAt":"2011-12-02T19:10:16"}]}"#.to_vec())
+        }
         r if r.starts_with("GET /api/replays?") => {
-            let rows = r#"{"ReplayId":1,"ReplayTime":28000,"User":{"Name":"Zed"}},{"ReplayId":2,"ReplayTime":28000}"#;
+            // The last one was driven on the track before it changed.
+            let rows = r#"{"ReplayId":1,"ReplayTime":28000,"User":{"Name":"Zed"},"TrackAt":"2011-12-02T19:10:16"},
+                {"ReplayId":2,"ReplayTime":28000},
+                {"ReplayId":3,"ReplayTime":27000,"User":{"Name":"Old"},"TrackAt":"2011-11-27T16:54:19"}"#;
             (200, format!(r#"{{"More":false,"Results":[{rows}]}}"#).into_bytes())
         }
         // Somebody else drove the same time.

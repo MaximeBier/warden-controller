@@ -67,6 +67,8 @@ pub struct TmxTrack {
 pub struct TmxMap {
     pub track: Option<TmxTrack>,
     pub replays: Vec<TmxReplay>,
+    /// Those sent before the track was last changed: perhaps driven on another one.
+    pub older: Vec<TmxReplay>,
 }
 
 /// A run read from a replay, on the right map and with the right time.
@@ -388,8 +390,10 @@ impl Session {
 
     /// Called every second. Asks TMX one thing, if there is one to ask.
     pub(super) fn search_replays(&mut self) {
-        // Dedimania comes first: it answers for many records at once.
-        if self.replays.busy || self.players.is_empty() || self.is_loading(Remote::Dedimania) {
+        // Dedimania comes first: it answers for many records at once. The records of tmrpg.com tell
+        // what to look for.
+        let is_loading = self.is_loading(Remote::Rpg) || self.is_loading(Remote::Dedimania);
+        if self.replays.busy || self.players.is_empty() || is_loading {
             return;
         }
         // Not between two maps: the answer to an old map must not come last.
@@ -553,7 +557,8 @@ impl Session {
         }
         if uid == self.map.uid {
             self.replays.busy = false;
-            if let Ok(TmxMap { track, replays: list }) = result {
+            if let Ok(TmxMap { track, replays: mut list, older }) = result {
+                list.extend(older.into_iter().filter(|r| self.is_time_of_this_track(r.time)));
                 let best = list.iter().map(|r| r.time).min();
                 self.save(Write::Tmx { uid: uid.into(), track, replays: list.clone(), at: self.now });
                 self.replays.best_is_old = false;
@@ -566,6 +571,13 @@ impl Session {
             self.refresh_tables();
             self.tell_waiting();
         }
+    }
+
+    /// Whether somebody has this very time on this track. The other sites know the version of a track,
+    /// so an older replay in this time was driven on this one.
+    fn is_time_of_this_track(&self, time: u32) -> bool {
+        let boards = [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)];
+        boards.into_iter().flatten().any(|b| b.all().iter().any(|r| r.time == time))
     }
 
     /// Keeps the runs that are records on tmrpg.com too.
@@ -662,6 +674,11 @@ impl Session {
             }
             if run.login != login && is_on(self.board(Remote::Rpg), &run.login) {
                 found.push((run.login.clone(), (run.checkpoints.clone(), run.gates.clone())));
+            } else if login.starts_with('#')
+                && let Some(record) = self.only_record_in(time).filter(|r| r.checkpoints.is_empty())
+                && self.is_other_account(run, record)
+            {
+                found.push((record.login.clone(), (run.checkpoints.clone(), run.gates.clone())));
             }
         }
         found
@@ -671,6 +688,19 @@ impl Session {
     fn has_rpg_record(&self, driver: &str, login: &str) -> bool {
         !driver.eq_ignore_ascii_case(login)
             && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.login.eq_ignore_ascii_case(driver)))
+    }
+
+    /// The RPG record in this time, when there is only one.
+    fn only_record_in(&self, time: u32) -> Option<&Record> {
+        let mut records = self.board(Remote::Rpg)?.all().iter().filter(|r| r.time == time);
+        records.next().filter(|_| records.next().is_none())
+    }
+
+    /// Whether this replay is the run of the only RPG record in its time, sent from another account.
+    fn is_other_account(&self, run: &TmxRun, record: &Record) -> bool {
+        let records = self.board(Remote::Rpg).map_or(&[][..], |b| b.all());
+        let only_replay = self.replays.list.iter().flatten().filter(|r| r.time == record.time).count() == 1;
+        only_replay && !records.iter().any(|r| r.login.eq_ignore_ascii_case(&run.login))
     }
 
     fn choose_run(&self, uid: &str, login: &str, time: u32, runs: Vec<TmxRun>) -> Option<ReadRun> {
@@ -684,11 +714,8 @@ impl Session {
         if login.starts_with('#') {
             return Some(read(run));
         }
-        let records = self.board(Remote::Rpg).filter(|_| uid == self.map.uid).map_or(&[][..], |b| b.all());
-        let only_record = records.iter().filter(|r| r.time == time).count() == 1;
-        let only_replay = self.replays.list.iter().flatten().filter(|r| r.time == time).count() == 1;
-        let somebody_else = records.iter().any(|r| r.login.eq_ignore_ascii_case(&run.login));
-        let accepted = only_record && only_replay && !somebody_else;
+        let record = self.only_record_in(time).filter(|_| uid == self.map.uid);
+        let accepted = record.is_some_and(|r| self.is_other_account(run, r));
         let verdict = if accepted { "accepted" } else { "refused" };
         tracing::info!("the replay of {} in {time} on {uid} is {verdict} for {login}", run.login);
         accepted.then(|| read(run))
