@@ -44,6 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
+- Le thème Parchment est proposé à tous les joueurs dans `/w theme`, plus seulement au MasterAdmin. Le thème de départ reste Classic.
 - La base ne change pas.
 
 ## 0.35.0

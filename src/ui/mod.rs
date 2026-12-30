@@ -539,10 +539,9 @@ pub trait Theme: Sync {
 static THEMES: [&dyn Theme; 6] =
     [&classic::Classic, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &skin::PARCHMENT, &compact::Compact];
 
-/// Themes a player can choose. The first one is the default. Those with pictures
-/// were not seen in the game yet: only master admins may try them.
-pub fn themes(all: bool) -> impl Iterator<Item = &'static dyn Theme> {
-    THEMES[..if all { 5 } else { 4 }].iter().copied().filter(|t| t.is_ready())
+/// Themes a player can choose. The first one is the default, the last one is not offered.
+pub fn themes() -> impl Iterator<Item = &'static dyn Theme> {
+    THEMES[..5].iter().copied().filter(|t| t.is_ready())
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {

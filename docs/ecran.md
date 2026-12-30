@@ -53,7 +53,9 @@ La ligne « Theme » de la fenêtre `/w`, ou `/w theme`, ouvre la liste, qui res
 | smoke | Gris sombre et doré |
 | veil | Noir et turquoise. Sans fond derrière Checkpoint et Best times *(0.11)* |
 | midnight | Bleu nuit et vert clair |
-| parchment | Papier dessiné. Seulement pour les MasterAdmins, tant qu'il est à l'essai, et si `theme_pictures` est réglé |
+| parchment | Papier dessiné, avec des icônes à l'encre. Pour tous les joueurs *(0.36)*, si `theme_pictures` est réglé |
+
+Les images de Parchment, environ 1 Mo, sont lues par le jeu de chaque joueur, une seule fois : il les garde ensuite. Elles peuvent mettre 10 à 40 secondes à apparaître la première fois. Sans elles, par exemple si le jeu ne télécharge rien, les panneaux restent lisibles sur un fond uni couleur papier, mais sans leurs icônes : mieux vaut alors un autre thème.
 
 Dans les thèmes sombres, un bouton a une barre de couleur à gauche, et chaque case cliquable d'une liste a un trait dessous. *(0.11)*
 
