@@ -5,6 +5,7 @@ use super::{
     dashboard::Reply,
     hud::ServerDetails,
     news::News,
+    others::{Crowd, Crowds},
     records::Record,
     replays::{SiteRun, TmxMap, TmxRun},
     route::{Gate, Path},
@@ -39,6 +40,8 @@ pub enum Input {
     },
     /// Answer to [`Action::ReadServer`].
     Server(ServerDetails),
+    /// Who is on the open servers of this Warden, this one included.
+    Others(Crowds),
     Joined(PlayerInfo),
     Left {
         login: String,
@@ -178,6 +181,7 @@ impl Input {
         match self {
             Input::Started { map, players, .. } => format!("start on {} with {} players", map.uid, players.len()),
             Input::Server(s) => format!("server for {} players, {} spectators", s.max_players, s.max_spectators),
+            Input::Others(crowds) => format!("players of {} servers", crowds.len()),
             Input::Joined(p) => format!("{} joined", p.login),
             Input::Left { login } => format!("{login} left"),
             Input::Changed { login, spectator, watching, .. } => {
@@ -359,6 +363,8 @@ pub enum Action {
     },
     Save(Write),
     News(News),
+    /// Who is on this server, for the others.
+    TellOthers(Crowd),
     Restart,
     /// Answer to [`Input::Dashboard`] or [`Input::Discord`], once everything is saved.
     Reply {

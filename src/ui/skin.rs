@@ -630,13 +630,7 @@ mod tests {
         let views = vec![
             View::ServerName(name()),
             View::Map(MapPanel { width: 100, name: name(), author: name(), author_time: None }),
-            View::Live(Live {
-                width: 100,
-                open: true,
-                total: None,
-                clickable: true,
-                rows: vec![live(false), live(true)],
-            }),
+            View::Live(Live { width: 100, total: None, clickable: true, rows: vec![live(false), live(true)] }),
             View::Records(RecordsPanel {
                 panel: Panel::Rpg,
                 width: 100,

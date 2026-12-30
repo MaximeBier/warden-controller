@@ -43,9 +43,9 @@ Avant la 0.21, il était expulsé.
 
 Chaque joueur donne une note au circuit, de `---` à `+++`, dans le chat ou avec les boutons du panneau. Il peut la changer. La note du circuit est la moyenne, de 0 à 100.
 
-- `/karma` donne la note, `/karma details` dit qui a voté quoi. *(0.9)* Un clic n'importe où sur le panneau ouvre la même fenêtre. *(0.9)*
+- `/karma` donne la note, `/karma details` dit qui a voté quoi, avec les pseudos. *(0.9)* Un clic sur le panneau, ailleurs que sur les boutons de vote, ouvre la même fenêtre. *(0.9)* Tous les joueurs y ont accès.
 - Un serveur peut exiger d'avoir fini le circuit avant de voter, avec `vote_needs_finish`.
-- Avec [ManiaKarma](services.md#maniakarma), la note est partagée avec d'autres serveurs. Seuls les totaux et les votes des joueurs présents sont alors connus.
+- Avec [ManiaKarma](services.md#maniakarma), la note est partagée avec d'autres serveurs. Des votes faits ailleurs, seuls les totaux et ceux des joueurs présents sont connus : quand il en manque dans la liste, elle donne le total de tous les serveurs. *(0.36)*
 
 ## Dons
 

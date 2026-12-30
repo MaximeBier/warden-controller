@@ -29,6 +29,7 @@ pub enum Panel {
     Compare,
     TimeLeft,
     Sectors,
+    Servers,
 }
 
 /// Left, top, width and height. The screen goes from -64 to 64, and from 48 at
@@ -54,7 +55,7 @@ const LISTS_END: i32 = -280;
 pub const TIME_ROOM: i32 = 48;
 
 impl Panel {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -72,6 +73,7 @@ impl Panel {
         Self::Compare,
         Self::TimeLeft,
         Self::Sectors,
+        Self::Servers,
     ];
 
     /// The lists of records. They stand below each other until they are moved.
@@ -96,6 +98,7 @@ impl Panel {
             Slot::Admin => Self::Admin,
             Slot::TimeLeft => Self::TimeLeft,
             Slot::Sectors => Self::Sectors,
+            Slot::Servers => Self::Servers,
             Slot::Window
             | Slot::Keys
             | Slot::Game
@@ -132,6 +135,7 @@ impl Panel {
             Self::Admin => &[Slot::Admin],
             Self::TimeLeft => &[Slot::TimeLeft],
             Self::Sectors => &[Slot::Sectors],
+            Self::Servers => &[Slot::Servers],
         }
     }
 
@@ -154,6 +158,7 @@ impl Panel {
             Self::Admin => "Admin",
             Self::TimeLeft => "Time left",
             Self::Sectors => "Sectors Live",
+            Self::Servers => "Server switch",
         }
     }
 
@@ -203,6 +208,8 @@ impl Panel {
             Self::TimeLeft => (48.9, 21.6, 15.1, 5.0),
             // Below Checkpoints Live when it is full, above the cameras of the game.
             Self::Sectors => (-64.4, -4.4, 21.0, 22.2),
+            // Below the buttons, where the tiles are when somebody wants them. A line for each server.
+            Self::Servers => (-64.2, 45.3, 21.0, 2.1),
         }
     }
 }
