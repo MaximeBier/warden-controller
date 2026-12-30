@@ -120,7 +120,7 @@ pub fn begins_with(route: &[u16], way: &[u16]) -> bool {
 }
 
 /// Whether a run took other checkpoints than the record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Leaves {
     No,
     /// Two that stand together may be taken in any order: the next one tells.

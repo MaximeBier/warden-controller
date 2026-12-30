@@ -3552,7 +3552,9 @@ fn with_a_run_on_tmx(settings: Settings, gates: &[u16], checkpoints: Vec<u32>) -
     let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
     g.input(Input::Gates { uid: map(1).uid, gates: Ok((1..count as u16).chain([FINISH]).map(gate).collect()) });
     g.input(loaded(Remote::Rpg, vec![]));
-    g.input(loaded(Remote::Dedimania, vec![]));
+    // Both finished here before, long ago and slowly.
+    let slow = ["ann", "bob"].map(|login| remote_record(login, 900_000, &[]));
+    g.input(loaded(Remote::Dedimania, slow.to_vec()));
     g.wait(1);
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, best + 10_000), on(7, best)])) });
     let asked = asked_tmx(&g.wait(5));
@@ -3615,6 +3617,75 @@ fn players_are_told_once_for_each_run_that_they_left_the_route_of_the_record() {
         let out = g.wait(31);
         assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other), ("bob", &other)]))), to, "{last}");
     }
+}
+
+const LOST: &str = "You may have missed a checkpoint: you left the route of the world record.";
+
+/// Drives at the pace of the record, 40 seconds between two checkpoints, and gives up. After how many
+/// checkpoints they were asked about and told.
+fn discover(g: &mut Game, login: &str, way: &[u16]) -> (Vec<usize>, Vec<usize>) {
+    let (mut asked, mut told) = (vec![], vec![]);
+    let mut say = |out: &[Action], n: usize| {
+        assert!(!said(out, LEFT));
+        told.extend(chat(out).iter().filter(|(to, text)| to == login && text.contains(LOST)).map(|_| n));
+    };
+    for (i, time) in [10_000, 20_000, 40_000, 45_000, 60_000].into_iter().enumerate() {
+        g.now += 40;
+        let out = g.pass(login, i, time);
+        say(&out, i + 1);
+        if asked_paths(&out).is_some() {
+            asked.push(i + 1);
+            say(&g.input(paths_of(&out, 1, &[(login, way)])), i + 1);
+        }
+    }
+    g.input(Input::Finish { login: login.into(), time: 0 });
+    g.wait(31);
+    (asked, told)
+}
+
+#[test]
+fn who_discovers_a_track_is_told_once_where_they_may_be_lost() {
+    let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
+    g.input(Input::Joined(person("cat")));
+    // Though nothing in their times looks odd. One checkpoint alone cannot tell anything.
+    assert_eq!(discover(&mut g, "cat", &[1, 2, 3, 4, 5]), (vec![2, 3, 4, 5], vec![]));
+    assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![2, 3, 4], vec![4]));
+    // The same way again may be what they want. Elsewhere, it is something new.
+    assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![2, 3, 4], vec![]));
+    assert_eq!(discover(&mut g, "cat", &[1, 3, 4, 5, 2]).1, [3]);
+    // Those who finished here before are only asked about when their times are odd.
+    assert_eq!(discover(&mut g, "ann", &[1, 2, 4, 5, 3]), (vec![], vec![]));
+}
+
+#[test]
+fn who_discovers_a_track_is_not_lost_on_a_route_somebody_finished() {
+    let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
+    g.input(Input::Joined(person("cat")));
+    g.store.write(Write::Route { uid: "uid1".into(), gates: vec![1, 3, 4, 5, 2, FINISH], time: 95_000 });
+    g.store.flush();
+    g.wait(400);
+    assert_eq!(discover(&mut g, "cat", &[1, 3, 4, 5, 2]).1, [0; 0]);
+    // They may still leave that one.
+    assert_eq!(discover(&mut g, "cat", &[1, 3, 5, 2, 4]).1, [4]);
+}
+
+#[test]
+fn a_track_to_discover_is_read_every_30_seconds_at_most_and_never_without_warnings() {
+    let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
+    g.input(Input::Joined(person("cat")));
+    g.pass("cat", 0, 10_000);
+    let out = g.pass("cat", 1, 20_000);
+    g.input(paths_of(&out, 1, &[("cat", &[1, 2])]));
+    g.now += 20;
+    assert!(asked_paths(&g.pass("cat", 2, 40_000)).is_none());
+    assert!(asked_paths(&g.wait(9)).is_none());
+    assert!(asked_paths(&g.wait(1)).is_some());
+
+    let mut quiet = settings();
+    quiet.section_limits.warn = 0;
+    let mut g = with_a_record_on_tmx(quiet, &[1, 2, 3, 4, 5, FINISH]);
+    g.input(Input::Joined(person("cat")));
+    assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![], vec![]));
 }
 
 #[test]
@@ -3697,7 +3768,8 @@ fn the_best_time_of_this_server_alone_is_no_world_record() {
     };
     assert!(!left(&mut g, 9_000));
     // Better than all times known elsewhere, it is one.
-    g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 65_000, &[10_000, 32_000, 45_000, 55_000, 65_000])]));
+    let best = remote_record("p1", 65_000, &[10_000, 32_000, 45_000, 55_000, 65_000]);
+    g.input(loaded(Remote::Dedimania, vec![best, remote_record("bob", 900_000, &[])]));
     assert!(left(&mut g, 8_000));
 }
 

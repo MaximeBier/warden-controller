@@ -73,8 +73,8 @@ pub(super) struct Paths {
     /// A question that comes too early waits until then.
     due: Option<i64>,
     failures: u32,
-    /// Player and section: told once that they are very fast there.
-    warned: HashSet<(String, usize)>,
+    /// Player and section: told once that they may have missed a checkpoint there.
+    pub warned: HashSet<(String, usize)>,
     /// Seconds of driving on this track, by all players.
     driven: u32,
     /// How long the last answer took in milliseconds, and `driven` then.
