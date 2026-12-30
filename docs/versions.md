@@ -53,6 +53,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Un replay n'est jamais demandé deux fois, même s'il n'existe pas.
 - Sur un circuit qui a plusieurs routes, se comparer à un record RPG lit aussi la sienne.
 - Quand TMX refuse une demande, Warden ne lui demande plus que ce qu'un joueur attend, pendant un jour au moins.
+- Une relance de Warden au milieu d'un circuit n'oublie plus les courses finies dont il doit encore lire le parcours : leur route s'affiche ensuite dans `/secrecs` et `/cptms`.
+- Warden retient d'un circuit à l'autre, et quand il est relancé, combien de temps une lecture arrête le jeu. Il ne fait plus de longue pause pendant une course juste après une relance.
 - Base en version 27. Pour revenir à la 0.38, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE replays_asked`, `DROP TABLE tmx_rest`, puis `PRAGMA user_version = 26`.
 
 ## 0.38.0

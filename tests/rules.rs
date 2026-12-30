@@ -4851,9 +4851,12 @@ fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
 
 #[test]
 fn what_was_driven_before_a_relaunch_counts() {
-    // For so long, these players drive. Those who stay are there when Warden comes back.
-    let relaunched = |seconds: i64, players: &[&str], stay: &[&str]| {
+    // For so long, these players drive. Those who stay are there when Warden comes back. It knows what
+    // the game server needs for each second, if it ever asked.
+    let relaunched_after = |cost: &str, seconds: i64, players: &[&str], stay: &[&str]| {
         let mut g = Game::with(players);
+        let (server, name) = (settings().key, "paths cost".to_owned());
+        g.store.write(Write::Setting { server, name, value: cost.into() });
         g.input(Input::Racing(true));
         for _ in 0..seconds / 300 {
             for login in players {
@@ -4871,6 +4874,7 @@ fn what_was_driven_before_a_relaunch_counts() {
         g.input(three_gates(1));
         g
     };
+    let relaunched = |seconds: i64, players: &[&str], stay: &[&str]| relaunched_after("0.0200", seconds, players, stay);
     let run = [10_000, 20_000, 30_000];
 
     // Too long a pause while they play, but not at the end.
@@ -4895,6 +4899,104 @@ fn what_was_driven_before_a_relaunch_counts() {
     // Not much was driven yet: nothing to wait for.
     let mut g = relaunched(600, &["ann", "bob"], &["ann", "bob"]);
     assert!(asked_paths(&g.drive("ann", &run)).is_some());
+
+    // As seen on a real server, where the same time took ten times as long. Without anything known,
+    // it may be one of those.
+    for cost in ["0.2360", ""] {
+        let mut g = relaunched_after(cost, 1_500, &["ann", "bob"], &["ann", "bob"]);
+        assert!(asked_paths(&g.drive("ann", &run)).is_none(), "{cost}");
+        assert!(asked_paths(&g.input(Input::MapEnded)).is_some(), "{cost}");
+    }
+}
+
+#[test]
+fn runs_whose_way_was_not_read_wait_for_it_when_warden_is_relaunched() {
+    let relaunch = |g: &mut Game, took: u32| {
+        let mut g_settings = settings();
+        g_settings.section_limits.pause = took;
+        g.input(Input::Stopping);
+        g.relaunch(g_settings);
+        g.now += 5;
+        g.start(&["bob"]);
+        g.input(three_gates(1));
+    };
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(Input::Racing(true));
+    g.input(three_gates(1));
+    let asked = |g: &mut Game| asked_paths(&g.wait(31)).map(|(p, _)| p);
+    // Too early for a second question, and the first one is lost with Warden.
+    g.wait(60);
+    let out = g.drive("bob", &[10_000, 20_000, 30_000]);
+    assert!(asked_paths(&out).is_some());
+    assert!(asked_paths(&g.drive("ann", &[11_000, 21_000, 31_000])).is_none());
+    // Those who left too.
+    g.input(Input::Left { login: "ann".into() });
+    relaunch(&mut g, 150);
+    let out = g.wait(31);
+    let (paths, ended) = asked_paths(&out).unwrap();
+    let mut runs: Vec<_> = paths.iter().map(|p| (&*p.login, &p.checkpoints[..], p.finished)).collect();
+    runs.sort_unstable();
+    assert_eq!(runs, [("ann", &[11_000, 21_000, 31_000][..], true), ("bob", &[10_000, 20_000, 30_000], true)]);
+    assert_eq!(ended, 2);
+    g.input(paths_of(&out, 1, &[("ann", &[2, 1, FINISH]), ("bob", &[1, 2, FINISH])]));
+    assert_eq!(g.reader().drives("uid1").routes.len(), 2);
+    // Once is enough.
+    relaunch(&mut g, 150);
+    assert!(asked(&mut g).is_none());
+
+    // Also when that only happens at the end of the track, but not on another one.
+    for same in [true, false] {
+        g.now += 60;
+        relaunch(&mut g, 0);
+        assert!(asked_paths(&g.drive("bob", &[10_000, 20_000, 40_000 + u32::from(same)])).is_none());
+        relaunch(&mut g, 0);
+        assert!(asked(&mut g).is_none());
+        if !same {
+            g.input(Input::Stopping);
+            g.relaunch(settings());
+            g.input(Input::Started { map: map(2), maps: vec![], players: vec![person("bob")], ranking: vec![] });
+            g.input(three_gates(2));
+            assert!(asked(&mut g).is_none());
+        }
+        let out = g.input(Input::MapEnded);
+        assert_eq!(asked_paths(&out).is_some(), same);
+        if same {
+            g.input(paths_of(&out, 1, &[("bob", &[1, 2, FINISH])]));
+            g.arrive(1);
+            g.input(three_gates(1));
+            g.wait(60);
+        }
+    }
+}
+
+#[test]
+fn what_an_answer_took_is_remembered_on_the_next_track() {
+    // Seconds driven on each track, and how long the answer takes there.
+    for (took, asks) in [(60, true), (227, false)] {
+        let mut g = Game::with(&["ann"]);
+        g.input(Input::Racing(true));
+        g.input(three_gates(1));
+        let drives = |g: &mut Game, seconds: i64| {
+            for _ in 0..seconds {
+                g.now += 1;
+                g.pass("ann", 0, 10_000);
+                g.input(Input::Tick);
+            }
+            g.input(Input::Finish { login: "ann".into(), time: 0 });
+        };
+        drives(&mut g, 750);
+        let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+        let Input::Paths { uid, paths, ended, places, full, .. } = paths_of(&out, 1, &[("ann", &[1, 2, FINISH])])
+        else {
+            panic!()
+        };
+        g.input(Input::Paths { uid, paths, ended, took, places, full });
+        g.input(Input::MapEnded);
+        g.arrive(2);
+        g.input(three_gates(2));
+        drives(&mut g, 1_200);
+        assert_eq!(asked_paths(&g.drive("ann", &[10_000, 20_000, 30_000])).is_some(), asks, "{took}");
+    }
 }
 
 #[test]
