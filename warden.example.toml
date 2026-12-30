@@ -100,6 +100,10 @@ send = false
 # Read the checkpoints of a record from its replay when a player compares with
 # it. Ask the owner of the site first.
 # replays = true
+# Also read those of the other records of the track somebody plays, one every
+# five minutes and 30 a day at most, for all servers together. Ask the owner of
+# the site first.
+# fill_replays = true
 
 [[servers]]
 # Short name of this server in the database. To change it later, write the one

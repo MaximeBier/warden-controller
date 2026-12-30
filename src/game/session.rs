@@ -17,6 +17,7 @@ use super::{
     player::{OnScreen, Player},
     rank::Rank,
     records::Leaderboard,
+    replay_queue::{ReplayClock, SlowReads},
     replays::ReplaySearch,
     run::Run,
     sections::{Drives, Limits},
@@ -110,6 +111,9 @@ pub struct Settings {
     pub tmx_replays: bool,
     /// Replays of tmrpg.com may be read for their checkpoints.
     pub rpg_replays: bool,
+    /// They may also be read little by little when nobody asks.
+    pub fill_replays: bool,
+    pub replay_clock: Arc<ReplayClock>,
     /// Rate a map only after a finish.
     pub vote_needs_finish: bool,
     /// Exchange the ratings with other servers.
@@ -225,6 +229,9 @@ pub struct Session {
     pub(super) hud: Hud,
     pub(super) others: Others,
     pub(super) no_replay_before: i64,
+    /// The same for what nobody asked for, after a refusal of TMX.
+    pub(super) tmx_rests_until: i64,
+    pub(super) slow_reads: SlowReads,
     /// Forced to spectate since then, and not seen among the spectators yet.
     pub(super) leaving: BTreeMap<String, i64>,
     /// When the first came or left since the lists were last drawn.
@@ -307,6 +314,8 @@ impl Session {
             hud: Hud::new(visitors),
             others: Others::default(),
             no_replay_before: 0,
+            tmx_rests_until: 0,
+            slow_reads: SlowReads::default(),
             maps: Vec::new(),
             history: Vec::new(),
             vote: None,

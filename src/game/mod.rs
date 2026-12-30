@@ -34,6 +34,7 @@ mod prefix;
 pub mod rank;
 mod record_route;
 pub mod records;
+pub mod replay_queue;
 pub mod replays;
 mod rotation;
 pub mod route;
