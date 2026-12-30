@@ -281,15 +281,15 @@ impl Session {
     }
 
     /// The way of this run was read. Once for each, to the player alone. Who discovers the track may
-    /// be lost, but not on a route that led somebody to the finish. They are told once for each place.
+    /// be lost, but not on a route that led somebody to the finish, here or in a replay. They are told once for each place.
     pub(super) fn tell_if_left(&mut self, path: &Path) {
         if self.settings.section_limits.warn == 0 {
             return;
         }
         let Some(record) = self.record_route() else { return };
         let discovers = self.discovers(&path.login);
-        let finished = self.drives().routes.iter().filter(|r| discovers && r.time.is_some());
-        let routes: Vec<Vec<u16>> = finished.map(|r| r.gates.clone()).collect();
+        let known = if discovers { self.known_routes() } else { vec![] };
+        let routes: Vec<Vec<u16>> = known.into_iter().map(<[u16]>::to_vec).collect();
         // Not about a run that ended long ago, or when another one began meanwhile.
         let last = path.start + i64::from(path.checkpoints.last().copied().unwrap_or(0));
         let news = path.finished && self.clock() - last < OLD && self.players.contains_key(&path.login);

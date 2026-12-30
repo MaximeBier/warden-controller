@@ -47,7 +47,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.39.0
 
-- Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu est mieux aidé : Warden lit son parcours régulièrement, et lui dit quand il a peut-être raté un checkpoint. Rien s'il suit une route que quelqu'un a déjà finie sur le serveur.
+- Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu est mieux aidé : Warden lit son parcours régulièrement, et lui dit quand il a peut-être raté un checkpoint. Rien s'il suit une route que quelqu'un a déjà finie, sur le serveur ou dans un replay que Warden a lu. Les autres joueurs gardent « You left the route of the world record. »
 - Les « ? » de `/cptms` disparaissent peu à peu : tant que quelqu'un joue un circuit, Warden y lit un replay de TMX toutes les cinq minutes, au plus 100 par jour, pour connaître la route de chaque record. Ceux lus avant la 0.37 sont relus une fois.
 - Avec le nouveau réglage `fill_replays`, éteint au départ, il lit de même les replays de tmrpg.com que TMX n'a pas, au plus 30 par jour. Leurs temps intermédiaires viennent avec.
 - Un replay n'est jamais demandé deux fois, même s'il n'existe pas.
