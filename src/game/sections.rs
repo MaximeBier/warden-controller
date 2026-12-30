@@ -273,16 +273,14 @@ impl Drives {
         &self.all_routes
     }
 
-    /// The number of a section in `/secrecs`, and the route it is on when that is not clear. The
-    /// route of the run comes first, with the number the player counts, then the first one.
+    /// The number of a section in `/secrecs`: the one the player counts, when their route is there.
+    /// Otherwise the one on the first route that has it, with this route when the number differs.
     pub fn find_section(&self, way: &[u16], number: usize, place: (u16, u16)) -> (usize, Option<usize>) {
-        let here = |r: &Route| place_at(&r.gates, number) == Some(place);
-        if self.routes.iter().all(here) {
+        if self.routes.iter().any(|r| place_at(&r.gates, number) == Some(place) && begins_with(&r.gates, way)) {
             return (number, None);
         }
-        let own = self.routes.iter().position(|r| here(r) && begins_with(&r.gates, way)).map(|r| (number, r));
-        let other = || self.routes.iter().enumerate().find_map(|(i, r)| Some((r.sections(place).next()?, i)));
-        own.or_else(other).map_or((number, None), |(section, route)| (section, Some(route)))
+        let other = self.routes.iter().enumerate().find_map(|(i, r)| Some((r.sections(place).next()?, i)));
+        other.map_or((number, None), |(section, route)| (section, (section != number).then_some(route)))
     }
 
     /// Only what is driven from now on counts, or everything again with 0.
