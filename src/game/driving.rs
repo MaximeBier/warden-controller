@@ -25,6 +25,11 @@ pub(super) const LOCAL_TOP: usize = 100;
 const DEDIMANIA_MIN_TIME: u32 = 6_000;
 const DEDIMANIA_MIN_AUTHOR: u32 = 8_000;
 
+/// The login of a player on the local network ends with an address.
+pub(super) fn is_on_lan(login: &str) -> bool {
+    login.contains('/') || login.rsplit('_').nth(1).is_some_and(|ip| ip.contains('.'))
+}
+
 impl Session {
     pub(super) fn checkpoint(&mut self, login: &str, time: u32, index: usize) {
         self.active(login);
@@ -250,6 +255,7 @@ impl Session {
                 continue;
             }
             let mut moved = None;
+            let mut first = false;
             let gain = match self.remote.get_mut(&remote) {
                 Some(RemoteState::Ready { board, .. }) => match board.submit(record.clone()) {
                     Some(gain) if remote == Remote::Dedimania && gain.rank > dedimania::MAX_RANK as usize => {
@@ -257,6 +263,7 @@ impl Session {
                         false
                     }
                     Some(gain) => {
+                        first = gain.rank == 1;
                         ranks.push(format!("{RANK}{}.{RECORD} {}", gain.rank, remote.name()));
                         announce_all = true;
                         if let Some(game) = self.settings.ranking.filter(|_| remote == Remote::Rpg) {
@@ -288,7 +295,7 @@ impl Session {
                 self.save(moved);
             }
             if gain {
-                self.deliver(remote, &record);
+                self.deliver(remote, &record, first);
             }
         }
         if best.is_none_or(|b| record.time < b) {
@@ -330,15 +337,13 @@ impl Session {
     }
 
     fn fits_dedimania(&self, record: &Record) -> bool {
-        // The login of a player on the local network ends with an address.
-        let lan = record.login.contains('/') || record.login.rsplit('_').nth(1).is_some_and(|ip| ip.contains('.'));
         self.map.author_time.is_none_or(|t| t >= DEDIMANIA_MIN_AUTHOR)
             && record.time >= DEDIMANIA_MIN_TIME
             && is_complete(&record.checkpoints, record.time, self.map.checkpoints)
-            && !lan
+            && !is_on_lan(&record.login)
     }
 
-    fn deliver(&mut self, remote: Remote, record: &Record) {
+    fn deliver(&mut self, remote: Remote, record: &Record, first: bool) {
         self.sent.push((remote, record.clone()));
         match remote {
             Remote::Rpg => self.act(Action::SendReplay {
@@ -347,7 +352,7 @@ impl Session {
                 time: record.time,
             }),
             Remote::Dedimania => {
-                let payload = dedimania::Delivery::new(&self.map, record);
+                let payload = dedimania::Delivery::new(&self.map, record, first);
                 self.save(Write::Deliver {
                     server: self.settings.key.clone(),
                     service: remote.key().into(),

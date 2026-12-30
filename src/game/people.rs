@@ -7,7 +7,8 @@ use super::{
     clear::{self, Moving, OfTheGame},
     commands::ban_text,
     compare::{SECTOR_GAP, Target},
-    events::Action,
+    driving::is_on_lan,
+    events::{Action, Presence},
     hud::Extra,
     news::{News, words},
     player::{Player, groups, places},
@@ -153,6 +154,7 @@ impl Session {
             self.wait(info);
             return;
         }
+        self.tell_dedimania(vec![Presence::Arrived(info.clone())]);
         let first_visit = self.store.player(&login).is_none();
         self.hud.visitors += usize::from(first_visit);
         let player = self.new_player(info);
@@ -207,11 +209,23 @@ impl Session {
         }
     }
 
+    /// Strangers at the door are not told, they do not play here.
+    pub(super) fn tell_dedimania(&mut self, mut news: Vec<Presence>) {
+        news.retain(|p| {
+            let (Presence::Arrived(PlayerInfo { login, .. }) | Presence::Left(login)) = p;
+            !is_on_lan(login)
+        });
+        if self.settings.tell_dedimania && !news.is_empty() {
+            self.act(Action::TellDedimania(news));
+        }
+    }
+
     pub(super) fn left(&mut self, login: &str) {
         self.keep_attempt(login);
         self.count_play_time(login);
         self.stop_film(login);
         let Some(player) = self.players.remove(login) else { return };
+        self.tell_dedimania(vec![Presence::Left(login.to_owned())]);
         self.people_changed.get_or_insert(self.now);
         self.leaving.remove(login);
         let stay = text::duration(self.now - player.joined_at);

@@ -3,8 +3,8 @@
 use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
-        Action, BillResult, Crowd, Crowds, Input, MapInfo, NOT_SAVED, News, PAYMENT, Payment, PlayerInfo, REFUSED,
-        Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
+        Action, BillResult, Crowd, Crowds, Input, MapInfo, NOT_SAVED, News, PAYMENT, Payment, PlayerInfo, Presence,
+        REFUSED, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
@@ -769,6 +769,36 @@ fn waits(actions: &[Action]) -> Option<&View> {
 
 fn changed(login: &str, spectator: bool) -> Input {
     Input::Changed { login: login.into(), nickname: String::new(), spectator, watching: None }
+}
+
+#[test]
+fn dedimania_hears_who_plays_here() {
+    let told = |actions: &[Action]| -> Vec<String> {
+        let news = actions.iter().filter_map(|a| if let Action::TellDedimania(news) = a { Some(news) } else { None });
+        let word = |p: &Presence| match p {
+            Presence::Arrived(p) => format!("+{}", p.login),
+            Presence::Left(login) => format!("-{login}"),
+        };
+        news.flatten().map(word).collect()
+    };
+    let left = |login: &str| Input::Left { login: login.into() };
+    let mut g = Game::new(Settings { tell_dedimania: true, ..settings() });
+    assert_eq!(told(&g.start(&["ann", "bob"])), ["+ann", "+bob"]);
+    assert_eq!(told(&g.input(Input::Joined(person("cid")))), ["+cid"]);
+    assert_eq!(told(&g.input(left("ann"))), ["-ann"]);
+    assert!(told(&g.arrive(2)).is_empty(), "only when they come and leave");
+    // The connection came back.
+    assert_eq!(told(&g.start(&["bob", "cid", "dan"])), ["+dan"]);
+    let lan = "eve_192.168.0.2_2350";
+    assert!(told(&g.input(Input::Joined(person(lan)))).is_empty(), "no account");
+    assert!(told(&g.input(left(lan))).is_empty());
+
+    // A stranger who waits is not told, and a server may tell nothing.
+    let mut g = Game::new(Settings { tell_dedimania: true, ..members_only() });
+    g.start(&[]);
+    assert!(told(&g.input(Input::Joined(person("ann")))).is_empty());
+    assert!(told(&g.input(left("ann"))).is_empty());
+    assert!(told(&Game::new(settings()).start(&["ann"])).is_empty());
 }
 
 #[test]
