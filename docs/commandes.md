@@ -93,8 +93,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `edit` | Déplacer, agrandir, cacher ou ajouter des panneaux | 0.2 |
 | `theme` | Liste des thèmes, ou un thème tout de suite : `/w theme smoke`. `style` marche aussi | 0.21 |
 | `live` | Panneau Checkpoints Live | 0.1 |
-| `sectors` | Panneau Sectors Live en spectateur | 0.27 |
-| `mysectors` | Panneau Sectors Live en jouant | 0.27 |
+| `gaps` | Panneau Gap History, en spectateur. `sectors`, son nom d'avant, marche aussi | 0.37 |
 | `switch` | Panneau Server switch, qui mène aux autres serveurs | 0.36 |
 | `tiles` | Chiffres du serveur : visiteurs, circuits, joueurs, spectateurs, heure | 0.1 |
 | `server` | Nom du serveur | 0.1 |

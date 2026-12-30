@@ -25,7 +25,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 
 ## Comparer sa course
 
-`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche dans un petit cadre au-dessus du temps, comme dans XAseco. Le dernier écart reste affiché au départ, jusqu'au premier checkpoint de la course suivante. *(0.12)*
+`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche dans un petit cadre au-dessus du temps, comme dans XAseco. Le dernier écart reste affiché au départ, jusqu'au premier checkpoint de la course suivante. *(0.12)* À côté, en plus petit, l'écart sur le dernier secteur : « +1.20 (+0.15) ». *(0.37)*
 
 | Écrire | Compare avec |
 |---|---|
@@ -38,13 +38,16 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 | `/c tmx 1` | Le premier sur TMX |
 | `/c off` | Rien |
 
-- `/c` seul ouvre la fenêtre de comparaison : tous les checkpoints, avec le temps de la course, celui du record, l'écart total et l'écart sur la section. Les mêmes choix y sont en onglets.
+- `/c` seul ouvre la fenêtre de comparaison : tous les checkpoints, avec le temps de la course, l'écart total et l'écart sur la section.
+- Avant le premier checkpoint, elle montre la dernière course du joueur, terminée ou non (« Last run »), puis la course en cours (« Current »). Sans course sur ce circuit, son record (« PB »). La dernière course s'oublie au changement de circuit et à une relance de Warden. *(0.37)*
+- Quatre choix y sont en onglets : Next, PB, le premier de `/c 1`, et Off. « Others » ouvre les listes de `/cptms` : un clic sur un joueur le choisit et revient à la comparaison. *(0.37)*
+- « ? » remplace un écart quand les deux courses ont pris des routes différentes. L'écart revient là où elles ont les mêmes checkpoints derrière elles, et toujours à l'arrivée. Si la route de l'une des deux n'est pas connue, l'écart reste affiché. C'est fréquent pour Dedimania, qui ne donne que des temps. *(0.37)*
 - La fenêtre se met à jour à chaque checkpoint et suit la page. *(0.25)*
 - Le choix reste d'un circuit à l'autre et après une relance de Warden.
 - Cliquer sur un record fait la même chose. Un second clic arrête.
 - En spectateur, l'écart affiché est celui du pilote suivi, avec le record que l'on a choisi soi-même. *(0.10)*
 - « Next » en spectateur donne le record juste devant celui du pilote suivi, ou le dernier s'il n'en a pas, même s'il se compare à un autre. *(0.27)*
-- Le panneau Sectors Live montre les dix derniers secteurs, voir [Écran et thèmes](ecran.md#panneaux). *(0.27)*
+- Le panneau Gap History montre les dix derniers écarts du pilote suivi, voir [Écran et thèmes](ecran.md#panneaux). *(0.37)*
 
 Le classement de tmrpg.com ne donne pas les temps intermédiaires. Warden les cherche ailleurs :
 

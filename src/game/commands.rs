@@ -518,7 +518,7 @@ impl Session {
     fn is_misused(command: &Command, arguments: &str) -> bool {
         let (first, rest) = split(arguments);
         let is = |words: &[&str]| words.iter().any(|w| w.eq_ignore_ascii_case(first));
-        let extra = |word: &str| Extra::ALL.iter().any(|e| e.word() == word);
+        let extra = |word: &str| Extra::named(word).is_some();
         let known = match command.names[0] {
             _ if first.is_empty() => true,
             "karma" => is(&["details", "totals"]),
@@ -1171,7 +1171,7 @@ impl Session {
                     self.theme_window(login);
                 }
             }
-            _ => match Extra::ALL.into_iter().find(|e| e.word() == if what == "panels" { value } else { what }) {
+            _ => match Extra::named(if what == "panels" { value } else { what }) {
                 Some(extra) => {
                     self.toggle_extra(login, extra);
                     self.refresh_warden_window(login);

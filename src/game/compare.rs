@@ -5,16 +5,18 @@
 
 use super::{
     MapInfo, Remote,
+    checkpoints::gap,
     player::Player,
     records::{Leaderboard, Record},
     replays::WAIT,
+    route::{Alike, alike},
     run::is_complete,
     session::{RemoteState, Session},
     text::{
         self,
-        color::{AHEAD, BEHIND, HIGHLIGHT, MESSAGE},
+        color::{HIGHLIGHT, MESSAGE},
     },
-    windows::{OpenWindow, Tab, cell},
+    windows::{Cell, OpenWindow, Tab, cell},
 };
 use crate::{
     store::Write,
@@ -164,13 +166,20 @@ impl Reference {
         }
     }
 
-    /// Gap at the checkpoint `i` of a run. Negative when the run is ahead.
-    pub fn gap(&self, run: &[u32], i: usize) -> Option<Gap> {
-        let section = |times: &[u32]| {
-            Some(i64::from(*times.get(i)?) - i.checked_sub(1).map_or(0, |before| i64::from(times[before])))
+    /// At each checkpoint of a run, as long as this one has times. Negative when the run is
+    /// ahead. `ways` are the checkpoints behind both, the run first, as far as they are known.
+    fn gaps(&self, run: &[u32], ways: [&[u16]; 2]) -> Vec<Gap> {
+        let count = run.len().min(self.checkpoints.len());
+        let section = |times: &[u32], i: usize| i64::from(times[i]) - i64::from(if i > 0 { times[i - 1] } else { 0 });
+        let gap = |(i, alike): (usize, Alike)| {
+            // Over the finish line, everybody went through all of them.
+            let total = alike.total || i + 1 == self.checkpoints.len();
+            Gap {
+                total: total.then(|| i64::from(run[i]) - i64::from(self.checkpoints[i])),
+                section: alike.section.then(|| section(run, i) - section(&self.checkpoints, i)),
+            }
         };
-        let total = i64::from(*run.get(i)?) - i64::from(*self.checkpoints.get(i)?);
-        Some(Gap { total, section: section(run)? - section(&self.checkpoints)? })
+        alike(ways[0], ways[1], count).into_iter().enumerate().map(gap).collect()
     }
 }
 
@@ -227,6 +236,13 @@ impl Session {
             .chain(next + 1..=board.all().len())
             .map(|rank| Reference::new(source, rank, &board.all()[rank - 1], &self.map))
             .find(|r| !r.checkpoints.is_empty())
+    }
+
+    /// A run of this player against a reference, at each checkpoint both have a time for.
+    pub(super) fn gaps(&self, reference: &Reference, login: &str, run: &[u32]) -> Vec<Gap> {
+        let way = self.way_of(login, run).unwrap_or_default();
+        let other = self.way_of_run(&reference.login, &reference.checkpoints).unwrap_or_default();
+        reference.gaps(run, [&way, &other])
     }
 
     /// Whose run this player sees: their own, or the one they are watching.
@@ -324,15 +340,18 @@ impl Session {
                 viewer.login == driver.login || (viewer.target, driver.target) == (Target::Next, Target::Next);
             // At the start, the end of the run before stays there.
             let kept = driver.before.as_ref().filter(|_| run.is_empty()).and_then(|(with, run)| {
-                let with = if of_driver { with } else { r };
-                Some((with, with.gap(run, run.len().checked_sub(1)?)?))
+                let with = if of_driver { with.as_ref()? } else { r };
+                Some((with, *self.gaps(with, &driver.login, run).get(run.len().checked_sub(1)?)?))
             });
             let comparison = match run.len().checked_sub(1) {
                 _ if let Some((_, gap)) = kept => Comparison::Gap(gap),
                 _ if r.checkpoints.is_empty() && self.may_come(asked, target) => Comparison::Loading,
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
-                Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
+                Some(last) => {
+                    let gaps = self.gaps(r, &driver.login, run);
+                    gaps.get(last).map_or(Comparison::Unavailable, |gap| Comparison::Gap(*gap))
+                }
             };
             let reference = kept.map_or(r, |(with, _)| with).label.clone();
             CompareLine { reference, comparison, raised }
@@ -344,21 +363,22 @@ impl Session {
         }
     }
 
-    /// The last sections of the run a player sees.
+    /// The last checkpoints of the run a player is watching.
     pub(super) fn sectors(&self, viewer: &Player) -> Option<Sectors> {
-        let driver = self.driver(viewer)?;
+        let driver = self.driver(viewer).filter(|_| viewer.spectator)?;
         let reference = self.shown_reference(viewer, driver);
         let run = driver.progress();
         let place = viewer.place(Panel::Sectors);
         let finish = self.map.checkpoints.map(|n| n as usize);
+        let gaps = reference.as_ref().map_or_else(Vec::new, |r| self.gaps(r, &driver.login, run));
         let rows = (0..run.len()).rev().take(place.lines as usize).map(|i| Sector {
             end: if Some(i + 1) == finish { "F".into() } else { (i + 1).to_string() },
-            time: run[i] - i.checked_sub(1).map_or(0, |before| run[before]),
-            gap: reference.as_ref().and_then(|r| r.gap(run, i)),
+            time: run[i],
+            gap: gaps.get(i).copied(),
         });
         Some(Sectors {
             width: place.width,
-            driver: (driver.login != viewer.login).then(|| driver.name()),
+            driver: driver.name(),
             reference: reference.as_ref().map(|r| r.label.clone()),
             rows: rows.collect(),
         })
@@ -409,14 +429,23 @@ impl Session {
         let reference = self.reference(login, target);
         let player = self.players.get_mut(login).unwrap();
         player.target = target;
-        player.before = None;
+        // The run that just ended stays, to be compared with this one.
+        if let Some((with, _)) = &mut player.before {
+            *with = None;
+        }
         player.reference = reference.clone();
         player.awaits_times = None;
         let in_window = player.window.as_ref().is_some_and(|w| w.title.starts_with(WINDOW));
+        let from_window = Self::came_from_compare(player);
         self.show_compare(login);
         self.show_records_panel(login);
         if in_window {
             return self.compare_window(login);
+        }
+        // Chosen in the lists that its button opens.
+        if let Some(at) = from_window {
+            self.players.get_mut(login).unwrap().windows_before.truncate(at + 1);
+            return self.go_back(login);
         }
         self.close_window(login);
         if target == Target::Off {
@@ -447,12 +476,20 @@ impl Session {
         let on = self.compares_with(login, source, who) || own && self.players[login].target == Target::Own;
         // Whoever clicks again while the times are on their way still wants them.
         let on = on && self.players[login].awaits_times.is_none();
+        // Nor does whoever looks for a record from the window want none.
+        let on = on && Self::came_from_compare(&self.players[login]).is_none();
         let target = match (on, own) {
             (true, _) => Target::Off,
             (_, true) => Target::Own,
             _ => Target::Rank(source, rank),
         };
         self.compare(login, &target.words());
+    }
+
+    /// Where the window of `/compare` is among those before the one that is open.
+    fn came_from_compare(player: &Player) -> Option<usize> {
+        player.window.as_ref()?;
+        player.windows_before.iter().rposition(|w| w.title.starts_with(WINDOW))
     }
 
     pub(super) fn compares_with(&self, login: &str, source: Source, who: &str) -> bool {
@@ -497,73 +534,67 @@ impl Session {
     }
 
     pub(super) fn compare_window(&mut self, login: &str) {
+        // The routes are read when nobody drove here yet.
+        self.drives();
         let window = self.comparison(login);
         self.open(login, window);
     }
 
-    /// Every checkpoint of the run this player sees.
+    /// Every checkpoint of the run this player sees. Until the first one, that is the run they
+    /// just ended, finished or not.
     pub(super) fn comparison(&self, login: &str) -> OpenWindow {
         let viewer = &self.players[login];
         let driver = self.driver(viewer).unwrap_or(viewer);
         let target = viewer.target;
-        let reference = self.shown_reference(viewer, driver);
-
-        let mut choices = vec![("Next", Target::Next), ("PB", Target::Own)];
-        for (source, name) in SOURCES.into_iter().zip(["RPG 1", "Dedi 1", "Local 1"]) {
-            let on = match source {
-                Source::Local | Source::Tmx => true,
-                Source::Remote(remote) => self.remote.contains_key(&remote),
-            };
-            if on {
-                choices.push((name, Target::Rank(source, 1)));
+        let own = driver.login == login;
+        let mut reference = self.shown_reference(viewer, driver);
+        let (mut run, mut whose) = (driver.progress().to_vec(), "Current");
+        // Not that of a driver they watch: its times would pass for the run to come.
+        if own && run.is_empty() {
+            if let Some((with, ended)) = &driver.before {
+                (run, whose) = (ended.clone(), "Last run");
+                // The next record may be another one since.
+                if let Some(with) = with.as_ref().filter(|r| !r.checkpoints.is_empty()) {
+                    reference = Some(Cow::Borrowed(with));
+                }
+            } else if let Some(best) = self.reference(login, Target::Own).filter(|r| !r.checkpoints.is_empty()) {
+                (run, whose) = (best.checkpoints, "PB");
             }
         }
-        if self.settings.tmx_replays {
-            choices.push(("TMX 1", Target::Rank(Source::Tmx, 1)));
-        }
-        choices.push(("Off", Target::Off));
-        let label = reference.as_ref().map(|r| r.label.as_str());
-        let tabs = choices
-            .into_iter()
-            .map(|(name, t)| Tab {
-                text: name.into(),
-                command: format!("compare {}", t.words()),
-                selected: t == target || (matches!(target, Target::Main(_)) && label == Some(name)),
-            })
-            .collect();
 
-        // Before the start, their best run takes the place of the current one. Not that
-        // of a driver they watch: its times would pass for the run to come.
-        let mut run = driver.progress().to_vec();
-        let own_run = driver.login == login;
-        let mine = if own_run { "Me" } else { "Current" };
-        if own_run
-            && run.is_empty()
-            && let Some(own) = self.reference(login, Target::Own).filter(|r| !r.checkpoints.is_empty())
-        {
-            run = own.checkpoints;
-        }
-        let (title, theirs) = match &reference {
-            Some(r) => (
-                format!("{WINDOW}: {} {}$z {}", r.label, text::plain(&r.nickname), text::time(r.time)),
-                &r.checkpoints[..],
-            ),
-            None => (WINDOW.to_owned(), &[][..]),
+        // The first record on tmrpg.com, or on Dedimania as long as only that one has times. The
+        // others are one click away, in the lists.
+        let first = self.reference(login, Target::Main(1)).map(|r| r.label);
+        let shown = reference.as_ref().map(|r| r.label.clone());
+        let mut choices = vec![("Next".to_owned(), Target::Next), ("PB".to_owned(), Target::Own)];
+        choices.extend(first.map(|label| (label, Target::Main(1))));
+        choices.push(("Off".to_owned(), Target::Off));
+        let ranked = matches!(target, Target::Main(_) | Target::Rank(..));
+        let tab = |(text, t): (String, Target)| Tab {
+            command: format!("compare {}", t.words()),
+            selected: t == target || ranked && t == Target::Main(1) && shown.as_ref() == Some(&text),
+            text,
         };
-        let count = self.map.checkpoints.map_or(0, |n| n as usize).max(run.len()).max(theirs.len());
-        let gap = |ms: i64| cell(format!("{}{}", if ms > 0 { BEHIND } else { AHEAD }, text::gap(ms)));
-        let time = |t: Option<&u32>| cell(t.map_or_else(|| "--".into(), |&t| text::time(t)));
+        let tabs = choices.into_iter().map(tab).collect();
+
+        let title = match &reference {
+            Some(r) => format!("{WINDOW}: {} {}$z {}", r.label, text::plain(&r.nickname), text::time(r.time)),
+            None => WINDOW.to_owned(),
+        };
+        let gaps = reference.as_ref().map_or_else(Vec::new, |r| self.gaps(r, &driver.login, &run));
+        let theirs = reference.as_ref().map_or(0, |r| r.checkpoints.len());
+        let count = self.map.checkpoints.map_or(0, |n| n as usize).max(run.len()).max(theirs);
         let half = |i: usize| {
             if i >= count {
-                return vec![cell(""); 5];
+                return vec![cell(""); 4];
             }
-            let gaps = reference.as_ref().and_then(|r| r.gap(&run, i));
+            let [total, section] =
+                gaps.get(i).map_or_else(|| [cell(""), cell("")], |g| [g.total, g.section].map(gap_cell));
             vec![
                 cell(if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }),
-                time(run.get(i)),
-                time(theirs.get(i)),
-                gaps.map_or_else(|| cell(""), |g| gap(g.total)),
-                gaps.map_or_else(|| cell(""), |g| gap(g.section)),
+                cell(run.get(i).map_or_else(|| "--".into(), |&t| text::time(t))),
+                total,
+                section,
             ]
         };
         let mut rows = Vec::new();
@@ -578,16 +609,21 @@ impl Session {
             rows.push(vec![cell("No checkpoint times")]);
         }
         let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
-        let heading: Vec<&str> = ["CP", mine, "Record", "Gap", "Sect."].repeat(2);
-        // Room between the halves, and at the end: the last column went over the edge.
-        let columns = [0.05, 0.125, 0.125, 0.1, 0.16, 0.05, 0.125, 0.125, 0.1, 0.1, 0.02];
+        let heading = ["CP", whose, "Gap", "Sect."].repeat(2);
+        let columns = [0.07, 0.17, 0.15, 0.16].repeat(2);
         OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
             .wide()
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
+            .actions(vec![Tab { text: "Others".into(), command: "cptms".into(), selected: false }])
             .at_row(page * HALF_PAGE)
     }
+}
+
+/// `?` where the two runs are on different routes.
+pub(super) fn gap_cell(ms: Option<i64>) -> Cell {
+    ms.map_or_else(|| cell("?"), gap)
 }
 
 /// Numbers for the buttons of the records in the panels.

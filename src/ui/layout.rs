@@ -157,7 +157,7 @@ impl Panel {
             Self::Live => "CP Live",
             Self::Admin => "Admin",
             Self::TimeLeft => "Time left",
-            Self::Sectors => "Sectors Live",
+            Self::Sectors => "Gap History",
             Self::Servers => "Server switch",
         }
     }

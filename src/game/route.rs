@@ -147,6 +147,42 @@ pub fn leaves(record: &[u16], run: &[u16]) -> Leaves {
     if in_a_row == 1 { Leaves::Perhaps } else { Leaves::No }
 }
 
+/// Whether two runs can be compared at one of their checkpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alike {
+    /// They are at the same place, with the same checkpoints behind them.
+    pub total: bool,
+    /// Both came there from the same place.
+    pub section: bool,
+}
+
+/// At each of the first `count` checkpoints, as far as the ways of two runs are known. What
+/// nobody knows is taken to be the same, except after they parted.
+pub fn alike(a: &[u16], b: &[u16], count: usize) -> Vec<Alike> {
+    let mut apart: HashMap<u16, i32> = HashMap::new();
+    let mut unknown = 0;
+    let mut same_before = true;
+    let at = |way: &[u16], i: usize| way.get(i).copied().filter(|gate| *gate != UNKNOWN);
+    (0..count)
+        .map(|i| {
+            let pair = at(a, i).zip(at(b, i));
+            match pair {
+                Some((a, b)) => {
+                    *apart.entry(a).or_default() += 1;
+                    *apart.entry(b).or_default() -= 1;
+                }
+                None => unknown += 1,
+            }
+            let missed: i32 = apart.values().map(|n| n.max(&0)).sum();
+            // Beyond what was read, two ways that parted may have met again: nobody knows.
+            let together = missed == 0 || i < a.len().min(b.len()) && missed <= unknown;
+            let same = pair.map_or(together, |(a, b)| a == b);
+            let same_from = std::mem::replace(&mut same_before, same);
+            Alike { total: same && together, section: same && same_from }
+        })
+        .collect()
+}
+
 fn of_nobody(path: &Path) -> Vec<u16> {
     let mut gates = vec![UNKNOWN; path.checkpoints.len()];
     if let Some(last) = gates.last_mut().filter(|_| path.finished) {
@@ -325,6 +361,33 @@ mod tests {
 
     fn path(login: &str, start: i64, checkpoints: &[u32], finished: bool) -> Path {
         Path { login: login.into(), start, checkpoints: checkpoints.to_vec(), finished }
+    }
+
+    #[test]
+    fn runs_are_compared_where_their_ways_meet() {
+        let tell = |a: &[u16], b: &[u16], count| -> String {
+            let sign = |a: Alike| match (a.total, a.section) {
+                (true, true) => '=',
+                (true, false) => 't',
+                (false, true) => 's',
+                (false, false) => '?',
+            };
+            alike(a, b, count).into_iter().map(sign).collect()
+        };
+        let known = [1, 2, 3, 4, 5, FINISH];
+        assert_eq!(tell(&known, &known, 6), "======");
+        // Nothing is known, or not yet.
+        assert_eq!(tell(&[], &known, 6), "======");
+        assert_eq!(tell(&known, &[1, 2], 6), "======");
+        // 3 comes later, then all have the same behind them.
+        assert_eq!(tell(&known, &[1, 2, 4, 5, 3, FINISH], 6), "==???t");
+        assert_eq!(tell(&known, &[2, 1, 3, 4, 5, FINISH], 6), "??t===");
+        // The same section, with others behind them.
+        assert_eq!(tell(&[1, 2, 3, 4, 5], &[6, 2, 3, 4, 1], 5), "??ss?");
+        // Read until just after they parted.
+        assert_eq!(tell(&known, &[1, 2, 4], 6), "==????");
+        // One that could not be read tells nothing.
+        assert_eq!(tell(&known, &[1, UNKNOWN, 3, 4, 5, FINISH], 6), "======");
     }
 
     #[test]

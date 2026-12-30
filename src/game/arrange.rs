@@ -13,13 +13,12 @@ use crate::{
 
 impl Panel {
     /// The panels with a setting of their own.
-    fn extra(self, spectator: bool) -> Option<Extra> {
+    fn extra(self) -> Option<Extra> {
         match self {
             Self::Tiles => Some(Extra::Tiles),
             Self::Live => Some(Extra::Live),
             Self::ServerName => Some(Extra::ServerName),
-            Self::Sectors if spectator => Some(Extra::Sectors),
-            Self::Sectors => Some(Extra::OwnSectors),
+            Self::Sectors => Some(Extra::Sectors),
             Self::Servers => Some(Extra::Servers),
             _ => None,
         }
@@ -49,7 +48,7 @@ impl Session {
             .filter(|&panel| panel != Panel::Servers || self.has_others())
             .map(|panel| {
                 let place = Place { hidden: player.place(panel).hidden, ..player.place_now(panel) };
-                let off = panel.extra(player.spectator).is_some_and(|extra| !player.extras.contains(&extra));
+                let off = panel.extra().is_some_and(|extra| !player.extras.contains(&extra));
                 (panel, Place { hidden: place.hidden || off, ..place })
             })
             .collect();
@@ -90,7 +89,7 @@ impl Session {
             }
             (Edit::Toggle(panel), _) if panel.may_hide() => {
                 player.editing = Some(None);
-                match panel.extra(player.spectator) {
+                match panel.extra() {
                     Some(extra) => self.toggle_extra(login, extra),
                     None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
                 }
@@ -120,7 +119,7 @@ impl Session {
         let Some(player) = self.players.get(login) else { return Vec::new() };
         let place = |panel: Panel| player.places.get(&panel).is_some_and(|p| *p != panel.usual());
         let changed = |e: Extra| player.extras.contains(&e) != e.by_default();
-        let extra = |panel: Panel| [false, true].into_iter().filter_map(|s| panel.extra(s)).any(changed);
+        let extra = |panel: Panel| panel.extra().is_some_and(changed);
         Panel::ALL.into_iter().filter(|&p| place(p) || extra(p)).collect()
     }
 

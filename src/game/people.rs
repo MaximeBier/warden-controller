@@ -214,6 +214,7 @@ impl Session {
 
     pub(super) fn changed(&mut self, login: &str, nickname: String, spectator: bool, watching: Option<i64>) {
         let Some(player) = self.players.get(login) else { return };
+        let ended = player.progress().to_vec();
         if player.spectator != spectator {
             self.keep_attempt(login);
             self.count_play_time(login);
@@ -225,7 +226,7 @@ impl Session {
         player.watching_unknown = false;
         if player.spectator != spectator {
             player.spectator = spectator;
-            player.forget_run();
+            player.end_run(ended);
             // Going back to the track is an activity, being sent away is not.
             if !spectator {
                 player.last_active = self.now;

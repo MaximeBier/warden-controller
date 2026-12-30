@@ -57,6 +57,7 @@ impl Session {
             self.look_at_paths();
         }
         self.look_for_other_route(login);
+        self.look_for_route_of_reference(login);
     }
 
     /// Most runs end before the finish line, and still have good sections.
@@ -162,11 +163,7 @@ impl Session {
         match finish {
             Finish::Abandoned => {
                 let player = self.players.get_mut(login).unwrap();
-                // Leaving again before the first checkpoint changes nothing.
-                let before =
-                    if ended.is_empty() { player.before.take() } else { player.reference.clone().zip(Some(ended)) };
-                player.forget_run();
-                player.before = before;
+                player.end_run(ended);
                 self.refresh_compare(login);
             }
             Finish::Valid { time, checkpoints } => {
@@ -181,7 +178,11 @@ impl Session {
             }
             Finish::ToConfirm { time } => {
                 tracing::info!("checking a finish of {login} ({time} ms) with the game server");
-                self.players.get_mut(login).unwrap().finished = true;
+                let player = self.players.get_mut(login).unwrap();
+                player.finished = true;
+                if is_complete(&ended, time, count) {
+                    player.arrived = ended;
+                }
                 self.show_compare(login);
                 self.act(Action::ReadRanking);
             }
