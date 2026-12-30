@@ -156,11 +156,13 @@ impl Session {
     }
 
     fn keep_place(&mut self, login: &str, panel: Panel) {
-        // Those that were one panel: without a place of its own, the other
-        // one would take this place at the next visit, see `places`.
+        // Those that were one panel are kept together: `places` works out the
+        // place of one from the other when only one was saved.
         let other = match panel {
             Panel::Counter => Some(Panel::Compare),
+            Panel::Compare => Some(Panel::Counter),
             Panel::Times => Some(Panel::Secrecs),
+            Panel::Secrecs => Some(Panel::Times),
             _ => None,
         };
         for panel in other.into_iter().chain([panel]) {

@@ -2173,6 +2173,27 @@ fn panels_that_were_one_are_arranged_apart() {
         let out = visit(&mut g);
         assert_eq!([Slot::Times, Slot::Secrecs].map(|slot| place_of(&out, slot).map(|p| p.up)), [up; 2]);
     }
+    // Then one alone is moved, whichever it is: the other one stays.
+    let smaller = "-200 100 60 100 10 1 0";
+    for (saved, look, panel, other) in [
+        ("place best times", "classic", Panel::Secrecs, Slot::Times),
+        ("place best times", "classic", Panel::Times, Slot::Secrecs),
+        ("place checkpoint", "ribbon", Panel::Compare, Slot::Counter),
+        ("place checkpoint", "ribbon", Panel::Counter, Slot::Compare),
+    ] {
+        let mut g = Game::with(&["bob"]);
+        g.drive("bob", &[10_000, 20_000, 30_000]);
+        for (name, value) in [(saved, smaller), ("gap", look), ("compare", "local 1")] {
+            g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+        }
+        let before = place_of(&visit(&mut g), other);
+        g.click("ann", Edit::Open.action());
+        g.click("ann", Edit::Pick(panel).action());
+        g.click("ann", Edit::Drop(0).action());
+        g.click("ann", Edit::Done.action());
+        assert!(before.is_some());
+        assert_eq!(place_of(&visit(&mut g), other), before, "{panel:?}");
+    }
 }
 
 #[test]
