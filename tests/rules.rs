@@ -5673,6 +5673,18 @@ fn pictures_that_come_late_are_shown_all_the_same() {
 }
 
 #[test]
+fn everybody_may_choose_parchment() {
+    warden::ui::find_pictures_at("http://example.org/themes");
+    let mut g = Game::with(&["ann"]);
+    let list = g.chat("ann", "/w theme");
+    let fetches = |a: &Action| matches!(a, Action::Show { to, view: View::Pictures, .. } if to == "ann");
+    assert!(list.iter().any(fetches), "before the look is chosen");
+    let out = g.click("ann", button(&list, "Parchment"));
+    let chosen = |a: &Action| matches!(a, Action::Show { theme, view: View::Window(_), .. } if theme == "parchment");
+    assert!(out.iter().any(chosen));
+}
+
+#[test]
 fn only_the_master_admin_tests_a_picture() {
     let mut g = Game::with(&["ann", "boss"]);
     let shown = |out: &[Action]| {

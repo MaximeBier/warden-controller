@@ -79,7 +79,7 @@ fn every_page_panel_and_look_is_told() {
         assert!(pages.contains(page.name), "{} is missing in docs/statistiques.md", page.name);
     }
     let screen = known(SCREEN);
-    for name in Panel::ALL.map(Panel::title).into_iter().chain(ui::themes(true).map(|t| t.name())) {
+    for name in Panel::ALL.map(Panel::title).into_iter().chain(ui::themes().map(|t| t.name())) {
         assert!(screen.contains(name), "{name} is missing in docs/ecran.md");
     }
     for look in GapLook::ALL {
