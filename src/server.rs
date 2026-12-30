@@ -56,6 +56,30 @@ fn to_next_second() -> Duration {
     Duration::from_micros(u64::from(1_002_000 - part))
 }
 
+/// The race going on. The same track played again is another race.
+#[derive(Debug, Clone, Default)]
+struct Race {
+    uid: String,
+    /// 0 when Warden did not see it begin.
+    began: i64,
+}
+
+impl Race {
+    /// The track that is there when Warden connects. Says whether it is another one than before.
+    fn found(&mut self, uid: &str) -> bool {
+        let other = self.uid != uid;
+        if other {
+            *self = Self { uid: uid.to_owned(), began: 0 };
+        }
+        other
+    }
+
+    /// Whether the race in which this time was driven has ended.
+    fn is_over_for(&self, uid: &str, driven_at: i64) -> bool {
+        self.uid != uid || driven_at <= self.began
+    }
+}
+
 /// What all game servers share.
 pub struct Shared {
     pub config: Config,
@@ -140,7 +164,7 @@ pub async fn run(
         match_settings: server.match_settings.clone(),
         characters_file: Some(shared.config.database.with_file_name("characters.json")),
     };
-    let (current_map, map_seen) = watch::channel(String::new());
+    let (current_race, race_seen) = watch::channel(Race::default());
     let (inputs, mut answers) = mpsc::unbounded_channel();
     let karma = server.karma.clone().map(|config| Arc::new(karma::Link::new(config)));
     let mut runner = Runner {
@@ -153,13 +177,13 @@ pub async fn run(
         inputs: inputs.clone(),
         karma: karma.clone(),
         restart,
-        current_map,
+        current_race,
         tracks: None,
         minute: Minute::default(),
         requests: 0,
         replies: HashMap::new(),
     };
-    let sender = tokio::spawn(deliver(shared, server.clone(), map_seen, karma, inputs));
+    let sender = tokio::spawn(deliver(shared, server.clone(), race_seen, karma, inputs));
 
     let not_live = |store: &Store| store.write(Write::NotLive { server: server.key.clone(), at: now() });
     not_live(&runner.shared.store);
@@ -249,7 +273,7 @@ struct Runner {
     inputs: mpsc::UnboundedSender<Input>,
     karma: Option<Arc<karma::Link>>,
     restart: mpsc::Sender<()>,
-    current_map: watch::Sender<String>,
+    current_race: watch::Sender<Race>,
     /// Tracks folder of the game server, when it is on this machine.
     tracks: Option<PathBuf>,
     minute: Minute,
@@ -476,8 +500,14 @@ impl Runner {
     }
 
     fn apply(&mut self, client: &Client, input: Input) {
-        if let Input::Started { map, .. } | Input::MapBegan(map) = &input {
-            self.current_map.send_replace(map.uid.clone());
+        match &input {
+            Input::Started { map, .. } => {
+                self.current_race.send_if_modified(|race| race.found(&map.uid));
+            }
+            Input::MapBegan(map) => {
+                self.current_race.send_replace(Race { uid: map.uid.clone(), began: now() });
+            }
+            _ => {}
         }
         let (start, tick, what) = (Instant::now(), matches!(input, Input::Tick), input.describe());
         let mut calls = Vec::new();
@@ -1297,7 +1327,7 @@ async fn wait_for_file(path: &Path) -> bool {
 async fn deliver(
     shared: Arc<Shared>,
     server: config::Server,
-    current_map: watch::Receiver<String>,
+    current_race: watch::Receiver<Race>,
     karma: Option<Arc<karma::Link>>,
     inputs: mpsc::UnboundedSender<Input>,
 ) {
@@ -1338,13 +1368,14 @@ async fn deliver(
             finish_delivery(&shared, item.id, item.attempts, result.map(|_| ()));
         }
         if let Some(account) = server.dedimania.as_ref().filter(|d| d.send) {
-            let playing = current_map.borrow().clone();
-            let ready = |d: &dedimania::Delivery| account.send_during_map || d.uid != playing;
+            let race = current_race.borrow().clone();
             let next = outbox
                 .deliveries(&server.key, Remote::Dedimania.key(), now())
                 .into_iter()
                 .filter_map(|item| Some((serde_json::from_str(&item.payload).ok()?, item)))
-                .find(|(d, _)| ready(d));
+                .find(|(d, item): &(dedimania::Delivery, _)| {
+                    account.send_during_map || race.is_over_for(&d.uid, item.created_at)
+                });
             if let Some((delivery, item)) = next {
                 let result =
                     timed("sending to Dedimania".into(), dedimania::send(&shared.http, account, &delivery)).await;

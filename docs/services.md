@@ -30,7 +30,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 ## Dedimania
 
 - Il faut un compte de serveur pour lire les records.
-- Les temps partent à la fin du circuit. D'ici là, Warden les montre déjà dans la liste, même après une relance, et un temps moins bon ne remplace jamais celui qui attend. *(0.44)*
+- Les temps partent à la fin du circuit, et aussi quand il recommence, par `/restart` ou `/replay` *(0.45 ; avant, ils attendaient un autre circuit)*. D'ici là, Warden les montre déjà dans la liste, même après une relance, et un temps moins bon ne remplace jamais celui qui attend. *(0.44)*
 - `send` doit rester éteint tant que Dedimania n'a pas accepté Warden, qui est un nouveau contrôleur.
 - Les courses de moins de 6 secondes, les circuits de moins de 8 secondes et les comptes sans connexion Internet ne sont pas envoyés.
 

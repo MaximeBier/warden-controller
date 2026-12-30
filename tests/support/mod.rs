@@ -273,6 +273,15 @@ impl FakeServer {
                 self.change_to(map);
                 true.into()
             }
+            "ChallengeRestart" if s.changing => return Err("Change in progress.".into()),
+            "ChallengeRestart" => {
+                s.ranking.clear();
+                let map = s.maps[s.current].clone();
+                drop(s);
+                self.emit("EndChallenge", vec![]);
+                self.change_to(map);
+                true.into()
+            }
             "SaveBestGhostsReplay" => {
                 let path = s.tracks.join("Replays").join(text(1));
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();

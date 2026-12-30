@@ -52,7 +52,7 @@ And in practice: send the complete list of checkpoints, the last equal to the ti
 
 ## Reliability
 
-- XAseco sends at the end of the track only. On a server with no time limit, that can be hours, and a restart loses everything. Put each new best time in a queue on disk, then send the queue at the end of the track, and again after a failure. **V** 2026-12-27
+- XAseco sends at the end of the track only. On a server with no time limit, that can be hours, and a restart loses everything. Put each new best time in a queue on disk, then send the queue at the end of the track, and again after a failure. A track played again has the same uid: compare the time of the run with the start of the race, not only the uid. **V** 2026-12-27
 - The service may be slow or down. Give it a timeout, wait longer after each failure, show the last list you know. **V** 2026-12-27
 - Whether times may be sent in the middle of a track is not documented: ask.
 
