@@ -28,6 +28,7 @@ PlayerFinish 0          each car is placed on the start line
 
 - `NbLaps` and `NbCheckpoints` are **-1 for any track that is not loaded**, in `GetNextChallengeInfo` and `GetChallengeInfo`. ([methods]) For the current track, they are right only once it is loaded: read them at status 4, not in `BeginChallenge`. **V** 2026-12-27
 - `GetChallengeList` has fewer fields: Name, UId, FileName, Environnement, Author, GoldTime, CopperPrice. ([methods]) Ask 500 at a time. **V** 2026-12-27
+- The list may change between two parts: a track removed at that moment shifts the others, and one of them is in neither part, while the total looks right. **V** 2026-12-30 Start each part with the last track of the one before, and begin again when it is another track. After `RemoveChallenge`, wait for its answer before reading the list.
 - For author times, call `GetChallengeInfo(file)` once per track and keep the answer. On a large list, pause about 50 ms between calls. **V** 2026-12-28
 - `Name` has colour codes. `Author` is a login.
 

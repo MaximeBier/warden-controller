@@ -338,6 +338,56 @@ async fn a_map_is_added_from_tmx() {
     warden.stop().await;
 }
 
+/// The tracks that the database gives to the server, by their number.
+fn tracks_of(store: &Store, folder: &std::path::Path) -> Vec<u32> {
+    store.flush();
+    let db = rusqlite::Connection::open(folder.join("w.db")).unwrap();
+    let mut list = db.prepare("SELECT uid FROM server_maps").unwrap();
+    let uids = list.query_map([], |r| r.get::<_, String>(0)).unwrap();
+    let mut numbers: Vec<u32> = uids.map(|uid| uid.unwrap()[3..].parse().unwrap()).collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+#[tokio::test]
+async fn a_removed_map_does_not_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "boss joined").await;
+    let read = game.count("GetChallengeList", "");
+    game.chat("boss", "/admin remove uid:uid2 confirm");
+    until("the list", || game.count("GetChallengeList", "") > read).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(game.count("RemoveChallenge", "2.Challenge.Gbx"), 1);
+    assert_eq!(tracks_of(&warden.store, dir.path()), [1, 3]);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_list_that_changes_while_it_is_read_is_read_again() {
+    // With 500 tracks, the list becomes shorter than what is asked next.
+    for (count, leaving) in [(1_000, vec![700, 5]), (500, vec![5])] {
+        let dir = tempfile::tempdir().unwrap();
+        let game = FakeServer::start(dir.path().to_owned()).await;
+        {
+            let mut state = game.state.lock().unwrap();
+            state.maps = (1..=count).map(support::challenge).collect();
+            state.leaving = leaving.iter().map(|n| format!("Challenges/{n}.Challenge.Gbx")).collect();
+        }
+        let (site, _) = web(no_site).await;
+        let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+        until("start", || game.count("GetCurrentRanking", "") > 0).await;
+        until("the list", || !tracks_of(&warden.store, dir.path()).is_empty()).await;
+        let left: Vec<u32> = (1..=count).filter(|n| !leaving.contains(n)).collect();
+        assert_eq!(tracks_of(&warden.store, dir.path()), left);
+        warden.stop().await;
+    }
+}
+
 #[tokio::test]
 async fn dedimania_gets_the_times_once_the_map_is_over() {
     let dir = tempfile::tempdir().unwrap();
