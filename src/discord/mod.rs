@@ -5,6 +5,7 @@
 //! Warden makes the channels itself, and finds them again by their numbers.
 
 mod commands;
+mod emojis;
 mod gateway;
 mod home;
 mod letters;
@@ -18,6 +19,7 @@ use crate::{
     game::{News, text},
     server::Shared,
 };
+use emojis::Emojis;
 use home::{Home, Trouble};
 use reqwest::Method;
 use rest::{Problem, Rest};
@@ -243,6 +245,7 @@ async fn settle(
                     why = gateway::run(shared, &home) => why,
                     never = commands::keep(shared, &home) => match never {},
                     never = roles::keep(shared, &home) => match never {},
+                    never = emojis::keep(&home) => match never {},
                 };
                 at_home.send_replace(None);
                 said.warn(format!("the token was refused, {why}"));
@@ -362,7 +365,10 @@ async fn post(shared: &Shared, mut inbox: mpsc::Receiver<Told>, at_home: watch::
     loop {
         tokio::select! {
             told = inbox.recv() => match told {
-                Some(Told::News { server, at, news }) => post.sort(server.as_deref(), at, &news),
+                Some(Told::News { server, at, news }) => {
+                    let emojis = at_home.borrow().as_ref().and_then(|home| Some(home.emojis.lock().ok()?.clone()));
+                    post.sort(server.as_deref(), at, &news, &emojis.unwrap_or_default());
+                }
                 Some(Told::Last(done)) => {
                     let home = at_home.borrow().clone();
                     if let Some(home) = home {
@@ -384,7 +390,7 @@ async fn post(shared: &Shared, mut inbox: mpsc::Receiver<Told>, at_home: watch::
 }
 
 impl Post<'_> {
-    fn sort(&mut self, server: Option<&str>, at: i64, news: &News) {
+    fn sort(&mut self, server: Option<&str>, at: i64, news: &News, emojis: &Emojis) {
         let servers = &self.shared.config.servers;
         let place = servers.iter().position(|s| Some(s.key.as_str()) == server);
         let shown = place.map_or(Shown::Hidden, |i| servers[i].shown_on_discord());
@@ -397,7 +403,7 @@ impl Post<'_> {
         let tag = lines::Tag { server: place.unwrap_or(0), named: servers.len() > 1 };
         let name = server.map_or_else(String::new, |key| name_of(&self.names, key));
         let calls = matches!(news, News::Alert { .. });
-        if let Some((room, text)) = lines::line(shown, &name, tag, at, news)
+        if let Some((room, text)) = lines::line(shown, &name, tag, at, news, emojis)
             && let Some(queue) = self.queues.get_mut(&room)
         {
             queue.add(Line { text, calls });

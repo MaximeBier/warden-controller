@@ -59,6 +59,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/week` montre les prix même quand personne n'a encore de temps.
 - La croix du chat passe par trois états : affiché, caché en roulant, désactivé. Elle reste à l'écran en roulant, et « Show chat » prend sa place quand le chat est désactivé. C'est le même réglage que dans Edit HUD et `/w`, et « Reset all » le remet à « affiché ». Voir [Cacher le chat](ecran.md#cacher-le-chat-041).
 - Le journal dit combien de temps le serveur de jeu met à donner le replay d'une course (« the replay of a run »).
+- Discord : `:nom:` dans un pseudo ou le chat du jeu montre l'emoji de ce nom ajouté au serveur Discord. Voir [Emojis](discord.md#emojis-046).
 - La base ne change pas.
 
 ## 0.45.0
