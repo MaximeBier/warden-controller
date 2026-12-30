@@ -586,7 +586,6 @@ impl Session {
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
-            .on_the_right()
             .at_row(page * HALF_PAGE)
     }
 }
