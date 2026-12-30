@@ -48,6 +48,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.40.0
 
+- Le bouton « Edit », en haut à gauche, s'appelle « Edit HUD », pour qu'on voie que l'écran se règle. Il ouvre toujours `/w edit`.
 - Gap History a une ligne de moins au départ, neuf au lieu de dix, et s'arrête juste au-dessus de la ligne où l'on écrit dans le chat. Ceux qui l'ont réglé dans `/w edit` gardent leur place et leur nombre de lignes.
 - La base ne change pas.
 

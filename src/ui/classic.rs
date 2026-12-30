@@ -619,7 +619,7 @@ fn menu(skin: Dress, discord: Option<&DiscordButton>) -> String {
     };
     button("Warden", 8.8, ("Icons128x128_1", "Options"), logo(), ("action", &action::WARDEN));
     button("Help", 6.5, ("Icons64x64_1", "TrackInfo"), None, ("action", &action::MENU));
-    button("Edit", 6.3, ("Icons128x128_1", "NewTrack"), None, ("action", &layout::Edit::Open.action()));
+    button("Edit HUD", 9.8, ("Icons128x128_1", "NewTrack"), None, ("action", &layout::Edit::Open.action()));
     if let Some(discord) = discord {
         button("Discord", 8.8, ("Icons128x128_1", "Buddies"), discord.picture.as_deref(), ("url", &discord.url));
     }
@@ -1298,6 +1298,18 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn the_buttons_fill_their_panel() {
+        let link = DiscordButton { url: "http://a.b".into(), picture: None };
+        let page = View::Menu(Some(link));
+        let xml = super::super::theme("classic").draw(&page);
+        let widths = xml.split("sizen=\"").filter_map(|rest| rest.split_once(" 2.1\"")?.0.parse::<f32>().ok());
+        let widths: Vec<f32> = widths.collect();
+        assert_eq!(widths.len(), 4);
+        let (.., width, _) = Panel::Menu.area();
+        assert!((widths.iter().sum::<f32>() + 0.6 - width).abs() < 0.01, "{widths:?}");
     }
 
     #[test]
