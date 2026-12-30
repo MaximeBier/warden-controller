@@ -34,10 +34,12 @@ pub enum Extra {
     Sectors,
     /// While driving.
     OwnSectors,
+    Servers,
 }
 
 impl Extra {
-    pub const ALL: [Self; 5] = [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::OwnSectors];
+    pub const ALL: [Self; 6] =
+        [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::OwnSectors, Self::Servers];
 
     /// What follows `/w`.
     pub fn word(self) -> &'static str {
@@ -47,6 +49,7 @@ impl Extra {
             Self::ServerName => "server",
             Self::Sectors => "sectors",
             Self::OwnSectors => "mysectors",
+            Self::Servers => "switch",
         }
     }
 
@@ -57,6 +60,7 @@ impl Extra {
             Self::ServerName => "Server name",
             Self::Sectors => "Sectors Live, spectating",
             Self::OwnSectors => "Sectors Live, driving",
+            Self::Servers => "Server switch",
         }
     }
 
@@ -75,12 +79,13 @@ impl Extra {
             Self::ServerName => "panel server",
             Self::Sectors => "panel sectors",
             Self::OwnSectors => "panel own sectors",
+            Self::Servers => "panel switch",
         }
     }
 
     /// Whether a player who never chose sees it.
     pub fn by_default(self) -> bool {
-        matches!(self, Self::Live | Self::Sectors)
+        matches!(self, Self::Live | Self::Sectors | Self::Servers)
     }
 
     fn slots(self) -> &'static [Slot] {
@@ -89,6 +94,7 @@ impl Extra {
             Self::Live => &[Slot::Live],
             Self::ServerName => &[Slot::ServerName],
             Self::Sectors | Self::OwnSectors => &[Slot::Sectors],
+            Self::Servers => &[Slot::Servers],
         }
     }
 }
@@ -202,7 +208,7 @@ impl Session {
         }
     }
 
-    fn sees(&self, login: &str, extra: Extra) -> bool {
+    pub(super) fn sees(&self, login: &str, extra: Extra) -> bool {
         self.players.get(login).is_some_and(|p| !p.panels_hidden && p.extras.contains(&extra))
     }
 
@@ -268,6 +274,7 @@ impl Session {
         }
         self.show_live(login);
         self.show_sectors(login);
+        self.show_others(login);
     }
 
     pub(super) fn hide_hud(&mut self, login: &str) {

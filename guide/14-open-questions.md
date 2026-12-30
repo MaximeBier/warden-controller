@@ -20,6 +20,7 @@ Remove a line when the answer is written, with its evidence, in the right chapte
 | 12 | Does `Ignore` always keep the chat lines from the controller? | mute, type, read the log | [4](04-callbacks-players.md#chat) |
 | 13 | Do `$l[https://…]` links open? | one in the chat, one in a label | [7](07-text.md#links) |
 | 14 | Does a ManiaCode `add_favourite`, opened from a button during a race, add the server **without leaving it**? | a small XML file over `http://`, one click | [6](06-manialinks.md#links) |
+| 15 | What does `#join=` do when the server is **full**? Does the player come in as a spectator, or go back to the menu? | a server with one place, two players | [6](06-manialinks.md#links) |
 
 ## To check with documents or people
 

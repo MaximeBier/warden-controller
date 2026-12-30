@@ -6,8 +6,8 @@ use crate::{
     dashboard::Desks,
     discord::Discord,
     game::{
-        Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
-        Settings, TmxResult,
+        Action, BillResult, Crowds, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime,
+        Session, Settings, TmxResult,
         dashboard::{Origin, Reply},
         mode::Mode,
         replays::TmxRun,
@@ -60,6 +60,8 @@ pub struct Shared {
     pub tmx_url: String,
     pub desks: Desks,
     pub discord: Discord,
+    /// Who is on the open servers that are connected.
+    crowds: watch::Sender<Crowds>,
     /// Tracks whose RPG ranks a server reads or has read, so that no other one does.
     ranks_read: Mutex<HashSet<String>>,
 }
@@ -74,6 +76,7 @@ impl Shared {
             tmx_url: tmx::URL.into(),
             desks: Desks::default(),
             discord,
+            crowds: watch::Sender::default(),
             ranks_read: Mutex::default(),
         })
     }
@@ -151,13 +154,16 @@ pub async fn run(
     let not_live = |store: &Store| store.write(Write::NotLive { server: server.key.clone(), at: now() });
     not_live(&runner.shared.store);
     let mut pause = Duration::from_secs(1);
+    let mut crowds = runner.shared.crowds.subscribe();
     while !*stop.borrow() {
         let started = Instant::now();
         let end = tokio::select! {
-            end = runner.connection(&mut answers) => end,
+            end = runner.connection(&mut answers, &mut crowds) => end,
             _ = stop.wait_for(|&s| s) => break,
         };
         not_live(&runner.shared.store);
+        // The others no longer lead there.
+        runner.shared.crowds.send_if_modified(|crowds| crowds.remove(&server.key).is_some());
         runner.replies.clear();
         if let Err(e) = end {
             tracing::warn!(server = server.key, "{e:#}; trying again in {} s", pause.as_secs());
@@ -258,7 +264,11 @@ struct Minute {
 
 impl Runner {
     /// One connection, from the first call until it is lost.
-    async fn connection(&mut self, answers: &mut mpsc::UnboundedReceiver<Input>) -> Result<()> {
+    async fn connection(
+        &mut self,
+        answers: &mut mpsc::UnboundedReceiver<Input>,
+        crowds: &mut watch::Receiver<Crowds>,
+    ) -> Result<()> {
         let (client, mut callbacks) =
             Client::connect(&self.server.address).await.context("the game server cannot be reached")?;
         let started = self.start(&client).await.context("the game server did not accept Warden")?;
@@ -268,6 +278,7 @@ impl Runner {
         self.joining.clear();
         self.screens.forget_all();
         self.apply(&client, started);
+        crowds.mark_changed();
         let mut desk = self.shared.desks.open(&self.server.key);
 
         let mut second = Box::pin(sleep(to_next_second()));
@@ -311,6 +322,7 @@ impl Runner {
                         Origin::Discord => Input::Discord { id, by, command },
                     }
                 }
+                Ok(()) = crowds.changed() => Input::Others(crowds.borrow_and_update().clone()),
                 _ = minute.tick() => {
                     self.sum_up();
                     continue;
@@ -741,6 +753,9 @@ impl Runner {
                     tracing::info!("{coppers} coppers from {login}: {result:?}");
                     Some(Input::Donation { login, coppers, result })
                 });
+            }
+            Action::TellOthers(crowd) => {
+                self.shared.crowds.send_modify(|crowds| _ = crowds.insert(self.server.key.clone(), crowd));
             }
             Action::Restart => {
                 let _ = self.restart.try_send(());

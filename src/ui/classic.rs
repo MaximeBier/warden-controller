@@ -46,6 +46,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::ServerName(name) => server_name(skin, name),
         View::Live(l) => live(skin, l),
         View::Sectors(s) => sectors(skin, s),
+        View::Servers(s) => servers(skin, s),
         View::Editor(e) => e.draw(),
         View::TimeLeft(t) => time_left(skin, t),
         View::Film(f) => super::film::draw(f),
@@ -705,6 +706,35 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     page.finish()
 }
 
+/// A line for each server, in the look of the buttons above them. One cross for all.
+fn servers(skin: Dress, servers: &super::Servers) -> String {
+    const WIDE: f32 = 21.0;
+    const LINE: f32 = 2.1;
+    let mut page = Page::dressed(Slot::Servers, skin);
+    page.open("frame", &[("posn", &"-64.2 45.3 0")]);
+    for (i, server) in servers.rows.iter().enumerate() {
+        let y = 0.0 - i as f32 * (LINE + 0.1);
+        quad(&mut page, (0.0, y, 0.0), (WIDE, LINE), outside(skin), None);
+        label(&mut page, (0.8, y - 1.05, 0.1), 11.2, &format!("$s{}", server.name), Label::default());
+        let (count, colour) = match (server.full, server.players) {
+            (true, _) => ("Full".to_owned(), "f66f"),
+            (_, 1) => ("1 player".to_owned(), "fc0f"),
+            (_, n) => (format!("{n} players"), "fc0f"),
+        };
+        let look = Label { align: "right", colour, ..Label::default() };
+        label(&mut page, (WIDE - 2.5, y - 1.05, 0.1), 5.8, &format!("$s{count}"), look);
+        if server.full {
+            continue;
+        }
+        let (asks, link) = (action::JOIN.start + i as i64, super::join_link(&server.login));
+        let target: (&'static str, &dyn Display) = if servers.asks { ("action", &asks) } else { ("manialink", &link) };
+        click(&mut page, (0.0, y), (WIDE - 2.3, LINE), target, hover(skin));
+    }
+    quad(&mut page, (WIDE - 2.1, -0.15, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SERVERS));
+    page.close("frame");
+    page.finish()
+}
+
 fn live(skin: Dress, live: &Live) -> String {
     let wide = 21.0 * live.width as f32 / 100.0;
     let mut page = Page::dressed(Slot::Live, skin);
@@ -1317,6 +1347,17 @@ mod tests {
                     rows: [None, Some(Gap { total: 9, section: -10 })]
                         .map(|gap| super::super::Sector { end: "F".into(), time: 5, gap })
                         .into(),
+                }),
+                View::Servers(crate::ui::Servers {
+                    rows: [page == 2, false]
+                        .map(|full| crate::ui::OtherServer {
+                            name: "A & <b>".into(),
+                            login: "a_b".into(),
+                            players: page,
+                            full,
+                        })
+                        .into(),
+                    asks: page == 1,
                 }),
                 View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),
                 View::Game { map_box: false, chat: page == 1 },

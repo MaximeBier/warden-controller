@@ -12,6 +12,7 @@ use super::{
     hud::{Extra, Hud},
     karma::{self, STEPS, SharedKarma},
     limit::{Limit, chosen_limit},
+    others::Others,
     paths::Paths,
     player::Player,
     rank::Rank,
@@ -224,6 +225,7 @@ pub struct Session {
     /// What the dashboard knows, and since when.
     live: Option<(i64, Live)>,
     pub(super) hud: Hud,
+    pub(super) others: Others,
     pub(super) no_replay_before: i64,
     /// Forced to spectate since then, and not seen among the spectators yet.
     pub(super) leaving: BTreeMap<String, i64>,
@@ -303,6 +305,7 @@ impl Session {
             facts_here: None,
             live: None,
             hud: Hud::new(visitors),
+            others: Others::default(),
             no_replay_before: 0,
             maps: Vec::new(),
             history: Vec::new(),
@@ -341,6 +344,7 @@ impl Session {
             Input::Prize { prize, result } => self.prize_paid(&prize, result),
             Input::Donation { login, coppers, result } => self.donated(&login, coppers, result),
             Input::Server(details) => self.server_details(details),
+            Input::Others(crowds) => self.others_changed(crowds),
             Input::Joined(info) => self.joined(info),
             Input::Chat { login, .. }
             | Input::Answer { login, .. }
@@ -434,6 +438,7 @@ impl Session {
             }
         }
         self.refresh_hud();
+        self.refresh_others();
         std::mem::take(&mut self.out)
     }
 
@@ -508,6 +513,7 @@ impl Session {
     fn started(&mut self, map: MapInfo, maps: Vec<MapInfo>, players: Vec<PlayerInfo>, ranking: Vec<ServerTime>) {
         let mut before = std::mem::take(&mut self.players);
         self.live = None;
+        self.forget_told();
         // Their answers were lost with the last connection.
         self.awaited.clear();
         let same_map = self.map.uid == map.uid;
@@ -658,6 +664,7 @@ impl Session {
         self.check_week();
         self.share_ranks();
         self.save_live();
+        self.tell_others();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
             self.racing = true;
             self.send_waiting();
@@ -725,6 +732,8 @@ impl Session {
             action::FILM_PAUSE => self.pause_film(login),
             action::FILM_STOP => self.stop_film(login),
             action::SECTORS => self.close_extra(login, Self::sectors_of(&self.players[login])),
+            action::SERVERS => self.close_extra(login, Extra::Servers),
+            n if action::JOIN.contains(&n) => self.ask_to_leave(login, n),
             n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),
