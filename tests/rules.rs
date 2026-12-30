@@ -3529,6 +3529,61 @@ fn sections_go_with_the_order_of_the_checkpoints() {
 }
 
 #[test]
+fn a_new_route_is_told_with_its_number_in_secrecs() {
+    let mut g = Game::with(&["ann", "bob", "cat", "boss"]);
+    g.input(three_gates(1));
+    let (first, second): ([u16; 3], [u16; 3]) = ([1, 2, FINISH], [2, 1, FINISH]);
+    let watching = Some(person("bob").id);
+    g.input(Input::Changed { login: "cat".into(), nickname: "cat".into(), spectator: true, watching });
+    let ways: [(&str, &[u16]); 2] = [("ann", &first), ("bob", &second)];
+    let news = |out: &[Action]| {
+        let news = |(to, t): (String, String)| t.contains("New route").then(|| format!("{to} {t}"));
+        chat(out).into_iter().filter_map(news).collect::<Vec<_>>()
+    };
+    let run = |g: &mut Game, login: &str, times: [u32; 3]| {
+        g.now += 100;
+        for (i, time) in times[..2].iter().enumerate() {
+            let out = g.pass(login, i, *time);
+            if asked_paths(&out).is_some() {
+                assert_eq!(news(&g.input(paths_of(&out, 1, &ways))), [""; 0], "not finished yet");
+                g.now += 30;
+            }
+        }
+        let out = g.arrives(login, 2, times[2]);
+        if asked_paths(&out).is_some() { news(&g.input(paths_of(&out, 1, &ways))) } else { vec![] }
+    };
+    // The only way there is.
+    assert_eq!(run(&mut g, "ann", [10_000, 20_000, 30_000]), [""; 0]);
+    // The slower one is the second, for the player and whoever watches them.
+    let told = |route: u32| ["bob", "cat"].map(|to| format!("{to} > New route found: Route {route} in /secrecs."));
+    assert_eq!(run(&mut g, "bob", [9_000, 12_000, 31_000]), told(2));
+    assert!(window(&g.chat("ann", "/secrecs route 2")).title.contains("Sector Records"));
+    // Only once, even in a better time.
+    assert_eq!(run(&mut g, "bob", [8_900, 11_000, 29_000]), [""; 0]);
+
+    // After a reset all begins again, and the faster one becomes the first.
+    g.now += 100;
+    g.chat("boss", "/secrecs reset yes");
+    assert_eq!(run(&mut g, "ann", [10_000, 20_000, 30_000]), [""; 0]);
+    assert_eq!(run(&mut g, "bob", [9_000, 12_000, 28_000]), told(1));
+    assert_eq!(g.store.reader().unwrap().drives("uid1").routes[0].gates, second);
+}
+
+#[test]
+fn a_slow_new_route_is_told_at_the_end_of_the_track() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(three_gates(1));
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    g.input(paths_of(&out, 1, &[("ann", &[1, 2, FINISH])]));
+    g.now += 100;
+    // No time worth a question.
+    assert!(asked_paths(&g.drive("bob", &[15_000, 35_000, 60_000])).is_none());
+    let out = g.input(Input::MapEnded);
+    let out = g.input(paths_of(&out, 1, &[("bob", &[2, 1, FINISH])]));
+    assert!(said(&out, "New route found: Route 2 in /secrecs."));
+}
+
+#[test]
 fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
     let mut patient = settings();
     patient.section_limits.pause = 0;

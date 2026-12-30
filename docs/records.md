@@ -93,6 +93,7 @@ Certains circuits laissent le choix de l'ordre des checkpoints. Chaque ordre qui
 - Seul l'ordre compte. Deux chemins différents entre deux mêmes checkpoints donnent la même section, et les raccourcis comptent.
 - Une section commune à deux routes compte dans les deux.
 - Seule une course finie crée une route. Une course non finie donne quand même ses temps de section.
+- Quand un joueur finit sur une route que `/secrecs` n'avait pas, il le lit dans le chat, avec les spectateurs qui le regardent : « New route found: Route 2 in /secrecs. » Le numéro est celui de la liste à cet instant : la plus rapide est toujours la route 1. Rien pour la première route du circuit. Après un « Reset », les routes sont annoncées de nouveau. Le message attend que Warden ait lu le parcours, parfois à la fin du circuit. *(0.35)*
 - Warden vérifie au moment où un temps peut devenir le meilleur. Il laisse au moins 30 secondes entre deux vérifications : les temps faits entre-temps sont vérifiés ensemble. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit.
 - Les temps d'avant la 0.29, et ceux que Warden n'a pas pu vérifier, restent sur la première route.
 

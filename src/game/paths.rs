@@ -258,11 +258,27 @@ impl Session {
     fn say_section_record(&mut self, login: &str, section: usize, time: u32, old: u32) {
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
         tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
-        let words = format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time));
-        self.tell(login, &words);
+        self.tell_with_watchers(login, &format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time)));
+    }
+
+    /// Who drove a route that `/secrecs` did not have, and its number there now: the fastest is
+    /// the first.
+    fn tell_new_routes(&mut self, found: Vec<(String, Vec<u16>)>) {
+        for (login, gates) in found {
+            let Some(route) = self.drives().routes.iter().position(|r| r.gates == gates) else { continue };
+            tracing::info!("{login} found route {} of {}: {gates:?}", route + 1, self.map.uid);
+            if self.players.contains_key(&login) {
+                let words = format!("{SECTOR}New route found: Route {} in /secrecs.", route + 1);
+                self.tell_with_watchers(&login, &words);
+            }
+        }
+    }
+
+    fn tell_with_watchers(&mut self, login: &str, words: &str) {
+        self.tell(login, words);
         let id = self.players.get(login).map(|p| p.id);
         for (watcher, _) in self.watchers().into_iter().filter(|(_, watching)| watching.is_some() && *watching == id) {
-            self.tell(&watcher, &words);
+            self.tell(&watcher, words);
         }
     }
 
@@ -412,7 +428,7 @@ impl Session {
             paths.len(),
             all - unknown
         );
-        let mut read = Vec::new();
+        let (mut read, mut found) = (Vec::new(), Vec::new());
         for (number, (path, gates)) in paths.iter().zip(&places).enumerate() {
             let mut sections = Vec::new();
             let (mut from, mut before) = (START, 0);
@@ -451,10 +467,16 @@ impl Session {
             if path.finished && !gates.contains(&UNKNOWN) {
                 let time = *path.checkpoints.last().unwrap_or(&0);
                 let old = here && path.start < self.drives().since * 1000;
+                // The first one is the only way there is: nothing to tell apart.
+                let routes = &self.drives().routes;
+                if here && !old && !routes.is_empty() && routes.iter().all(|r| r.gates != *gates) {
+                    found.push((path.login.clone(), gates.clone()));
+                }
                 self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time, old });
             }
         }
         self.tell_read_records(read);
+        self.tell_new_routes(found);
         if here && !self.ending {
             let runs = paths.iter().zip(&places).enumerate();
             let live = runs.filter(|(number, (path, _))| *number >= ended || path.finished).map(|(_, run)| run);
