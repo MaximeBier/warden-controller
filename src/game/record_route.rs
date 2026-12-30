@@ -11,7 +11,7 @@ use super::{
     player::Player,
     records::Record,
     replays::TmxReplay,
-    route::{Leaves, Path, UNKNOWN, begins_with, leaves},
+    route::{Leaves, Path, UNKNOWN, leaves},
     sections::{Place, is_below},
     session::Session,
 };
@@ -124,26 +124,6 @@ impl Session {
         };
         let replay = self.replays.routes.get(checkpoints).filter(|gates| gates.iter().any(|g| *g != UNKNOWN));
         replay.cloned().or_else(read)
-    }
-
-    /// Those of the run a player is in, or just ended. Its way is read now and then: beyond that,
-    /// it goes on like the only known route that begins so.
-    pub(super) fn way_of(&self, login: &str, run: &[u32]) -> Option<Vec<u16>> {
-        if let Some(way) = self.way_of_run(login, run) {
-            return Some(way);
-        }
-        let player = self.players.get(login)?;
-        let last = player.before.as_ref().map(|(_, run)| &run[..]);
-        if player.progress() != run && last != Some(run) {
-            return None;
-        }
-        let mut way = self.paths.last_course(login)?.way.clone();
-        let (_, _, drives) = self.drives.as_ref().filter(|(uid, ..)| *uid == self.map.uid)?;
-        let mut routes = drives.routes.iter().filter(|r| begins_with(&r.gates, &way));
-        if let (Some(route), None) = (routes.next(), routes.next()) {
-            way.extend(route.gates.iter().skip(way.len()));
-        }
-        Some(way)
     }
 
     /// None when no time is known elsewhere: the best one here is no world record.
@@ -262,18 +242,6 @@ impl Session {
     /// Whether this player never finished here, nor anywhere known.
     fn discovers(&self, login: &str) -> bool {
         self.personal_best(login).is_none()
-    }
-
-    /// The same for the record they compare with. Without several routes, there is none to tell apart.
-    pub(super) fn seems_off_reference(&mut self, login: &str) -> bool {
-        if self.now < self.paths.asked_at + REST || self.drives().routes.len() < 2 {
-            return false;
-        }
-        let Some(player) = self.driver_to_read(login) else { return false };
-        let Some(reference) = player.reference.as_ref().filter(|r| !r.checkpoints.is_empty()) else { return false };
-        self.way_of_run(&reference.login, &reference.checkpoints).is_some()
-            && self.is_odd(player, &reference.checkpoints)
-            && self.gaps(reference, login, player.run.checkpoints()).iter().all(|gap| gap.total.is_some())
     }
 
     /// Whether the last section of this run looks like another one than in these times.

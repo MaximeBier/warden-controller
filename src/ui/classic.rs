@@ -127,9 +127,7 @@ fn compare(line: &CompareLine) -> String {
         Comparison::Unavailable => ("$s$cccno checkpoint times".to_owned(), message),
         // Nothing was driven yet: the time to beat.
         Comparison::ToBeat(time) => (format!("$s$ccc{}", text::time(time)), message),
-        Comparison::Gap(gap) => {
-            (gap.total.map_or_else(|| "$s$ccc?".to_owned(), |ms| format!("$s{}{}", side(ms), text::gap(ms))), chrono)
-        }
+        Comparison::Gap(gap) => (format!("$s{}{}", side(gap.total), text::gap(gap.total)), chrono),
     };
     page.open("frame", &[("posn", &format!("0 {:.1} 1", counter_top(line.raised) - 4.8))]);
     for (y, (style, scale), text) in [("0", message, &line.reference), ("-1.8", (style, scale), &gap)] {
@@ -146,10 +144,10 @@ fn compare(line: &CompareLine) -> String {
         );
     }
     // The last section alone, beside the total.
-    if let Comparison::Gap(Gap { total, section: Some(section) }) = line.comparison
+    if let Comparison::Gap(Gap { total, section }) = line.comparison
         && line.with_section
     {
-        let letters = total.map_or(1, |ms| text::gap(ms).len());
+        let letters = text::gap(total).len();
         page.add(
             "label",
             &[
@@ -717,10 +715,7 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
         write(&mut page, x, -2.9, 0.36, "right", 12.0, &format!("$abc{name}"));
     }
     let (slower, faster) = skin.map_or(("f44", "5bf"), |s| (&s.slower[..3], &s.faster[..3]));
-    let gap = |ms: Option<i64>| match ms {
-        Some(ms) => format!("${}{}", if ms > 0 { slower } else { faster }, text::gap(ms)),
-        None => "$abc?".to_owned(),
-    };
+    let gap = |ms: i64| format!("${}{}", if ms > 0 { slower } else { faster }, text::gap(ms));
     for (i, row) in sectors.rows.iter().enumerate() {
         let y = -4.4 - 1.8 * i as f32;
         write(&mut page, ends[0], y, 0.48, "right", 6.0, &format!("$f93{}", row.end));
@@ -1369,7 +1364,7 @@ mod tests {
                     width: 100 + 50 * page as i32,
                     driver: "$f00<a>".into(),
                     reference: (page > 1).then(|| "RPG 1".into()),
-                    rows: [None, Some(Gap { total: Some(9), section: None })]
+                    rows: [None, Some(Gap { total: 9, section: -9 })]
                         .map(|gap| super::super::Sector { end: "F".into(), time: 5, gap })
                         .into(),
                 }),
@@ -1400,9 +1395,7 @@ mod tests {
                 View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
                 run(Comparison::Unavailable),
                 run(Comparison::ToBeat(1)),
-                run(Comparison::Gap(Gap { total: Some(61_000), section: Some(-10) })),
-                run(Comparison::Gap(Gap { total: None, section: Some(-10) })),
-                run(Comparison::Gap(Gap { total: None, section: None })),
+                run(Comparison::Gap(Gap { total: 61_000, section: -10 })),
                 View::Vote(VotePanel { extends: false, yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
                 View::Window(Window {
                     marked: vec![0],
@@ -1443,7 +1436,7 @@ mod tests {
     #[test]
     fn the_gap_of_the_last_section_is_drawn_when_asked_for() {
         let line = |total, section, with_section| {
-            let comparison = Comparison::Gap(Gap { total: Some(total), section: Some(section) });
+            let comparison = Comparison::Gap(Gap { total, section });
             compare(&CompareLine { reference: "RPG 1".into(), comparison, with_section, raised: false })
         };
         assert!(!line(2_190, 40, false).contains("(+0.04)"));

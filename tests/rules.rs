@@ -1259,19 +1259,19 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     assert_eq!(counter(&out, "ann"), Some(Counter { passed: 0, total: Some(2), raised: false }));
 
     let line = compared(&g.pass("ann", 0, 9_500), "ann").unwrap();
-    assert_eq!(line.comparison, Comparison::Gap(Gap { total: Some(-500), section: Some(-500) }));
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: -500, section: -500 }));
     let line = compared(&g.pass("ann", 1, 20_100), "ann").unwrap();
-    assert_eq!(line.comparison, Comparison::Gap(Gap { total: Some(100), section: Some(600) }));
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 600 }));
     // The new record changes the ranks, not the line of the run that just ended.
     g.pass("ann", 2, 29_900);
     let out = g.input(Input::Finish { login: "ann".into(), time: 29_900 });
     let line = compared(&out, "ann").unwrap();
     assert_eq!(counter(&out, "ann"), Some(Counter { passed: 2, total: Some(2), raised: false }));
     assert_eq!(&*line.reference, "Dedi 2");
-    assert_eq!(line.comparison, Comparison::Gap(Gap { total: Some(-100), section: Some(-200) }));
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: -100, section: -200 }));
     assert!(!line.raised, "the lines never move while somebody drives");
     // Back at the start, the last gap stays until the first checkpoint, even if they start again.
-    let ended = Comparison::Gap(Gap { total: Some(-100), section: Some(-200) });
+    let ended = Comparison::Gap(Gap { total: -100, section: -200 });
     for _ in 0..2 {
         let out = g.input(Input::Finish { login: "ann".into(), time: 0 });
         let line = compared(&out, "ann").unwrap();
@@ -1280,13 +1280,10 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     }
     // The next record is another one.
     let line = compared(&g.pass("ann", 0, 9_100), "ann").unwrap();
-    assert_eq!(
-        (&*line.reference, line.comparison),
-        ("Dedi 1", Comparison::Gap(Gap { total: Some(100), section: Some(100) }))
-    );
+    assert_eq!((&*line.reference, line.comparison), ("Dedi 1", Comparison::Gap(Gap { total: 100, section: 100 })));
     // Same thing for a run that does not end.
     let line = compared(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").unwrap();
-    assert_eq!(line.comparison, Comparison::Gap(Gap { total: Some(100), section: Some(100) }));
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 100 }));
     // Another choice or another track: nothing to keep.
     let line = compared(&g.chat("ann", "/c dedi 3"), "ann").unwrap();
     assert_eq!((&*line.reference, line.comparison), ("Dedi 3", Comparison::ToBeat(30_000)));
@@ -1324,7 +1321,7 @@ fn spectators_see_the_run_they_watch() {
     g.pass("ann", 0, 9_100);
     let watch = |watching| Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching };
     let line = compared(&g.input(watch(Some(ann))), "bob").unwrap();
-    assert_eq!(line.comparison, Comparison::Gap(Gap { total: Some(100), section: Some(100) }));
+    assert_eq!(line.comparison, Comparison::Gap(Gap { total: 100, section: 100 }));
     assert!(line.raised);
     let out = g.pass("ann", 1, 19_000);
     assert_eq!(counter(&out, "bob").unwrap().passed, 2);
@@ -1422,10 +1419,7 @@ fn the_gap_of_the_last_sector_is_only_for_who_asks_for_it() {
     let button = window(&out).tabs().last().unwrap();
     assert_eq!((&*button.text, button.selected), ("Sector gap: On", true));
     let line = compared(&g.pass("ann", 1, 19_500), "ann").unwrap();
-    assert_eq!(
-        (line.comparison, line.with_section),
-        (Comparison::Gap(Gap { total: Some(500), section: Some(-500) }), true)
-    );
+    assert_eq!((line.comparison, line.with_section), (Comparison::Gap(Gap { total: 500, section: -500 }), true));
     assert!(!compared(&g.pass("bob", 1, 19_500), "bob").unwrap().with_section);
     // Kept for the next visit, on all servers.
     g.store.flush();
@@ -3513,29 +3507,6 @@ fn a_player_whose_way_is_no_longer_kept_is_not_asked_about() {
     g.arrive(2);
     g.input(three_gates(2));
     assert!(asked_paths(&g.drive("ann", &[10_000, 20_000, 30_000])).is_some());
-
-    // Nor to know whether the record they compare with took the same route.
-    let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
-    let other: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
-    let ways: [(&str, &[u16]); 2] = [("ann", &other), ("bob", &record)];
-    for full in [false, true] {
-        let mut g = with_a_record_on_tmx(settings(), &record);
-        drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
-        drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 88_000], &ways);
-        g.chat("ann", "/c local 1");
-        for who in ["ann", "bob"] {
-            g.input(Input::Finish { login: who.into(), time: 0 });
-        }
-        if full {
-            let (uid, full) = (map(1).uid, vec!["ann".into()]);
-            g.input(Input::Paths { uid, paths: vec![], ended: 0, took: 50, places: Ok(vec![]), full });
-        }
-        g.now += 200;
-        g.pass("bob", 0, 11_500);
-        g.pass("ann", 0, 11_200);
-        g.pass("ann", 1, 22_300);
-        assert_eq!(asked_paths(&g.pass("ann", 2, 43_300)).is_none(), full);
-    }
 }
 
 /// A track of five checkpoints, whose record is on TMX with its route.
@@ -4755,7 +4726,7 @@ fn records_are_only_compared_with_those_on_the_same_route() {
 }
 
 #[test]
-fn runs_on_different_routes_have_no_gap() {
+fn a_record_on_another_route_is_compared_as_any_other() {
     let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
     let other: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
     let mut g = with_a_record_on_tmx(settings(), &record);
@@ -4763,38 +4734,31 @@ fn runs_on_different_routes_have_no_gap() {
     drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
     drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 88_000], &ways);
     g.chat("ann", "/c local 1");
-    let rows = |g: &mut Game| compare_rows(&g.chat("ann", "/c")).1;
-    // Over the finish line, both have all checkpoints behind them.
     let ended = [
         "1 11.00 -0.50 -0.50",
         "2 22.00 -0.60 -0.10",
-        "3 43.00 ? ?",
-        "4 53.00 ? ?",
-        "5 1:04.00 ? ?",
-        "F 1:30.00 +2.00 ?",
+        "3 43.00 +11.00 +11.60",
+        "4 53.00 +10.50 -0.50",
+        "5 1:04.00 +4.00 -6.50",
+        "F 1:30.00 +2.00 -2.00",
     ];
-    assert_eq!(rows(&mut g), ended);
-    // Known by its times alone, a record is compared as if there were one route.
-    let unknown = remote_record("p1", 91_000, &[11_500, 22_500, 43_500, 53_500, 64_500, 91_000]);
-    g.input(loaded(Remote::Dedimania, vec![unknown]));
-    g.chat("ann", "/c dedi 1");
-    assert_eq!(rows(&mut g)[2], "3 43.00 -0.50 0.00");
-    g.chat("ann", "/c local 1");
-
-    // While driving, where the player is gets asked once the times look like another route.
+    assert_eq!(compare_rows(&g.chat("ann", "/c")).1, ended);
+    // While driving too, also for who watches.
     g.input(Input::Finish { login: "ann".into(), time: 0 });
-    g.now += 200;
-    assert_eq!(compared(&g.pass("ann", 0, 11_200), "ann").unwrap().comparison, {
-        Comparison::Gap(Gap { total: Some(-300), section: Some(-300) })
-    });
-    assert!(asked_paths(&g.pass("ann", 1, 22_300)).is_none());
+    let watching = Some(person("ann").id);
+    g.input(Input::Changed { login: "bob".into(), nickname: "bob".into(), spectator: true, watching });
+    g.chat("bob", "/c local 1");
+    g.pass("ann", 0, 11_200);
+    g.pass("ann", 1, 22_300);
     let out = g.pass("ann", 2, 43_300);
-    let line = compared(&g.input(paths_of(&out, 1, &ways)), "ann").unwrap();
-    assert_eq!(line.comparison, Comparison::Gap(Gap { total: None, section: None }));
-    // Known from there on, without another question.
-    let out = g.pass("ann", 3, 53_300);
-    assert_eq!(compared(&out, "ann").unwrap().comparison, line.comparison);
-    assert!(asked_paths(&out).is_none());
+    for who in ["ann", "bob"] {
+        assert_eq!(compared(&out, who).unwrap().comparison, Comparison::Gap(Gap { total: 11_300, section: 11_600 }));
+    }
+    let history = out.iter().find_map(|a| match a {
+        Action::Show { to, view: View::Sectors(s), .. } if to == "bob" => s.rows[0].gap,
+        _ => None,
+    });
+    assert_eq!(history, Some(Gap { total: 11_300, section: 11_600 }));
 }
 
 #[test]
@@ -5867,7 +5831,7 @@ fn spectators_see_the_last_gaps_of_the_run() {
     let out = g.pass("ann", 1, 19_500);
     let seen = shown(&out, "bob").flatten().unwrap();
     let rows: Vec<_> =
-        seen.rows.iter().map(|r| (r.end.as_str(), r.time, r.gap.and_then(|g| g.total.zip(g.section)))).collect();
+        seen.rows.iter().map(|r| (r.end.as_str(), r.time, r.gap.map(|g| (g.total, g.section)))).collect();
     assert_eq!(rows, [("2", 19_500, Some((500, -500))), ("1", 10_000, Some((1_000, 1_000)))]);
     assert_eq!(seen.reference.as_deref(), Some("RPG 1"));
     // Never for drivers: the last gap is beside their time.

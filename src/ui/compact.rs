@@ -88,13 +88,9 @@ fn compare(line: &CompareLine) -> String {
             put(10.0, 5.0, &text::time(time), right(1.0, "ff0f"));
         }
         Comparison::Gap(gap) => {
-            // On different routes, there is nothing to compare.
-            let look = |ms: Option<i64>| ms.map_or(("?".to_owned(), "cccf"), |ms| (text::gap(ms), side(ms)));
-            let (total, colour) = look(gap.total);
-            put(6.4, 5.4, &format!("$o{total}"), Label { size: 2, ..right(0.9, colour) });
+            put(6.4, 5.4, &format!("$o{}", text::gap(gap.total)), Label { size: 2, ..right(0.9, side(gap.total)) });
             if line.with_section {
-                let (section, colour) = look(gap.section);
-                put(10.4, 3.6, &section, right(0.95, colour));
+                put(10.4, 3.6, &text::gap(gap.section), right(0.95, side(gap.section)));
             }
         }
     }

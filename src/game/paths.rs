@@ -636,10 +636,6 @@ impl Session {
         for path in paths {
             self.tell_if_left(path);
         }
-        // Some gaps may be between two routes.
-        for path in paths {
-            self.show_compare(&path.login);
-        }
         // A better time came meanwhile, or the finish of a new route.
         let drives = self.drives.as_ref().map(|(_, _, drives)| drives);
         let new = |c: &Course| {

@@ -3,7 +3,7 @@
 use super::{
     Remote, Session,
     commands::NO_RIGHT,
-    compare::{HALF_PAGE, Reference, SOURCES, Source, Target, compare_command, gap_cell},
+    compare::{HALF_PAGE, Reference, SOURCES, Source, Target, compare_command},
     rank::{Rank, Right},
     records::Record,
     sections::{Driven, Hidden, Judged, Time, expected},
@@ -348,13 +348,12 @@ impl Session {
     fn times_window(&mut self, login: &str, record: &Reference) {
         let own = self.reference(login, Target::Own);
         let own = own.filter(|r| !r.checkpoints.is_empty() && r.checkpoints != record.checkpoints);
-        let gaps = own.as_ref().map_or_else(Vec::new, |own| self.gaps(record, login, &own.checkpoints));
+        let gaps = own.as_ref().map_or_else(Vec::new, |own| record.gaps(&own.checkpoints));
         let count = record.checkpoints.len();
         let half = |i: usize| -> Row {
             let Some(&time) = record.checkpoints.get(i) else { return vec![cell(""); 5] };
             let before = i.checked_sub(1).map_or(0, |b| record.checkpoints[b]);
-            let [total, section] =
-                gaps.get(i).map_or_else(|| [cell(""), cell("")], |g| [g.total, g.section].map(gap_cell));
+            let [total, section] = gaps.get(i).map_or_else(|| [cell(""), cell("")], |g| [g.total, g.section].map(gap));
             vec![
                 cell(if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }),
                 cell(text::time(time)),
