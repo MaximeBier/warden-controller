@@ -71,7 +71,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 | Time spent | Temps passé par joueur |
 | Your finishes | Ses arrivées |
 | Give ups by CP | Où les joueurs abandonnent |
-| Sector records | Meilleurs temps de section (`/secrecs`) |
+| Sector records | Meilleurs temps de section (`/secrecs`), sur toutes les routes. Une section commune à plusieurs routes compte une fois *(0.38)* |
 
 ## Server
 

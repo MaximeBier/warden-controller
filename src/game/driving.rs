@@ -36,12 +36,7 @@ impl Session {
             // The reference may have changed since the last run.
             player.reference = None;
         }
-        let mut counts = self.path_goes_on(login, time, index);
-        if let Some(section) = self.section_time(login, time, index)
-            && !self.warn_if_too_fast(login, index, section)
-        {
-            counts |= self.tell_section_record(login, index, section);
-        }
+        let mut look = self.course_goes_on(login, time, index);
         let Some(player) = self.players.get_mut(login) else { return };
         player.run.checkpoint(index, time);
         player.on_the_way = true;
@@ -53,11 +48,10 @@ impl Session {
             checkpoints,
         });
         self.refresh_compare(login);
-        if counts {
+        look |= self.seems_off_record(login) || self.seems_off_reference(login);
+        if look {
             self.look_at_paths();
         }
-        self.look_for_other_route(login);
-        self.look_for_route_of_reference(login);
     }
 
     /// Most runs end before the finish line, and still have good sections.
@@ -83,10 +77,15 @@ impl Session {
         let record = self.record_time();
         let (uid, now) = (&self.map.uid, self.now);
         if self.drives.as_ref().is_none_or(|(of, at, _)| of != uid || now - at > SECTIONS_AGE) {
-            self.drives = Some((uid.clone(), now, self.store.drives(uid)));
+            let mut drives = self.store.drives(uid);
+            if !self.settings.section_limits.routes {
+                drives.go_by_number();
+            }
+            self.drives = Some((uid.clone(), now, drives));
+            self.paths.forget_bests();
         }
         let drives = &mut self.drives.as_mut().unwrap().2;
-        let route = record.and_then(|time| {
+        let route = record.filter(|_| self.settings.section_limits.routes).and_then(|time| {
             let read = self.replays.route.as_ref().filter(|(of, gates)| *of == time && !gates.is_empty());
             read.map(|(_, gates)| &gates[..]).or_else(|| drives.route_in(time)).map(<[u16]>::to_vec)
         });
@@ -117,9 +116,7 @@ impl Session {
                 let who = drives.person(login, self.players.get(login).map_or("", |p| &p.nickname));
                 drives.places.extend(sections.iter().map(|&(i, time, from, to)| ((who, i, time), (from, to))));
             }
-            Write::Route { uid, gates, time, old } if uid == of => {
-                drives.know_route(gates, *time, (!old).then_some(*time));
-            }
+            Write::Route { uid, gates, time } if uid == of => drives.know_route(gates, *time),
             Write::Run { uid, login, checkpoints, at, .. } | Write::Attempt { uid, login, checkpoints, at, .. }
                 if uid == of && !checkpoints.is_empty() =>
             {

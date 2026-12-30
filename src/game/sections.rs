@@ -1,13 +1,13 @@
-//! The best time of each section, from one checkpoint of the track to another.
+//! The best time of each section, on each route of a track.
 //!
-//! Players may take the checkpoints in another order: each order that led to
-//! the finish is a route, and routes share the sections they have in common.
-//! Where a car was is not known for all times. Those count on the route of the
-//! fastest run, but not when they are much faster than in all good runs.
-//! Nothing is ever deleted: what counts is worked out again each time, and
-//! moderators have the last word.
+//! Players may take the checkpoints in another order: each order that led to the finish is a route,
+//! with its own best times. Where two routes begin alike, they share them: nobody knows yet which
+//! one the player takes. Where a car was is not known for all times. Those only count where all
+//! routes they may belong to are still alike, and not when they are much faster than in all good
+//! runs. Nothing is ever deleted: what counts is worked out again each time, and moderators have
+//! the last word.
 
-use super::route::{FINISH, START, UNKNOWN, begins_with, place_at};
+use super::route::{FINISH, START, UNKNOWN, begins_with};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Sections closer to the good runs than this are never suspicious.
@@ -82,13 +82,43 @@ pub struct Route {
     pub time: Option<u32>,
 }
 
-impl Route {
-    /// Which of its sections go from one of these checkpoints to the other.
-    pub fn sections(&self, (from, to): (u16, u16)) -> impl Iterator<Item = usize> {
-        let before = std::iter::once(&START).chain(&self.gates);
-        before.zip(&self.gates).enumerate().filter(move |(_, p)| *p == (&from, &to)).map(|(i, _)| i)
+/// A section of a route, from 0. Where several routes began alike, it is the one of the first of
+/// them. Without any route, all times go by their number, as if there were one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Place {
+    pub route: usize,
+    pub section: usize,
+}
+
+/// The two best times of a section, each with its player: one of them may be the time to compare.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Best([Option<(u32, usize)>; 2]);
+
+impl Best {
+    pub fn add(&mut self, time: u32, who: usize) {
+        let new = Some((time, who));
+        let [first, second] = self.0;
+        if first.is_none() || new < first {
+            self.0 = [new, first];
+        } else if second.is_none() || new < second {
+            self.0[1] = new;
+        }
+    }
+
+    pub fn time(&self) -> Option<u32> {
+        self.0[0].map(|(time, _)| time)
+    }
+
+    /// Without this time of this player, which is one of those added.
+    pub fn besides(&self, time: u32, who: usize) -> Option<u32> {
+        let [first, second] = self.0;
+        if first == Some((time, who)) { second } else { first }.map(|(time, _)| time)
     }
 }
+
+/// Where, by whom and in which time a section was driven: when first, how often, and whether that is
+/// hidden.
+type Times = HashMap<(Place, usize, u32), (i64, usize, Option<Hidden>)>;
 
 /// Everything known about the sections of a map.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -102,14 +132,15 @@ pub struct Drives {
     pub choices: HashMap<(usize, usize, u32), Choice>,
     /// Between which checkpoints of the track they drove, with the same keys.
     pub places: HashMap<(usize, usize, u32), (u16, u16)>,
-    /// The one of the record first, when it is known, then the fastest. Empty until somebody
-    /// finished here.
+    /// The one of the record first, or else the fastest. The others in the order they were found.
     pub routes: Vec<Route>,
+    /// Those somebody finished on, in the order they were found.
+    found: Vec<Route>,
     /// The route of the best run of all.
     record: Option<Vec<u16>>,
-    /// Those of all times, when only the runs after a date count.
-    all_routes: Vec<Route>,
-    /// This date, or 0.
+    /// How many checkpoints each pair of routes has in common before they part.
+    alike: Vec<Vec<usize>>,
+    /// Only runs that began after this date count, or all with 0.
     pub since: i64,
 }
 
@@ -131,10 +162,8 @@ pub struct Choice {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Time {
-    /// On the route, from 0.
+    /// From 0.
     pub section: usize,
-    /// In the run it was driven in.
-    pub number: usize,
     pub time: u32,
     pub who: usize,
     at: i64,
@@ -207,18 +236,11 @@ impl Drives {
         self.alone.retain(|a| a.2 != who);
     }
 
-    /// With its best time ever, and the one since the date.
-    pub fn know_route(&mut self, gates: &[u16], time: u32, since: Option<u32>) {
-        let add = |routes: &mut Vec<Route>, time: u32| {
-            match routes.iter_mut().find(|r| r.gates == gates) {
-                Some(route) => route.time = Some(route.time.map_or(time, |best| best.min(time))),
-                None => routes.push(Route { gates: gates.to_vec(), time: Some(time) }),
-            }
-            routes.sort_by(|a, b| (a.time, &a.gates).cmp(&(b.time, &b.gates)));
-        };
-        add(&mut self.all_routes, time);
-        if let Some(time) = if self.since == 0 { Some(time) } else { since } {
-            add(&mut self.routes, time);
+    /// In the time of a run that finished on it.
+    pub fn know_route(&mut self, gates: &[u16], time: u32) {
+        match self.found.iter_mut().find(|r| r.gates == gates) {
+            Some(route) => route.time = route.time.min(Some(time)),
+            None => self.found.push(Route { gates: gates.to_vec(), time: Some(time) }),
         }
         self.arrange();
     }
@@ -237,143 +259,182 @@ impl Drives {
         self.record.as_deref()
     }
 
+    /// Whether the first route is the one of the record, with all its checkpoints.
+    pub fn begins_with_record(&self) -> bool {
+        self.record.as_ref().is_some_and(|gates| self.routes.first().is_some_and(|r| r.gates == *gates))
+    }
+
     fn arrange(&mut self) {
-        self.routes.retain(|r| r.time.is_some());
-        let record = self.record.as_ref().filter(|gates| !gates.contains(&UNKNOWN));
-        if let Some(gates) = record
-            && !self.routes.is_empty()
-            && self.routes.iter().all(|r| r.gates != *gates)
-        {
-            self.routes.push(Route { gates: gates.clone(), time: None });
-        }
-        self.routes.sort_by(|a, b| {
-            let key = |r: &Route| (Some(&r.gates) != record, r.time);
-            key(a).cmp(&key(b)).then_with(|| a.gates.cmp(&b.gates))
-        });
+        let mut routes = self.found.clone();
+        let first = match self.record.as_ref().filter(|gates| !gates.contains(&UNKNOWN)) {
+            Some(gates) => {
+                let known = routes.iter().position(|r| r.gates == *gates);
+                Some(known.map_or_else(|| Route { gates: gates.clone(), time: None }, |i| routes.remove(i)))
+            }
+            None => (0..routes.len()).min_by_key(|i| (routes[*i].time, *i)).map(|i| routes.remove(i)),
+        };
+        self.routes = first.into_iter().chain(routes).collect();
+        let alike = |a: &Route, b: &Route| a.gates.iter().zip(&b.gates).take_while(|(a, b)| a == b).count();
+        self.alike = self.routes.iter().map(|a| self.routes.iter().map(|b| alike(a, b)).collect()).collect();
     }
 
-    /// Those somebody finished on.
-    pub fn driven(&self) -> impl Iterator<Item = &Route> {
-        self.routes.iter().filter(|r| r.time.is_some())
-    }
-
-    /// The first route somebody finished on: `/secrecs` opens it, and it gets the times nobody
-    /// knows the place of.
+    /// The first route somebody finished on: `/secrecs` opens it.
     pub fn home(&self) -> usize {
         self.routes.iter().position(|r| r.time.is_some()).unwrap_or_default()
     }
 
-    /// The route whose fastest run of all times took this long.
+    /// The route whose fastest run took this long.
     pub fn route_in(&self, time: u32) -> Option<&[u16]> {
-        self.all_routes.iter().find(|r| r.time == Some(time)).map(|r| &r.gates[..])
+        self.found.iter().find(|r| r.time == Some(time)).map(|r| &r.gates[..])
     }
 
     /// The checkpoints behind the times of a finished run of this player, when its whole way was read.
     pub fn way(&self, who: usize, checkpoints: &[u32]) -> Option<Vec<u16>> {
-        let mut last = START;
-        let gate = |(i, time): (usize, u32)| {
-            // Each section begins where the one before ended, or they come from several runs.
-            let (from, to) = *self.places.get(&(who, i, time))?;
-            (from == std::mem::replace(&mut last, to)).then_some(to)
-        };
-        let way: Option<Vec<u16>> = split(checkpoints).into_iter().enumerate().map(gate).collect();
-        way.filter(|way| way.last() == Some(&FINISH))
+        let way = self.way_read(who, &split(checkpoints));
+        (way.last() == Some(&FINISH) && !way.contains(&UNKNOWN)).then_some(way)
     }
 
-    /// Also those nobody drove since the date.
-    pub fn all_routes(&self) -> &[Route] {
-        &self.all_routes
-    }
-
-    /// The number of a section in `/secrecs`: the one the player counts, when their route is there.
-    /// Otherwise the one on the first route that has it, with this route when the number differs.
-    pub fn find_section(&self, way: &[u16], number: usize, place: (u16, u16)) -> (usize, Option<usize>) {
-        if self.routes.iter().any(|r| place_at(&r.gates, number) == Some(place) && begins_with(&r.gates, way)) {
-            return (number, None);
+    /// The same for any run, as far as it is known, from the time of each of its sections.
+    fn way_read(&self, who: usize, sections: &[u32]) -> Vec<u16> {
+        let mut way: Vec<u16> = Vec::with_capacity(sections.len());
+        for (section, time) in sections.iter().enumerate() {
+            let Some(&(from, to)) = self.places.get(&(who, section, *time)) else {
+                way.push(UNKNOWN);
+                continue;
+            };
+            let before = way.last().copied().unwrap_or(START);
+            // Another run had one of these two times elsewhere: nobody knows which one.
+            let sure = before == from || before == UNKNOWN;
+            if let Some(last) = way.last_mut() {
+                *last = if sure { from } else { UNKNOWN };
+            }
+            way.push(if sure { to } else { UNKNOWN });
         }
-        let other = self.routes.iter().enumerate().find_map(|(i, r)| Some((r.sections(place).next()?, i)));
-        other.map_or((number, None), |(section, route)| (section, (section != number).then_some(route)))
+        way
     }
 
-    /// Only what is driven from now on counts, or everything again with 0.
+    /// Only what is driven from now on counts, or everything again with 0. The routes stay.
     pub fn count_from(&mut self, since: i64) {
         self.since = since;
-        self.routes = if since == 0 { self.all_routes.clone() } else { vec![] };
+    }
+
+    /// Forgets which checkpoints are behind the times: they go by their number.
+    pub fn go_by_number(&mut self) {
+        self.places.clear();
+        self.found.clear();
         self.arrange();
     }
 
-    /// Where a time counts on this route, and whether that is sure.
-    fn on_route(&self, route: usize, key: (usize, usize, u32)) -> (Vec<usize>, bool) {
-        match (self.routes.get(route), self.places.get(&key)) {
-            (Some(route), Some(place)) => (route.sections(*place).collect(), true),
-            (None, _) | (_, None) if route == self.home() => (vec![key.1], false),
-            _ => (vec![], false),
-        }
+    /// Where this section of a route counts.
+    pub fn place(&self, route: usize, section: usize) -> Place {
+        let first = self.alike.get(route).and_then(|alike| alike.iter().position(|n| *n > section));
+        Place { route: first.unwrap_or(route), section }
     }
 
-    /// All times that count since the date, when they were driven, and whether they are too fast.
+    /// For each section of a run, where it may count, as far as its way is known: everywhere the run
+    /// may be, or nowhere on a route nobody knows.
+    fn places_on(&self, way: &[u16], sections: usize) -> impl Iterator<Item = Vec<Place>> {
+        let mut left: Vec<usize> = (0..self.routes.len()).collect();
+        (0..sections).map(move |section| {
+            if self.routes.is_empty() {
+                return vec![Place { route: 0, section }];
+            }
+            let taken = way.get(section).filter(|gate| **gate != UNKNOWN);
+            left.retain(|r| {
+                let gate = self.routes[*r].gates.get(section);
+                gate.is_some() && taken.is_none_or(|taken| gate == Some(taken))
+            });
+            let mut places: Vec<Place> = Vec::new();
+            for route in &left {
+                let place = self.place(*route, section);
+                if !places.contains(&place) {
+                    places.push(place);
+                }
+            }
+            places
+        })
+    }
+
+    /// Where a section of a run that went this way may count.
+    pub fn places_left(&self, way: &[u16], section: usize) -> Vec<Place> {
+        self.places_on(way, section + 1).last().unwrap_or_default()
+    }
+
+    /// Whether a run that went this way so far is on none of the routes somebody finished on.
+    pub fn is_new(&self, way: &[u16]) -> bool {
+        self.found.iter().all(|r| !begins_with(&r.gates, way))
+    }
+
+    /// Whether somebody finished on a route with this section.
+    pub fn is_driven(&self, place: Place) -> bool {
+        self.routes.iter().enumerate().any(|(r, route)| route.time.is_some() && self.place(r, place.section) == place)
+    }
+
+    /// All times that count since the date.
     /// `count` is the number of sections of the map, when it is known, and `now`
     /// the runs going on.
-    fn times(
-        &self,
-        count: Option<usize>,
-        expected: Option<&[Option<u32>]>,
-        limits: &Limits,
-        now: &[Driven],
-    ) -> HashMap<(usize, usize, u32), (i64, bool)> {
-        let mut times: HashMap<(usize, usize, u32), (i64, bool)> = HashMap::new();
-        // The same time may come from several runs: a good one is enough.
-        let mut add = |key, at, too_fast| match times.entry(key) {
-            Entry::Vacant(e) => drop(e.insert((at, too_fast))),
-            Entry::Occupied(mut e) => {
-                let old = *e.get();
-                e.insert((old.0.min(at), old.1 && too_fast));
+    fn times(&self, count: Option<usize>, expected: Option<&[Option<u32>]>, limits: &Limits, now: &[Driven]) -> Times {
+        let mut times = Times::new();
+        let mut add = |place: Option<Place>, who: usize, time: u32, at: i64, sure: bool| {
+            let Some(place) = place else { return };
+            let expected = expected.and_then(|e| *e.get(place.section)?);
+            let too_fast = !sure && expected.is_some_and(|e| is_below(time, e, limits.hide));
+            let why = match self.choices.get(&(who, place.section, time)) {
+                Some(Choice { kept: true, .. }) => None,
+                Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
+                Some(_) => Some(Hidden::ByHand),
+                None => too_fast.then_some(Hidden::TooFast),
+            };
+            // The same time may come from several runs: a good one is enough.
+            match times.entry((place, who, time)) {
+                Entry::Vacant(e) => drop(e.insert((at, 1, why))),
+                Entry::Occupied(mut e) => {
+                    let old = *e.get();
+                    e.insert((old.0.min(at), old.1 + 1, old.2.and(why)));
+                }
             }
         };
-        let too_fast =
-            |i: usize, time: u32| expected.and_then(|e| *e.get(i)?).is_some_and(|e| is_below(time, e, limits.hide));
+        let only = |places: Vec<Place>| if let [place] = places[..] { Some(place) } else { None };
         let counts = |r: &&Driven| {
             (self.since == 0 || r.began() >= self.since) && count.is_none_or(|n| r.checkpoints.len() <= n)
         };
         for run in self.runs.iter().chain(now).filter(counts) {
-            for (i, time) in split(&run.checkpoints).into_iter().enumerate() {
-                add((run.who, i, time), run.at, too_fast(i, time));
+            let sections = split(&run.checkpoints);
+            let way = self.way_read(run.who, &sections);
+            let known = way.iter().take_while(|gate| **gate != UNKNOWN).count();
+            for (i, (places, time)) in self.places_on(&way, sections.len()).zip(sections).enumerate() {
+                add(only(places), run.who, time, run.at, i < known);
             }
         }
-        for &(i, time, who) in self.alone.iter().filter(|a| self.since == 0 && count.is_none_or(|n| a.0 < n)) {
-            add((who, i, time), 0, too_fast(i, time));
+        for &(section, time, who) in self.alone.iter().filter(|a| self.since == 0 && count.is_none_or(|n| a.0 < n)) {
+            let mut way = vec![UNKNOWN; section + 1];
+            if let Some(&(from, to)) = self.places.get(&(who, section, time)) {
+                way[section] = to;
+                if let Some(before) = section.checked_sub(1) {
+                    way[before] = from;
+                }
+            }
+            let known = way[section] != UNKNOWN;
+            add(only(self.places_left(&way, section)), who, time, 0, known);
         }
         times
     }
 
-    fn why_hidden(&self, key: (usize, usize, u32), too_fast: bool, sure: bool) -> Option<Hidden> {
-        match self.choices.get(&key) {
-            Some(Choice { kept: true, .. }) => None,
-            Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
-            Some(_) => Some(Hidden::ByHand),
-            None => (too_fast && !sure).then_some(Hidden::TooFast),
-        }
-    }
-
-    /// The best time between the two checkpoints of `this` one, which is left out.
-    /// None when no route has this section.
-    pub fn best_besides(
+    /// The best times of all sections, with the same arguments as `times`.
+    pub fn bests(
         &self,
-        this: (usize, usize, u32),
         count: Option<usize>,
         expected: Option<&[Option<u32>]>,
         limits: &Limits,
         now: &[Driven],
-    ) -> Option<u32> {
-        let place = *self.places.get(&this)?;
-        let same = |route: usize, (key, too_fast): ((usize, usize, u32), bool)| {
-            let (sections, sure) = self.on_route(route, key);
-            self.why_hidden(key, too_fast, sure).is_none()
-                && sections.iter().any(|s| self.routes[route].sections(place).any(|here| here == *s))
-        };
-        let times = self.times(count, expected, limits, now);
-        let others = times.iter().filter(|(key, _)| **key != this).map(|(key, (_, too_fast))| (*key, *too_fast));
-        others.filter(|t| (0..self.routes.len()).any(|route| same(route, *t))).map(|(key, _)| key.2).min()
+    ) -> HashMap<Place, Best> {
+        let mut bests: HashMap<Place, Best> = HashMap::new();
+        for ((place, who, time), (_, often, why)) in self.times(count, expected, limits, now) {
+            for _ in 0..if why.is_none() { often.min(2) } else { 0 } {
+                bests.entry(place).or_default().add(time, who);
+            }
+        }
+        bests
     }
 
     /// What counts on a route, with the same arguments as `times`.
@@ -385,23 +446,18 @@ impl Drives {
         limits: &Limits,
         now: &[Driven],
     ) -> Judged {
-        let times = self.times(count, expected, limits, now);
         let mut best: HashMap<(usize, usize), Time> = HashMap::new();
         let mut hidden = Vec::new();
-        for ((who, number, time), (at, too_fast)) in times {
-            let (sections, sure) = self.on_route(route, (who, number, time));
-            let why = self.why_hidden((who, number, time), too_fast, sure);
-            for section in sections {
-                let here = Time { section, number, time, who, at };
-                match why {
-                    Some(why) => hidden.push((here, why)),
-                    None => {
-                        let place = best.entry((who, section)).or_insert(here);
-                        if time < place.time {
-                            *place = here;
-                        }
-                    }
-                }
+        let times = self.times(count, expected, limits, now).into_iter();
+        for ((place, who, time), (at, _, why)) in times.filter(|((p, ..), _)| self.place(route, p.section) == *p) {
+            let here = Time { section: place.section, time, who, at };
+            if let Some(why) = why {
+                hidden.push((here, why));
+                continue;
+            }
+            let known = best.entry((who, place.section)).or_insert(here);
+            if time < known.time {
+                *known = here;
             }
         }
         hidden.retain(|(t, _)| best.get(&(t.who, t.section)).is_none_or(|b| t.time < b.time));

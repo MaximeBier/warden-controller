@@ -140,8 +140,6 @@ pub enum Write {
         uid: String,
         gates: Vec<u16>,
         time: u32,
-        /// It began before the sections started again.
-        old: bool,
     },
     /// Only runs that begin after this count for the sections of a map, 0 for all.
     SectionsSince {
@@ -492,19 +490,17 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 insert.execute(params![map, player, *section as i64, time, from, to])?;
             }
         }
-        Write::Route { uid, gates, time, old } => {
+        Write::Route { uid, gates, time } => {
             let gates = pack_gates(gates);
             db.prepare_cached(
-                "INSERT INTO routes VALUES (?1, ?2, ?3, iif(?4, NULL, ?3))
-                 ON CONFLICT DO UPDATE SET time = min(time, excluded.time),
-                   time_since = min(coalesce(time_since, excluded.time_since), coalesce(excluded.time_since, time_since))",
+                "INSERT INTO routes(map_id, gates, time, number)
+                 VALUES (?1, ?2, ?3, (SELECT coalesce(max(number), 0) + 1 FROM routes WHERE map_id = ?1))
+                 ON CONFLICT DO UPDATE SET time = min(time, excluded.time)",
             )?
-            .execute(params![map_id(db, uid)?, gates, time, old])?;
+            .execute(params![map_id(db, uid)?, gates, time])?;
         }
         Write::SectionsSince { uid, at } => {
-            let map = map_id(db, uid)?;
-            db.execute("UPDATE maps SET sections_since = ?2 WHERE id = ?1", params![map, at])?;
-            db.execute("UPDATE routes SET time_since = NULL WHERE map_id = ?1", [map])?;
+            db.execute("UPDATE maps SET sections_since = ?2 WHERE id = ?1", params![map_id(db, uid)?, at])?;
         }
         Write::SectionChoice { uid, login, section, time, kept, by, at } => {
             db.prepare_cached("INSERT OR REPLACE INTO section_choices VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
