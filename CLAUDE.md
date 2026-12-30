@@ -28,7 +28,7 @@ cargo test --locked
 - `Session` is one game server. Its methods are in the file of their subject, not in `session.rs`: `people.rs` for who comes and leaves, `driving.rs` for checkpoints and finishes, `rotation.rs` for changes of track, `panels.rs` for the lists on the screen, and so on. The first line of each file says what it is for.
 - Something just saved cannot be read back at once, the database writes on its own. Keep in memory what is needed right away.
 - `/help` and the choice of buttons come from the tables of `src/game/commands.rs`.
-- The database only changes with a new `src/store/upgrade-N.sql`. Never edit one that has been installed. Two open pull requests must not take the same number.
+- The database only changes with a new `src/store/upgrade-N.sql`, and its `back-N.sql` that undoes it. Never edit one that has been installed. Two open pull requests must not take the same number.
 - An unknown setting stops Warden at its start. A new one is optional, and has its line in `warden.example.toml` and `docs/reglages.md`.
 - No real request to tmrpg.com, Dedimania or TMX from a test. Never a false time, and never a way around a refusal.
 

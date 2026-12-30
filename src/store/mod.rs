@@ -25,7 +25,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Each file brings the database one version further. Never change an old one.
+/// Each file brings the database one version further. Never change an old one. The last one has its
+/// `back-N.sql`, for the version of Warden before.
 const UPGRADES: [&str; 27] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
@@ -290,6 +291,28 @@ mod tests {
         let numbers: Vec<(i64, String, i64)> = rows.query_map([], read).unwrap().map(Result::unwrap).collect();
         let of = |map, gates: &str, number| (map, gates.to_owned(), number);
         assert_eq!(numbers, [of(1, "02", 1), of(1, "03", 2), of(1, "01", 3), of(2, "01", 1)]);
+    }
+
+    #[test]
+    fn the_last_upgrade_can_be_undone() {
+        let last = UPGRADES.len();
+        let schema = |db: &Connection| -> Vec<(String, String)> {
+            let mut all =
+                db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name").unwrap();
+            let words = |sql: String| sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            all.query_map([], |r| Ok((r.get(0)?, words(r.get(1)?)))).unwrap().map(Result::unwrap).collect()
+        };
+        let db = Connection::open_in_memory().unwrap();
+        for upgrade in &UPGRADES[..last - 1] {
+            db.execute_batch(upgrade).unwrap();
+        }
+        let before = schema(&db);
+        db.execute_batch(UPGRADES[last - 1]).unwrap();
+        let file = format!("{}/src/store/back-{last}.sql", env!("CARGO_MANIFEST_DIR"));
+        db.execute_batch(&std::fs::read_to_string(file).expect("the last upgrade needs its way back")).unwrap();
+        assert_eq!(schema(&db), before);
+        let version: usize = db.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, last - 1);
     }
 
     #[test]
