@@ -3667,6 +3667,16 @@ fn who_discovers_a_track_is_not_lost_on_a_route_somebody_finished() {
     assert_eq!(discover(&mut g, "cat", &[1, 3, 4, 5, 2]).1, [0; 0]);
     // They may still leave that one.
     assert_eq!(discover(&mut g, "cat", &[1, 3, 5, 2, 4]).1, [4]);
+
+    // Nor on the one of a replay, which nobody took here.
+    let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
+    g.input(Input::Joined(person("cat")));
+    let checkpoints = vec![10_000, 25_000, 40_000, 55_000, 70_000, 90_000];
+    let replay = TmxRun { id: 8, login: "yan".into(), checkpoints, gates: vec![1, 3, 4, 5, 2, FINISH] };
+    let result = Ok(vec![replay]);
+    g.input(Input::ReplayTimes { uid: "uid1".into(), login: "#8".into(), time: 90_000, result });
+    assert_eq!(discover(&mut g, "cat", &[1, 3, 4, 5, 2]).1, [0; 0]);
+    assert_eq!(discover(&mut g, "cat", &[1, 3, 5, 2, 4]).1, [4]);
 }
 
 #[test]

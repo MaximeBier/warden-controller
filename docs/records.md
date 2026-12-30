@@ -122,7 +122,7 @@ Warden écrit aussi au joueur, une fois par course, quand il prend une autre rou
 Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu, RPG ou Dedimania, lit un autre message : « You may have missed a checkpoint: you left the route of the world record. » *(0.39)*
 
 - Warden lit son parcours après un checkpoint, dès le deuxième, même si ses temps semblent normaux. Il y a toujours au moins 30 secondes entre deux lectures, pour tout le serveur, et la limite `pause` reste.
-- Rien s'il suit une route que quelqu'un a déjà finie sur le serveur : il n'est pas perdu. Il est prévenu s'il quitte aussi celle-là.
+- Rien s'il suit une route que quelqu'un a déjà finie, sur le serveur ou dans un replay que Warden a lu : il n'est pas perdu. Il est prévenu s'il quitte aussi celle-là.
 - S'il quitte la route au même endroit dans une autre course, le message ne revient pas jusqu'au circuit suivant.
 
 Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul : « New secrec in sector 5: 3.20 (-0.12) ». Rien si la section n'avait encore aucun temps, ni si Warden trouve le temps étonnamment rapide, tant qu'il n'a pas lu où le joueur est passé. *(0.33)* Les spectateurs qui le regardent à cet instant lisent le même message, mais pas en caméra libre. *(0.34)*
