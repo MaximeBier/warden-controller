@@ -274,6 +274,13 @@ pub enum TmxResult {
     },
 }
 
+/// What a service that follows the players is told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Presence {
+    Arrived(PlayerInfo),
+    Left(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// To everybody without a login.
@@ -387,6 +394,8 @@ pub enum Action {
     },
     /// Reads the records in Rounds at Dedimania, for their checkpoints.
     LoadRounds(MapInfo),
+    /// Tells Dedimania who came and who left.
+    TellDedimania(Vec<Presence>),
     AddFromTmx {
         by: String,
         id: i64,

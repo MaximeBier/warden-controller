@@ -28,7 +28,7 @@ XML-RPC over HTTP POST, `text/xml`, compressed with gzip in both directions, lon
 |---|---|
 | A track begins | `CurrentChallenge(uid, name, environment, author, game, mode, serverInfo, maxRecords, players)`: announces it and returns the records |
 | Every 4 minutes without another call | `UpdateServerPlayers(game, mode, serverInfo, players)`: stay listed as online |
-| A player joins | `PlayerArrive(game, login, nickname, nation, team, ladder, isSpec, isOff)`: optional. Its answer says the player's own `MaxRank`, and whether they are banned |
+| A player joins | `PlayerArrive(game, login, nickname, nation, team, ladder, isSpec, isOff)`: optional. Without it, nobody was listed among the players of a server that sent all the rest, on the public pages (**V** 2026-12-30). Its answer says the player's own `MaxRank`, and whether they are banned |
 | A player leaves | `PlayerLeave(game, login)`: optional |
 | A track ends | `ChallengeRaceTimes(uid, name, environment, author, game, mode, checkpoints, maxRecords, times)`: sends the best times and returns the new list |
 
@@ -52,7 +52,7 @@ And in practice: send the complete list of checkpoints, the last equal to the ti
 
 ## Reliability
 
-- XAseco sends at the end of the track only. On a server with no time limit, that can be hours, and a restart loses everything. Put each new best time in a queue on disk, then send the queue at the end of the track, and again after a failure. **V** 2026-12-27
+- XAseco sends at the end of the track only. On a server with no time limit, that can be hours, and a restart loses everything. Put each new best time in a queue on disk, then send the queue at the end of the track, and again after a failure. A track played again has the same uid: compare the time of the run with the start of the race, not only the uid. **V** 2026-12-27
 - The service may be slow or down. Give it a timeout, wait longer after each failure, show the last list you know. **V** 2026-12-27
 - Whether times may be sent in the middle of a track is not documented: ask.
 

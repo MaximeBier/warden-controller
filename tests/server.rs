@@ -446,20 +446,24 @@ async fn a_list_that_changes_while_it_is_read_is_read_again() {
     }
 }
 
+/// Dedimania, with these records on every track.
+fn dedimania(request: &str, records: &[(&str, i32)]) -> (u16, Vec<u8>) {
+    use warden::rpc::{Value, xml};
+    if request != "POST /Dedimania" {
+        return (404, vec![]);
+    }
+    let one = |v: Value| Value::Array(vec![v]);
+    let record = |&(login, time): &(&str, i32)| support::members(vec![("Login", login.into()), ("Best", time.into())]);
+    let map = support::members(vec![("Records", Value::Array(records.iter().map(record).collect()))]);
+    (200, xml::encode_response(&Value::Array(vec![one(true.into()), one(map), one(true.into())])).into_bytes())
+}
+
 #[tokio::test]
 async fn dedimania_gets_the_times_once_the_map_is_over() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;
-    let (site, requests) = web(|request, _| match request {
-        "POST /Dedimania" => {
-            use warden::rpc::{Value, xml};
-            let one = |v: Value| Value::Array(vec![v]);
-            let map = support::members(vec![("Records", Value::Array(vec![]))]);
-            (200, xml::encode_response(&Value::Array(vec![one(true.into()), one(map), one(true.into())])).into_bytes())
-        }
-        _ => (404, vec![]),
-    })
-    .await;
+    // Somebody is faster, so these times are not the first ones.
+    let (site, requests) = web(|request, _| dedimania(request, &[("zed", 20_000)])).await;
     let account = format!(
         "[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n"
     );
@@ -491,6 +495,163 @@ async fn dedimania_gets_the_times_once_the_map_is_over() {
     warden.stop().await;
 }
 
+#[tokio::test]
+async fn dedimania_gets_the_times_when_the_track_is_restarted() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    // Somebody is faster, so these times are not the first ones.
+    let (site, requests) = web(|request, _| dedimania(request, &[("zed", 20_000)])).await;
+    let account = format!(
+        "[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n"
+    );
+    let text = config(dir.path(), &site, &[&game], &account);
+    let asked =
+        |method: &str| modes(&requests).iter().filter(|calls| calls.iter().any(|(name, _)| name == method)).count();
+    let times = || asked("dedimania.ChallengeRaceTimes");
+    let drive = |end: i32| {
+        for (i, time) in [10_000, 20_000, end].into_iter().enumerate() {
+            game.checkpoint("ann", i as i32, time);
+        }
+        game.finish("ann", &[10_000, 20_000, end]);
+    };
+    let warden = Running::start(&text, "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    game.join("boss");
+    until("records read", || asked("dedimania.CurrentChallenge") == 1).await;
+    drive(30_000);
+    game.expect("ChatSendServerMessage", "1. Local").await;
+
+    // The race goes on after a relaunch of Warden.
+    warden.stop().await;
+    let warden = Running::start(&text, "");
+    until("records read again", || asked("dedimania.CurrentChallenge") == 2).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(times(), 0, "the race goes on");
+
+    game.chat("boss", "/restart");
+    until("time sent", || times() == 1).await;
+    let reader = warden.store.reader().unwrap();
+    until("empty outbox", || reader.outbox_counts("dedimania") == (0, 0)).await;
+
+    // A better one waits for the end of the new race, and leaves once.
+    until("racing", || !game.state.lock().unwrap().changing).await;
+    drive(29_000);
+    until("waiting", || reader.outbox_counts("dedimania") == (1, 0)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(times(), 1, "the new race goes on");
+    game.chat("boss", "/restart");
+    until("better time sent", || times() == 2).await;
+    until("empty outbox again", || reader.outbox_counts("dedimania") == (0, 0)).await;
+    until("racing again", || !game.state.lock().unwrap().changing).await;
+    game.chat("boss", "/next");
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(times(), 2, "nothing twice");
+    warden.stop().await;
+}
+
+/// Who is said to come and leave, on a server with these settings.
+async fn presence(access: &str, more: &str) -> Vec<String> {
+    use std::io::Read;
+    use warden::rpc::xml;
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| dedimania(request, &[])).await;
+    let settings = format!(
+        "{access}[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n{more}"
+    );
+    let warden = Running::start(&config(dir.path(), &site, &[&game], &settings), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "boss").await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    game.emit("PlayerDisconnect", vec!["boss".into()]);
+    game.expect("ChatSendServerMessage", "left after").await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    warden.stop().await;
+
+    let mut told = Vec::new();
+    for (_, body) in requests.lock().unwrap().iter().filter(|(r, _)| r == "POST /Dedimania") {
+        let mut text = Vec::new();
+        flate2::read::GzDecoder::new(&body[..]).read_to_end(&mut text).unwrap();
+        let Ok(xml::Message::Call(call)) = xml::decode(&text) else { panic!("not a call") };
+        for c in call.params[0].items() {
+            let p = |i: usize| c.get("params").at(i).str().to_owned();
+            match c.get("methodName").str() {
+                "dedimania.PlayerArrive" => told.push(format!("arrive {} {} {} {}", p(0), p(1), p(2), p(3))),
+                "dedimania.PlayerLeave" => told.push(format!("leave {} {}", p(0), p(1))),
+                _ => {}
+            }
+        }
+    }
+    told
+}
+
+#[tokio::test]
+async fn dedimania_hears_who_plays_on_an_open_server() {
+    let (members, allowed) = ("access = \"members\"\n", "tell_players = true\n");
+    let both = ["arrive TMF boss $0f0boss FRA", "leave TMF boss"];
+    let (open, off, closed, told) = tokio::join!(
+        presence("", ""),
+        presence("", "tell_players = false\n"),
+        presence(members, ""),
+        presence(members, allowed)
+    );
+    assert_eq!(open, both);
+    assert!(off.is_empty() && closed.is_empty(), "{off:?} {closed:?}");
+    assert_eq!(told, both);
+}
+
+/// Drives a new first record, then plays another track. Gives the times sent during the race and in
+/// all, and what still waits.
+async fn first_record(taken: bool, more: &str) -> (usize, usize, i64) {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let driven = Arc::new(AtomicBool::new(false));
+    let shows = driven.clone();
+    let (site, requests) = web(move |request, _| {
+        let there = taken && shows.load(Ordering::SeqCst);
+        dedimania(request, if there { &[("ann", 30_000)] } else { &[] })
+    })
+    .await;
+    let account = format!(
+        "[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n{more}"
+    );
+    let asked =
+        |method: &str| modes(&requests).iter().filter(|calls| calls.iter().any(|(name, _)| name == method)).count();
+    let warden = Running::start(&config(dir.path(), &site, &[&game], &account), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    until("records read", || asked("dedimania.CurrentChallenge") == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    driven.store(true, Ordering::SeqCst);
+    for (i, time) in [10_000, 20_000, 30_000].into_iter().enumerate() {
+        game.checkpoint("ann", i as i32, time);
+    }
+    game.finish("ann", &[10_000, 20_000, 30_000]);
+    game.expect("ChatSendServerMessage", "1. Dedimania").await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let during = asked("dedimania.ChallengeRaceTimes");
+    game.chat("ann", "/skip");
+    until("next track", || asked("dedimania.CurrentChallenge") == 2).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let waits = warden.store.reader().unwrap().outbox_counts("dedimania");
+    assert_eq!(waits.1, 0, "nothing is given up");
+    warden.stop().await;
+    (during, asked("dedimania.ChallengeRaceTimes"), waits.0)
+}
+
+#[tokio::test]
+async fn dedimania_gets_a_first_record_at_once() {
+    let off = "send_during_map = false\n";
+    let (taken, refused, later) =
+        tokio::join!(first_record(true, ""), first_record(false, ""), first_record(true, off));
+    assert_eq!(taken, (1, 1, 0), "once");
+    // It leaves again a minute later at the soonest.
+    assert_eq!(refused, (1, 1, 1), "kept for the end of the race");
+    assert_eq!(later, (0, 1, 0), "only at the end");
+}
+
 /// Name and game mode of each call to Dedimania that has one, by request.
 fn modes(requests: &support::Requests) -> Vec<Vec<(String, i64)>> {
     use std::io::Read;
@@ -511,7 +672,8 @@ fn modes(requests: &support::Requests) -> Vec<Vec<(String, i64)>> {
         call.params[0].items().iter().filter_map(mode).collect()
     };
     let requests = requests.lock().unwrap();
-    requests.iter().filter(|(r, _)| r == "POST /Dedimania").map(|(_, body)| read(body)).collect()
+    let all = requests.iter().filter(|(r, _)| r == "POST /Dedimania").map(|(_, body)| read(body));
+    all.filter(|calls: &Vec<(String, i64)>| !calls.is_empty()).collect()
 }
 
 #[tokio::test]

@@ -39,6 +39,7 @@ pub struct OutboxItem {
     pub id: i64,
     pub payload: String,
     pub attempts: u32,
+    pub created_at: i64,
 }
 
 /// Seconds on a map.
@@ -1003,10 +1004,10 @@ impl Reader {
     /// Deliveries that may be tried now, oldest first.
     pub fn deliveries(&self, server: &str, service: &str, now: i64) -> Vec<OutboxItem> {
         self.list(
-            "SELECT o.id, o.payload, o.attempts FROM outbox o JOIN servers s ON s.id = o.server_id
+            "SELECT o.id, o.payload, o.attempts, o.created_at FROM outbox o JOIN servers s ON s.id = o.server_id
              WHERE s.key = ?1 AND o.service = ?2 AND o.given_up = 0 AND o.not_before <= ?3 ORDER BY o.id LIMIT 100",
             params![server, service, now],
-            |r| Ok(OutboxItem { id: r.get(0)?, payload: r.get(1)?, attempts: r.get(2)? }),
+            |r| Ok(OutboxItem { id: r.get(0)?, payload: r.get(1)?, attempts: r.get(2)?, created_at: r.get(3)? }),
         )
     }
 

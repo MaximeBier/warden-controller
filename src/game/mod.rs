@@ -54,7 +54,7 @@ mod welcome;
 mod windows;
 
 pub use donate::BILL_LIFE;
-pub use events::{Action, BillResult, Input, REFUSED, TmxResult};
+pub use events::{Action, BillResult, Input, Presence, REFUSED, TmxResult};
 pub use hud::ServerDetails;
 pub use news::News;
 pub use others::{Crowd, Crowds};

@@ -291,6 +291,11 @@ impl Server {
         self.tmrpg_send.unwrap_or(tmrpg.send)
     }
 
+    pub fn tells_players(&self) -> bool {
+        let told = |d: &Dedimania| d.send && d.tell_players.unwrap_or(self.access == Access::Open);
+        self.dedimania.as_ref().is_some_and(told)
+    }
+
     pub fn shown_on_discord(&self) -> Shown {
         self.discord.unwrap_or(match self.access {
             Access::Open => Shown::All,
@@ -323,9 +328,12 @@ pub struct Dedimania {
     /// Send times too, not only read records. Needs the consent of Dedimania.
     #[serde(default)]
     pub send: bool,
-    /// Send times without waiting for the end of the map. Needs the consent of Dedimania.
-    #[serde(default)]
+    /// Send a new first record without waiting for the end of the map.
+    #[serde(default = "yes")]
     pub send_during_map: bool,
+    /// Tell who comes and leaves: Dedimania shows the last server of each player. Without it, only
+    /// an open server does, and never without `send`.
+    pub tell_players: Option<bool>,
 }
 
 /// A password that never shows up in logs.
