@@ -98,6 +98,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `live` | Panneau Checkpoints Live | 0.1 |
 | `gaps` | Panneau Gap History, en spectateur. `sectors`, son nom d'avant, marche aussi | 0.37 |
 | `switch` | Panneau Server switch, qui mène aux autres serveurs | 0.36 |
+| `week` | Panneau Track of the Week | 0.46 |
 | `tiles` | Chiffres du serveur : visiteurs, circuits, joueurs, spectateurs, heure | 0.1 |
 | `server` | Nom du serveur | 0.1 |
 | `shortcuts` | Nom court de chaque commande. Seulement celles qu'on a le droit d'utiliser *(0.10)* | 0.1 |

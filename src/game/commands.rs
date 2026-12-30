@@ -1299,7 +1299,12 @@ impl Session {
             vec![button("Hide chat while driving", "warden chat"), cell(player.chat_state())],
             vec![button("Theme", "warden theme"), cell(text::capitalised(&player.theme))],
         ];
-        for extra in Extra::ALL.into_iter().filter(|e| *e != Extra::Servers || self.has_others()) {
+        let is_there = |extra: &Extra| match extra {
+            Extra::Servers => self.has_others(),
+            Extra::Week => self.has_week(),
+            _ => true,
+        };
+        for extra in Extra::ALL.into_iter().filter(is_there) {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };
             rows.push(vec![button(extra.title(), format!("warden {}", extra.word())), cell(state)]);
         }

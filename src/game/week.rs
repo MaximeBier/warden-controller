@@ -9,13 +9,17 @@ use super::{
     commands::split,
     events::{Action, BillResult},
     fees::with_fees,
+    hud::Extra,
     rank::{Rank, Right},
     records::Record,
     session::Session,
     text::{self, color::*},
     windows::{OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::{OpenPrize, Prize, Reader, WeeklyPlace, WeeklyTrack, Write};
+use crate::{
+    store::{OpenPrize, Prize, Reader, WeeklyPlace, WeeklyTrack, Write},
+    ui::{Slot, View, WeekPanel},
+};
 use std::{
     collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
@@ -48,6 +52,9 @@ pub(super) struct Week {
     off_until: Option<i64>,
     /// The last minute it was looked at.
     checked: i64,
+    /// As the players see it, and the minute and the track it was worked out for.
+    shown: Option<WeekPanel>,
+    shown_for: (i64, String),
     /// One prize at a time.
     paying: Option<Paying>,
     /// Not before this, when the coppers of the server could not be read.
@@ -136,6 +143,54 @@ impl Session {
                 self.begin_week(week, &map);
             }
         }
+    }
+
+    /// Whether there is a track of the week now.
+    pub(super) fn has_week(&self) -> bool {
+        self.week.current.is_some()
+    }
+
+    /// Called after each input: another track, or less time left.
+    pub(super) fn refresh_week(&mut self) {
+        let uid = self.week.current.as_ref().map_or_else(String::new, |w| w.uid.clone());
+        let now = (self.now / 60, uid);
+        if self.week.shown_for == now {
+            return;
+        }
+        self.week.shown_for = now;
+        let panel = self.week.current.as_ref().map(|current| WeekPanel {
+            track: text::colored(&current.name),
+            left: self.time_of_week(current),
+            prize: self.settings.weekly_prizes.coppers.first().copied().filter(|c| *c > 0),
+        });
+        if panel != self.week.shown {
+            self.week.shown = panel;
+            for login in self.logins() {
+                self.show_week(&login);
+            }
+        }
+    }
+
+    pub(super) fn show_week(&mut self, login: &str) {
+        match self.week.shown.clone().filter(|_| self.sees(login, Extra::Week)) {
+            Some(panel) => self.show(login, View::Week(panel)),
+            None => self.hide(login, Slot::Week),
+        }
+    }
+
+    /// `3 days left`
+    fn time_of_week(&self, current: &WeeklyTrack) -> String {
+        let end = (current.week + 7) * DAY;
+        self.local_now().map_or_else(String::new, |now| left(end - now))
+    }
+
+    /// For the welcome of a new player.
+    pub(super) fn week_in_words(&self) -> Option<String> {
+        self.week.current.as_ref()?;
+        Some(match self.settings.weekly_prizes.coppers.first() {
+            Some(coppers) if *coppers > 0 => format!("Track of the Week: {coppers} coppers for the winner"),
+            _ => "Track of the Week: a new one every Monday".to_owned(),
+        })
     }
 
     fn winner_before(&self, week: i64) -> Option<String> {
@@ -555,6 +610,12 @@ impl Session {
             ]
         };
         let mut rows: Vec<Row> = times.iter().enumerate().map(row).collect();
+        // The prizes that nobody has yet are worth telling too.
+        for (i, coppers) in prizes.iter().enumerate().skip(rows.len()).filter(|(_, c)| **c > 0) {
+            let name = if times.is_empty() && i == 0 { "No time yet." } else { "--" };
+            let text = [format!("{}.", i + 1), name.into(), "--".into(), "--".into(), format!("{coppers} C")];
+            rows.push(text.map(cell).into());
+        }
         if rows.is_empty() {
             rows.push(vec![cell(""), cell("No time yet.")]);
         }
@@ -566,8 +627,7 @@ impl Session {
             });
             actions.push(tab(&next, "help do admin nextweek", false));
         }
-        let end = (current.week + 7) * DAY;
-        let left = self.local_now().map_or_else(String::new, |now| left(end - now));
+        let left = self.time_of_week(&current);
         let title = format!("Track of the Week: {}$z  {left}", text::colored(&current.name));
         let window = OpenWindow::new(title, ICON, &[0.1, 0.42, 0.2, 0.16, 0.14], rows);
         let prize = if self.settings.weekly_prizes.coppers.is_empty() { "" } else { "Prize" };

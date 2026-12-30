@@ -8037,6 +8037,68 @@ fn the_track_of_the_week_has_a_winner_on_sunday() {
     assert!(title(&mut g, "bob") && !title(&mut g, "ann"));
 }
 
+/// The panel this player got last, `None` inside when it was taken away.
+fn week_panel(out: &[Action], who: &str) -> Option<Option<warden::ui::WeekPanel>> {
+    out.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Week(w), .. } if to == who => Some(Some(w.clone())),
+        Action::Hide { to, slot: Slot::Week } if to == who => Some(None),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_track_of_the_week_is_on_the_screen() {
+    let mut g = weekly(&["boss"]);
+    let set = |coppers: &[u32]| {
+        let weekly_prizes = WeeklyPrizes { coppers: coppers.to_vec(), weekly_limit: 2_000 };
+        Settings { weekly_track: true, weekly_prizes, ..settings() }
+    };
+    g.relaunch(set(&[1_500, 500]));
+    g.start(&["boss", "ann"]);
+    g.wait(60);
+    let shown = week_panel(&g.chat("boss", "/thisweek 2"), "ann").flatten().unwrap();
+    assert_eq!((shown.track.as_str(), shown.prize), ("$F00Map 2", Some(1_500)));
+    assert_eq!(shown.left, "2 days left");
+    assert_eq!(week_panel(&g.wait(60), "ann"), None, "not sent again for nothing");
+    let page = warden::ui::theme("classic").draw(&View::Week(shown));
+    assert!(page.contains("1500 C") && page.contains(&format!("action=\"{}\"", action::WEEK)));
+
+    // The prizes show before anybody has a time.
+    let out = g.click("ann", action::WEEK);
+    let rows: Vec<Vec<&str>> = window(&out).rows.iter().map(|r| r.iter().map(|c| &*c.text).collect()).collect();
+    assert_eq!(rows, [["1.", "No time yet.", "--", "--", "1500 C"], ["2.", "--", "--", "--", "500 C"]]);
+    g.arrive(2);
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    g.store.flush();
+    let out = g.chat("boss", "/week");
+    let row = |i: usize| window(&out).rows[i].iter().map(|c| c.text.clone()).collect::<Vec<_>>();
+    assert!(row(0)[1].contains("ann") && row(0)[4] == "1500 C" && row(1)[4] == "500 C", "{:?}", row(0));
+
+    // A new player reads it first.
+    let out = g.input(Input::Joined(person("eve")));
+    assert!(week_panel(&out, "eve").flatten().is_some());
+    let first = window(&out).rows.iter().find(|r| r.len() == 2).unwrap();
+    assert_eq!(first[1].text, "Track of the Week: 1500 coppers for the winner");
+
+    // Its cross takes it away for good.
+    let out = g.click("ann", action::CLOSE_WEEK);
+    assert!(week_panel(&out, "ann") == Some(None) && said(&out, "Track of the Week is off: /w week."));
+    g.relaunch(set(&[]));
+    g.start(&["boss", "ann"]);
+    let out = g.wait(60);
+    assert!(week_panel(&out, "ann").flatten().is_none());
+    assert_eq!(week_panel(&out, "boss").flatten().unwrap().prize, None);
+    assert!(week_panel(&g.chat("ann", "/w week"), "ann").flatten().is_some());
+
+    // Without any, there is nothing to show nor to choose.
+    let rows = |out: &[Action]| window(out).rows.iter().flatten().any(|c| c.text == "Track of the Week");
+    assert!(rows(&g.chat("ann", "/w")));
+    assert_eq!(week_panel(&g.chat("boss", "/thisweek off"), "ann"), Some(None));
+    assert!(!rows(&g.chat("ann", "/w")));
+    let out = g.chat("ann", "/welcome");
+    assert!(!window(&out).rows.iter().flatten().any(|c| c.text.contains("Week")));
+}
+
 #[test]
 fn the_track_of_the_week_can_be_removed() {
     let mut g = weekly(&["boss", "ann"]);

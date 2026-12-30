@@ -54,6 +54,9 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.46.0
 
+- Un panneau « Track of the Week », sous Server switch : le circuit de la semaine, le temps qui reste et le prix du premier. Un clic ouvre `/week`. Sa croix le ferme, `/w week` le remet. Voir [À l'écran](semaine.md#à-lécran).
+- La fenêtre de bienvenue commence par le circuit de la semaine.
+- `/week` montre les prix même quand personne n'a encore de temps.
 - La base ne change pas.
 
 ## 0.45.0
