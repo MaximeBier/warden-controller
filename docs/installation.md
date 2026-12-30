@@ -21,9 +21,10 @@ Les ports XML-RPC du serveur de jeu et la base ne doivent jamais être ouverts s
 | `warden import FICHIER` | Reprend une base XAseco ou PyXaseco, sauvegardée depuis MySQL |
 | `warden blacklist FICHIER` | Importe une liste noire partagée, et dit quels joueurs connus elle bloque |
 | `warden stars FICHIER` | Importe les étoiles des circuits, une ligne `uid;étoiles` par circuit |
+| `warden routes REPLAY CIRCUIT` | Montre la route des courses finies qu'il trouve dans un replay fait par `SaveCurrentReplay`. Avec `save` à la fin, il les garde pour `/secrecs` et `/cptms`, sans changer aucun temps *(0.39)* |
 | `warden free-chat` | Rend le chat au serveur de jeu, après un arrêt brutal |
 
-`--config FICHIER` choisit un autre fichier que `warden.toml`. Arrêter Warden avant un import.
+`--config FICHIER` choisit un autre fichier que `warden.toml`. Arrêter Warden avant un import. `warden routes` peut servir pendant qu'il tourne.
 
 L'import reprend les joueurs, circuits, records, courses, sections, votes et temps de jeu. Il peut être refait avec une sauvegarde plus récente : seul ce qui manque est ajouté.
 

@@ -9,8 +9,8 @@
 use super::{
     checkpoints::ALL_SOURCES,
     events::Action,
-    route::{FINISH, Gate, Leaves, Path, START, UNKNOWN},
-    sections::{Best, Place, is_below},
+    route::{FINISH, Gate, Leaves, Path, UNKNOWN},
+    sections::{Best, Place, is_below, sections_between},
     session::Session,
     text,
 };
@@ -30,6 +30,8 @@ const WORST: f64 = 0.25;
 const TRUST: f64 = 4_000.0;
 /// The same against what this server needed before: its settings may have changed since.
 const LEARNT: f64 = 500.0;
+/// Seconds of a player's driving that the game server keeps. What comes after costs nothing.
+const KEPT: u32 = 36 * 60;
 /// What this server needs for each second of driving, in the database.
 const PACE: &str = "paths cost";
 /// The finished runs whose way was not read, in the database: their track, then one on each line.
@@ -83,8 +85,9 @@ pub(super) struct Paths {
     failures: u32,
     /// Player and section: told once that they may have missed a checkpoint there.
     pub warned: HashSet<(String, usize)>,
-    /// Seconds of driving on this track, by all players.
+    /// Seconds of driving on this track that the game server keeps, by all players, and by each.
     driven: u32,
+    driven_by: HashMap<String, u32>,
     /// How long the last answer took in milliseconds, and `driven` then.
     last: Option<(u32, u32)>,
     /// Milliseconds for each second of driving, as this server needed them before.
@@ -96,6 +99,16 @@ pub(super) struct Paths {
 }
 
 impl Paths {
+    /// This player drove some more seconds.
+    fn count(&mut self, login: &str, seconds: u32) {
+        let before = self.driven_by.get(login).copied().unwrap_or(0);
+        let now = before.saturating_add(seconds).min(KEPT);
+        if now > before {
+            self.driven_by.insert(login.to_owned(), now);
+            self.driven += now - before;
+        }
+    }
+
     pub fn forget_bests(&mut self) {
         self.bests = None;
     }
@@ -552,14 +565,7 @@ impl Session {
                     course.to_read = None;
                 }
             }
-            let mut sections = Vec::new();
-            let (mut from, mut before) = (START, 0);
-            for (i, (&time, &to)) in path.checkpoints.iter().zip(gates).enumerate() {
-                if from != UNKNOWN && to != UNKNOWN {
-                    sections.push((i, time.saturating_sub(before), from, to));
-                }
-                (from, before) = (to, time);
-            }
+            let sections = sections_between(&path.checkpoints, gates);
             if !sections.is_empty() {
                 self.save(Write::SectionPlaces { uid: uid.to_owned(), login: path.login.clone(), sections });
             }
@@ -609,12 +615,23 @@ impl Session {
 
     /// Warden comes back in the middle of a track: the game server still has all
     /// that was driven since then, also by those who left.
-    pub(super) fn count_paths_before(&mut self, since: i64, drivers: usize) {
-        let (driven, seen) = self.store.driven_since(&self.settings.key, &self.map.uid, since);
+    pub(super) fn count_paths_before(&mut self, since: i64, drivers: &[String]) {
+        let seconds = |n: i64| u32::try_from(n.max(0)).unwrap_or(u32::MAX);
+        let before = self.store.driven_since(&self.settings.key, &self.map.uid, since);
+        let seen = before.iter().map(|(.., seen)| *seen).max().unwrap_or(since);
+        // What was counted may be known already, when only the connection was lost.
+        let mut paths = Paths::default();
+        for (login, driven, _) in &before {
+            paths.count(login, seconds(*driven));
+        }
         // Nobody counted while Warden was away.
-        let away = (self.now - seen.unwrap_or(since)).max(0) * drivers as i64;
-        let driven = u32::try_from(driven + away).unwrap_or(u32::MAX);
-        self.paths.driven = self.paths.driven.max(driven);
+        for login in drivers {
+            paths.count(login, seconds(self.now - seen));
+        }
+        for (login, driven) in paths.driven_by {
+            let known = self.paths.driven_by.get(&login).copied().unwrap_or(0);
+            self.paths.count(&login, driven.saturating_sub(known));
+        }
         self.paths.driven_before = self.paths.driven > 0;
         let saved = || self.store.setting(&self.settings.key, PACE)?.parse().ok();
         self.paths.learnt = self.paths.learnt.or_else(saved);
@@ -624,7 +641,9 @@ impl Session {
 
     /// Every second.
     pub(super) fn count_paths(&mut self) {
-        self.paths.driven += self.players.values().filter(|p| p.is_driving()).count() as u32;
+        for player in self.players.values().filter(|p| p.is_driving()) {
+            self.paths.count(&player.login, 1);
+        }
         if self.paths.due.is_some_and(|due| self.now >= due) {
             self.paths.due = None;
             if !self.ending {
@@ -653,5 +672,14 @@ mod tests {
         assert_eq!(cost(0.236, None, 3_600), 899);
         assert_eq!(cost(0.02, None, 4_400), 138);
         assert!(cost(0.236, Some((60, 2_000)), 2_000) < 250, "its settings changed");
+    }
+
+    #[test]
+    fn what_is_not_kept_costs_nothing() {
+        let mut paths = Paths::default();
+        for (login, seconds) in [("ann", 2_000), ("bob", 100), ("ann", 500), ("ann", 500)] {
+            paths.count(login, seconds);
+        }
+        assert_eq!(paths.driven, KEPT + 100);
     }
 }

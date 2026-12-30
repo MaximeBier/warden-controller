@@ -4891,10 +4891,14 @@ fn what_was_driven_before_a_relaunch_counts() {
     let mut g = relaunched(8_400, &["ann", "bob", "cid", "dan"], &["ann"]);
     assert!(asked_paths(&g.drive("ann", &run)).is_none());
 
-    // More than 4 hours, and too long for the end as well.
-    let mut g = relaunched(15_000, &["ann", "bob", "cid", "dan"], &["ann", "bob", "cid", "dan"]);
-    assert!(asked_paths(&g.drive("ann", &run)).is_none());
-    assert!(asked_paths(&g.input(Input::MapEnded)).is_none());
+    // More than 4 hours: the game server only keeps 36 minutes of each player. That may still be too
+    // long for the end as well.
+    for (cost, asks) in [("0.0200", true), ("0.2360", false)] {
+        let all = ["ann", "bob", "cid", "dan"];
+        let mut g = relaunched_after(cost, 15_000, &all, &all);
+        assert!(asked_paths(&g.drive("ann", &run)).is_none(), "{cost}");
+        assert_eq!(asked_paths(&g.input(Input::MapEnded)).is_some(), asks, "{cost}");
+    }
 
     // Not much was driven yet: nothing to wait for.
     let mut g = relaunched(600, &["ann", "bob"], &["ann", "bob"]);

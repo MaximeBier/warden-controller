@@ -90,6 +90,20 @@ pub struct Place {
     pub section: usize,
 }
 
+/// The sections of a run whose both ends are known: number, time, and the checkpoints of the track
+/// they go between.
+pub fn sections_between(checkpoints: &[u32], gates: &[u16]) -> Vec<(usize, u32, u16, u16)> {
+    let mut sections = Vec::new();
+    let (mut from, mut before) = (START, 0);
+    for (i, (&time, &to)) in checkpoints.iter().zip(gates).enumerate() {
+        if from != UNKNOWN && to != UNKNOWN {
+            sections.push((i, time.saturating_sub(before), from, to));
+        }
+        (from, before) = (to, time);
+    }
+    sections
+}
+
 /// The two best times of a section, each with its player: one of them may be the time to compare.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Best([Option<(u32, usize)>; 2]);

@@ -573,8 +573,8 @@ impl Session {
         };
         // Whatever track they are of, this one did not begin before.
         let played = saved.as_deref().and_then(|s| s.split(' ').next()?.parse().ok());
-        let drivers = players.iter().filter(|p| !p.spectator).count();
-        self.count_paths_before(began.max(played).unwrap_or(self.now), drivers);
+        let drivers: Vec<String> = players.iter().filter(|p| !p.spectator).map(|p| p.login.clone()).collect();
+        self.count_paths_before(began.max(played).unwrap_or(self.now), &drivers);
         self.remember_track();
         self.resume_limit();
         let (players, waiting) = self.sort_at_start(players);

@@ -6,6 +6,7 @@ pub mod gbx;
 pub mod karma;
 pub mod ranking;
 pub mod replay;
+pub mod saved;
 pub mod tmrpg;
 pub mod tmx;
 

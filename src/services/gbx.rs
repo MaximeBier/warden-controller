@@ -69,6 +69,26 @@ pub fn gates(file: &[u8]) -> Result<Vec<Gate>> {
     bail!("the blocks cannot be read")
 }
 
+/// The uid of a track.
+pub fn uid(track: &[u8]) -> Result<String> {
+    let body = body(track)?;
+    let mut at = 0;
+    while let Some(found) = find(&body, BLOCKS, at) {
+        if read_blocks(Bytes(&body[found + 4..])).is_ok()
+            && let Name::New(uid) = read_name(&mut Bytes(&body[found + 4..]), &mut vec![])?
+        {
+            return Ok(uid);
+        }
+        at = found + 1;
+    }
+    bail!("the track has no uid")
+}
+
+/// Whether a replay was made on this track: the start of the file, which is not packed, names it.
+pub fn is_on(replay: &[u8], uid: &str) -> bool {
+    !uid.is_empty() && replay.windows(uid.len()).any(|w| w == uid.as_bytes())
+}
+
 /// A name of a block.
 enum Name {
     Nothing,
