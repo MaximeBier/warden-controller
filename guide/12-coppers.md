@@ -19,9 +19,10 @@ The callback `BillUpdated(BillId, State, StateName, TransactionId)` follows each
 - A bill of 20 coppers that the player **paid** gave 18 to the server: the fee comes out of what it receives. We did not see what the player was charged. **V** 2026-12-30
 - Both ended with `Refused` and `Payed`, read with `GetBillState` two seconds after `SendBill`: the server had 101 coppers then. Whether an account without any can send a bill is not known. **V** 2026-12-30
 - With the messages of the game, the sender pays the fee on top: 107 coppers for a gift of 100, and the server received 100. **V** 2026-12-30
-- A `Pay` of 50 coppers took exactly 50 from the server, the player received exactly 50, and it was `Payed` within two seconds: no fee on either side. **V** 2026-12-30
+- A `Pay` of 50 coppers was `Payed` within three seconds: the player received exactly 50, and the server had 50 less. **V** 2026-12-30
+- The fee of a `Pay` leaves the server **later**. After another payment of 50, the balance was still without a fee after two seconds, and 5 lower 25 minutes later, with nothing else on the account. **V** 2026-12-30 That it is the fee is likely, not proven, and when exactly it leaves is not known. (**A**) So a balance read right after a payment does not show what it cost.
 - A server can have a United account and no coppers at all: a new one has none. **V** 2026-12-30
-- XAseco counts the cost of a payment as 2 + 5 % of the amount, and refuses to pay if the balance would not cover it. ([xaseco]) That is more than what we saw for 50. Whether a larger payment has a fee is not known, so keep this margin.
+- XAseco counts the cost of a payment as 2 + 5 % of the amount, and refuses to pay if the balance would not cover it. ([xaseco]) This gives the 5 that we saw for 50.
 - The player sees a window of the game with the label, and accepts or refuses. **A**
 
 ## Doing it safely
