@@ -2,6 +2,7 @@
 
 use super::{
     Remote, ServerTime,
+    clear::Moving,
     events::Action,
     news::{News, words},
     player::Player,
@@ -41,6 +42,10 @@ impl Session {
         player.run.checkpoint(index, time);
         player.on_the_way = true;
         let checkpoints = player.run.checkpoints().to_vec();
+        // The last one is the finish line.
+        if self.map.checkpoints.is_none_or(|n| index + 1 < n as usize) {
+            self.is_on_the_way(login);
+        }
         self.save(Write::LiveRun {
             server: self.settings.key.clone(),
             login: login.to_owned(),
@@ -183,6 +188,12 @@ impl Session {
                 self.show_compare(login);
                 self.act(Action::ReadRanking);
             }
+        }
+        // Put there by the game, they may be away or in a menu: until the first checkpoint.
+        if time == 0 && !placed {
+            self.restarts(login);
+        } else {
+            self.moves(login, Moving::No);
         }
     }
 

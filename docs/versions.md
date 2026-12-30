@@ -49,6 +49,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.41.0
 
+- Les panneaux peuvent se cacher pendant la course et revenir à l'arrêt : tous d'un coup dans `/w` ou `/w edit`, et un par un dans `/w edit`, où le choix d'un panneau gagne sur celui de tous. Le chat a son réglage à part, et une croix dans `/w edit` pour le cacher pour de bon. Rien ne change sans le demander. Voir [Écran et thèmes](ecran.md).
 - La base ne change pas.
 
 ## 0.40.0

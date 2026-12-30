@@ -88,6 +88,12 @@ Flags           = ForceSpectator(0,1,2) + 10 × IsReferee + 100 × IsPodiumReady
 
 So it is a good "this player is now at the start" signal. To count attempts, ignore one that comes less than 2 s after the previous.
 
+### When the car leaves the start
+
+No callback tells it, nor a return to a checkpoint. Reading the positions costs a freeze, see [chapter 9](09-trajectories.md#cost), so count from the `PlayerFinish` with 0 instead. After three restarts of one player on one track, the car moved 2.7 to 3.5 s later and was out of the start block 4.1 to 4.9 s later. **V** 2026-12-29, positions read every 0.3 s; the border of the block is worked out from the grid of 32 m.
+
+This does not tell a player who drives from one who stays on the line.
+
 ## Validating a time
 
 The server is trusted for the time, not for the list of checkpoints your controller holds: you may have missed the start of the run. What XAseco checks, and what works: ([xaseco]) **V** 2026-12-27

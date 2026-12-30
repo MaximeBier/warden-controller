@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 pub use classic::LOGO;
 pub use groups::Groups;
-pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
+pub use layout::{Clearing, Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.

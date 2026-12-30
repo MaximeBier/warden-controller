@@ -1,6 +1,7 @@
 //! Somebody on the server: what they chose, and the run they are in.
 
 use super::{
+    clear::Moving,
     compare::{Reference, Target},
     hud::Extra,
     rank::Rank,
@@ -8,7 +9,7 @@ use super::{
     text,
     windows::OpenWindow,
 };
-use crate::ui::{Groups, Panel, Place, Slot, View};
+use crate::ui::{Clearing, Groups, Panel, Place, Slot, View};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Without a checkpoint in the run and without any sign of life for this long,
@@ -37,6 +38,13 @@ pub(super) struct Player {
     /// Used a command once, so the welcome window stays away.
     pub knows_commands: bool,
     pub panels_hidden: bool,
+    /// Panels they do not want while they drive.
+    pub(super) clearing: Clearing,
+    pub(super) moving: Moving,
+    /// They never want the chat of the game.
+    pub chat_hidden: bool,
+    /// Whether the game was told to show it.
+    pub chat_there: bool,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
     /// Those that follow each other.
@@ -132,7 +140,8 @@ pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, P
 /// What a panel shows, to send it again when it moves.
 pub(super) struct OnScreen {
     pub view: View,
-    /// It left the screen to the scoreboard and keeps its room: it comes back.
+    /// It left the screen to the scoreboard, or to the race, and keeps its
+    /// room: it comes back.
     pub aside: bool,
 }
 

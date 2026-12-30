@@ -8,6 +8,7 @@ mod character_families;
 mod characters;
 mod chatlog;
 mod checkpoints;
+mod clear;
 mod commands;
 mod compare;
 pub mod dashboard;

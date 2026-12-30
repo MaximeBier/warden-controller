@@ -412,7 +412,7 @@ impl Session {
     pub(super) fn switch_live(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
         let (hidden, on) = (player.panels_hidden, player.extras.contains(&Extra::Live));
-        if on && !hidden {
+        if on && !hidden && !player.clears(Panel::Live) {
             return self.toggle_extra(login, Extra::Live);
         }
         if !on {
@@ -421,6 +421,7 @@ impl Session {
         if hidden {
             self.toggle_panels(login);
         }
+        self.show_cleared(login);
     }
 
     /// A spectator clicked on the line of a driver.
