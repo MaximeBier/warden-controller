@@ -3464,7 +3464,7 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
 fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
     let first: [u16; 3] = [1, 2, FINISH];
     // How long the first answer took, and whether another one is asked for.
-    for (took, asks) in [(50, true), (641, false)] {
+    for (took, asks) in [(15, true), (641, false)] {
         let mut g = Game::with(&["ann"]);
         g.input(three_gates(1));
         // Short times are nothing new, so nobody is warned.
@@ -3491,7 +3491,7 @@ fn a_player_whose_way_is_no_longer_kept_is_not_asked_about() {
     g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 39_000, &[9_000, 14_000, 39_000])]));
     let out = g.drive("ann", &[10_000, 30_000, 40_000]);
     let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &first)]) else { panic!() };
-    g.input(Input::Paths { uid, paths, ended, took: 50, places, full: vec!["ann".into()] });
+    g.input(Input::Paths { uid, paths, ended, took: 15, places, full: vec!["ann".into()] });
     g.now += 60;
     // Nothing would tell where ann is. A time that may be another section is not told.
     g.pass("ann", 0, 10_100);
@@ -3761,6 +3761,38 @@ fn a_track_to_discover_is_read_every_30_seconds_at_most_and_never_without_warnin
     let mut g = with_a_record_on_tmx(quiet, &[1, 2, 3, 4, 5, FINISH]);
     g.input(Input::Joined(person("cat")));
     assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![], vec![]));
+}
+
+#[test]
+fn the_longer_an_answer_stops_the_game_the_later_the_next_one_is_asked_for() {
+    let route = [1, 2, 3, 4, 5, FINISH];
+    // How long the answer took, and the seconds until the next one: when somebody finished, or not.
+    for (took, finished, others) in [(15, 30, 30), (50, 50, 100), (120, 120, 240)] {
+        for (finishes, rest) in [(true, finished), (false, others)] {
+            let mut g = with_a_record_on_tmx(settings(), &route);
+            g.input(Input::Joined(person("cat")));
+            g.pass("cat", 0, 10_000);
+            let out = g.pass("cat", 1, 20_000);
+            let answer = |out: &[Action]| {
+                let mut answer = paths_of(out, 1, &[("ann", &route), ("cat", &[1, 2, 4, 5])]);
+                if let Input::Paths { took: ms, .. } = &mut answer {
+                    *ms = took;
+                }
+                answer
+            };
+            g.input(answer(&out));
+            assert!(asked_paths(&g.pass("cat", 2, 40_000)).is_none());
+            assert!(asked_paths(&g.pass("cat", 3, 45_000)).is_none());
+            if finishes {
+                assert!(asked_paths(&g.drive("ann", &[11_000, 21_000, 41_000, 46_000, 61_000, 81_000])).is_none());
+            }
+            assert!(asked_paths(&g.wait(rest - 1)).is_none(), "{took} {finishes}");
+            let out = g.wait(1);
+            assert!(asked_paths(&out).is_some(), "{took} {finishes}");
+            // It is still news then.
+            assert!(said(&g.input(answer(&out)), LOST), "{took} {finishes}");
+        }
+    }
 }
 
 #[test]
@@ -4249,7 +4281,7 @@ fn paths_of(out: &[Action], n: u32, ways: &[(&str, &[u16])]) -> Input {
         way[..p.checkpoints.len()].to_vec()
     };
     let places = Ok(paths.iter().map(way).collect());
-    Input::Paths { uid: map(n).uid, paths, ended, took: 50, places, full: vec![] }
+    Input::Paths { uid: map(n).uid, paths, ended, took: 15, places, full: vec![] }
 }
 
 #[test]
@@ -4419,7 +4451,7 @@ fn a_section_unlike_the_one_of_the_record_waits_until_the_way_is_read() {
     let unknown: [u16; 6] = [1, 2, 3, 5, 4, FINISH];
     // The way they really take, how long the readings take, and what is told at once and then.
     let late = "New secrec in sector 4: 8.00 (-2.00).";
-    for (way, took, at_once, then) in [(route, 50, false, true), (unknown, 50, false, false), (route, 641, true, false)]
+    for (way, took, at_once, then) in [(route, 15, false, true), (unknown, 15, false, false), (route, 641, true, false)]
     {
         let mut g = with_a_record_on_tmx(settings(), &route);
         // A slow first run: 10 seconds where the record needs 5.
@@ -4435,8 +4467,8 @@ fn a_section_unlike_the_one_of_the_record_waits_until_the_way_is_read() {
         }
         let out = g.pass("bob", 3, 52_500);
         assert_eq!(said(&out, late), at_once);
-        assert_eq!(asked_paths(&out).is_some(), took == 50);
-        if took == 50 {
+        assert_eq!(asked_paths(&out).is_some(), took == 15);
+        if took == 15 {
             assert_eq!(said(&g.input(paths_of(&out, 1, &[("ann", &route), ("bob", &way)])), late), then);
         }
     }
@@ -4529,7 +4561,7 @@ const TWO_ROUTES: [(&str, &[u16]); 3] =
 fn a_time_nobody_knows_the_route_of_only_counts_where_all_routes_are_alike() {
     let mut g = with_two_routes(settings());
     let (uid, full) = (map(1).uid, vec!["cat".to_owned()]);
-    g.input(Input::Paths { uid, paths: vec![], ended: 0, took: 50, places: Ok(vec![]), full });
+    g.input(Input::Paths { uid, paths: vec![], ended: 0, took: 15, places: Ok(vec![]), full });
     let before =
         |g: &mut Game| ["1", "2"].map(|r| texts(&g.chat("ann", &format!("/secrecs route {r}")))[1..4].to_vec());
     let known = before(&mut g);

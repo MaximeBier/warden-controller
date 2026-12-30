@@ -7,7 +7,7 @@
 use super::{
     checkpoints::ALL_SOURCES,
     compare::Source,
-    paths::{OLD, REST},
+    paths::REST,
     player::Player,
     records::Record,
     replays::TmxReplay,
@@ -249,7 +249,7 @@ impl Session {
         match pace(player.run.checkpoints(), times) {
             Pace::Same => false,
             Pace::Faster => true,
-            Pace::Slower => self.now >= self.paths.asked_at + SLOW_REST,
+            Pace::Slower => self.now >= self.paths.asked_at + SLOW_REST.max(2 * self.paths.rest(false)),
         }
     }
 
@@ -265,7 +265,8 @@ impl Session {
         let routes: Vec<Vec<u16>> = known.into_iter().map(<[u16]>::to_vec).collect();
         // Not about a run that ended long ago, or when another one began meanwhile.
         let last = path.start + i64::from(path.checkpoints.last().copied().unwrap_or(0));
-        let news = path.finished && self.clock() - last < OLD && self.players.contains_key(&path.login);
+        let news =
+            path.finished && self.clock() - last < self.paths.news_age() && self.players.contains_key(&path.login);
         let current = self.paths.last_course(&path.login).map(|c| (c.start, c.over));
         let Some(course) = self.paths.course_of(path) else { return };
         if current != Some((course.start, course.over)) || course.over != path.finished || course.over && !news {

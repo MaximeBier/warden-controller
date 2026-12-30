@@ -40,12 +40,14 @@ const TO_READ: &str = "paths to read";
 const TOLD_LEFT: &str = "left the route";
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
-/// Seconds between two questions. Times that come meanwhile share the next one.
+/// Seconds between two questions, at least. Times that come meanwhile share the next one.
 pub(super) const REST: i64 = 30;
+/// At most.
+const LONG_REST: i64 = 5 * 60;
 /// Two answers about the same run may differ by so many milliseconds in when it began.
 const SAME_RUN: i64 = 1_000;
 /// A section time older than this, in milliseconds, is no news any more.
-pub(super) const OLD: i64 = 2 * REST * 1000;
+const OLD: i64 = 2 * REST * 1000;
 /// A run this many percent behind the best record still tells what is fast.
 const GOOD: u64 = 10;
 /// The blue of the original messages about sections.
@@ -140,6 +142,18 @@ impl Paths {
     /// The run of an answer.
     pub fn course_of(&mut self, path: &Path) -> Option<&mut Course> {
         self.courses.iter_mut().find(|c| c.login == path.login && (c.start - path.start).abs() < SAME_RUN)
+    }
+
+    /// Seconds between the last question and the next one. The game stops for the answer: that is
+    /// never more than a thousandth of the time. A finish comes first, as it tells the whole route.
+    pub fn rest(&self, finished: bool) -> i64 {
+        let took = self.last.map_or(0, |(took, _)| i64::from(took));
+        (if finished { took } else { 2 * took }).clamp(REST, LONG_REST)
+    }
+
+    /// The age, in milliseconds, up to which something is still news: it may have waited for its turn.
+    pub fn news_age(&self) -> i64 {
+        OLD.max((self.rest(false) + REST) * 1_000)
     }
 
     /// What the next answer should take, in milliseconds.
@@ -337,7 +351,7 @@ impl Session {
     /// The way of a run is known up to here: its sections that were not told at once, and are the
     /// best on its route.
     fn compare_read_sections(&mut self, path: &Path) {
-        let now = self.clock();
+        let since = self.clock() - self.paths.news_age();
         let Some(course) = self.paths.course_of(path) else { return };
         let (from, way) = (course.compared, course.way.clone());
         course.compared = from.max(way.len());
@@ -348,8 +362,7 @@ impl Session {
             let end = path.checkpoints[section];
             let time = end - section.checked_sub(1).map_or(0, |before| path.checkpoints[before]);
             let places = self.drives().places_left(&way, section);
-            let ([place], true) = (&places[..], way[section] != UNKNOWN && now - path.start - i64::from(end) <= OLD)
-            else {
+            let ([place], true) = (&places[..], way[section] != UNKNOWN && path.start + i64::from(end) >= since) else {
                 continue;
             };
             // This one is among them.
@@ -437,7 +450,7 @@ impl Session {
         }
         // Only a finished run makes a route.
         if finished && (self.paths.unplaced || self.drives().is_new(&way)) {
-            self.look_at_paths();
+            self.look_at_paths(true);
         }
     }
 
@@ -489,16 +502,25 @@ impl Session {
         self.gates().is_some() && self.paths.cost() <= f64::from(self.settings.section_limits.pause)
     }
 
-    pub(super) fn look_at_paths(&mut self) {
+    /// For a run that ended, or one that goes on. Not at once after another question.
+    pub(super) fn look_at_paths(&mut self, finished: bool) {
         self.paths.waiting = true;
-        let cost = self.paths.cost();
         if self.paths.asked || self.gates().is_none() {
             return;
         }
-        if self.now < self.paths.asked_at + REST {
-            self.paths.due = Some(self.paths.asked_at + REST);
+        let next = self.paths.asked_at + self.paths.rest(finished);
+        if self.now < next {
+            self.paths.due = Some(self.paths.due.map_or(next, |due| due.min(next)));
             return;
         }
+        self.ask_if_short();
+    }
+
+    fn ask_if_short(&mut self) {
+        if self.paths.asked || self.gates().is_none() {
+            return;
+        }
+        let cost = self.paths.cost();
         if cost > f64::from(self.settings.section_limits.pause) {
             tracing::debug!("the ways of the cars would take about {cost:.0} ms: at the end of the track");
             return;
@@ -641,8 +663,9 @@ impl Session {
         let new = |c: &Course| {
             c.to_read.as_ref().is_some_and(|p| p.finished) && drives.is_some_and(|drives| drives.is_new(&c.way))
         };
-        if self.paths.waiting || self.paths.courses.iter().any(new) {
-            self.look_at_paths();
+        let finished = self.paths.courses.iter().any(new);
+        if self.paths.waiting || finished {
+            self.look_at_paths(finished);
         }
     }
 
@@ -680,7 +703,7 @@ impl Session {
         if self.paths.due.is_some_and(|due| self.now >= due) {
             self.paths.due = None;
             if !self.ending {
-                self.look_at_paths();
+                self.ask_if_short();
             }
         }
     }
