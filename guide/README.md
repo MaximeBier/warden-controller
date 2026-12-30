@@ -1,6 +1,8 @@
-# TrackMania Nations Forever: a guide for controller developers
+# TrackMania Nations Forever: a guide to servers and controllers
 
-How a TMNF dedicated server works from the outside, and how to write a program that drives it. First version, 29 December 2026. Not published.
+How to create a TMNF server, how it works from the outside, and how to write a program that drives it. First version, 29 December 2026. Not published.
+
+**You only want a server of your own?** [Chapter 0](00-create-a-server.md) is enough, and needs no programming. The others are for controller developers.
 
 TMNF is a 2008 game. Its official documentation is a handful of pages, and most of the practical knowledge lives in the source code of old controllers and in people's memory. This guide puts it in one place and says, for each point, how we know it.
 
@@ -8,6 +10,7 @@ TMNF is a 2008 game. Its official documentation is a handful of pages, and most 
 
 | Chapter | Read it to |
 |---|---|
+| [0. Creating a server](00-create-a-server.md) | go from nothing to a server that others can join |
 | [1. What a controller is](01-controller.md) | understand what a controller is, and design one |
 | [2. The dedicated server](02-server.md) | install, configure and start the dedicated server |
 | [3. XML-RPC](03-xmlrpc.md) | talk to the server: protocol, limits, errors, methods by subject |
@@ -26,6 +29,7 @@ TMNF is a 2008 game. Its official documentation is a handful of pages, and most 
 
 ### Quick lookup
 
+- *My server does not start, or nobody can join it*: [when it does not work](00-create-a-server.md#when-it-does-not-work)
 - *The server refuses my call*: [errors](03-xmlrpc.md#errors) and [change in progress](05-tracks-modes.md#change-in-progress)
 - *Where is the car?* No callback says it: [trajectories](09-trajectories.md)
 - *Is this time valid?* [Validating a time](04-callbacks-players.md#validating-a-time)
