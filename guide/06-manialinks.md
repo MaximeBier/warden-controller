@@ -21,6 +21,7 @@ A ManiaLink is an XML page the game draws. Forever ManiaLinks are **not** those 
 - One call can carry several `<manialink>` inside `<manialinks>`. ([manialink], [xaseco])
 - Pages do not animate or refresh. A clock is a page sent every second, which works well. **V** 2026-12-29. Pages stacked in advance with different timeouts overlapped each other. **V** 2026-12-29
 - The page survives a track change until you replace it. **A**
+- **It also survives a change of server.** A player who went from one server to another kept a clock of the first one on the screen, frozen, since the second one never used that slot. **V** 2026-12-30. So when somebody arrives, empty each slot of yours that you do not fill. Send this after your panels, and those that both servers show do not blink. **A**
 - Keep a panel under about 10 KB. Pages of 30 KB display, but each one is sent to each player. **V** 2026-12-28
 
 ## Coordinates
@@ -75,6 +76,7 @@ Pictures:
 ### label
 
 - `text`, `textsize`, `textcolor`, `style`, `autonewline`. ([manialink]) A text wider than `sizen` is **squeezed**, not cut. **V** 2026-12-27
+- Without a `textsize`, nor a `format` before it in the same page, a text is larger than with `textsize="1"`. **V** 2026-12-30
 - `textsize="1"` is about 1.6 units high. **V** 2026-12-27, measured on screenshots
 - Some styles are bold already, `TextTitle2` for example. `$o` there makes the text thin. **V** 2026-12-27
 - The text is an XML attribute: escape `& < > "`.

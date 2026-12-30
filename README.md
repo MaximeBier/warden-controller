@@ -26,7 +26,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 **On the screen**
 
 - The panels and windows players know from XAseco, in the theme they choose with `/w theme`. `/w edit` moves, resizes or hides each of them, and F7 hides them all.
-- Checkpoints Live shows where everybody is on the track, Sectors Live the sectors of a run. Server switch leads to the other open servers.
+- Checkpoints Live shows where everybody is on the track, and Gap History the last gaps of the driver you watch. Server switch leads to the other open servers.
 - `/help` lists every command in sub-menus. A click runs it, after asking for the player, the track or the text it needs.
 
 **For the admins**

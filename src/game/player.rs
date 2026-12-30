@@ -79,6 +79,8 @@ pub(super) struct Player {
     /// They were already there when Warden came, and it was not said whom they watch.
     pub watching_unknown: bool,
     pub target: Target,
+    /// Whether the gap of the last sector is beside the total one.
+    pub sector_gap: bool,
     /// The run `/compare` uses now.
     pub reference: Option<Reference>,
     /// Told what they compare with once its checkpoints are there, at this time at the latest.

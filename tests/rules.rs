@@ -1383,7 +1383,7 @@ fn the_window_keeps_the_last_run_until_the_first_checkpoint() {
     // Against any other record, chosen in the lists, and back to the window.
     let out = g.chat("ann", "/c");
     let names: Vec<_> = window(&out).tabs().map(|t| t.text.as_str()).collect();
-    assert_eq!(names, ["Next", "PB", "RPG 1", "Off", "Others"]);
+    assert_eq!(names, ["Next", "PB", "RPG 1", "Off", "Others", "Sector gap: Off"]);
     let out = clicks(&mut g, "ann", out, &["Others", "RPG", "y"]);
     assert_eq!(window(&out).title, "Compare: RPG 2 y$z 30.00");
     assert_eq!(compare_rows(&out).1[0], "1 10.00 0.00 0.00");
@@ -1405,6 +1405,35 @@ fn the_window_keeps_the_last_run_until_the_first_checkpoint() {
     }
     g.arrive(2);
     assert_eq!(shown(&mut g).0, "Current");
+}
+
+#[test]
+fn the_gap_of_the_last_sector_is_only_for_who_asks_for_it() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000])]);
+    for who in ["ann", "bob"] {
+        g.chat(who, "/c 1");
+        assert!(!compared(&g.pass(who, 0, 10_000), who).unwrap().with_section);
+    }
+    let out = g.chat("ann", "/c");
+    let out = clicks(&mut g, "ann", out, &["Sector gap: Off"]);
+    // At once, with the window that has the button.
+    assert!(compared(&out, "ann").unwrap().with_section);
+    let button = window(&out).tabs().last().unwrap();
+    assert_eq!((&*button.text, button.selected), ("Sector gap: On", true));
+    let line = compared(&g.pass("ann", 1, 19_500), "ann").unwrap();
+    assert_eq!(
+        (line.comparison, line.with_section),
+        (Comparison::Gap(Gap { total: Some(500), section: Some(-500) }), true)
+    );
+    assert!(!compared(&g.pass("bob", 1, 19_500), "bob").unwrap().with_section);
+    // Kept for the next visit, on all servers.
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    g.input(Input::Joined(person("ann")));
+    assert!(compared(&g.pass("ann", 0, 10_000), "ann").unwrap().with_section);
+    let out = g.chat("ann", "/c sector off");
+    assert!(said(&out, "Sector gap is off.") && !compared(&out, "ann").unwrap().with_section);
 }
 
 #[test]
