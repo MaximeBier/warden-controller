@@ -246,12 +246,17 @@ impl Session {
     /// checkpoints may differ.
     pub(super) fn seems_off_record(&mut self, login: &str) -> bool {
         let left = self.paths.last_course(login).map_or(Leaves::Yes, |c| c.left);
-        if self.settings.section_limits.warn == 0 || left == Leaves::Yes || self.record_route().is_none() {
+        if !self.hears_of_leaving(login) || left == Leaves::Yes || self.record_route().is_none() {
             return false;
         }
         let Some((player, record)) = self.driver_to_read(login).zip(self.record_run()) else { return false };
         let discovers = self.discovers(login) && player.run.checkpoints().len() > 1;
         left == Leaves::Perhaps || discovers || self.is_odd(player, record)
+    }
+
+    /// Once on a track is enough: the next time, it is what they want.
+    fn hears_of_leaving(&self, login: &str) -> bool {
+        self.settings.section_limits.warn > 0 && self.reads_of_sectors(login) && !self.paths.told_left.contains(login)
     }
 
     /// Whether this player never finished here, nor anywhere known.
@@ -280,10 +285,10 @@ impl Session {
         }
     }
 
-    /// The way of this run was read. Once for each, to the player alone. Who discovers the track may
-    /// be lost, but not on a route that led somebody to the finish, here or in a replay. They are told once for each place.
+    /// The way of this run was read. To the player alone, once on a track. Who discovers it may be
+    /// lost, but not on a route that led somebody to the finish, here or in a replay.
     pub(super) fn tell_if_left(&mut self, path: &Path) {
-        if self.settings.section_limits.warn == 0 {
+        if !self.hears_of_leaving(&path.login) {
             return;
         }
         let Some(record) = self.record_route() else { return };
@@ -305,10 +310,7 @@ impl Session {
             if course.left != Leaves::Yes {
                 return;
             }
-            let parted = way.iter().zip(&record).position(|(a, b)| a != b && ![*a, *b].contains(&UNKNOWN));
-            if discovers && !self.paths.warned.insert((path.login.clone(), parted.unwrap_or_default())) {
-                return;
-            }
+            self.keep_told_left(&path.login);
             tracing::info!("{} is told that they left the route of the record: {way:?}", path.login);
             let words = if discovers {
                 "You may have missed a checkpoint: you left the route of the world record."

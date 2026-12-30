@@ -3,6 +3,7 @@
 use super::{
     PlayerInfo,
     activity::Kind,
+    checkpoints::SECTOR_MESSAGES,
     commands::ban_text,
     compare::{SECTOR_GAP, Target},
     events::Action,
@@ -108,6 +109,7 @@ impl Session {
             watching_unknown: false,
             target: preferences.get("compare").and_then(|v| Target::parse(v)).unwrap_or_default(),
             sector_gap: preferences.get(SECTOR_GAP).is_some_and(|v| v == "on"),
+            sector_messages: preferences.get(SECTOR_MESSAGES).is_none_or(|v| v == "on"),
             reference: None,
             awaits_times: None,
             ignored: ignore::read(preferences.get("ignored")),

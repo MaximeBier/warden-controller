@@ -56,6 +56,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Une relance de Warden au milieu d'un circuit n'oublie plus les courses finies dont il doit encore lire le parcours : leur route s'affiche ensuite dans `/secrecs` et `/cptms`.
 - Warden retient d'un circuit à l'autre, et quand il est relancé, combien de temps une lecture arrête le jeu. Il ne fait plus de longue pause pendant une course juste après une relance.
 - Le jeu ne garde que 36 minutes de conduite par joueur. Warden en tient compte : sur un long circuit, il ne renonce plus pour rien à lire les parcours, donc les routes, à la fin.
+- « You left the route of the world record. » ne revient plus à chaque course : chacun ne le lit qu'une fois par circuit, même après un `/restart` ou une relance de Warden.
+- Chacun peut couper pour soi les messages de secteurs, « New secrec » et « You left the route » : bouton « Sector messages » dans `/secrecs`, ou `/s messages off`. Le choix est gardé, et vaut sur tous les serveurs.
 - Une nouvelle commande du programme, `warden routes`, retrouve la route des courses finies dans un replay sauvegardé à la main, quand Warden n'a pas pu les lire pendant le jeu.
 - Base en version 27. Pour revenir à la 0.38, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE replays_asked`, `DROP TABLE tmx_rest`, puis `PRAGMA user_version = 26`.
 

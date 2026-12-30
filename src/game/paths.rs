@@ -16,7 +16,7 @@ use super::{
 };
 use crate::store::Write;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -36,6 +36,8 @@ const KEPT: u32 = 36 * 60;
 const PACE: &str = "paths cost";
 /// The finished runs whose way was not read, in the database: their track, then one on each line.
 const TO_READ: &str = "paths to read";
+/// The track, then who was told there that they left the route of the record, in the database.
+const TOLD_LEFT: &str = "left the route";
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
 /// Seconds between two questions. Times that come meanwhile share the next one.
@@ -85,6 +87,10 @@ pub(super) struct Paths {
     failures: u32,
     /// Player and section: told once that they may have missed a checkpoint there.
     pub warned: HashSet<(String, usize)>,
+    /// Told once on this track that they left the route of the record, also when it begins again.
+    pub told_left: BTreeSet<String>,
+    /// The track they are of.
+    uid: String,
     /// Seconds of driving on this track that the game server keeps, by all players, and by each.
     driven: u32,
     driven_by: HashMap<String, u32>,
@@ -167,7 +173,20 @@ impl Paths {
 impl Session {
     /// Another track, or the same one again: the game server forgot the ways.
     pub(super) fn new_paths(&mut self) {
-        self.paths = Paths { learnt: self.paths.learn(), ..Paths::default() };
+        let (learnt, uid) = (self.paths.learn(), self.map.uid.clone());
+        let told_left = if uid == self.paths.uid {
+            std::mem::take(&mut self.paths.told_left)
+        } else if self.paths.uid.is_empty() {
+            // Warden was relaunched, on this track or on another one.
+            let saved = self.store.setting(&self.settings.key, TOLD_LEFT).unwrap_or_default();
+            let mut words = saved.split(' ').map(str::to_owned);
+            if words.next().as_ref() == Some(&uid) { words.collect() } else { BTreeSet::new() }
+        } else {
+            let (server, name) = (self.settings.key.clone(), TOLD_LEFT.to_owned());
+            self.save(Write::Setting { server, name, value: String::new() });
+            BTreeSet::new()
+        };
+        self.paths = Paths { learnt, told_left, uid, ..Paths::default() };
         if self.settings.section_limits.routes && !self.map.file.is_empty() {
             self.act(Action::ReadGates { uid: self.map.uid.clone(), file: self.map.file.clone() });
         }
@@ -346,7 +365,24 @@ impl Session {
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
         tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
         let words = format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time));
-        self.tell_with_watchers(login, &words);
+        for who in self.with_watchers(login) {
+            if self.reads_of_sectors(&who) {
+                self.tell(&who, &words);
+            }
+        }
+    }
+
+    /// Not again on this track.
+    pub(super) fn keep_told_left(&mut self, login: &str) {
+        self.paths.told_left.insert(login.to_owned());
+        let told = self.paths.told_left.iter().map(String::as_str);
+        let value = std::iter::once(&*self.map.uid).chain(told).collect::<Vec<_>>().join(" ");
+        self.save(Write::Setting { server: self.settings.key.clone(), name: TOLD_LEFT.to_owned(), value });
+    }
+
+    /// Whether this player wants to read what happens in the sectors.
+    pub(super) fn reads_of_sectors(&self, login: &str) -> bool {
+        self.players.get(login).is_some_and(|p| p.sector_messages)
     }
 
     /// Who finished on a route nobody knew, and its number.
@@ -358,17 +394,18 @@ impl Session {
                 // The others then have another number than before.
                 let fastest = if route == 0 { ", the fastest" } else { "" };
                 let words = format!("{SECTOR}New route found{fastest}: Route {} in /secrecs.", route + 1);
-                self.tell_with_watchers(&login, &words);
+                for who in self.with_watchers(&login) {
+                    self.tell(&who, &words);
+                }
             }
         }
     }
 
-    fn tell_with_watchers(&mut self, login: &str, words: &str) {
-        self.tell(login, words);
+    /// This player, and whoever watches them.
+    fn with_watchers(&self, login: &str) -> Vec<String> {
         let id = self.players.get(login).map(|p| p.id);
-        for (watcher, _) in self.watchers().into_iter().filter(|(_, watching)| watching.is_some() && *watching == id) {
-            self.tell(&watcher, words);
-        }
+        let watchers = self.watchers().into_iter().filter(|(_, watching)| watching.is_some() && *watching == id);
+        std::iter::once(login.to_owned()).chain(watchers.map(|(watcher, _)| watcher)).collect()
     }
 
     /// In all runs that finished and whose times are known, here or elsewhere.

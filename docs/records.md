@@ -111,9 +111,10 @@ Warden écrit au joueur, et à lui seul, quand son temps dans une section est é
 - Il ne vient plus quand la route du record du monde est connue : « You left the route of the world record. » le remplace. *(0.38)*
 - Warden ne dit rien si la meilleure course dont il a les temps est à plus de 10 % du record. Les seuils sont `warn` et `warn_first`.
 
-Warden écrit aussi au joueur, une fois par course, quand il prend une autre route que le meilleur temps connu, tous classements confondus : « You left the route of the world record. » *(0.35)*
+Warden écrit aussi au joueur quand il prend une autre route que le meilleur temps connu, tous classements confondus : « You left the route of the world record. » *(0.35)*
 
 - La route du record vient de son replay sur TMX, lu une fois, ou de tmrpg.com quand un joueur s'y compare. Si le record a été fait ici, Warden la connaît déjà. Sans replay, ou sans aucun temps connu ailleurs que sur le serveur, il ne dit rien.
+- Une seule fois par circuit, même après un `/restart` ou une relance de Warden : ensuite, c'est qu'il le veut. Le message peut revenir une fois quand le circuit est rejoué après un autre. *(0.39)* Avant, il venait à chaque course.
 - Il faut deux checkpoints différents : deux checkpoints côte à côte se prennent dans n'importe quel ordre.
 - Pour savoir où est le joueur, Warden lit son parcours quand ses temps ne ressemblent plus à ceux du record. Le message peut donc arriver un peu plus tard. Quand il y a trop de parcours à lire (`pause`), il ne vient pas.
 - Le serveur de jeu ne garde que les 36 premières minutes environ de chaque joueur sur un circuit. Ensuite, Warden ne sait plus où ce joueur passe jusqu'au circuit suivant, et le message ne lui vient plus. *(0.36)*
@@ -122,8 +123,8 @@ Warden écrit aussi au joueur, une fois par course, quand il prend une autre rou
 Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu, RPG ou Dedimania, lit un autre message : « You may have missed a checkpoint: you left the route of the world record. » *(0.39)*
 
 - Warden lit son parcours après un checkpoint, dès le deuxième, même si ses temps semblent normaux. Il y a toujours au moins 30 secondes entre deux lectures, pour tout le serveur, et la limite `pause` reste.
-- Rien s'il suit une route que quelqu'un a déjà finie, sur le serveur ou dans un replay que Warden a lu : il n'est pas perdu. Il est prévenu s'il quitte aussi celle-là.
-- S'il quitte la route au même endroit dans une autre course, le message ne revient pas jusqu'au circuit suivant.
+- Rien s'il suit une route que quelqu'un a déjà finie, sur le serveur ou dans un replay que Warden a lu : il n'est pas perdu. Il est prévenu s'il quitte aussi celle-là. Une fois prévenu, son parcours n'est plus lu pour cela.
+- Lui aussi ne le lit qu'une fois par circuit.
 
 Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul : « New secrec in sector 5: 3.20 (-0.12) ». Rien si la section n'avait encore aucun temps, ni si Warden trouve le temps étonnamment rapide, tant qu'il n'a pas lu où le joueur est passé. *(0.33)* Les spectateurs qui le regardent à cet instant lisent le même message, mais pas en caméra libre. *(0.34)*
 
@@ -135,6 +136,8 @@ Avec plusieurs routes, un temps ne se compare qu'à ceux de la route où est le 
 - Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes possibles. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit. *(0.36)*
 - Quand la route du record du monde est connue, Warden compare aussi la course avec lui. Si un temps ne ressemble pas au sien, compte tenu du rythme du joueur, celui-ci est peut-être sur une route que personne ne connaît : le message attend alors que Warden ait lu où il est passé. *(0.37)*
 - La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps ressemble à celui de l'autre section, ou quand il y a trop de parcours à lire. *(0.37)*
+
+Le bouton « Sector messages » de `/secrecs` coupe pour soi « New secrec », « You left the route of the world record. » et « You may have missed a checkpoint ». `/s messages off` et `/s messages on` font la même chose. Allumé au départ. Un spectateur suit son propre choix. L'avertissement d'un temps étonnamment rapide et « New route found » restent. Le choix est gardé, et vaut sur tous les serveurs. *(0.39)*
 
 Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `/secrecs`, avec une confirmation. Seules les courses commencées ensuite comptent. Rien n'est effacé, les records ne changent pas, et « Undo reset » remet tous les temps. *(0.33)*
 

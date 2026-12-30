@@ -81,6 +81,8 @@ pub(super) struct Player {
     pub target: Target,
     /// Whether the gap of the last sector is beside the total one.
     pub sector_gap: bool,
+    /// Whether they read in the chat what happens in the sectors.
+    pub sector_messages: bool,
     /// The run `/compare` uses now.
     pub reference: Option<Reference>,
     /// Told what they compare with once its checkpoints are there, at this time at the latest.
