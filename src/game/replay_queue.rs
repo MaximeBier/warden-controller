@@ -2,7 +2,7 @@
 //! checkpoints of the records and the route behind.
 //!
 //! One every few minutes on each site, for all servers together, on the track
-//! somebody plays and the best records first. None is asked for twice, also
+//! somebody plays: those of the players who are there first, then the best records. None is asked for twice, also
 //! when it is not there, and nothing is after a refusal.
 
 use super::{Remote, records::Record, session::Session};
@@ -153,7 +153,7 @@ impl Session {
             let asked = self.was_asked(ReplaySite::Tmx, r) || self.replays.route_asked == Some(r.time);
             !asked && (self.lacks_route(r) || !self.replays.known.contains_key(&run))
         };
-        board.all().iter().find(unread).map(|r| (r.login.clone(), r.time))
+        self.first_to_read(board.all().iter().filter(unread))
     }
 
     /// The replays of TMX are there too, but they are read on TMX.
@@ -168,7 +168,16 @@ impl Session {
                 && !self.was_asked(ReplaySite::Tmrpg, r)
                 && !on_tmx.iter().any(|t| t.time == r.time)
         };
-        board.all().iter().find(unread).map(|r| (r.login.clone(), r.time))
+        self.first_to_read(board.all().iter().filter(unread))
+    }
+
+    /// Those of the players who are here come first, then the best. TMX gives other logins, so the
+    /// time says whose they are.
+    fn first_to_read<'a>(&self, unread: impl Iterator<Item = &'a Record>) -> Option<(String, u32)> {
+        let boards = [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)];
+        let of = |login| boards.iter().flatten().filter_map(move |b| b.of(login)).map(|(_, r)| r.time);
+        let here: Vec<u32> = self.players.keys().flat_map(|login| of(login)).collect();
+        unread.min_by_key(|r| !here.contains(&r.time)).map(|r| (r.login.clone(), r.time))
     }
 
     fn was_asked(&self, site: ReplaySite, record: &Record) -> bool {
