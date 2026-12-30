@@ -40,7 +40,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 
 - `/c` seul ouvre la fenêtre de comparaison : tous les checkpoints, avec le temps de la course, l'écart total et l'écart sur la section.
 - Avant le premier checkpoint, elle montre la dernière course du joueur, terminée ou non (« Last run »), puis la course en cours (« Current »). Sans course sur ce circuit, son record (« PB »). La dernière course s'oublie au changement de circuit et à une relance de Warden. *(0.37)*
-- Quatre choix y sont en onglets : Next, PB, le premier de `/c 1`, et Off. « Records » ouvre les listes de `/cptms` : un clic sur un joueur le choisit et revient à la comparaison. *(0.37)*
+- Quatre choix y sont en onglets : Next, PB, le premier de `/c 1`, et Off. « Others » ouvre les listes de `/cptms` : un clic sur un joueur le choisit et revient à la comparaison. *(0.37)*
 - « ? » remplace un écart quand les deux courses ont pris des routes différentes. L'écart revient là où elles ont les mêmes checkpoints derrière elles, et toujours à l'arrivée. Si la route de l'une des deux n'est pas connue, l'écart reste affiché. C'est fréquent pour Dedimania, qui ne donne que des temps. *(0.37)*
 - La fenêtre se met à jour à chaque checkpoint et suit la page. *(0.25)*
 - Le choix reste d'un circuit à l'autre et après une relance de Warden.

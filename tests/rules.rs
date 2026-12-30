@@ -1382,12 +1382,12 @@ fn the_window_keeps_the_last_run_until_the_first_checkpoint() {
     // Against any other record, chosen in the lists, and back to the window.
     let out = g.chat("ann", "/c");
     let names: Vec<_> = window(&out).tabs().map(|t| t.text.as_str()).collect();
-    assert_eq!(names, ["Next", "PB", "RPG 1", "Off", "Records"]);
-    let out = clicks(&mut g, "ann", out, &["Records", "RPG", "y"]);
+    assert_eq!(names, ["Next", "PB", "RPG 1", "Off", "Others"]);
+    let out = clicks(&mut g, "ann", out, &["Others", "RPG", "y"]);
     assert_eq!(window(&out).title, "Compare: RPG 2 y$z 30.00");
     assert_eq!(compare_rows(&out).1[0], "1 10.00 0.00 0.00");
     // Once more on the same record: it stays.
-    let out = clicks(&mut g, "ann", out, &["Records", "RPG", "y"]);
+    let out = clicks(&mut g, "ann", out, &["Others", "RPG", "y"]);
     assert_eq!(window(&out).title, "Compare: RPG 2 y$z 30.00");
     clicks(&mut g, "ann", out, &["RPG 1"]);
     // Another run, given up after its second checkpoint, takes its place.

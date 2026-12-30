@@ -616,7 +616,7 @@ impl Session {
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
-            .actions(vec![Tab { text: "Records".into(), command: "cptms".into(), selected: false }])
+            .actions(vec![Tab { text: "Others".into(), command: "cptms".into(), selected: false }])
             .at_row(page * HALF_PAGE)
     }
 }
