@@ -14,11 +14,11 @@
   /// Without accents nor capitals, letter for letter.
   const simple = (text) => [...text].map((c) => c.normalize("NFD")[0].toLowerCase()).join("");
 
-  // What can be found: each line of a table, item, paragraph and title.
+  // What can be found: each line of a table, item, paragraph, example and title.
   const blocks = articles.flatMap((article) => {
     let part = "";
-    return [...article.querySelectorAll("h2, h3, p, li, tbody tr")].map((element) => {
-      if (element.tagName === "H3") part = element.textContent;
+    return [...article.querySelectorAll("h2, h3, h4, p, li, pre, tbody tr")].map((element) => {
+      if (/^H[34]$/.test(element.tagName)) part = element.textContent;
       const cells = element.tagName === "TR" ? [...element.cells].map((c) => c.textContent).filter(Boolean) : [element.textContent];
       const text = cells.join(" · ").replace(/\s+/g, " ");
       const title = /^H/.test(element.tagName);

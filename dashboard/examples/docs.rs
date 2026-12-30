@@ -23,7 +23,7 @@ fn main() -> std::io::Result<()> {
                 style { (PreEscaped(docs::STYLE.replace("/text.woff2", &font))) }
             }
             body {
-                (docs::body(None))
+                (docs::DOCS.body(None))
                 script { (PreEscaped(docs::SCRIPT)) }
             }
         }

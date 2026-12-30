@@ -200,6 +200,7 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
                     }
                     p #news role="status" {}
                     a.docs href="/docs" lang="fr" { "Docs" }
+                    a.docs href="/guide" { "Guide" }
                     (sign_out(form_key))
                 }
                 (manage::note(choice))

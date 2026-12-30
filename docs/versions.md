@@ -46,6 +46,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Un joueur qui prend une autre route que le record du monde le lit dans le chat, lui seul, une fois par course : « You left the route of the world record. »
 - « New secrec » ne se trompe plus de section là où deux routes connues se séparent, même après un « Reset ». Warden regarde d'abord où le joueur est passé : le message peut arriver jusqu'à 30 secondes plus tard à cet endroit.
 - « New secrec » donne toujours le numéro du checkpoint que le joueur vient de passer, même quand une autre route passe par cette section à un autre moment.
+- Sur le tableau de bord, « Guide » ouvre le guide TMNF, à côté de la documentation.
 - Base en version 23. Pour revenir à la 0.34, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE record_routes`, puis `PRAGMA user_version = 22`.
 
 ## 0.34.0

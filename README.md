@@ -59,6 +59,7 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 | `src/services` | tmrpg.com, Dedimania, TMX |
 | `src/discord` | The Discord bot |
 | `docs` | What Warden does, for players and admins |
+| `guide` | How the game server and its services behave, for who writes a controller. Nothing in it is about Warden |
 | `src/server.rs` | Connects these parts for one game server |
 
 `cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server, the sites (`tests/server.rs`) and Discord (`tests/discord.rs`).

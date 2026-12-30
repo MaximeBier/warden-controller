@@ -7,6 +7,7 @@ Read `README.md` first: what Warden does, where the code is, and how a version i
 - One subject, one branch from `next`, one pull request to `next`. Never push to `main`, `next` or a `v0.x` branch by hand.
 - Leave the version number in `Cargo.toml` alone. Add a line to the part of the coming version in `docs/versions.md`, which has the number of `Cargo.toml`.
 - `docs/` is in French and tells everything a player or an admin can see. Tests fail when a command, a setting, a statistic or a panel is missing there. Changes of behaviour are up to you: note the version, as in *(0.34)*.
+- `guide/` is in English and tells how the game server, the ManiaLinks, the files and the services behave, whoever drives them. Read its chapter before working on one of these, and add there what a test in the game has shown, with its mark and its date. Nothing about Warden, its servers or tmrpg.com: a test looks.
 - Code, comments, commits and the texts of the game are in English. Commits: `type(scope): description`.
 - Nothing private in the repository, its history included: no player data, database, password, address, login or invitation. No code from XAseco or PyXaseco, which are under the GPL: only what they do and their values. No font or picture of the game.
 
@@ -16,7 +17,7 @@ Read `README.md` first: what Warden does, where the code is, and how a version i
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-(cd dashboard && cargo test --locked)   # when dashboard/, docs/ or src/store/*.sql change
+(cd dashboard && cargo test --locked)   # when dashboard/, docs/, guide/ or src/store/*.sql change
 ```
 
 `tests/rules.rs` plays the rules without a network: most changes are tested there, next to the tests of the same subject rather than at the end of the file. `tests/server.rs` runs the whole program against a stand-in for the game server and the sites.
