@@ -3418,6 +3418,29 @@ fn a_player_whose_way_is_no_longer_kept_is_not_asked_about() {
     g.arrive(2);
     g.input(three_gates(2));
     assert!(asked_paths(&g.drive("ann", &[10_000, 20_000, 30_000])).is_some());
+
+    // Nor to know whether the record they compare with took the same route.
+    let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
+    let other: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let ways: [(&str, &[u16]); 2] = [("ann", &other), ("bob", &record)];
+    for full in [false, true] {
+        let mut g = with_a_record_on_tmx(settings(), &record);
+        drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
+        drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 88_000], &ways);
+        g.chat("ann", "/c local 1");
+        for who in ["ann", "bob"] {
+            g.input(Input::Finish { login: who.into(), time: 0 });
+        }
+        if full {
+            let (uid, full) = (map(1).uid, vec!["ann".into()]);
+            g.input(Input::Paths { uid, paths: vec![], ended: 0, took: 50, places: Ok(vec![]), full });
+        }
+        g.now += 200;
+        g.pass("bob", 0, 11_500);
+        g.pass("ann", 0, 11_200);
+        g.pass("ann", 1, 22_300);
+        assert_eq!(asked_paths(&g.pass("ann", 2, 43_300)).is_none(), full);
+    }
 }
 
 /// A track of five checkpoints, whose record is on TMX with its route.

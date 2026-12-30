@@ -206,7 +206,7 @@ impl Session {
     /// The same when it does not look like the record they compare with. Without several routes,
     /// there is none to tell apart.
     pub(super) fn look_for_route_of_reference(&mut self, login: &str) {
-        if self.now < self.paths.asked_at + REST || !self.may_ask_now() {
+        if self.now < self.paths.asked_at + REST || !self.may_ask_now() || !self.paths.may_tell(login) {
             return;
         }
         let drives = self.drives();
