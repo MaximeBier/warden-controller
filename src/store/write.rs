@@ -752,9 +752,10 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             let time = replays.iter().map(|r| r.time).min();
             let map = map_id(db, uid)?;
             let awards = track.map(|t| t.awards);
+            let released = track.and_then(|t| t.released);
             db.execute(
-                "INSERT OR REPLACE INTO tmx_best(map_id, time, checked_at, awards) VALUES (?1, ?2, ?3, ?4)",
-                params![map, time, at, awards],
+                "INSERT OR REPLACE INTO tmx_best(map_id, time, checked_at, awards, released) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![map, time, at, awards, released],
             )?;
             if let Some(track) = track {
                 db.execute("UPDATE maps SET tmx_id = ?2 WHERE id = ?1", params![map, track.id])?;

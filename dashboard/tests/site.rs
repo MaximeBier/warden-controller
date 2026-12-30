@@ -128,7 +128,7 @@ fn nothing_shows_without_the_password() {
     for path in ["/", "/?view=logs", "/?player=boss"] {
         let answer = site.send("GET", path, &[("Cookie", "__Host-session=guess")], "");
         assert_eq!(answer.status, 401);
-        assert!(!answer.body.contains("Leo") && !answer.body.contains("faw"));
+        assert!(!answer.body.contains("Leo") && !answer.body.contains("old_"));
         assert!(answer.header("content-security-policy").unwrap().starts_with("default-src 'none'"));
         assert_eq!(answer.header("cache-control"), Some("no-store"));
     }
@@ -249,7 +249,7 @@ fn the_page_shows_what_happens() {
     let one = shown("/?player=LEO_77");
     assert!(part(&one, "logs").contains("/cptms") && !part(&one, "logs").contains("/skip"));
     assert!(part(&one, "chat").contains("supposed to be") && !part(&one, "chat").contains("take it from"));
-    let server = shown("/?server=faw_rpg");
+    let server = shown("/?server=old_rpg");
     assert!(!part(&server, "logs").contains("/skip") && part(&server, "logs").contains("TMX replays unavailable"));
     // The key of a server has changed since this address was kept.
     let gone = shown("/?server=old_key&view=logs");
@@ -369,7 +369,7 @@ fn older_lines_are_one_click_away() {
         }
     });
     let cookie = site.cookie();
-    let mut address = "/?server=faw_rpg&type=admin".to_owned();
+    let mut address = "/?server=old_rpg&type=admin".to_owned();
     let mut seen = 0;
     loop {
         let page = site.page(&cookie, &address);
@@ -550,7 +550,7 @@ fn tracks_and_players_are_found() {
     let all = players("");
     assert!(all.contains("being rude") && all.contains("Forever, by old_hand") && all.contains("By boss"));
     let there = players("player=LEO_77");
-    for text in ["On faw_rpg", "value=\"kick\"", "value=\"ban\"", "Remove friend", "18452 (rank 12)"] {
+    for text in ["On old_rpg", "value=\"kick\"", "value=\"ban\"", "Remove friend", "18452 (rank 12)"] {
         assert!(there.contains(text), "{text}");
     }
     let away = players("player=guest_19");

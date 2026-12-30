@@ -28,7 +28,7 @@ Ces deux commandes existent aussi dans [Discord](discord.md), pour le propriéta
 
 Facultatif. `weekly_prizes` donne des coppers aux premiers de la semaine, une ou deux minutes après sa fin. Sans ce réglage, rien n'est payé.
 
-- Le compte du serveur de jeu paie. Warden garde une marge de 5 % et 2 coppers par prix pour les frais du jeu : pour 1500 et 500, il lui faut 2104 coppers. Le seul paiement mesuré, de 50 coppers, n'en a eu aucun : le joueur a reçu 50.
+- Le compte du serveur de jeu paie. Le jeu prend ses frais après coup, sans doute 5 % et 2 coppers par prix : pour 1500 et 500, il lui faut 2104 coppers. Le deuxième prix compte les frais du premier que le jeu n'a pas encore pris *(0.45)*.
 - Un MasterAdmin garde sa place et son titre, mais ne reçoit rien, et son prix ne va à personne d'autre. Les Moderators et les Friends reçoivent le leur.
 - Une semaine sans aucun temps n'a pas de prix.
 - `weekly_limit` fixe le maximum pour une semaine, sans les frais.
@@ -57,7 +57,9 @@ Une fenêtre montre d'abord le joueur, le montant, les frais possibles et le sol
 - il ne reste plus assez pour les prix de la semaine ;
 - ce prix a peut-être déjà été payé.
 
-Rien ne part sans le bouton « Pay », et il ne compte qu'une fois. Warden relit alors le solde, écrit le paiement dans sa base, puis l'envoie. À la fin, il dit les frais réels, c'est-à-dire ce que le serveur a perdu en plus du montant. Ils sont aussi dans `/logs` et dans le journal de Warden. Pour un envoi de 50 coppers, le 30 décembre 2026, le serveur en a perdu 50 et le joueur en a reçu 50 : aucune taxe, alors que Warden estimait 5 coppers de frais. C'est la seule mesure pour l'instant.
+Rien ne part sans le bouton « Pay », et il ne compte qu'une fois. Warden relit alors le solde, écrit le paiement dans sa base, puis l'envoie. À la fin, il dit que c'est payé.
+
+Le jeu prend ses frais sur le compte du serveur plus tard, dans la demi-heure. Warden relit donc le solde toutes les dix minutes, pendant une heure au plus, et dit les frais une fois qu'il les a vus : à celui qui a payé, dans `/logs` et dans son journal. Les paiements faits entre-temps sont comptés ensemble, et un don reçu au même moment empêche de savoir. *(0.45)* Pour 50 coppers, le 30 décembre 2026, le joueur en a reçu 50 et le serveur en a perdu 55.
 
 Rien ne part non plus si le solde ne couvre pas le montant et les frais estimés, ou si le joueur est présent avec un compte Nations, qui ne peut pas recevoir de coppers.
 

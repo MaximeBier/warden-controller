@@ -191,7 +191,15 @@ impl Slot {
     /// The scoreboard at the end of a track takes its place.
     pub(super) fn is_under_scores(self) -> bool {
         match Panel::of(self) {
-            Some(Panel::Times | Panel::Secrecs | Panel::Map | Panel::Karma | Panel::Counter | Panel::Compare) => true,
+            Some(
+                Panel::Times
+                | Panel::BestCps
+                | Panel::Secrecs
+                | Panel::Map
+                | Panel::Karma
+                | Panel::Counter
+                | Panel::Compare,
+            ) => true,
             panel => panel.is_some_and(Panel::is_list),
         }
     }
