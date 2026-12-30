@@ -1,7 +1,7 @@
 //! What a player wants off the screen while they drive: panels, and the chat.
 //!
-//! The game never says that a car leaves the start: it is worked out from the
-//! time of the restart. Nothing else is asked for.
+//! They go at the first checkpoint and never at the start, where the player may
+//! still be waiting.
 
 use super::{
     player::Player,
@@ -18,19 +18,13 @@ use std::collections::HashMap;
 const PREFERENCE: &str = "clear while driving";
 /// Whether the chat of the game is there at all.
 pub(super) const CHAT: &str = "chat";
-/// Milliseconds from a restart until the panels go: the 3 seconds of the
-/// start, then about what a car needs to leave its block. They go at the next
-/// tick, so up to a second later.
-const LEAVES: i64 = 4_000;
 
 /// What this player does on the track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Moving {
-    /// At the start or over the finish line, or not on the track.
+    /// Before the first checkpoint, over the finish line, or not on the track.
     #[default]
     No,
-    /// Just restarted, and gone at this time, in milliseconds.
-    From(i64),
     Yes,
     /// The same, but they asked for their panels until the next start.
     Shown,
@@ -54,6 +48,12 @@ impl Player {
     pub(super) fn wants_chat(&self) -> bool {
         let away = self.chat_hidden || self.clears_now() && self.clearing.chat;
         !away && !self.film.is_some_and(|film| film.rolls())
+    }
+
+    /// Whether the game lists the times at a checkpoint, at the bottom right.
+    /// It has no setting of its own: it goes with all the panels.
+    pub(super) fn wants_times(&self) -> bool {
+        !(self.clears_now() && self.clearing.all)
     }
 
     pub(super) fn chat_state(&self) -> &'static str {
@@ -80,23 +80,10 @@ impl Session {
         self.clear_screen(login);
     }
 
-    pub(super) fn restarts(&mut self, login: &str) {
-        self.moves(login, Moving::From(self.clock() + LEAVES));
-    }
-
     /// Once they went through a checkpoint, whatever Warden saw before.
     pub(super) fn is_on_the_way(&mut self, login: &str) {
         if self.players.get(login).is_some_and(|p| p.moving != Moving::Shown) {
             self.moves(login, Moving::Yes);
-        }
-    }
-
-    pub(super) fn end_starts(&mut self) {
-        let now = self.now * 1000;
-        let gone = |p: &&Player| matches!(p.moving, Moving::From(at) if at <= now);
-        let gone: Vec<String> = self.players.values().filter(gone).map(|p| p.login.clone()).collect();
-        for login in gone {
-            self.moves(&login, Moving::Yes);
         }
     }
 
@@ -119,7 +106,7 @@ impl Session {
         }
         go.into_iter().for_each(|slot| self.set_aside(login, slot));
         come.into_iter().for_each(|view| self.show(login, view));
-        if self.players.get(login).is_some_and(|p| p.chat_there != p.wants_chat()) {
+        if self.players.get(login).is_some_and(|p| p.game_shows != (p.wants_chat(), p.wants_times())) {
             self.show_game(login);
         }
     }
@@ -128,6 +115,7 @@ impl Session {
     pub(super) fn show_cleared(&mut self, login: &str) -> bool {
         let Some(player) = self.players.get(login) else { return false };
         let away = player.on_screen.keys().filter_map(|slot| Panel::of(*slot)).any(|panel| player.clears(panel))
+            || !player.wants_times()
             || player.clears_now() && player.clearing.chat && !player.chat_hidden;
         if away {
             self.moves(login, Moving::Shown);

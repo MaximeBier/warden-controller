@@ -189,12 +189,7 @@ impl Session {
                 self.act(Action::ReadRanking);
             }
         }
-        // Put there by the game, they may be away or in a menu: until the first checkpoint.
-        if time == 0 && !placed {
-            self.restarts(login);
-        } else {
-            self.moves(login, Moving::No);
-        }
+        self.moves(login, Moving::No);
     }
 
     /// Takes the best times known to the game server that Warden missed.

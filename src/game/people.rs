@@ -88,7 +88,7 @@ impl Session {
             clearing: clear::read(&preferences),
             moving: Moving::No,
             chat_hidden: preferences.get(clear::CHAT).is_some_and(|v| v == "hidden"),
-            chat_there: true,
+            game_shows: (true, true),
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
             nickname: info.nickname,

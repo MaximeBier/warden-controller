@@ -25,9 +25,9 @@ impl Session {
     /// What the game itself draws.
     pub(super) fn show_game(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        let (map_box, chat) = (player.panels_hidden, player.wants_chat());
-        self.players.get_mut(login).unwrap().chat_there = chat;
-        self.show(login, View::Game { map_box, chat });
+        let (map_box, chat, times) = (player.panels_hidden, player.wants_chat(), player.wants_times());
+        self.players.get_mut(login).unwrap().game_shows = (chat, times);
+        self.show(login, View::Game { map_box, chat, times });
     }
 
     pub(super) fn show_panels(&mut self, login: &str) {

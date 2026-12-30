@@ -196,6 +196,8 @@ pub enum View {
     Game {
         map_box: bool,
         chat: bool,
+        /// Its list of who passed a checkpoint first, at the bottom right.
+        times: bool,
     },
     /// What players think of the map.
     Karma(KarmaPanel),

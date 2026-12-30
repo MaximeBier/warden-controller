@@ -43,8 +43,8 @@ pub(super) struct Player {
     pub(super) moving: Moving,
     /// They never want the chat of the game.
     pub chat_hidden: bool,
-    /// Whether the game was told to show it.
-    pub chat_there: bool,
+    /// Whether the game was told to show it, and its times at a checkpoint.
+    pub game_shows: (bool, bool),
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
     /// Those that follow each other.

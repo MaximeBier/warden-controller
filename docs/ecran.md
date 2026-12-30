@@ -72,13 +72,13 @@ Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'a
 - **Un seul panneau** : dans `/w edit`, chaque panneau choisi a sa ligne « While you drive ». « As all panels » suit le réglage de tous, « Shown » le garde toujours, « Hidden » le cache toujours en roulant. Le choix d'un panneau gagne sur celui de tous : on peut tout cacher sauf le compteur. `/w` compte ces exceptions : « On, except 1 ».
 - **Le chat** a son réglage à part, car il est dessiné par le jeu : « Hide chat while driving » dans `/w`, « Chat » dans la fenêtre centrale de `/w edit`, ou `/w chat`. Des messages peuvent être manqués pendant la course, et Warden le rappelle quand on l'allume.
 - Dans la liste de `/w edit`, un carré jaune marque ce qui se cache en roulant.
-- Après un restart, ils partent au bout de 4 à 5 secondes, à peu près quand la voiture sort du bloc de départ. Le jeu n'annonce pas cette sortie : un joueur qui reste sur la ligne les voit partir aussi.
-- En arrivant sur le serveur ou sur un nouveau circuit, ou en revenant des spectateurs, ils restent jusqu'au premier checkpoint.
+- Ils partent au premier checkpoint franchi, jamais au départ, même si le joueur y reste longtemps *(0.44 ; avant, 4 à 5 secondes après un restart)*. Sans checkpoint sur le circuit, rien ne se cache.
 - Ils reviennent à l'arrivée, au restart, en spectateur, à la fin du circuit et dans `/w edit`.
 - `F7` en roulant les montre jusqu'au prochain départ. Un second appui cache tout, comme d'habitude.
 - Les autres panneaux ne bougent pas. Vote reste toujours, et Gap History n'est là qu'en spectateur.
 - « Reset all » oublie les choix des panneaux un par un, pas celui de tous ni celui du chat.
-- La bulle « Prev / Best », le temps et la vitesse sont dessinés par le jeu et restent.
+- La liste des temps que le jeu affiche à chaque checkpoint, entre le chrono et la vitesse, part avec « All panels » *(0.44)*.
+- La bulle « Prev / Best », la position (« 4 / 4 »), le chrono et la vitesse sont dessinés par le jeu et restent.
 
 ### Cacher le chat *(0.41)*
 
