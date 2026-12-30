@@ -73,13 +73,14 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(config: Config, store: Store) -> Result<Self> {
+    /// `tmx_url` is [`tmx::URL`], but never in a test.
+    pub fn new(config: Config, store: Store, tmx_url: &str) -> Result<Self> {
         let discord = Discord::new(config.discord.is_some());
         Ok(Self {
             config,
             store,
             http: services::http()?,
-            tmx_url: tmx::URL.into(),
+            tmx_url: tmx_url.into(),
             desks: Desks::default(),
             discord,
             crowds: watch::Sender::default(),

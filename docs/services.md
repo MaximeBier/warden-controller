@@ -53,7 +53,8 @@ Un replay dit où le joueur est passé, donc la route de son record pour `/cptms
   - les replays faits avant la dernière mise à jour du circuit, qui ne comptent plus dans les [records de TMX](records.md) *(0.39)*.
 - Un replay n'est jamais demandé deux fois, même s'il n'existe pas ou après une relance. Sans réponse du site, Warden essaie encore le lendemain, au plus tôt.
 - Les replays de TMX lus avant la 0.37, quand Warden ne gardait pas la route, sont relus une fois.
-- Un refus arrête tout pendant un jour au moins. Pour un replay, tmrpg.com répond 403 quand il ne l'a pas, comme pour un refus : après cinq de suite, Warden n'en lit plus de lui-même pendant un jour.
+- Un record de tmrpg.com qui a le même temps sur Dedimania n'est pas demandé : le site l'a pris là, sans replay. Sauf si Warden l'y a envoyé, ou s'il est sur TMX. C'est pareil quand un joueur s'y compare. *(0.40)*
+- Un refus arrête tout pendant un jour au moins. Pour un replay, tmrpg.com répond aussi 403 quand il ne l'a pas : Warden reconnaît cette réponse à sa signature, et tout autre 403 est un refus. *(0.40)* Après cinq replays absents de suite, il n'en lit plus de lui-même pendant un jour.
 
 ## ManiaKarma
 

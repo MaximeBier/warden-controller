@@ -48,6 +48,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.40.0
 
+- Warden ne demande plus à tmrpg.com le replay d'un record qui vient de Dedimania : le site ne l'a jamais. Il en trouve donc plus parmi les 30 qu'il lit par jour, et ne s'arrête plus un jour entier pour cinq absents de suite aussi souvent.
+- Une réponse de tmrpg.com qui refuse un replay n'est plus prise pour un replay absent : les lectures en arrière-plan s'arrêtent aussitôt.
 - `/nextmap` : le circuit qui vient ensuite, le premier de la file ou le suivant de la liste du serveur.
 - La base ne change pas.
 
