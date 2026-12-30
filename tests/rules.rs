@@ -3,8 +3,8 @@
 use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
-        Action, BillResult, Crowd, Crowds, Input, MapInfo, News, PlayerInfo, Remote, RemoteRecords, ServerDetails,
-        ServerTime, Session, Settings, TmxResult,
+        Action, BillResult, Crowd, Crowds, Input, MapInfo, News, PlayerInfo, REFUSED, Remote, RemoteRecords,
+        ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
@@ -14,7 +14,7 @@ use warden::{
     },
     rpc::{Call, Value},
     services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
-    store::{self, ActivityFilter, Store, WeeklyPlace, Write},
+    store::{self, ActivityFilter, Bill, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
         action,
@@ -51,6 +51,7 @@ fn person(login: &str) -> PlayerInfo {
         nickname: format!("$0f0{login}"),
         zone: "World|France".into(),
         ladder: 42,
+        united: true,
         spectator: false,
         id: login.bytes().map(i64::from).sum(),
         watching: None,
@@ -139,6 +140,12 @@ impl Game {
             }
         }
         actions
+    }
+
+    /// What is on disk now.
+    fn reader(&self) -> store::Reader {
+        self.store.flush();
+        self.store.reader().unwrap()
     }
 
     fn chat(&mut self, login: &str, text: &str) -> Vec<Action> {
@@ -5842,20 +5849,100 @@ fn coppers_are_given_only_when_the_server_wants_them() {
     assert!(!asked(&g.chat("ann", "/donate -50")));
     assert!(asked(&g.chat("ann", "/donate 50")));
     assert!(!asked(&g.chat("ann", "/donate 50")), "one question at a time");
-    let end = |login: &str, coppers, result| Input::Donation { login: login.into(), coppers, result };
-    let out = g.input(end("ann", 50, BillResult::Failed("refused".into())));
-    assert!(said(&out, "Transaction failed: refused."), "{:?}", chat(&out));
+    bill(&g, 1, "ann", 50);
+    let out = g.input(bill_end(1, "ann", 50, BillResult::Failed(REFUSED.into())));
+    assert!(said(&out, "Transaction refused!"), "{:?}", chat(&out));
     assert!(said(&g.chat("ann", "/topdons"), "No donations yet!"));
     assert!(asked(&g.chat("ann", "/donate 50")));
-    assert!(said(&g.input(end("ann", 50, BillResult::Paid)), "You made a donation of 50 coppers. Thank You!"));
+    bill(&g, 2, "ann", 50);
+    assert!(said(&g.input(bill_end(2, "ann", 50, BillResult::Paid)), "You made a donation of 50 coppers. Thank You!"));
     g.chat("bob", "/donate 200");
+    bill(&g, 3, "bob", 200);
     assert!(said(
-        &g.input(end("bob", 200, BillResult::Paid)),
+        &g.input(bill_end(3, "bob", 200, BillResult::Paid)),
         "Received a donation of 200 coppers from bob. Thank You!"
     ));
-    g.store.flush();
     let out = g.chat("ann", "/topdons");
     assert_eq!(window(&out).rows[1][2].text, "$ffc50");
+}
+
+/// The game server gave a number to the question.
+fn bill(g: &Game, id: i64, login: &str, coppers: u32) {
+    g.store.write(Write::Bill { server: "test".into(), bill: Bill { id, login: login.into(), coppers, at: g.now } });
+}
+
+fn bill_end(id: i64, login: &str, coppers: u32, result: BillResult) -> Input {
+    Input::Donation { bill: Some(id), login: login.into(), coppers, result }
+}
+
+#[test]
+fn a_donation_counts_once_and_only_when_it_is_paid() {
+    let watched = |out: &[Action]| -> Vec<i64> {
+        out.iter().filter_map(|a| if let Action::WatchBill(b) = a { Some(b.id) } else { None }).collect()
+    };
+    let mut g = Game::new(Settings { donations: true, ..settings() });
+    g.start(&["ann", "bob"]);
+    g.chat("ann", "/donate 50");
+    bill(&g, 7, "ann", 50);
+    // The game server was lost before the answer: nothing is known, nothing counts.
+    let out = g.input(bill_end(7, "ann", 50, BillResult::Unknown("lost".into())));
+    assert!(chat(&out).is_empty(), "{:?}", chat(&out));
+    assert!(g.reader().donators(10).is_empty());
+
+    // Back again, Warden asks how it ended, and the player gets no second question meanwhile.
+    assert_eq!(watched(&g.start(&["ann", "bob"])), [7]);
+    assert!(said(&g.chat("ann", "/donate 50"), "Answer the first question of the game!"));
+    g.input(bill_end(7, "ann", 50, BillResult::Paid));
+    g.input(bill_end(7, "ann", 50, BillResult::Paid));
+    assert_eq!(g.reader().donators(10), [("ann".to_owned(), 50)], "told twice, counted once");
+    assert!(watched(&g.start(&["ann", "bob"])).is_empty());
+
+    // Neither a refusal, an error, nor a question that was never asked counts.
+    for (id, why) in [(8, REFUSED), (9, "error")] {
+        bill(&g, id, "bob", 90);
+        g.input(bill_end(id, "bob", 90, BillResult::Failed(why.into())));
+    }
+    let failed = BillResult::Failed("Not enough coppers.".into());
+    let out = g.input(Input::Donation { bill: None, login: "bob".into(), coppers: 90, result: failed });
+    assert!(said(&out, "Transaction failed!") && !said(&out, "Not enough"), "{:?}", chat(&out));
+    assert_eq!(g.reader().donators(10).len(), 1);
+
+    // A window of the game that stays open: another question later, and both may be paid.
+    g.chat("bob", "/donate 20");
+    bill(&g, 10, "bob", 20);
+    g.now += 299;
+    assert!(said(&g.chat("bob", "/donate 30"), "Answer the first question of the game!"));
+    g.now += 1;
+    assert!(g.chat("bob", "/donate 30").iter().any(|a| matches!(a, Action::AskCoppers { .. })));
+    bill(&g, 11, "bob", 30);
+    g.input(bill_end(10, "bob", 20, BillResult::Paid));
+    g.input(bill_end(11, "bob", 30, BillResult::Paid));
+    assert_eq!(g.reader().donators(10)[1], ("bob".to_owned(), 50));
+
+    // After a day, nobody answers any more.
+    bill(&g, 12, "ann", 40);
+    g.store.flush();
+    g.now += 24 * 3600;
+    assert!(watched(&g.start(&["ann"])).is_empty());
+}
+
+#[test]
+fn donations_need_a_united_account() {
+    let mut g = Game::new(Settings { donations: true, ..settings() });
+    g.start(&["bob"]);
+    g.input(Input::Joined(PlayerInfo { united: false, ..person("ann") }));
+    let out = g.chat("ann", "/donate 100");
+    assert!(said(&out, "This requires a TM United Forever account!"), "{:?}", chat(&out));
+    assert!(!out.iter().any(|a| matches!(a, Action::AskCoppers { .. })));
+    // Without the setting, the help does not name them.
+    let helped = |g: &mut Game| {
+        let out = g.chat("bob", "/help in Players");
+        window(&out).rows.iter().filter(|r| ["/donate", "/topdons"].iter().any(|c| r[0].text.contains(c))).count()
+    };
+    assert_eq!(helped(&mut g), 2);
+    let mut off = Game::with(&["bob"]);
+    assert_eq!(helped(&mut off), 0);
+    assert!(said(&off.chat("bob", "/topdons"), "Donations are disabled on this server!"));
 }
 
 fn news(out: &[Action]) -> Vec<News> {

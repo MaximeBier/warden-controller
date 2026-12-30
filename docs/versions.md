@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.36.0 | 23 | Rien |
+| 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
 | 0.35.0 | 23 | Rien |
 | 0.34.0 | 22 | Rien |
 | 0.33.0 | 22 | Rien |
@@ -49,7 +49,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/karma details` et le panneau ManiaKarma montrent à tous les joueurs qui a voté quoi, comme avant. Quand ManiaKarma compte plus de votes que la liste, elle donne le total : « 41 votes on all servers ». Un joueur dont Warden ne connaît pas le pseudo s'appelle « Unknown player », sans son login.
 - Le thème Parchment est proposé à tous les joueurs dans `/w theme`, plus seulement au MasterAdmin. Le thème de départ reste Classic.
 - `/gap` et les aspects Line, Ribbon, Edge, Table et Flash n'existent plus. L'écart s'affiche toujours au-dessus du temps, comme dans XAseco. Ceux qui avaient un autre aspect retrouvent celui-ci, à sa place habituelle. « Compared time » se cache, se déplace et s'agrandit toujours dans `/w edit`.
-- La base ne change pas.
+- `/donate` compte un don même si le joueur accepte pendant une relance de Warden, et une seule fois. Une question sans réponse n'empêche plus d'en poser une autre après cinq minutes.
+- `/donate` répond à un compte Nations : « This requires a TM United Forever account! » Quand le joueur refuse dans le jeu, il lit « Transaction refused! »
+- `/help` ne montre `/donate` et `/topdons` que sur un serveur qui accepte les dons.
+- Base en version 24. Pour revenir à la 0.35, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE bills`, puis `PRAGMA user_version = 23`.
 
 ## 0.35.0
 

@@ -203,8 +203,8 @@ pub struct Session {
     /// Whether the chat passes through Warden, once the game server was told.
     pub(super) routed: Option<bool>,
     pub(super) week: Week,
-    /// Those the game asks for coppers now.
-    pub(super) donating: HashSet<String>,
+    /// Those the game asks for coppers, and since when.
+    pub(super) donating: HashMap<String, i64>,
     /// The next one, when it was chosen since the start.
     pub(super) week_choice: Option<String>,
     /// Settings of `/mode` changed since the start.
@@ -296,7 +296,7 @@ impl Session {
             touched: HashSet::new(),
             film_pages: None,
             week,
-            donating: HashSet::new(),
+            donating: HashMap::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
             routed: None,
@@ -337,12 +337,12 @@ impl Session {
         match input {
             Input::Started { map, maps, players, ranking } => {
                 self.forget_payment();
-                self.donating.clear();
                 self.started(map, maps, players, ranking);
+                self.watch_bills();
             }
             Input::Coppers(coppers) => self.coppers(coppers),
             Input::Prize { prize, result } => self.prize_paid(&prize, result),
-            Input::Donation { login, coppers, result } => self.donated(&login, coppers, result),
+            Input::Donation { bill, login, coppers, result } => self.donated(bill, &login, coppers, result),
             Input::Server(details) => self.server_details(details),
             Input::Others(crowds) => self.others_changed(crowds),
             Input::Joined(info) => self.joined(info),

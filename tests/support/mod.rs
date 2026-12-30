@@ -33,6 +33,10 @@ pub struct State {
     pub tracks: PathBuf,
     /// What `SaveCurrentReplay` writes.
     pub ways: Vec<u8>,
+    /// What `GetBillState` says.
+    pub bill: &'static str,
+    /// Seconds since the game server started.
+    pub uptime: i32,
 }
 
 #[derive(Clone)]
@@ -68,6 +72,8 @@ impl FakeServer {
             ranking: vec![],
             tracks,
             ways: vec![],
+            bill: "Payed",
+            uptime: 1_000,
         };
         let server = Self { address, state: Arc::new(Mutex::new(state)), callbacks: broadcast::channel(1000).0 };
         let accept = server.clone();
@@ -180,6 +186,7 @@ impl FakeServer {
                     ("NickName", format!("$0f0{login}").into()),
                     ("Path", "World|France".into()),
                     ("IsSpectator", (*spec).into()),
+                    ("OnlineRights", 3.into()),
                 ]),
                 None => return Err("Login unknown.".into()),
             },
@@ -188,7 +195,8 @@ impl FakeServer {
             "GetGameMode" => 1.into(),
             "GetServerCoppers" => 5_000.into(),
             "Pay" | "SendBill" => 7.into(),
-            "GetBillState" => members(vec![("State", 4.into()), ("StateName", "Payed".into())]),
+            "GetBillState" => members(vec![("State", 4.into()), ("StateName", s.bill.into())]),
+            "GetNetworkStats" => members(vec![("Uptime", s.uptime.into())]),
             "GetServerOptions" => members(vec![
                 ("Name", "My server".into()),
                 ("CurrentMaxPlayers", 40.into()),
@@ -237,6 +245,12 @@ impl FakeServer {
 
     pub fn emit(&self, name: &str, params: Vec<Value>) {
         let _ = self.callbacks.send(Some(Call::new(&format!("TrackMania.{name}"), params)));
+    }
+
+    /// What becomes of every bill, and for how long the game server has been running.
+    pub fn set_bill(&self, state: &'static str, uptime: i32) {
+        let mut s = self.state.lock().unwrap();
+        (s.bill, s.uptime) = (state, uptime);
     }
 
     pub fn cut(&self) {
