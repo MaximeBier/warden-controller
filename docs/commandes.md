@@ -59,7 +59,6 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `/players` | | Joueurs présents, avec leur login | 0.1 |
 | `/pm` | | Message privé : `/pm <login> <message>` | 0.1 |
 | `/reply` | `/r` | Répond au dernier message privé | 0.1 |
-| `/ignore` | | Cache ou montre les messages d'un joueur. Sans login, montre les joueurs ignorés | 0.2 |
 | `/donate` | | Donne des coppers au serveur, si le serveur l'accepte | 0.5 |
 | `/topdons` | | Les 100 plus grands donateurs | 0.5 |
 | `/afk` | | Écrit « Away From Keyboard! » dans le chat et passe en spectateur. On revient jouer quand on veut | 0.11 |

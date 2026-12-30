@@ -20,7 +20,6 @@ mod driving;
 mod events;
 mod film;
 mod hud;
-mod ignore;
 pub mod karma;
 mod limit;
 mod menu;
