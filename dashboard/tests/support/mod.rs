@@ -92,6 +92,12 @@ pub fn fill(db: &Connection) {
         [now],
     )
     .unwrap();
+    // The second server has the page of a track it left.
+    db.execute_batch(
+        "INSERT INTO settings VALUES (1, 'track page', 'm1 http://tmrpg.com/maps?game=tmnf&map=101'),
+             (2, 'track page', 'm1 http://tmrpg.com/maps?game=tmnf&map=101')",
+    )
+    .unwrap();
     for (server, position, uid, login) in [(1, 0, "m5", "leo_77"), (2, 0, "m3", "nokturn"), (2, 1, "m6", "maria.k")] {
         db.execute("INSERT INTO queue VALUES (?1, ?2, ?3, ?4)", params![server, position, uid, login]).unwrap();
     }

@@ -25,6 +25,8 @@ const LONGEST_RACE: i64 = 4 * 3600 - 10 * 60;
 /// Between two tracks whose RPG ranks are read, and after a failure.
 const RANKS_PAUSE: i64 = 60;
 const RANKS_AFTER_FAILURE: i64 = 30 * 60;
+/// The track and its page on tmrpg.com, for the dashboard.
+const TRACK_PAGE: &str = "track page";
 
 impl Session {
     pub(super) fn open_map(&mut self, map: MapInfo) {
@@ -49,9 +51,28 @@ impl Session {
         if self.settings.dedimania {
             self.remote.insert(Remote::Dedimania, RemoteState::Waiting);
         }
+        self.keep_track_page();
         if self.map.checkpoints.is_none() {
             self.act(Action::ReadMap);
         }
+    }
+
+    /// Until the site answers, a page is only kept for a map known to be there.
+    pub(super) fn keep_track_page(&mut self) {
+        let (server, name) = (self.settings.key.clone(), TRACK_PAGE.to_owned());
+        let answered =
+            matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::Ready { .. } | RemoteState::UnknownMap));
+        if !answered {
+            // Relaunched on the same map: what the site answered before is better than a guess.
+            let kept = self.store.setting(&server, TRACK_PAGE);
+            if kept.is_some_and(|k| k.split_once(' ').is_some_and(|(uid, _)| uid == self.map.uid)) {
+                return;
+            }
+        }
+        let known = answered || self.settings.ranking.is_some() && self.store.on_tmrpg(&self.map.uid) == Some(true);
+        let page = self.tmrpg_page().filter(|_| known);
+        let value = page.map_or_else(String::new, |page| format!("{} {page}", self.map.uid));
+        self.save(Write::Setting { server, name, value });
     }
 
     /// One read per map, and only when somebody is there to see it.
@@ -133,6 +154,9 @@ impl Session {
         {
             let logins = board.all().iter().map(|r| r.login.clone()).collect();
             self.save(Write::RpgRanks { uid: uid.into(), logins });
+        }
+        if remote == Remote::Rpg {
+            self.keep_track_page();
         }
         self.complete_rpg_records();
         if !self.is_loading(Remote::Rpg) && !self.is_loading(Remote::Dedimania) {

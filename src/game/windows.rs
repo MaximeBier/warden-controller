@@ -597,7 +597,7 @@ impl Session {
 
     /// Maps have the same number on tmrpg.com, which does not know them all.
     /// The game only opens addresses in http.
-    fn tmrpg_page(&self) -> Option<String> {
+    pub(super) fn tmrpg_page(&self) -> Option<String> {
         let track = self.replays.track?;
         let part = match self.remote.get(&Remote::Rpg) {
             Some(RemoteState::UnknownMap) => return None,
