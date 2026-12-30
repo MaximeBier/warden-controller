@@ -845,7 +845,7 @@ async fn coppers_leave_once_with_their_real_fees() {
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     pay_ann(&game).await;
     game.expect("Pay", "ann").await;
-    game.expect("ChatSendServerMessageToLogin", "Fees: 1, 3 were expected. The server has 4994 left.").await;
+    game.expect("ChatSendServerMessageToLogin", "Fees: 1. The server has 4994 left.").await;
     warden.store.flush();
     let saved = warden.store.reader().unwrap().setting("s0", PAYMENT);
     assert_eq!((game.count("Pay", ""), saved.as_deref()), (1, Some("")));

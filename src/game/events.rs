@@ -309,6 +309,8 @@ pub enum Action {
     /// Pays a prize that is already saved as sent.
     Pay {
         prize: Prize,
+        /// Coppers of the server before it.
+        before: i64,
         label: String,
     },
     /// Sends coppers to a player, once they are saved as sent.
