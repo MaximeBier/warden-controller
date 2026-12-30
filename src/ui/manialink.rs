@@ -22,6 +22,7 @@ impl Page {
 
     /// Every background and text of the classic look becomes that of the skin.
     pub fn dressed(slot: Slot, skin: Option<&'static Skin>) -> Self {
+        debug_assert!(Slot::PAGES.contains(&slot), "{slot:?} would stay on the screen on another server");
         Self { out: format!("<manialink id=\"{}\">", slot.id()), skin, raw: false }
     }
 

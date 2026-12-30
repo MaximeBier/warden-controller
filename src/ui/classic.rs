@@ -1441,4 +1441,16 @@ mod tests {
         screens.forget("b");
         assert!(screens.show("b", "classic", Place::default(), &panel(1000)).is_some());
     }
+
+    #[test]
+    fn a_sweep_empties_only_what_is_not_shown() {
+        let mut screens = Screens::default();
+        screens.show("a", "classic", Place::default(), &View::Times(BestTimes::default()));
+        let page = screens.sweep("a");
+        check(&page);
+        for slot in Slot::PAGES {
+            assert_eq!(page.contains(&super::super::manialink::empty(slot)), slot != Slot::Times, "{slot:?}");
+        }
+        assert!(page.len() < 1000, "{} bytes", page.len());
+    }
 }
