@@ -23,6 +23,7 @@ use tokio_tungstenite::tungstenite::{
 use warden::{
     config::Config,
     discord,
+    game::News,
     server::{self, Shared},
     store::Store,
 };
@@ -395,6 +396,23 @@ async fn an_evening_on_discord() {
         assert_eq!(message["allowed_mentions"], json!({ "parse": [] }));
         assert_eq!(message["flags"], 4);
     }
+
+    // Only the owner is called, for what they have to do, and nobody else reads it.
+    let alert = News::Alert {
+        login: "ann".into(),
+        name: "<@666>".into(),
+        text: "To pay by hand: 1500 coppers".into(),
+        failure: "1458 missing".into(),
+    };
+    warden.shared.discord.tell(Some("s0"), 0, alert);
+    until("the alert", || fake.lines(105).contains("To pay by hand")).await;
+    let called = fake.asked("POST /channels/").into_iter().filter(|m| m["allowed_mentions"] != json!({ "parse": [] }));
+    let called: Vec<Value> = called.collect();
+    assert_eq!(called.len(), 1);
+    assert_eq!(called[0]["allowed_mentions"], json!({ "parse": [], "users": ["42"] }));
+    let line = called[0]["content"].as_str().unwrap();
+    assert!(line.starts_with("<@42> ") && line.contains("1500 coppers - *1458 missing*") && !line.contains("<@666>"));
+    assert!([101, 102, 103].iter().all(|c| !fake.lines(*c).contains("coppers")));
 
     // The track of the week, chosen from a part of its name.
     let words = |w: &str| json!([{ "name": "track", "value": w, "focused": true }]);

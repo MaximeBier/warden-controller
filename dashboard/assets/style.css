@@ -60,7 +60,7 @@ article li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* What can be done */
 .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 article .acts { margin-top: 10px; }
-.act, summary, .acts button, .tools button, #note button, .last summary, details button {
+.act, summary, .acts button, .tools button, #note button, #prizes button, .last summary, details button {
   display: inline-block; padding: 3px 11px; background: none; border: 1px solid #55585e; cursor: pointer; white-space: nowrap;
 }
 .act:hover, summary:hover, .acts button:hover { background: var(--line); text-decoration: none; }
@@ -79,6 +79,10 @@ article li > span { overflow: hidden; text-overflow: ellipsis; }
 #note.bad { background: #43251f; }
 #note strong { color: #ffd23f; font-weight: 600; }
 #note .close { margin-left: auto; text-decoration: underline; text-underline-offset: 3px; }
+#prizes div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 16px; background: #43381a; border-bottom: 1px solid var(--line); }
+#prizes strong { color: #ffd23f; font-weight: 600; }
+#prizes .why { color: var(--quiet); }
+#prizes form { margin-left: auto; }
 .left { white-space: nowrap; }
 .left::before { content: ", "; color: var(--quiet); }
 article .do-run { margin-top: 10px; }
@@ -199,7 +203,7 @@ select { -webkit-appearance: auto; appearance: auto; }
   article, #filters, #note, .tools, .last, .do-say, .total, .rows li, #list h3 { padding-left: 12px; padding-right: 12px; }
   article th, article td, article li { padding-top: 5px; padding-bottom: 5px; }
   article li { white-space: normal; }
-  .act, .acts summary, .last summary, .acts button, details button, #note button { min-height: 40px; padding: 8px 13px; }
+  .act, .acts summary, .last summary, .acts button, details button, #note button, #prizes button { min-height: 40px; padding: 8px 13px; }
   article ol li { padding: 0; }
   article button.cross { min-width: 44px; min-height: 40px; padding: 0; text-align: right; }
   article .card, .card { border: 0; }

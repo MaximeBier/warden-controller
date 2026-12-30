@@ -2,7 +2,7 @@
 
 use crate::{
     act::{Answer, Asked, COMMANDS, LENGTHS},
-    data::{Listed, Page, Person, SHOWN, Server, State, Tracks},
+    data::{Listed, Page, Person, Prize, SHOWN, Server, State, Tracks},
     nick,
     page::{Choice, name},
 };
@@ -68,6 +68,30 @@ pub fn note(choice: &Choice) -> Markup {
                 }))
             }
             a.close href=(choice.here_path()) { @if answer.confirm.is_some() { "Cancel" } @else { "Close" } }
+        }
+    }
+}
+
+/// What the owner has to pay by hand. The section stays there, empty, so that
+/// the page can fill it later.
+pub fn prizes(prizes: &[Prize], choice: &Choice) -> Markup {
+    html! {
+        section #prizes aria-label="Weekly prizes to pay" aria-live="polite" {
+            @for prize in prizes {
+                div {
+                    p {
+                        strong { @if prize.unclear { "Perhaps not paid: " } @else { "To pay by hand: " } }
+                        (prize.coppers) " coppers to "
+                        @if prize.nickname.is_empty() { (prize.login) } @else { (name(&prize.nickname)) " (" (prize.login) ")" }
+                        ", place " (prize.place) " of the week of " (prize.week) " on " (nick::plain(&prize.server)) "."
+                    }
+                    p.why {
+                        "Why: " (nick::plain(&prize.why)) "."
+                        @if prize.unclear { " Ask the player before you pay." }
+                    }
+                    (button(choice, &prize.key, "prize", &prize.what, "Paid"))
+                }
+            }
         }
     }
 }

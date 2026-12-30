@@ -767,6 +767,52 @@ async fn a_weekly_prize_is_paid_once() {
     warden.stop().await;
 }
 
+/// One prize of last week, with a game server that has so many coppers.
+async fn one_prize(coppers: i32, dies: bool) -> (tempfile::TempDir, FakeServer, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    {
+        let mut s = game.state.lock().unwrap();
+        (s.coppers, s.dies) = (coppers, dies);
+    }
+    let (site, _) = web(no_site).await;
+    let config = config(dir.path(), &site, &[&game], "weekly_prizes = { coppers = [1500], weekly_limit = 1500 }\n");
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    let place = WeeklyPlace { login: "ann".into(), time: 30_000, coppers: Some(1_500) };
+    warden.store.write(Write::WeeklyPlaces { server: "s0".into(), week: 20_000, places: vec![place] });
+    warden.stop().await;
+    (dir, game, config)
+}
+
+#[tokio::test]
+async fn a_lost_answer_is_never_paid_again() {
+    let (_dir, game, config) = one_prize(5_000, true).await;
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    let open = |s: &Store| s.reader().unwrap().open_prizes("s0");
+    until("the alert", || open(&warden.store).iter().any(|o| o.unclear && !o.why.is_empty())).await;
+    warden.stop().await;
+    // It answers again, to another Warden.
+    game.state.lock().unwrap().dies = false;
+    let started = game.count("GetCurrentRanking", "");
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > started).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!((game.count("Pay", ""), open(&warden.store).len()), (1, 1));
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_server_without_enough_coppers_pays_nothing() {
+    let (_dir, game, config) = one_prize(1_576, false).await;
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    let open = |s: &Store| s.reader().unwrap().open_prizes("s0");
+    until("the alert", || !open(&warden.store).is_empty()).await;
+    let left = open(&warden.store).remove(0);
+    assert!(!left.unclear && left.why.ends_with("needs 1577 with the fees: 1 missing"), "{}", left.why);
+    assert_eq!((game.count("Pay", ""), game.count("ChatSendServerMessage", "prize")), (0, 0));
+    warden.stop().await;
+}
+
 #[tokio::test]
 async fn a_player_gives_coppers() {
     let dir = tempfile::tempdir().unwrap();

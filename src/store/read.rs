@@ -176,6 +176,21 @@ pub struct Prize {
     pub coppers: u32,
 }
 
+/// A prize that did not leave, or perhaps not: somebody has to look at it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenPrize {
+    pub prize: Prize,
+    /// It may have been paid.
+    pub unclear: bool,
+    /// Empty when Warden stopped before it knew.
+    pub why: String,
+}
+
+/// The setting that says why a prize was not paid. The dashboard reads it too.
+pub(super) fn why_not_paid(week: i64, place: usize) -> String {
+    format!("prize {week} {place}")
+}
+
 impl Reader {
     pub(super) fn new(db: Connection) -> Self {
         Self { db, placings: Default::default() }
@@ -647,6 +662,22 @@ impl Reader {
         )
     }
 
+    /// The prizes that somebody has to pay by hand, or to look at, the oldest first.
+    pub fn open_prizes(&self, server: &str) -> Vec<OpenPrize> {
+        let found = self.list(
+            "SELECT w.week, w.place, p.login, w.coppers, w.state = 'sent' FROM weekly_places w
+             JOIN players p ON p.id = w.player_id JOIN servers s ON s.id = w.server_id
+             WHERE s.key = ?1 AND w.state IN ('sent', 'failed') AND w.coppers > 0 ORDER BY w.week, w.place",
+            params![server],
+            |r| {
+                let prize = Prize { week: r.get(0)?, place: r.get(1)?, login: r.get(2)?, coppers: r.get(3)? };
+                Ok(OpenPrize { prize, unclear: r.get(4)?, why: String::new() })
+            },
+        );
+        let why = |p: &Prize| self.setting(server, &why_not_paid(p.week, p.place)).unwrap_or_default();
+        found.into_iter().map(|open| OpenPrize { why: why(&open.prize), ..open }).collect()
+    }
+
     pub fn prize_state(&self, server: &str, week: i64, place: usize) -> Option<String> {
         self.one(
             "SELECT w.state FROM weekly_places w JOIN servers s ON s.id = w.server_id
@@ -691,11 +722,14 @@ impl Reader {
     /// The best time of each player on a map in the week of this Monday, the fastest first.
     pub fn weekly_times(&self, uid: &str, monday: i64) -> Vec<Record> {
         self.list(
-            "SELECT p.login, p.nickname, min(r.time), r.finished_at FROM runs r JOIN players p ON p.id = r.player_id
-             WHERE r.map_id = (SELECT id FROM maps WHERE uid = ?1)
-               AND CAST(strftime('%s', r.finished_at, 'unixepoch', 'localtime') AS INTEGER)
-                   BETWEEN ?2 * 86400 AND (?2 + 7) * 86400 - 1
-             GROUP BY p.id ORDER BY 3, 4, p.id",
+            // With the same time, the first who drove it is before the other.
+            "SELECT p.login, p.nickname, b.time, b.finished_at FROM (
+                 SELECT player_id, time, finished_at,
+                     row_number() OVER (PARTITION BY player_id ORDER BY time, finished_at) AS n
+                 FROM runs WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)
+                   AND CAST(strftime('%s', finished_at, 'unixepoch', 'localtime') AS INTEGER)
+                       BETWEEN ?2 * 86400 AND (?2 + 7) * 86400 - 1
+             ) b JOIN players p ON p.id = b.player_id WHERE b.n = 1 ORDER BY 3, 4, p.id",
             params![uid, monday],
             |r| {
                 Ok(Record {

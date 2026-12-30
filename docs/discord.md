@@ -12,7 +12,7 @@ Chaque serveur de jeu a sa catégorie *(0.9)*, avec trois salons :
 | `records` | Records personnels |
 | `chat` | Chat du jeu |
 
-Un quatrième salon, `logs`, est commun à tous et visible par le propriétaire seul. Il reçoit le reste : commandes, votes, problèmes.
+Un quatrième salon, `logs`, est commun à tous et visible par le propriétaire seul. Il reçoit le reste : commandes, votes, problèmes. Le propriétaire y est appelé seulement quand il doit payer un [prix de la semaine](semaine.md) à la main. *(0.42)*
 
 - Warden crée les salons. On peut ensuite les renommer et les déplacer.
 - Un salon supprimé revient au démarrage suivant de Warden.

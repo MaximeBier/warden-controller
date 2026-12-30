@@ -215,6 +215,21 @@ pub fn fill(db: &Connection) {
     }
 }
 
+/// Two prizes of the week that Warden left to its owner, one that it is paying
+/// and one that is paid.
+pub fn owe(db: &Connection) {
+    db.execute_batch(
+        "INSERT INTO weekly_places SELECT 2, 20815, 1, id, 612340, 1500, 'failed' FROM players WHERE login = 'maria.k';
+         INSERT INTO weekly_places SELECT 2, 20815, 2, id, 618900, 500, 'sent' FROM players WHERE login = 'tibor';
+         INSERT INTO weekly_places SELECT 2, 20822, 1, id, 600000, 1500, 'sent' FROM players WHERE login = 'leo_77';
+         INSERT INTO weekly_places SELECT 2, 20808, 1, id, 600000, 1500, 'paid' FROM players WHERE login = 'nokturn';
+         INSERT INTO settings VALUES
+             (2, 'prize 20815 1', 'the server has 119 coppers and needs 1577 with the fees: 1458 missing'),
+             (2, 'prize 20815 2', 'no clear answer of the game: no answer after 5 minutes');",
+    )
+    .unwrap();
+}
+
 /// Answers on the socket in place of Warden, and hands over what was asked.
 pub fn pretend(socket: &Path, mut heard: impl FnMut(serde_json::Value) + Send + 'static) {
     let listener = UnixListener::bind(socket).unwrap();
