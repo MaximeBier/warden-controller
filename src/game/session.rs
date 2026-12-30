@@ -667,7 +667,6 @@ impl Session {
         self.check_week();
         self.share_ranks();
         self.save_live();
-        self.tell_others();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
             self.racing = true;
             self.send_waiting();
@@ -680,6 +679,7 @@ impl Session {
         self.end_leaving();
         self.roll_films();
         self.change_name();
+        self.tell_others();
         for login in std::mem::take(&mut self.release) {
             // Gone, and back at the door.
             if self.door.contains_key(&login) {

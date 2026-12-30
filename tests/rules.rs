@@ -4646,7 +4646,7 @@ fn spectators_see_the_last_sectors_of_the_run() {
 
 fn on_one_of_three() -> Settings {
     let open_servers = vec![("test".into(), None), ("mini".into(), None)];
-    Settings { open_servers, plain_name: "Big one".into(), ..settings() }
+    Settings { open_servers, plain_name: "Not in the game".into(), ..settings() }
 }
 
 /// The open server beside this one, and a private one that must never show.
@@ -4681,6 +4681,11 @@ fn the_other_server_is_a_click_away() {
     let out: Vec<Action> = (0..5).flat_map(|_| g.tick()).collect();
     assert_eq!(switch(&out, "ann").flatten().unwrap().rows[0].players, 5);
     assert_eq!(out.iter().filter(|a| matches!(a, Action::Show { view: View::Servers(_), .. })).count(), 2);
+
+    // Its new colours do not wait.
+    let mut recoloured = crowds(4, 1);
+    recoloured.get_mut("mini").unwrap().name = "$F00mini".into();
+    assert_eq!(switch(&g.input(Input::Others(recoloured)), "ann").flatten().unwrap().rows[0].name, "$F00mini");
 
     // Nobody is led to a full server, nor to one that does not answer.
     g.now += 5;
@@ -4731,13 +4736,20 @@ fn only_an_open_server_tells_who_is_there() {
         let mut g = Game::new(settings);
         g.start(&["ann", "bob"]);
         g.input(changed("bob", true));
-        g.input(Input::Server(ServerDetails { login: "big".into(), max_players: 20, ..Default::default() }));
+        let name = "$o$n$f00Big $wone".into();
+        g.input(Input::Server(ServerDetails { name, login: "big".into(), max_players: 20, ..Default::default() }));
         let mut out = g.tick();
         out.extend(g.tick());
         out.into_iter().filter_map(|a| if let Action::TellOthers(c) = a { Some(c) } else { None }).collect::<Vec<_>>()
     };
-    let crowd = Crowd { login: "big".into(), name: "Big one".into(), drivers: 1, spectators: 1, places: 20 };
-    assert_eq!(told(on_one_of_three()), [crowd], "once");
+    let crowd = |name: &str| Crowd { login: "big".into(), name: name.into(), drivers: 1, spectators: 1, places: 20 };
+    assert_eq!(told(on_one_of_three()), [crowd("$o$n$F00Big one")], "once");
+    let names = vec!["$0f0Big".to_owned()];
+    assert_eq!(
+        told(Settings { names, name_minutes: 15, ..on_one_of_three() }),
+        [crowd("$0F0Big")],
+        "never the old name"
+    );
     assert_eq!(told(Settings { key: "private".into(), members_only: true, ..on_one_of_three() }), []);
 }
 
