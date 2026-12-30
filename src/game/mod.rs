@@ -18,6 +18,7 @@ mod donate;
 mod door;
 mod driving;
 mod events;
+mod fees;
 mod film;
 mod hud;
 pub mod karma;

@@ -8028,6 +8028,17 @@ fn paid(out: &[Action]) -> Vec<Prize> {
     out.iter().filter_map(pay).collect()
 }
 
+/// For two hours, even when the server has enough: only its fees are looked at.
+fn nothing_leaves(g: &mut Game) {
+    for _ in 0..12 {
+        let out = g.wait(600);
+        assert!(paid(&out).is_empty());
+        if asked(&out) > 0 {
+            assert!(paid(&g.input(Input::Coppers(Ok(9_000)))).is_empty());
+        }
+    }
+}
+
 /// Who to pay by hand, for how much, and why.
 fn alerts(out: &[Action]) -> Vec<[String; 3]> {
     let alert = |a: &Action| match a {
@@ -8065,7 +8076,7 @@ fn prizes_leave_once() {
     let third = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
     assert_eq!((third.login.as_str(), third.place, third.coppers), ("bob", 3, 100));
     g.input(Input::Prize { prize: third, result: BillResult::Paid });
-    assert_eq!(asked(&g.wait(7_200)), 0, "nothing left");
+    nothing_leaves(&mut g);
     assert_eq!(g.store.reader().unwrap().prizes_sent("test", 20_808), 1_600);
 
     // Neither the same week again, nor an old state, makes it due again.
@@ -8103,7 +8114,7 @@ fn a_prize_the_server_cannot_pay_is_for_the_owner() {
     g.input(Input::Prize { prize: second, result: BillResult::Paid });
 
     // The owner may have paid it: Warden never does, even with enough coppers.
-    assert_eq!(asked(&g.wait(7_200)), 0);
+    nothing_leaves(&mut g);
     g.settings_of_prizes(&[1_500, 500], 2_000);
     let out = g.start(&["ann"]);
     assert_eq!((asked(&g.wait(7_200)), alerts(&out).len()), (0, 0), "said once");
@@ -8139,7 +8150,7 @@ fn a_prize_without_a_clear_answer_is_never_sent_again() {
     };
     let never_again = |g: &mut Game| {
         assert_eq!(g.prize(1).as_deref(), Some("sent"));
-        assert_eq!(asked(&g.wait(7_200)), 0);
+        nothing_leaves(g);
         g.settings_of_prizes(&[1_500], 1_500);
         assert!(alerts(&g.start(&["boss"])).is_empty(), "said once");
         assert_eq!(asked(&g.wait(7_200)), 0);
@@ -8242,8 +8253,8 @@ fn paying(g: &Game) -> Option<String> {
     g.store.reader().unwrap().setting("test", PAYMENT).filter(|value| !value.is_empty())
 }
 
-fn ended(payment: &Payment, result: BillResult, after: Option<i64>) -> Input {
-    Input::Payment { payment: payment.clone(), result, after }
+fn ended(payment: &Payment, result: BillResult) -> Input {
+    Input::Payment { payment: payment.clone(), result }
 }
 
 #[test]
@@ -8272,15 +8283,90 @@ fn a_payment_leaves_once_after_its_question() {
     assert_eq!(paying(&g), Some(payment.saved()));
     assert!(sends(&g.input(Input::Coppers(Ok(2_200)))).is_empty(), "a late answer pays nothing");
 
-    // Its real fees are what the server lost.
-    let out = g.input(ended(&payment, BillResult::Paid, Some(2_194)));
-    assert!(said(&out, "Paid 5 coppers to ann. Fees: 1. The server has 2194 left."));
+    // The game takes its fees later: nothing is said of them now.
+    let out = g.input(ended(&payment, BillResult::Paid));
+    assert!(said(&out, "Paid 5 coppers to ann. The game takes its fees some minutes later."));
     assert!(only_for(&out, "boss") && alerts(&out).is_empty());
-    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text.contains("fees 1, at most 3 expected, 2194 left"));
-    assert!(out.iter().any(kept), "{out:?}");
     assert!(paying(&g).is_none());
-    assert_eq!(asked(&g.click("boss", pay)) + asked(&g.wait(7_200)), 0);
+    assert_eq!(asked(&g.click("boss", pay)), 0);
     assert!(said(&g.chat("boss", &format!("/pay yes {}", payment.number)), "This question is over, start again!"));
+}
+
+#[test]
+fn the_fees_of_a_payment_are_told_once_the_game_took_them() {
+    let begin = || {
+        let mut g = Game::new(Settings { donations: true, activity_days: 30, ..settings() });
+        g.start(&["boss", "ann"]);
+        let (out, _) = question(&mut g, "/pay ann 50", 100);
+        let payment = sent(&mut g, &out, 100);
+        g.input(ended(&payment, BillResult::Paid));
+        g
+    };
+    let read = |g: &mut Game, coppers: i64| {
+        assert_eq!(asked(&g.wait(600)), 1);
+        assert_eq!(asked(&g.wait(60)), 0, "one answer at a time");
+        g.input(Input::Coppers(Ok(coppers)))
+    };
+
+    let mut g = begin();
+    assert_eq!(asked(&g.wait(599)), 0, "not at once");
+    // Not taken yet: they are kept aside, 5 for 50.
+    let (_, lines) = question(&mut g, "/pay ann 5", 50);
+    assert!(lines.contains("The server has: 45"), "{lines}");
+    assert!(!said(&read(&mut g, 50), "Fees"), "nothing is said of no fees");
+    assert!(!said(&read(&mut g, 45), "Fees"), "they may still grow");
+    let (_, lines) = question(&mut g, "/pay ann 5", 45);
+    assert!(lines.contains("The server has: 45"), "counted once: {lines}");
+    let out = read(&mut g, 45);
+    assert!(said(&out, "Fees of the 50 coppers paid: 5. The server has 45 left.") && only_for(&out, "boss"));
+    assert_eq!(asked(&g.wait(7_200)), 0);
+
+    // An hour without any.
+    let mut g = begin();
+    let said_at = |g: &mut Game| said(&read(g, 50), "Fees of the 50 coppers paid: 0. The server has 50 left.");
+    assert_eq!([1, 2, 3, 4, 5, 6].map(|_| said_at(&mut g)), [false, false, false, false, false, true]);
+
+    // A donation came meanwhile, or the answer was lost.
+    let mut g = begin();
+    g.input(bill_end(1, "ann", 20, BillResult::Paid));
+    assert_eq!(asked(&g.wait(600)), 1);
+    g.start(&["boss"]);
+    for _ in 0..6 {
+        assert!(!said(&read(&mut g, 60), "Fees"));
+    }
+    assert_eq!(asked(&g.wait(7_200)), 0);
+}
+
+#[test]
+fn the_second_prize_counts_the_fees_of_the_first() {
+    let second = |before: i64, left: i64| {
+        let mut g = prizes(&[1_500, 500], &[("ann", 29_000), ("bob", 31_000)]);
+        g.wait(60);
+        g.wait(60);
+        let first = paid(&g.input(Input::Coppers(Ok(before)))).remove(0);
+        g.input(Input::Prize { prize: first, result: BillResult::Paid });
+        g.wait(60);
+        let out = g.input(Input::Coppers(Ok(left)));
+        (paid(&out).len(), alerts(&out), g)
+    };
+    // Whether the game took the 77 of the first one already, or not.
+    assert_eq!(second(2_104, 604).0, 1);
+    assert_eq!(second(2_104, 527).0, 1);
+    let (sent, alert, _) = second(2_103, 603);
+    assert_eq!((sent, alert[0][2].as_str()), (0, "the server has 526 coppers and needs 527 with the fees: 1 missing"));
+
+    // Their fees are kept together in the logs, never told to the players.
+    let (_, _, mut g) = second(2_200, 700);
+    let prize = Prize { week: 20_808, place: 2, login: "bob".into(), coppers: 500 };
+    g.input(Input::Prize { prize, result: BillResult::Paid });
+    let mut read = || {
+        g.wait(600);
+        g.input(Input::Coppers(Ok(96)))
+    };
+    read();
+    let out = read();
+    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text == "Fees of 2000 coppers paid: 104, 96 left");
+    assert!(out.iter().any(kept) && chat(&out).is_empty(), "{out:?}");
 }
 
 #[test]
@@ -8343,7 +8429,7 @@ fn a_payment_without_a_clear_answer_is_for_the_owner() {
     };
 
     let (mut g, payment) = begin();
-    let out = g.input(ended(&payment, BillResult::Unknown("timeout".into()), None));
+    let out = g.input(ended(&payment, BillResult::Unknown("timeout".into())));
     only(&g, &out, "no clear answer of the game: timeout");
     assert!(said(&out, "5 coppers to ann may not have been paid: look before paying again."));
 
@@ -8363,12 +8449,12 @@ fn a_payment_without_a_clear_answer_is_for_the_owner() {
     let (out, _) = question(&mut g, "/pay ann 5", 100);
     let second = sent(&mut g, &out, 100);
     assert_ne!(first.number, second.number);
-    assert!(said(&g.input(ended(&first, BillResult::Paid, None)), "Paid 5 coppers to ann. The fees are not known."));
+    assert!(said(&g.input(ended(&first, BillResult::Paid)), "Paid 5 coppers to ann."));
     assert_eq!(paying(&g), Some(second.saved()), "the other one still leaves");
-    assert!(alerts(&g.input(ended(&first, BillResult::Unknown("closed".into()), None))).is_empty());
+    assert!(alerts(&g.input(ended(&first, BillResult::Unknown("closed".into())))).is_empty());
 
     // Refused, nothing left: the reason is only in the logs.
-    let out = g.input(ended(&second, BillResult::Failed("Login unknown.".into()), None));
+    let out = g.input(ended(&second, BillResult::Failed("Login unknown.".into())));
     assert!(said(&out, "Nothing was paid: the game refused it!") && !said(&out, "Login unknown"));
     assert!(alerts(&out).is_empty() && paying(&g).is_none());
 }
@@ -8385,10 +8471,10 @@ fn a_weekly_prize_is_paid_from_its_list() {
     assert!(lines.contains("Not enough is left for the weekly prizes: they need 2104."), "{lines}");
     let payment = sent(&mut g, &out, 2_111);
     assert_eq!(asked(&g.wait(120)), 0, "the second prize waits");
-    g.input(ended(&payment, BillResult::Paid, Some(2_103)));
+    g.input(ended(&payment, BillResult::Paid));
     assert_eq!(asked(&g.wait(60)), 1);
     g.input(Input::Coppers(Ok(10)));
-    let (_, lines) = question(&mut g, "/pay ann 5", 2_112);
+    let (_, lines) = question(&mut g, "/pay ann 5", 2_115);
     assert!(!lines.contains("Not enough"), "{lines}");
 
     // Only in the game, also for a prize.
@@ -8405,7 +8491,7 @@ fn a_weekly_prize_is_paid_from_its_list() {
     let out = pay(&mut g, &list);
     let payment = sent(&mut g, &out, 5_000);
     assert_eq!((payment.order.login.as_str(), payment.order.coppers), ("ann", 1_500));
-    g.input(ended(&payment, BillResult::Unknown("timeout".into()), None));
+    g.input(ended(&payment, BillResult::Unknown("timeout".into())));
     assert_eq!(g.prize(1).as_deref(), Some("sent"));
     let list = g.chat("boss", "/prizes");
     assert!(window(&list).rows[1][0].text.contains("Perhaps paid, no clear answer of the game: timeout"));
@@ -8414,7 +8500,7 @@ fn a_weekly_prize_is_paid_from_its_list() {
     let warns = |a: &Action| format!("{a:?}").contains("may have been paid already");
     assert!(out.iter().any(warns), "{out:?}");
     let payment = sent(&mut g, &out, 5_000);
-    g.input(ended(&payment, BillResult::Paid, Some(3_423)));
+    g.input(ended(&payment, BillResult::Paid));
     assert_eq!(g.prize(1).as_deref(), Some("paid"));
     let list = g.chat("boss", "/prizes");
     assert!(window(&list).rows[0][2].text.contains("bob"));

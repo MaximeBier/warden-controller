@@ -8,6 +8,7 @@ use super::{
     activity::Kind,
     commands::split,
     events::{Action, BillResult},
+    fees::with_fees,
     rank::{Rank, Right},
     records::Record,
     session::Session,
@@ -66,16 +67,10 @@ impl Week {
     }
 }
 
-/// The coppers were asked for, or the prize left.
+/// The coppers were asked for, or the prize left, with how many there were before.
 enum Paying {
     Asked(Prize),
-    Sent(Prize),
-}
-
-/// What may leave, as XAseco counts it. The only payment ever seen, of 50
-/// coppers, had no fees on either side: more is kept until larger ones say the same.
-pub(super) fn with_fees(coppers: u32) -> i64 {
-    i64::from(coppers) + 2 + (i64::from(coppers) * 5 + 99) / 100
+    Sent(Prize, i64),
 }
 
 /// The Monday of this moment, in days since 1970, which was a Thursday.
@@ -295,7 +290,8 @@ impl Session {
 
     /// Connected again, or started: no answer comes any more for what was sent.
     pub(super) fn look_at_lost_prizes(&mut self) {
-        if let Some(Paying::Sent(prize)) = self.week.paying.take() {
+        if let Some(Paying::Sent(prize, before)) = self.week.paying.take() {
+            self.wait_for_fees(before, prize.coppers, None, false);
             self.leave_prize(prize, true, "the game server was lost before its answer");
         }
         let (lost, open) = std::mem::take(&mut self.week.open).into_iter().partition(|o| o.why.is_empty());
@@ -353,7 +349,7 @@ impl Session {
                 return;
             }
         };
-        let coppers = match coppers {
+        let before = match coppers {
             Ok(coppers) => coppers,
             Err(e) => {
                 self.week.pay_at = self.now + PAY_AGAIN;
@@ -370,7 +366,7 @@ impl Session {
         if sent.saturating_add(prize.coppers) > self.settings.weekly_prizes.weekly_limit {
             return self.leave_prize(prize, false, "it is above weekly_limit");
         }
-        let needed = with_fees(prize.coppers);
+        let (coppers, needed) = (self.without_fees(before), with_fees(prize.coppers));
         if coppers < needed {
             let missing = needed - coppers;
             let why = format!("the server has {coppers} coppers and needs {needed} with the fees: {missing} missing");
@@ -379,14 +375,17 @@ impl Session {
         let (week, place) = (prize.week, prize.place);
         self.save(Write::PrizeState { server, week, place, state: "sent", why: String::new() });
         self.keep(Kind::Warden, &prize.login, &format!("Prize of {} coppers sent, place {place}", prize.coppers), "");
-        self.week.paying = Some(Paying::Sent(prize.clone()));
-        self.act(Action::Pay { prize, before: coppers, label: format!("Track of the Week: {place}. place") });
+        self.week.paying = Some(Paying::Sent(prize.clone(), before));
+        self.act(Action::Pay { prize, label: format!("Track of the Week: {place}. place") });
     }
 
     pub(super) fn prize_paid(&mut self, prize: &Prize, result: BillResult) {
-        let here = matches!(&self.week.paying, Some(Paying::Sent(sent)) if sent == prize);
-        if here {
-            self.week.paying = None;
+        let here = matches!(&self.week.paying, Some(Paying::Sent(sent, _)) if sent == prize);
+        if here
+            && let Some(Paying::Sent(_, before)) = self.week.paying.take()
+            && !matches!(result, BillResult::Failed(_))
+        {
+            self.wait_for_fees(before, prize.coppers, None, result == BillResult::Paid);
         }
         // An answer that came after somebody was told to look at it.
         let late = self.week.open.iter().position(|o| o.prize == *prize);

@@ -53,6 +53,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.45.0
 
+- `/pay` ne dit plus les frais tout de suite, car le jeu les prend quelques minutes après. Warden relit le solde et les dit une fois qu'il les a vus. Le deuxième prix de la semaine compte les frais du premier.
 - La base ne change pas.
 
 ## 0.44.0
