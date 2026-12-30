@@ -53,6 +53,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/donate` répond à un compte Nations : « This requires a TM United Forever account! » Quand le joueur refuse dans le jeu, il lit « Transaction refused! »
 - `/help` ne montre `/donate` et `/topdons` que sur un serveur qui accepte les dons.
 - Warden ne se trompe plus sur le parcours d'un joueur resté longtemps sur un circuit : le serveur de jeu n'en garde que les 36 premières minutes environ. Au-delà, il ne devine plus sa route, au lieu de la confondre avec celle d'une course plus ancienne. « You left the route of the world record. » ne lui vient donc plus.
+- « New secrec » donne le numéro du checkpoint que le joueur vient de passer. Il ne nomme une route que si la section a un autre numéro dans `/secrecs`, sur une route qui n'y est pas encore.
+- Les « New secrec » d'une course viennent dans l'ordre des sections. Après un « Reset », ils arrivent aussi plus vite : un temps proche de celui du record du monde n'attend plus la lecture du parcours.
 - Base en version 24. Pour revenir à la 0.35, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE bills`, puis `PRAGMA user_version = 23`.
 
 ## 0.35.0

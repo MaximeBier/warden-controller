@@ -3234,7 +3234,7 @@ fn a_section_is_only_compared_with_the_same_one_on_another_route() {
     g.pass("bob", 1, 30_500);
     let out = g.pass("bob", 2, 35_600);
     assert_eq!(told(&out), [""; 0]);
-    assert_eq!(told(&g.input(paths_of(&out, 1, &[("bob", &first)]))), ["bob 3 of route 1: 5.10 (-9.90)."]);
+    assert_eq!(told(&g.input(paths_of(&out, 1, &[("bob", &first)]))), ["bob 3: 5.10 (-9.90)."]);
 
     // Too fast to be true: that is said, and no best time afterwards.
     g.now += 60;
@@ -3271,9 +3271,9 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
     let out = g.pass("ann", 1, 19_400);
     assert!(!said(&out, "New secrec"));
     let answer = paths_of(&out, 1, &[("ann", &second)]);
-    assert!(said(&g.input(answer), "New secrec in sector 2 of route 2: 9.30 (-0.20)."));
+    assert!(said(&g.input(answer), "New secrec in sector 2: 9.30 (-0.20)."));
     // Now their route is known, and this time only has to be the best there.
-    assert!(said(&g.pass("ann", 2, 28_900), "New secrec in sector 3 of route 2: 9.50 (-0.50)."));
+    assert!(said(&g.pass("ann", 2, 28_900), "New secrec in sector 3: 9.50 (-0.50)."));
 
     // After a reset, only the first route has times.
     g.now += 100;
@@ -3678,6 +3678,53 @@ fn a_new_route_is_told_with_its_number_in_secrecs() {
     assert_eq!(g.store.reader().unwrap().drives("uid1").routes[0].gates, second);
 }
 
+#[test]
+fn best_sections_are_told_in_the_order_they_were_driven() {
+    let first: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let second: [u16; 6] = [1, 3, 2, 4, 5, FINISH];
+    // The replay of the record does not tell its route.
+    let mut g = with_a_record_on_tmx(settings(), &[]);
+    let ways: [(&str, &[u16]); 2] = [("ann", &first), ("bob", &second)];
+    drive_and_read(&mut g, "ann", &[11_000, 16_000, 22_000, 27_000, 32_000, 90_000], &ways);
+    drive_and_read(&mut g, "bob", &[11_000, 16_000, 22_000, 27_000, 32_000, 91_000], &ways);
+    let told = |out: &[Action]| {
+        let news = |(_, t): (String, String)| Some(t.split_once("New secrec in ")?.1.to_owned());
+        chat(out).into_iter().filter_map(news).collect::<Vec<_>>()
+    };
+    g.now += 100;
+    let out = g.pass("ann", 0, 10_900);
+    assert_eq!(told(&out), ["sector 1: 10.90 (-0.10)."]);
+    g.input(paths_of(&out, 1, &ways));
+    // Which way they went after the first checkpoint is not known yet. Both routes have the fifth
+    // section, but it waits for the second.
+    g.now += 5;
+    assert_eq!(told(&g.pass("ann", 1, 15_800)), [""; 0]);
+    g.now += 6;
+    g.pass("ann", 2, 22_000);
+    g.now += 5;
+    g.pass("ann", 3, 27_200);
+    g.now += 5;
+    let out = g.pass("ann", 4, 32_000);
+    assert!(told(&out).is_empty() && asked_paths(&out).is_none());
+    g.now += 9;
+    let out = g.tick();
+    let out = g.input(paths_of(&out, 1, &ways));
+    assert_eq!(told(&out), ["sector 2: 4.90 (-0.10).", "sector 5: 4.80 (-0.20)."]);
+}
+
+#[test]
+fn a_section_like_the_one_of_the_record_is_told_at_once() {
+    let route: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let mut g = with_a_record_on_tmx(settings(), &route);
+    // A slow first run: 10 seconds where the record needs 5.
+    drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 68_000, 90_000], &[("ann", &route)]);
+    g.now += 100;
+    g.pass("bob", 0, 11_500);
+    g.pass("bob", 1, 23_000);
+    g.pass("bob", 2, 44_500);
+    assert!(said(&g.pass("bob", 3, 49_600), "New secrec in sector 4: 5.10 (-4.90)."));
+}
+
 /// A whole run, each question about the ways answered at once. All that came of it.
 fn drive_and_read(g: &mut Game, login: &str, times: &[u32], ways: &[(&str, &[u16])]) -> Vec<Action> {
     g.now += 100;
@@ -3720,7 +3767,7 @@ fn the_route_of_the_record_is_always_the_first() {
 
     // On the route of the record: a section both have is named with it.
     let out = drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 95_000], &ways);
-    assert!(said(&out, "New secrec in sector 4 of route 1: 10.50 (-0.50)."));
+    assert!(said(&out, "New secrec in sector 4: 10.50 (-0.50)."));
     assert!(!said(&out, "New route"), "it was there already");
     // Slower than the other one, and still the first.
     assert_eq!(selected(&g.chat("ann", "/secrecs")), (2, Some(0)));

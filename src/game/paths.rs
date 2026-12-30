@@ -60,6 +60,8 @@ pub(super) struct Paths {
     strayed: HashSet<String>,
     /// The checkpoints of each run going on, as far as they were read.
     ways: HashMap<String, Vec<u16>>,
+    /// Sections of each run going on that are told once its way is read, so that they come in order.
+    held: HashMap<String, Vec<usize>>,
     /// Told in this run that they left the route of the record.
     pub off_record: HashSet<String>,
     /// One checkpoint was not the one of the record: the next one tells.
@@ -151,6 +153,7 @@ impl Session {
         if index == 0 {
             self.paths.strayed.remove(login);
             self.paths.ways.remove(login);
+            self.paths.held.remove(login);
             self.paths.off_record.remove(login);
             self.paths.perhaps_off.remove(login);
         }
@@ -199,8 +202,9 @@ impl Session {
 
     /// The player who beats the best time of a section is told, and whoever watches them. That is at
     /// once when all routes they may be on have this section. Otherwise `tell_read_records` does it,
-    /// once their way is read.
-    pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) {
+    /// once their way is read, and those that follow wait too. Tells whether it has to be read.
+    pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) -> bool {
+        let counts = self.may_count(section, time);
         let places = self.places_left(login, section);
         let bests = self.best_sections().to_vec();
         let readable = self.paths.cost() <= f64::from(self.settings.section_limits.pause) && self.gates().is_some();
@@ -221,22 +225,37 @@ impl Session {
             }
             _ => None,
         };
-        let far = known.is_some_and(|old| is_below(time, old, self.settings.section_limits.hide));
-        let far = far && !self.drives().routes.is_empty();
+        let without_route = routes.is_empty();
+        let place = Some(&places[..]).filter(|p| p.len() == 1).map(|p| p[0]);
+        // The first runs after a reset are slow: a time like the one of the record is no surprise.
+        let expected = place.and_then(|place| self.record_section(section, place));
+        let expected = known.map(|old| expected.map_or(old, |record| record.min(old)));
+        let far = expected.is_some_and(|best| is_below(time, best, self.settings.section_limits.hide));
+        let far = far && !without_route;
         let Some(old) = known.filter(|_| !far) else {
             tracing::debug!("section {} of {login} in {time} waits until their way is known", section + 1);
-            return;
+            let waits = readable && !without_route && (far || place.is_none() && counts);
+            if waits {
+                self.paths.held.entry(login.to_owned()).or_default().push(section);
+            }
+            return waits;
         };
         let marks = || places.iter().map(|p| Mark::Place(*p)).chain([Mark::Number(section)]);
-        let Some(old) = marks().filter_map(|m| self.paths.beaten.get(&m).copied()).chain([old]).min() else { return };
+        let Some(old) = marks().filter_map(|m| self.paths.beaten.get(&m).copied()).chain([old]).min() else {
+            return false;
+        };
         if time >= old {
-            return;
+            return false;
         }
-        let place = Some(&places[..]).filter(|p| p.len() == 1).map(|p| p[0]);
+        if let Some(held) = self.paths.held.get_mut(login).filter(|_| readable) {
+            held.push(section);
+            return true;
+        }
         self.paths.beaten.insert(place.map_or(Mark::Number(section), Mark::Place), time);
         self.paths.told.insert((login.to_owned(), section, time));
         let way = self.paths.ways.get(login).cloned().unwrap_or_default();
         self.say_section_record(login, &way, (section, place), time, old);
+        false
     }
 
     /// Between which checkpoints this section goes, on the known routes the player did not leave
@@ -498,17 +517,24 @@ impl Session {
             if here && number >= ended && goes_on {
                 self.paths.ways.insert(path.login.clone(), gates.clone());
             }
+            // Not for an older run of the same player.
+            let last_run = here && (goes_on || self.paths.start_of(&path.login).is_none());
+            let held = self.paths.held.get(&path.login).filter(|_| last_run).cloned().unwrap_or_default();
             if here && !self.ending {
                 let recent = self.clock() - path.start - OLD;
                 let drives = self.drives();
                 let who = drives.people.iter().position(|(l, _)| *l == path.login);
                 let new = |(i, time): (usize, u32)| {
                     i64::from(path.checkpoints[i]) >= recent
-                        && who.is_none_or(|who| !drives.places.contains_key(&(who, i, time)))
+                        && (held.contains(&i) || who.is_none_or(|who| !drives.places.contains_key(&(who, i, time))))
                 };
                 let new = sections.iter().map(|&(i, time, ..)| (i, time)).filter(|s| new(*s)).collect();
                 read.push((path.login.clone(), gates.clone(), new));
             }
+            if let Some(held) = self.paths.held.get_mut(&path.login).filter(|_| last_run) {
+                held.retain(|section| *section >= path.checkpoints.len());
+            }
+            self.paths.held.retain(|_, held| !held.is_empty());
             if !sections.is_empty() {
                 self.save(Write::SectionPlaces { uid: uid.to_owned(), login: path.login.clone(), sections });
             }

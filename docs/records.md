@@ -115,10 +115,12 @@ Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul 
 
 Avec plusieurs routes, deux sections ne se comparent que si elles vont d'un même checkpoint à un même autre :
 
-- Le message nomme la route quand le numéro ne suffit pas : « New secrec in sector 7 of route 1: 3.81 (-0.33) ». Le numéro et la route sont ceux de `/secrecs` à cet instant. Sur une route déjà connue, c'est la route du joueur, et le numéro de son checkpoint. Sur une nouvelle route, c'est la première de la liste qui a cette section. *(0.35)*
-- Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard. Il lit aussi son parcours quand son temps est beaucoup trop rapide. *(0.35)*
+- Le numéro est celui du checkpoint que le joueur vient de passer. C'est aussi celui de sa route dans `/secrecs`. *(0.36)*
+- Sur une route qui n'est pas encore dans `/secrecs`, c'est le numéro de la première route de la liste qui a cette section. S'il diffère de celui du checkpoint, le message nomme cette route : « New secrec in sector 17 of route 1: 3.81 (-0.33) ». *(0.36)*
+- Les messages d'une course viennent dans l'ordre des sections. Quand Warden doit d'abord lire le parcours pour l'une d'elles, les suivantes attendent avec elle. *(0.36)*
+- Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard. Il lit aussi son parcours quand son temps est beaucoup trop rapide, *(0.35)* mais pas quand le record du monde est aussi rapide dans cette section. *(0.36)*
 - Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes, sans nommer la route. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit. *(0.36)*
-- La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps est à moins de 15 % du meilleur. *(0.34)*
+- La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps est à moins de 15 % du meilleur, *(0.34)* ou de celui du record du monde dans cette section. *(0.36)*
 
 Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `/secrecs`, avec une confirmation. Seules les courses commencées ensuite comptent. Rien n'est effacé, les records ne changent pas, et « Undo reset » remet tous les temps. *(0.33)*
 
