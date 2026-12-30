@@ -57,7 +57,7 @@ Not tried by us.
 
 - **Ultimania**: records for Stunts, `http://ultimania5.askuri.de/api/v5`. ([trakman])
 - **Freezone**: a network of servers with common rules. Servers report every hour with a password. The server name gets the word Freezone in front, cut at 75. ([trakman])
-- **Player pages of Nadeo**: community code, server accounts. ([hub])
+- **Player pages of Nadeo**: community code, server accounts. ([hub]) How to create a server account: [chapter 0](00-create-a-server.md#2-create-the-server-account).
 
 ## Behaving well
 

@@ -2,6 +2,13 @@
 
 One line each, with the chapter that explains it and its evidence.
 
+**A new server**
+- The account of the server is not yours, or you cannot play any more. [0](00-create-a-server.md#2-create-the-server-account)
+- Port 2350 needs TCP **and** UDP. [0](00-create-a-server.md#7-open-the-ports)
+- `NationsBlue.txt`, the list everyone copies, plays Rounds. [0](00-create-a-server.md#6-choose-the-tracks)
+- A ladder limit above 50000 falls back without a registration. [0](00-create-a-server.md#coppers-and-ladder)
+- A symbolic link in `GameData` crashes the server without a message. [0](00-create-a-server.md#several-servers-on-one-machine)
+
 **Connection**
 - Callbacks arrive between a request and its answer. [3](03-xmlrpc.md#transport)
 - One emoji in a text and the server refuses the whole call. [7](07-text.md#characters)

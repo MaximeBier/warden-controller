@@ -88,6 +88,7 @@ pub static GUIDE: Book = Book {
             "Le serveur",
             &[
                 source!("guide", "README"),
+                source!("guide", "00-create-a-server"),
                 source!("guide", "01-controller"),
                 source!("guide", "02-server"),
                 source!("guide", "03-xmlrpc"),
