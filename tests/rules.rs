@@ -3266,7 +3266,7 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
     );
     assert!(said(&g.chat("ann", "/secrecs"), "No sector records on this track!"));
 
-    // A run that began before does not count, nor does its route.
+    // A run that began before does not count. The route is still known.
     g.pass("ann", 0, 9_500);
     g.now += 10;
     g.chat("boss", "/secrecs reset yes");
@@ -3275,7 +3275,7 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
     let out = g.arrives("ann", 2, 29_500);
     g.input(paths_of(&out, 1, &[("ann", &order)]));
     assert!(said(&g.chat("ann", "/secrecs"), "No sector records on this track!"));
-    assert!(g.store.reader().unwrap().drives("uid1").routes.is_empty());
+    assert_eq!(g.reader().drives("uid1").routes.len(), 1);
 
     // Slower times count again, with their route. The records stay.
     g.now += 100;
@@ -3288,8 +3288,6 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
     g.relaunch(settings());
     g.start(&["ann", "boss"]);
     assert!(first(&mut g).contains("10.00"));
-    let drives = g.store.reader().unwrap().drives("uid1");
-    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [Some(30_000)]);
     assert!(said(&g.chat("boss", "/secrecs reset undo"), "Sector records are back."));
     assert!(first(&mut g).contains("9.00"));
     g.store.flush();
@@ -3298,7 +3296,7 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
 }
 
 #[test]
-fn a_section_is_only_compared_with_the_same_one_on_another_route() {
+fn a_section_is_only_compared_with_the_same_one_on_the_same_route() {
     let mut g = Game::new(settings());
     let long = MapInfo { checkpoints: Some(5), ..map(1) };
     let players = vec![person("ann"), person("bob")];
@@ -3332,16 +3330,14 @@ fn a_section_is_only_compared_with_the_same_one_on_another_route() {
     let out = g.pass("ann", 1, 15_100);
     assert_eq!(told(&out), [""; 0]);
     assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &second)]))), [""; 0]);
-    // From here on, only what was read counts: this one is the fourth of the first route.
-    g.now += 10;
-    assert_eq!(told(&g.pass("ann", 2, 24_900)), [""; 0]);
-    g.now += 5;
-    assert_eq!(told(&g.pass("ann", 3, 29_900)), [""; 0]);
-    g.now += 15;
-    let out = g.tick();
-    assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &second)]))), ["ann 4 of route 1: 9.80 (-0.20)."]);
-    // The finish makes it a route, with nothing to beat in its own sections.
-    g.now += 30;
+    // From the third to the fourth checkpoint in 9.80, where the first route takes 10 seconds: they
+    // come there from somewhere else, so it is another section, and nobody has to ask.
+    g.now += 40;
+    for (i, time) in [(2, 24_900), (3, 29_900)] {
+        let out = g.pass("ann", i, time);
+        assert!(told(&out).is_empty() && asked_paths(&out).is_none());
+    }
+    // The finish makes it a route, with nothing to beat.
     let out = g.arrives("ann", 4, 80_000);
     assert_eq!(told(&out), [""; 0]);
     assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &second)]))), [""; 0]);
@@ -3354,11 +3350,12 @@ fn a_section_is_only_compared_with_the_same_one_on_another_route() {
     assert_eq!(told(&out), [""; 0]);
     assert_eq!(told(&g.input(paths_of(&out, 1, &[("bob", &first)]))), ["bob 3: 5.10 (-9.90)."]);
 
-    // Too fast to be true: that is said, and no best time afterwards.
+    // Too fast to be true: that is said, and the best time once it is sure.
     g.now += 60;
     let out = g.pass("bob", 3, 39_600);
     assert!(said(&out, "4.00 in sector 4 beats all known times"));
-    assert_eq!(told(&g.input(paths_of(&out, 1, &[("bob", &first)]))), [""; 0]);
+    assert_eq!(told(&out), [""; 0]);
+    assert_eq!(told(&g.input(paths_of(&out, 1, &[("bob", &first)]))), ["bob 4: 4.00 (-6.00)."]);
 }
 
 #[test]
@@ -3391,7 +3388,7 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
     let answer = paths_of(&out, 1, &[("ann", &second)]);
     assert!(said(&g.input(answer), "New secrec in sector 2: 9.30 (-0.20)."));
     // Now their route is known, and this time only has to be the best there.
-    assert!(said(&g.pass("ann", 2, 28_900), "New secrec in sector 3: 9.50 (-0.50)."));
+    assert!(said(&g.pass("ann", 2, 30_400), "New secrec in sector 3: 11.00 (-0.50)."));
 
     // After a reset, only the first route has times.
     g.now += 100;
@@ -3421,7 +3418,7 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
     let out = g.pass("bob", 2, 29_200);
     assert!(said(&out, "New secrec in sector 3: 9.75 (-0.25)."));
 
-    // From now on, reading takes too long. What may be on the route without times is not told.
+    // From now on, reading takes too long. What is the best on one of the two routes is not told.
     g.now += 40;
     let out = if asked_paths(&out).is_some() { out } else { g.tick() };
     let answer = paths_of(&out, 1, &[("ann", &second), ("bob", &first)]);
@@ -3429,8 +3426,8 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
     g.input(Input::Paths { uid, paths, ended, took: 641, places, full: vec![] });
     g.now += 60;
     g.pass("ann", 0, 10_100);
-    assert!(!said(&g.pass("ann", 1, 19_200), "New secrec"));
-    // The best on all routes is, without its route.
+    assert!(!said(&g.pass("ann", 1, 19_470), "New secrec"));
+    // The best on all routes is.
     g.chat("boss", "/secrecs reset undo");
     g.now += 60;
     g.pass("ann", 0, 10_100);
@@ -3658,7 +3655,7 @@ fn the_best_time_of_this_server_alone_is_no_world_record() {
     let out = g.drive("ann", &[10_000, 30_000, 40_000, 50_000, 60_000]);
     g.input(paths_of(&out, 1, &[("ann", &[1, 2, 3, 4, FINISH])]));
     g.now += 200;
-    // Another way, with better times: where they are is asked anyway.
+    // Another way, with better times.
     let other: [u16; 5] = [3, 4, 1, 2, FINISH];
     let left = |g: &mut Game, first| {
         g.now += 60;
@@ -3666,7 +3663,7 @@ fn the_best_time_of_this_server_alone_is_no_world_record() {
         g.input(paths_of(&out, 1, &[("bob", &other)]));
         g.now += 30;
         let out = g.pass("bob", 1, first + 3_000);
-        said(&g.input(paths_of(&out, 1, &[("bob", &other)])), LEFT)
+        asked_paths(&out).is_some() && said(&g.input(paths_of(&out, 1, &[("bob", &other)])), LEFT)
     };
     assert!(!left(&mut g, 9_000));
     // Better than all times known elsewhere, it is one.
@@ -3814,12 +3811,19 @@ fn a_new_route_is_told_with_its_number_in_secrecs() {
     // Only once, even in a better time.
     assert_eq!(run(&mut g, "bob", [8_900, 11_000, 29_000]), [""; 0]);
 
-    // After a reset all begins again, and the faster one becomes the first.
+    // Nor after a reset: the routes are still there.
     g.now += 100;
     g.chat("boss", "/secrecs reset yes");
     assert_eq!(run(&mut g, "ann", [10_000, 20_000, 30_000]), [""; 0]);
+    assert_eq!(run(&mut g, "bob", [9_000, 12_000, 28_000]), [""; 0]);
+
+    // Faster than the others, when the route of the record is not known: it is the first.
+    let mut g = Game::with(&["ann", "bob", "cat"]);
+    g.input(three_gates(1));
+    g.input(Input::Changed { login: "cat".into(), nickname: "cat".into(), spectator: true, watching });
+    assert_eq!(run(&mut g, "ann", [10_000, 20_000, 30_000]), [""; 0]);
     assert_eq!(run(&mut g, "bob", [9_000, 12_000, 28_000]), told(", the fastest: Route 1"));
-    assert_eq!(g.store.reader().unwrap().drives("uid1").routes[0].gates, second);
+    assert_eq!(g.reader().drives("uid1").routes[0].gates, second);
 }
 
 #[test]
@@ -3898,9 +3902,9 @@ fn a_section_unlike_the_one_of_the_record_waits_until_the_way_is_read() {
     }
 }
 
-/// A long track where two routes share most sections, in other places of the run.
+/// A long track where the second route takes three checkpoints at its end, the first one after five.
 #[test]
-fn the_first_run_on_an_unknown_route_tells_no_wrong_section() {
+fn each_route_has_its_own_best_sections_once_they_part() {
     let first: [u16; 19] = [9, 1, 2, 7, 6, 17, 16, 18, 8, 10, 11, 15, 12, 3, 14, 4, 5, 13, FINISH];
     let second: [u16; 19] = [9, 1, 2, 7, 6, 8, 10, 11, 15, 12, 3, 14, 4, 5, 13, 17, 16, 18, FINISH];
     let sums = |sections: [u32; 19]| {
@@ -3943,30 +3947,129 @@ fn the_first_run_on_an_unknown_route_tells_no_wrong_section() {
     };
     // Their eighth section goes elsewhere than the one of the first route, in about the same time.
     let (told, asked) = drive(&mut known("ann", &on_first), "bob", &on_second);
-    let right = [
-        "1: 8.90 (-0.70).",
-        "2: 7.70 (-0.20).",
-        "5: 2.80 (-0.10).",
-        "10 of route 1: 7.10 (-3.00).",
-        "11 of route 1: 8.90 (-0.10).",
-        "12 of route 1: 13.20 (-1.00).",
-        "14 of route 1: 7.30 (-0.10).",
-        "15 of route 1: 1.10 (-0.10).",
-        "16 of route 1: 9.30 (-0.50).",
-        "17 of route 1: 7.70 (-0.30).",
-    ];
-    assert_eq!((&told[..], asked), (&right.map(String::from)[..], 5));
+    let right = ["1: 8.90 (-0.70).", "2: 7.70 (-0.20).", "5: 2.80 (-0.10)."];
+    assert_eq!((&told[..], asked), (&right.map(String::from)[..], 4));
     // The other way round, both are known: the one of the record always is.
-    let (told, asked) = drive(&mut known("bob", &on_second), "ann", &on_first);
-    let right = [
-        "3: 5.10 (-0.30).",
-        "4: 6.30 (-0.70).",
-        "7: 3.80 (-0.10).",
-        "8: 9.20 (-1.10).",
-        "13: 1.90 (-1.90).",
-        "18: 14.40 (-0.30).",
-    ];
-    assert_eq!((&told[..], asked), (&right.map(String::from)[..], 5));
+    let mut g = known("bob", &on_second);
+    let (told, asked) = drive(&mut g, "ann", &on_first);
+    let right = ["3: 5.10 (-0.30).", "4: 6.30 (-0.70)."];
+    assert_eq!((&told[..], asked), (&right.map(String::from)[..], 3));
+
+    // Everywhere a tenth faster than before on this route: each section is told, in their order.
+    let second_route = texts(&g.chat("ann", "/secrecs route 2"))[5..].to_vec();
+    let faster: Vec<u32> = on_first.iter().zip(1..).map(|(time, n)| time - n * 100).collect();
+    let (told, _) = drive(&mut g, "ann", &faster);
+    // The last one was slow for the pace of this run: it waits for the next answer.
+    let out = g.wait(31);
+    assert!(said(&g.input(paths_of(&out, 1, &ways)), "New secrec in sector F: 30.20 (-0.10)."));
+    let numbers: Vec<&str> = told.iter().map(|t| t.split(':').next().unwrap()).collect();
+    assert_eq!(numbers.join(" "), "3 4 6 7 8 9 10 11 12 13 14 15 16 17 18");
+    assert!(told.iter().all(|t| t.ends_with("(-0.10).")), "{told:?}");
+    assert_eq!(texts(&g.chat("ann", "/secrecs route 2"))[5..], second_route);
+}
+
+/// Three checkpoints more than `three_gates`, and two routes that part after the first.
+fn with_two_routes(settings: Settings) -> Game {
+    let mut g = Game::new(settings);
+    let long = MapInfo { checkpoints: Some(5), ..map(1) };
+    let players = ["ann", "bob", "cat"].map(person).to_vec();
+    g.input(Input::Started { map: long, maps: vec![], players, ranking: vec![] });
+    let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+    g.input(Input::Gates { uid: map(1).uid, gates: Ok([1, 2, 3, 4, FINISH].map(gate).to_vec()) });
+    drive_and_read(&mut g, "ann", &[10_000, 30_000, 45_000, 55_000, 75_000], &TWO_ROUTES);
+    drive_and_read(&mut g, "bob", &[9_900, 40_000, 50_000, 70_000, 90_000], &TWO_ROUTES);
+    assert_eq!(g.reader().drives("uid1").routes.len(), 2);
+    g
+}
+
+const TWO_ROUTES: [(&str, &[u16]); 3] =
+    [("ann", &[1, 2, 3, 4, FINISH]), ("bob", &[1, 3, 4, 2, FINISH]), ("cat", &[2, 1, 3, 4, FINISH])];
+
+#[test]
+fn a_time_nobody_knows_the_route_of_only_counts_where_all_routes_are_alike() {
+    let mut g = with_two_routes(settings());
+    let (uid, full) = (map(1).uid, vec!["cat".to_owned()]);
+    g.input(Input::Paths { uid, paths: vec![], ended: 0, took: 50, places: Ok(vec![]), full });
+    let before =
+        |g: &mut Game| ["1", "2"].map(|r| texts(&g.chat("ann", &format!("/secrecs route {r}")))[1..4].to_vec());
+    let known = before(&mut g);
+    // Five seconds where one route takes twenty and the other one thirty.
+    g.now += 100;
+    g.drive("cat", &[9_000, 14_000, 20_000, 26_000, 80_000]);
+    assert_eq!(before(&mut g), known);
+    for route in ["1", "2"] {
+        assert!(texts(&g.chat("ann", &format!("/secrecs route {route}")))[0].contains("cat|9.00"));
+    }
+}
+
+#[test]
+fn the_holders_of_sections_are_counted_on_all_routes() {
+    let g = with_two_routes(settings());
+    let facts = g.reader().facts(g.now, &settings().section_limits);
+    let count = |login: &str| {
+        let holds = |(_, who): &&(usize, usize)| facts.people[*who].login == login;
+        facts.sections.iter().filter(holds).count()
+    };
+    // The first section is the same on both, and bob was faster there.
+    assert_eq!((count("ann"), count("bob")), (4, 5));
+}
+
+#[test]
+fn a_route_keeps_its_number_whoever_drives_it_faster() {
+    let mut g = with_two_routes(settings());
+    let numbers = |g: &mut Game| {
+        let routes = g.reader().drives("uid1").routes;
+        routes.iter().map(|r| format!("{:?} {}", &r.gates[..3], r.time.unwrap())).collect::<Vec<_>>()
+    };
+    let out = drive_and_read(&mut g, "cat", &[9_800, 40_000, 50_000, 70_000, 95_000], &TWO_ROUTES);
+    assert!(said(&out, "New route found: Route 3 in /secrecs."));
+    // Faster than the second one, then than all of them: only the first one may change.
+    let finish = |g: &Game, time| {
+        g.store.write(Write::Route { uid: "uid1".into(), gates: TWO_ROUTES[2].1.to_vec(), time });
+        g.store.flush();
+    };
+    finish(&g, 85_000);
+    assert_eq!(numbers(&mut g), ["[1, 2, 3] 75000", "[1, 3, 4] 90000", "[2, 1, 3] 85000"]);
+    finish(&g, 70_000);
+    assert_eq!(numbers(&mut g), ["[2, 1, 3] 70000", "[1, 2, 3] 75000", "[1, 3, 4] 90000"]);
+}
+
+#[test]
+fn before_anybody_finishes_the_route_of_the_record_tells_sections_apart() {
+    let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
+    // Somewhere else after the second checkpoint, and never at the finish.
+    let ways: [(&str, &[u16]); 2] = [("ann", &[1, 2, 4, 5, 3, FINISH]), ("bob", &[1, 2, 3, 4, 5, FINISH])];
+    let gives_up = |g: &mut Game, login: &str, times: &[u32]| {
+        let mut all = vec![];
+        for (i, time) in times.iter().enumerate() {
+            g.now += 40;
+            let out = g.pass(login, i, *time);
+            if asked_paths(&out).is_some() {
+                all.extend(g.input(paths_of(&out, 1, &ways)));
+            }
+            all.extend(out);
+        }
+        g.input(Input::Finish { login: login.into(), time: 0 });
+        all
+    };
+    assert!(said(&gives_up(&mut g, "ann", &[11_000, 21_000, 25_000, 40_000]), LEFT));
+    // Five seconds are no best time against the fifteen of another section.
+    let out = gives_up(&mut g, "bob", &[10_900, 20_800, 40_800, 45_700]);
+    assert_eq!(chat(&out).iter().filter(|(_, t)| t.contains("New secrec")).count(), 2);
+    assert!(said(&out, "New secrec in sector 1") && said(&out, "New secrec in sector 2"));
+    let out = g.chat("ann", "/secrecs");
+    assert!(texts(&out)[2].contains("bob|20.00"), "{:?}", texts(&out));
+}
+
+#[test]
+fn the_route_of_the_record_is_read_even_without_warnings() {
+    let mut quiet = settings();
+    quiet.section_limits.warn = 0;
+    // It asks for the replay, and panics when nobody reads it.
+    let mut g = with_a_record_on_tmx(quiet, &[1, 2, 3, 4, 5, FINISH]);
+    let ways: [(&str, &[u16]); 1] = [("ann", &[1, 2, 4, 5, 3, FINISH])];
+    let out = drive_and_read(&mut g, "ann", &[11_000, 21_000, 25_000, 40_000, 55_000, 90_000], &ways);
+    assert!(said(&out, "New route found: Route 2 in /secrecs.") && !said(&out, LEFT));
 }
 
 /// A whole run, each question about the ways answered at once. All that came of it.
@@ -4003,15 +4106,15 @@ fn the_route_of_the_record_is_always_the_first() {
     let ways: [(&str, &[u16]); 2] = [("ann", &other), ("bob", &record)];
     let out = drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
     assert!(said(&out, "New route found: Route 2 in /secrecs."));
-    // `/secrecs` opens where all times are. The first one has those they share, and no other.
+    // `/secrecs` opens where all times are. The first one has those from before they part.
     assert_eq!(selected(&g.chat("ann", "/secrecs")), (2, Some(1)));
     assert_eq!(numbers(&g.chat("ann", "/secrecs")), [1, 2, 3, 4, 5]);
     let out = g.chat("ann", "/secrecs route 1");
-    assert_eq!((selected(&out), numbers(&out)), ((2, Some(0)), vec![1, 2, 4]));
+    assert_eq!((selected(&out), numbers(&out)), ((2, Some(0)), vec![1, 2]));
 
-    // On the route of the record: a section both have is named with it.
+    // On the route of the record: from the fourth checkpoint to the fifth, both have their own time.
     let out = drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 95_000], &ways);
-    assert!(said(&out, "New secrec in sector 4: 10.50 (-0.50)."));
+    assert!(!said(&out, "New secrec"));
     assert!(!said(&out, "New route"), "it was there already");
     // Slower than the other one, and still the first.
     assert_eq!(selected(&g.chat("ann", "/secrecs")), (2, Some(0)));

@@ -257,7 +257,8 @@ impl Reader {
         facts
     }
 
-    /// Who has the best time of each section of a map.
+    /// Who has the best time of each section of a map, on all its routes. Where some begin alike,
+    /// their sections count once.
     fn section_holders(&self, uid: &str, limits: &Limits) -> Vec<String> {
         let drives = self.drives(uid);
         let count = self
@@ -267,7 +268,14 @@ impl Reader {
         let records = self.records(uid);
         let whole: Vec<&[u32]> =
             records.iter().map(|r| r.checkpoints.as_slice()).filter(|c| c.len() == count.unwrap_or(c.len())).collect();
-        let judged = drives.judge(0, count, expected(&whole, limits).as_deref(), limits, &[]);
-        judged.shown.chunk_by(|a, b| a.section == b.section).map(|s| drives.people[s[0].who].0.clone()).collect()
+        let expected = expected(&whole, limits);
+        let mut holders = Vec::new();
+        for route in 0..drives.routes.len().max(1) {
+            let judged = drives.judge(route, count, expected.as_deref(), limits, &[]);
+            let firsts = judged.shown.chunk_by(|a, b| a.section == b.section).map(|s| &s[0]);
+            let own = firsts.filter(|t| drives.place(route, t.section).route == route);
+            holders.extend(own.map(|t| drives.people[t.who].0.clone()));
+        }
+        holders
     }
 }

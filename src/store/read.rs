@@ -881,14 +881,13 @@ impl Reader {
             .collect();
         drives.since =
             self.one("SELECT sections_since FROM maps WHERE uid = ?1", [uid], |r| r.get(0)).unwrap_or_default();
-        let routes: Vec<(Vec<u8>, u32, Option<u32>)> = self.list(
-            "SELECT gates, time, time_since FROM routes WHERE map_id = (SELECT id FROM maps WHERE uid = ?1)",
+        let routes: Vec<(Vec<u8>, u32)> = self.list(
+            "SELECT gates, time FROM routes WHERE map_id = (SELECT id FROM maps WHERE uid = ?1) ORDER BY number",
             [uid],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         );
-        for (gates, time, since) in routes {
-            let gates = unpack_gates(&gates);
-            drives.know_route(&gates, time, since);
+        for (gates, time) in routes {
+            drives.know_route(&unpack_gates(&gates), time);
         }
         drives
     }

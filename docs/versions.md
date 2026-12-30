@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.38.0 | 25 | Rien |
+| 0.38.0 | 26 | Rien |
 | 0.37.0 | 25 | Rien. `favourite_link` peut être retiré |
 | 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
 | 0.35.0 | 23 | Rien |
@@ -47,7 +47,15 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.38.0
 
 - Un circuit retiré ne revient plus dans la liste de Warden jusqu'à la relance, et aucun autre n'y manque : la liste est lue une fois le retrait fini, et relue si elle change pendant la lecture.
-- La base ne change pas.
+- Dans `/secrecs`, chaque route a ses propres meilleurs temps. Un même passage n'est plus partagé entre deux routes, sauf au début, tant qu'elles sont pareilles. Les temps déjà faits retournent chacun dans leur route.
+- « New secrec » ne nomme plus la route : c'est toujours celle où roule le joueur, avec le numéro du checkpoint qu'il passe.
+- Un temps dont Warden ne connaît pas la route n'est plus montré là où il pourrait venir de plusieurs routes. Il n'est pas effacé.
+- Les routes 2, 3… gardent leur numéro, même si l'une devient plus rapide que l'autre. Un « Reset » ne les oublie plus, et ne les fait plus annoncer de nouveau.
+- « You probably missed a checkpoint » et « is unusually fast » ne viennent plus quand la route du record du monde est connue. « You left the route of the world record. » suffit.
+- « New secrec » n'oublie plus un temps que Warden avait d'abord trouvé trop rapide, et garde l'ordre des secteurs après cet avertissement.
+- Avec `warn = 0`, Warden lit quand même la route du record : la route 1 de `/secrecs` est la bonne.
+- La statistique « Sector records » compte les secteurs de toutes les routes.
+- Base en version 26. Pour revenir à la 0.37, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE routes DROP COLUMN number`, puis `PRAGMA user_version = 25`.
 
 ## 0.37.0
 

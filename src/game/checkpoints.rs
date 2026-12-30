@@ -687,7 +687,7 @@ impl Session {
                 && words.get(1).is_none_or(|w| people[t.who].0 == *w)
                 && words.get(2).is_none_or(|w| t.time.to_string() == *w)
         });
-        let Some(&Time { time, who, number, .. }) = found else {
+        let Some(&Time { time, who, .. }) = found else {
             return self.refuse(login, "No such sector record on this track!");
         };
         drop(times);
@@ -700,7 +700,7 @@ impl Session {
         self.save(Write::SectionChoice {
             uid: self.map.uid.clone(),
             login: of,
-            section: number,
+            section,
             time,
             kept: restore,
             by: login.to_owned(),

@@ -26,7 +26,7 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 25] = [
+const UPGRADES: [&str; 26] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -52,6 +52,7 @@ const UPGRADES: [&str; 25] = [
     include_str!("upgrade-23.sql"),
     include_str!("upgrade-24.sql"),
     include_str!("upgrade-25.sql"),
+    include_str!("upgrade-26.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {
@@ -261,6 +262,28 @@ mod tests {
         let db = open(&path).unwrap();
         let value: String = db.query_row("SELECT value FROM settings", [], |r| r.get(0)).unwrap();
         assert_eq!(value, "0 2 1 admin next\n1 3 1 skipper\n2 4 1 admin next");
+    }
+
+    #[test]
+    fn the_routes_known_before_get_a_number_by_their_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let old = Connection::open(&path).unwrap();
+        for upgrade in &UPGRADES[..25] {
+            old.execute_batch(upgrade).unwrap();
+        }
+        old.execute_batch(
+            "PRAGMA user_version = 25; INSERT INTO maps(uid) VALUES ('a'), ('b');
+             INSERT INTO routes VALUES (1, x'01', 300, NULL), (1, x'02', 200, 200), (1, x'03', 200, 200), (2, x'01', 100, 100);",
+        )
+        .unwrap();
+        drop(old);
+        let db = open(&path).unwrap();
+        let mut rows = db.prepare("SELECT map_id, hex(gates), number FROM routes ORDER BY map_id, number").unwrap();
+        let read = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+        let numbers: Vec<(i64, String, i64)> = rows.query_map([], read).unwrap().map(Result::unwrap).collect();
+        let of = |map, gates: &str, number| (map, gates.to_owned(), number);
+        assert_eq!(numbers, [of(1, "02", 1), of(1, "03", 2), of(1, "01", 3), of(2, "01", 1)]);
     }
 
     #[test]
