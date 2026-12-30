@@ -448,7 +448,6 @@ pub struct Sector {
 pub struct Live {
     /// 100 is the usual width.
     pub width: i32,
-    pub open: bool,
     /// Checkpoints of the map, without the finish line.
     pub total: Option<usize>,
     /// Drivers can be clicked to watch them.
