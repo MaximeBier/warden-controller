@@ -233,7 +233,7 @@ async fn the_ways_of_the_cars_tell_their_checkpoints() {
     let reader = warden.store.reader().unwrap();
     until("route", || !reader.drives("uid1").routes.is_empty()).await;
     let routes = reader.drives("uid1").routes;
-    assert_eq!((routes[0].gates.as_slice(), routes[0].time), (&[2, 3, 1, u16::MAX][..], 1_600));
+    assert_eq!((routes[0].gates.as_slice(), routes[0].time), (&[2, 3, 1, u16::MAX][..], Some(1_600)));
     let left = std::fs::read_dir(dir.path().join("Replays/My server/Autosaves")).unwrap().count();
     assert_eq!(left, 0, "the files do not pile up");
     warden.stop().await;

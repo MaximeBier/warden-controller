@@ -81,11 +81,21 @@ impl Session {
     }
 
     pub(super) fn drives_mut(&mut self) -> &mut Drives {
+        let record = self.record_time();
         let (uid, now) = (&self.map.uid, self.now);
         if self.drives.as_ref().is_none_or(|(of, at, _)| of != uid || now - at > SECTIONS_AGE) {
             self.drives = Some((uid.clone(), now, self.store.drives(uid)));
         }
-        &mut self.drives.as_mut().unwrap().2
+        let drives = &mut self.drives.as_mut().unwrap().2;
+        let route = record.and_then(|time| {
+            let read = self.replays.route.as_ref().filter(|(of, gates)| *of == time && !gates.is_empty());
+            read.map(|(_, gates)| &gates[..]).or_else(|| drives.route_in(time)).map(<[u16]>::to_vec)
+        });
+        // The routes have other numbers then.
+        if drives.set_record(route) {
+            self.paths.forget_bests();
+        }
+        drives
     }
 
     /// Keeps them up to date: what was just saved cannot be read yet.

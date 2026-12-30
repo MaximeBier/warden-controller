@@ -21,9 +21,9 @@ pub(super) const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2],
 /// Those with a button.
 const ROUTES: usize = 5;
 
-/// What stands in the commands for a route that is not the first one.
+/// What stands in the commands for a route. Without it, they are about the one `home` tells.
 fn on(route: usize) -> String {
-    if route == 0 { String::new() } else { format!("route {} ", route + 1) }
+    format!("route {} ", route + 1)
 }
 
 /// What a click on the time of a record runs.
@@ -382,8 +382,8 @@ impl Session {
     }
 
     /// For the title, when there are several.
-    fn route_name(&self, route: usize) -> String {
-        if route == 0 { String::new() } else { format!(" (Route {})", route + 1) }
+    fn route_name(&mut self, route: usize) -> String {
+        if self.drives().routes.len() < 2 { String::new() } else { format!(" (Route {})", route + 1) }
     }
 
     fn read_section(&self, text: &str) -> Option<usize> {
@@ -396,7 +396,7 @@ impl Session {
     }
 
     /// `/secrecs`: the best time of each section, or everybody in one section.
-    /// `/secrecs route 2 5` is about the second route, the fastest being the first.
+    /// `/secrecs route 2 5` is about the second route.
     pub(super) fn sections(&mut self, login: &str, arguments: &str) {
         let moderates = self.can(login, Right::Moderate);
         let words: Vec<&str> = arguments.split_whitespace().collect();
@@ -404,7 +404,7 @@ impl Session {
             ["route", number, ref rest @ ..] => {
                 (number.parse::<usize>().ok().and_then(|n| n.checked_sub(1)), rest.join(" "))
             }
-            _ => (Some(0), arguments.to_owned()),
+            _ => (Some(self.drives().home()), arguments.to_owned()),
         };
         let Some(route) = route.filter(|r| *r == 0 || *r < self.drives().routes.len()) else {
             return self.refuse(login, "No such route on this track!");
@@ -446,7 +446,8 @@ impl Session {
         tracing::info!("{login} makes the sections of {} count since {at}", self.map.uid);
         self.save(Write::SectionsSince { uid: self.map.uid.clone(), at });
         self.tell(login, if at == 0 { "Sector records are back." } else { "Sector records were reset." });
-        self.sections_window(login, 0, true);
+        let route = self.drives().home();
+        self.sections_window(login, route, true);
     }
 
     /// The sections before and after, then the hidden ones.
@@ -597,7 +598,8 @@ impl Session {
             return self.refuse(login, "You must include a sector number!");
         };
         let restore = words.get(3) == Some(&"restore");
-        let route = words.get(4).and_then(|r| r.parse::<usize>().ok()).map_or(0, |r| r.saturating_sub(1));
+        let route = words.get(4).and_then(|r| r.parse::<usize>().ok()).map(|r| r.saturating_sub(1));
+        let route = route.unwrap_or_else(|| self.drives().home());
         let (mut judged, people) = self.judged(route);
         Self::hidden_for(login, moderates, &mut judged, &people);
         let mut times: Box<dyn Iterator<Item = &Time>> =
@@ -641,7 +643,8 @@ impl Session {
         let hidden = judged.hidden.len();
         let since = self.drives().since;
         let resets = self.rank_of(login) == Rank::MasterAdmin;
-        if judged.shown.is_empty() && hidden == 0 && !(resets && since > 0) {
+        let routes = self.drives().routes.len();
+        if judged.shown.is_empty() && hidden == 0 && routes < 2 && !(resets && since > 0) {
             return self.tell(login, "No sector records on this track!");
         }
         let mut rows: Vec<Row> = Vec::new();
@@ -667,7 +670,9 @@ impl Session {
             rows.push(button_row(row, &format!("secrecs {}{number}", on(route))));
         }
         if rows.is_empty() {
-            rows.push(vec![cell("No sector records since the reset.")]);
+            let words =
+                if routes < 2 { "No sector records since the reset." } else { "No sector records on this route yet." };
+            rows.push(vec![cell(words)]);
         } else if count.is_none_or(|n| n == rows.len()) {
             let row = vec![
                 cell(""),
@@ -682,7 +687,6 @@ impl Session {
         let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)
             .wide()
             .heading(&["CP", "Player", "Best", "You", "Gap"]);
-        let routes = self.drives().routes.len();
         let tab = |r: usize| Tab {
             text: format!("Route {}", r + 1),
             command: format!("secrecs {}", on(r)).trim_end().to_owned(),
