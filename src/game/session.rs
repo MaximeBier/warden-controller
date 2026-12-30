@@ -733,7 +733,7 @@ impl Session {
             action::LIVE => self.close_extra(login, Extra::Live),
             action::FILM_PAUSE => self.pause_film(login),
             action::FILM_STOP => self.stop_film(login),
-            action::SECTORS => self.close_extra(login, Self::sectors_of(&self.players[login])),
+            action::SECTORS => self.close_extra(login, Extra::Sectors),
             action::SERVERS => self.close_extra(login, Extra::Servers),
             n if action::JOIN.contains(&n) => self.ask_to_leave(login, n),
             n if action::WATCH.contains(&n) => self.watch(login, n),

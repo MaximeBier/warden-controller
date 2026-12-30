@@ -30,16 +30,13 @@ pub enum Extra {
     Tiles,
     Live,
     ServerName,
-    /// While watching somebody.
+    /// Only while watching somebody.
     Sectors,
-    /// While driving.
-    OwnSectors,
     Servers,
 }
 
 impl Extra {
-    pub const ALL: [Self; 6] =
-        [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::OwnSectors, Self::Servers];
+    pub const ALL: [Self; 5] = [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::Servers];
 
     /// What follows `/w`.
     pub fn word(self) -> &'static str {
@@ -47,10 +44,15 @@ impl Extra {
             Self::Tiles => "tiles",
             Self::Live => "live",
             Self::ServerName => "server",
-            Self::Sectors => "sectors",
-            Self::OwnSectors => "mysectors",
+            Self::Sectors => "gaps",
             Self::Servers => "switch",
         }
+    }
+
+    /// Also by its name until 0.36.
+    pub fn named(word: &str) -> Option<Self> {
+        let word = if word == "sectors" { "gaps" } else { word };
+        Self::ALL.into_iter().find(|e| e.word() == word)
     }
 
     pub fn title(self) -> &'static str {
@@ -58,17 +60,8 @@ impl Extra {
             Self::Tiles => "Server tiles",
             Self::Live => "Checkpoints Live",
             Self::ServerName => "Server name",
-            Self::Sectors => "Sectors Live, spectating",
-            Self::OwnSectors => "Sectors Live, driving",
+            Self::Sectors => "Gap History",
             Self::Servers => "Server switch",
-        }
-    }
-
-    /// In the chat, whatever the player is doing.
-    fn name(self) -> &'static str {
-        match self {
-            Self::Sectors | Self::OwnSectors => "Sectors Live",
-            _ => self.title(),
         }
     }
 
@@ -78,7 +71,6 @@ impl Extra {
             Self::Live => "panel live",
             Self::ServerName => "panel server",
             Self::Sectors => "panel sectors",
-            Self::OwnSectors => "panel own sectors",
             Self::Servers => "panel switch",
         }
     }
@@ -93,7 +85,7 @@ impl Extra {
             Self::Tiles => &[Slot::Tiles, Slot::Clock],
             Self::Live => &[Slot::Live],
             Self::ServerName => &[Slot::ServerName],
-            Self::Sectors | Self::OwnSectors => &[Slot::Sectors],
+            Self::Sectors => &[Slot::Sectors],
             Self::Servers => &[Slot::Servers],
         }
     }
@@ -228,23 +220,18 @@ impl Session {
         }
     }
 
-    /// The one of the two for what this player is doing.
-    pub(super) fn sectors_of(player: &Player) -> Extra {
-        if player.spectator { Extra::Sectors } else { Extra::OwnSectors }
-    }
-
     /// The cross on the panel itself: as in `/w edit`, and tells how to bring it back.
     pub(super) fn close_extra(&mut self, login: &str, extra: Extra) {
         // A late click must not bring it back.
         if self.sees(login, extra) {
             self.toggle_extra(login, extra);
-            self.tell(login, format!("{} is off: {HIGHLIGHT}/w {}{MESSAGE}.", extra.name(), extra.word()));
+            self.tell(login, format!("{} is off: {HIGHLIGHT}/w {}{MESSAGE}.", extra.title(), extra.word()));
         }
     }
 
     pub(super) fn show_sectors(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        let sectors = self.sees(login, Self::sectors_of(player)).then(|| self.sectors(player)).flatten();
+        let sectors = self.sees(login, Extra::Sectors).then(|| self.sectors(player)).flatten();
         match sectors {
             Some(sectors) => self.show(login, View::Sectors(sectors)),
             None => self.hide(login, Slot::Sectors),
@@ -252,10 +239,6 @@ impl Session {
     }
 
     fn hide_extra(&mut self, login: &str, extra: Extra) {
-        // The other one stays.
-        if matches!(extra, Extra::Sectors | Extra::OwnSectors) {
-            return self.show_sectors(login);
-        }
         for &slot in extra.slots() {
             self.hide(login, slot);
         }

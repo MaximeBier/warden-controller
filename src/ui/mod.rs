@@ -280,12 +280,12 @@ pub enum Comparison {
     Gap(Gap),
 }
 
-/// In milliseconds, negative when ahead.
+/// In milliseconds, negative when ahead. None where the two runs are on different routes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gap {
-    pub total: i64,
+    pub total: Option<i64>,
     /// Since the previous checkpoint alone.
-    pub section: i64,
+    pub section: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -438,13 +438,13 @@ pub fn join_link(login: &str) -> String {
     format!("{GAME_LINK}#join={login}")
 }
 
-/// The last sections of a run against those of a record.
+/// The last checkpoints of a run against those of a record.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sectors {
     /// 100 is the usual width.
     pub width: i32,
     /// Whom the player is watching.
-    pub driver: Option<String>,
+    pub driver: String,
     /// `RPG 1`
     pub reference: Option<String>,
     /// The latest first.
@@ -455,6 +455,7 @@ pub struct Sectors {
 pub struct Sector {
     /// The checkpoint at its end, `F` for the finish.
     pub end: String,
+    /// Since the start.
     pub time: u32,
     pub gap: Option<Gap>,
 }

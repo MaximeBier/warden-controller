@@ -102,6 +102,11 @@ impl Paths {
         !self.full.contains(login)
     }
 
+    /// The checkpoints of the run of this player, as far as they were read.
+    pub fn way(&self, login: &str) -> Option<&[u16]> {
+        self.ways.get(login).map(Vec::as_slice)
+    }
+
     /// When the run going on began.
     pub fn start_of(&self, login: &str) -> Option<i64> {
         self.starts.get(login).copied()
@@ -532,6 +537,12 @@ impl Session {
             let runs = paths.iter().zip(&places).enumerate();
             let live = runs.filter(|(number, (path, _))| *number >= ended || path.finished).map(|(_, run)| run);
             self.tell_who_left(live.collect());
+        }
+        // Some gaps may be between two routes.
+        if here && !self.ending {
+            for path in paths {
+                self.show_compare(&path.login);
+            }
         }
         // A better time came meanwhile, or the finish of a new route.
         let finished = |p: &Path| p.finished && self.paths.strayed.contains(&p.login);

@@ -1,7 +1,7 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, GlobalScore,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, Gap, GlobalScore,
     Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View,
     VotePanel, Window, action, layout,
     manialink::Page,
@@ -113,9 +113,13 @@ fn counter_top(raised: bool) -> f32 {
     -34.1 + if raised { RAISE } else { 0.0 }
 }
 
+/// Width of a letter of the gap.
+const GAP_LETTER: f32 = 1.15;
+
 /// Between the counter and the race time, in the font of the race time.
 fn compare(line: &CompareLine) -> String {
     let (message, chrono) = (("TextRaceMessage", 0.3), ("TextRaceChrono", 0.5));
+    let side = |ms: i64| if ms > 0 { "$f00" } else { "$00f" };
     let mut page = Page::new(Slot::Compare);
     let (gap, (style, scale)) = match line.comparison {
         Comparison::Loading => ("$s$cccloading...".to_owned(), message),
@@ -123,7 +127,7 @@ fn compare(line: &CompareLine) -> String {
         // Nothing was driven yet: the time to beat.
         Comparison::ToBeat(time) => (format!("$s$ccc{}", text::time(time)), message),
         Comparison::Gap(gap) => {
-            (format!("$s{}{}", if gap.total > 0 { "$f00" } else { "$00f" }, text::gap(gap.total)), chrono)
+            (gap.total.map_or_else(|| "$s$ccc?".to_owned(), |ms| format!("$s{}{}", side(ms), text::gap(ms))), chrono)
         }
     };
     page.open("frame", &[("posn", &format!("0 {:.1} 1", counter_top(line.raised) - 4.8))]);
@@ -137,6 +141,22 @@ fn compare(line: &CompareLine) -> String {
                 ("valign", &"center"),
                 ("style", &style),
                 ("text", text),
+            ],
+        );
+    }
+    // The last section alone, beside the total. They are the same at the first checkpoint.
+    if let Comparison::Gap(Gap { total, section: Some(section) }) = line.comparison
+        && total != Some(section)
+    {
+        let letters = total.map_or(1, |ms| text::gap(ms).len());
+        page.add(
+            "label",
+            &[
+                ("posn", &format!("{:.2} -1.8 0.1", 0.5 * GAP_LETTER * letters as f32 + 1.0)),
+                ("scale", &0.3),
+                ("valign", &"center"),
+                ("style", &"TextRaceChrono"),
+                ("text", &format!("$s{}({})", side(section), text::gap(section))),
             ],
         );
     }
@@ -678,27 +698,27 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     page.open("frame", &[("posn", &"-64.4 -4.4 0")]);
     // The background of the lists of records.
     quad(&mut page, (0.0, 0.0, 0.01), (wide, height), PANEL, None);
-    write(&mut page, 0.4, -0.9, 0.45, "left", 19.0, "$ffeSectors Live");
+    write(&mut page, 0.4, -0.9, 0.45, "left", 19.0, "$ffeGap History");
     let reference = sectors.reference.as_ref().map(|r| format!("$abcvs $9b1{r}")).unwrap_or_default();
-    let title = match &sectors.driver {
-        Some(name) => format!("{name}$z {reference}"),
-        None => reference,
-    };
+    let title = format!("{}$z {reference}", sectors.driver);
     write(&mut page, 9.2, -0.9, 0.45, "left", (wide - 11.4) / 0.45, &title);
     quad(&mut page, (wide - 2.0, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SECTORS));
     let ends = [3.0, 0.4 * wide + 0.3, 0.68 * wide, wide - 1.0];
-    for (x, name) in ends.into_iter().zip(["CP", "Sector", "Gap", "Total"]) {
+    for (x, name) in ends.into_iter().zip(["CP", "Time", "Gap", "Sect."]) {
         write(&mut page, x, -2.9, 0.36, "right", 12.0, &format!("$abc{name}"));
     }
     let (slower, faster) = skin.map_or(("f44", "5bf"), |s| (&s.slower[..3], &s.faster[..3]));
-    let gap = |ms: i64| format!("${}{}", if ms > 0 { slower } else { faster }, text::gap(ms));
+    let gap = |ms: Option<i64>| match ms {
+        Some(ms) => format!("${}{}", if ms > 0 { slower } else { faster }, text::gap(ms)),
+        None => "$abc?".to_owned(),
+    };
     for (i, row) in sectors.rows.iter().enumerate() {
         let y = -4.4 - 1.8 * i as f32;
         write(&mut page, ends[0], y, 0.48, "right", 6.0, &format!("$f93{}", row.end));
         write(&mut page, ends[1], y, 0.48, "right", 10.9, &format!("$ffc{}", text::time(row.time)));
         if let Some(g) = row.gap {
-            write(&mut page, ends[2], y, 0.48, "right", 11.0, &gap(g.section));
-            write(&mut page, ends[3], y, 0.48, "right", 12.0, &gap(g.total));
+            write(&mut page, ends[2], y, 0.48, "right", 11.0, &gap(g.total));
+            write(&mut page, ends[3], y, 0.48, "right", 12.0, &gap(g.section));
         }
     }
     page.close("frame");
@@ -1327,9 +1347,9 @@ mod tests {
                 }),
                 View::Sectors(crate::ui::Sectors {
                     width: 100 + 50 * page as i32,
-                    driver: (page > 0).then(|| "$f00<a>".into()),
+                    driver: "$f00<a>".into(),
                     reference: (page > 1).then(|| "RPG 1".into()),
-                    rows: [None, Some(Gap { total: 9, section: -10 })]
+                    rows: [None, Some(Gap { total: Some(9), section: None })]
                         .map(|gap| super::super::Sector { end: "F".into(), time: 5, gap })
                         .into(),
                 }),
@@ -1357,7 +1377,9 @@ mod tests {
                 View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
                 run(Comparison::Unavailable),
                 run(Comparison::ToBeat(1)),
-                run(Comparison::Gap(Gap { total: 61_000, section: -10 })),
+                run(Comparison::Gap(Gap { total: Some(61_000), section: Some(-10) })),
+                run(Comparison::Gap(Gap { total: None, section: Some(-10) })),
+                run(Comparison::Gap(Gap { total: None, section: None })),
                 View::Vote(VotePanel { extends: false, yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
                 View::Window(Window {
                     marked: vec![0],

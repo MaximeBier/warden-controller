@@ -15,10 +15,10 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Dedi Records | Records de Dedimania | Caché |
 | TMX Records | Records de TMX | Caché |
 | CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote. Sa croix le cache, comme dans `/w edit`, et `/w live` ou `/cplive` le remet *(0.36)* | Montré |
-| Sectors Live | Les dix derniers secteurs de la course regardée : leur temps, l'écart sur chacun avec le record choisi dans `/c`, et l'écart total *(0.27)*. `/w sectors` le règle en spectateur, `/w mysectors` en jouant | Montré en spectateur seulement |
+| Gap History | En spectateur, les dix derniers checkpoints de la course regardée : le temps, l'écart total avec le record choisi dans `/c`, puis l'écart sur le secteur. Sa croix le cache, `/w gaps` le remet. S'appelait Sectors Live et montrait le temps des secteurs *(0.37)* | Montré en spectateur, jamais en jouant |
 | Server switch | Les autres serveurs publics de Warden, avec le nombre de joueurs connectés, spectateurs compris. Un clic y emmène *(0.36)* | Montré s'il y a un autre serveur public |
 | Checkpoint | Numéro du checkpoint | Montré |
-| Compared time | Écart avec le record choisi | Montré |
+| Compared time | Écart avec le record choisi, et à côté, en plus petit, l'écart sur le dernier secteur *(0.37)* | Montré |
 | Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
 | Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure | Caché |
 | Server name | Nom du serveur | Caché |

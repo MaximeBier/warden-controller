@@ -62,8 +62,9 @@ pub(super) struct Player {
     pub run: Run,
     /// Checkpoints of the run that just ended, until the next one starts.
     pub arrived: Vec<u32>,
-    /// The run before this one, until the first checkpoint, and what it was compared with.
-    pub before: Option<(Reference, Vec<u32>)>,
+    /// The run before this one, finished or not, until the first checkpoint, and what it was
+    /// compared with. None once the player chose another record.
+    pub before: Option<(Option<Reference>, Vec<u32>)>,
     /// Over the finish line, until the next start.
     pub finished: bool,
     pub id: i64,
@@ -126,6 +127,14 @@ impl Player {
     /// Times at the checkpoints passed so far, or of the run that just ended.
     pub fn progress(&self) -> &[u32] {
         if self.run.checkpoints().is_empty() { &self.arrived } else { self.run.checkpoints() }
+    }
+
+    /// Keeps the times of the run that ends here until the next one begins.
+    pub fn end_run(&mut self, ended: Vec<u32>) {
+        // Leaving again before the first checkpoint changes nothing.
+        let before = if ended.is_empty() { self.before.take() } else { Some((self.reference.clone(), ended)) };
+        self.forget_run();
+        self.before = before;
     }
 
     pub fn forget_run(&mut self) {
