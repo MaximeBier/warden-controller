@@ -31,6 +31,9 @@ const WORST: f64 = 0.25;
 const TRUST: f64 = 4_000.0;
 /// The same against what this server needed before: its settings may have changed since.
 const LEARNT: f64 = 500.0;
+/// What was learnt before a relaunch may be too low for the rest of the track: a pause that should
+/// have taken 248 ms took 429. The first question allows for so many times more.
+const UNSURE: f64 = 1.5;
 /// Seconds of a player's driving that the game server keeps in the detailed form. What comes after
 /// costs nothing. It keeps all of the short form.
 const KEPT: u32 = 36 * 60;
@@ -173,7 +176,8 @@ impl Paths {
     /// What the next answer should take, in milliseconds.
     fn cost(&self) -> f64 {
         let took = self.last.map_or(0.0, |(took, _)| f64::from(took));
-        (LEAST + self.each(self.before()) * f64::from(self.kept())).max(took)
+        let margin = if self.driven_before && self.last.is_none() && self.learnt.is_some() { UNSURE } else { 1.0 };
+        (LEAST + margin * self.each(self.before()) * f64::from(self.kept())).max(took)
     }
 
     /// The part of it for each second of driving, and the seconds after which this track tells more.
@@ -751,6 +755,12 @@ mod tests {
         assert_eq!(cost(0.236, None, 3_600), 899);
         assert_eq!(cost(0.02, None, 4_400), 138);
         assert!(cost(0.236, Some((60, 2_000)), 2_000) < 250, "its settings changed");
+        // The first answer after a relaunch may take longer than that.
+        let relaunched = |last| {
+            Paths { learnt: Some(0.05), last, driven_by: by(4_000), driven_before: true, ..Paths::default() }.cost()
+                as u32
+        };
+        assert_eq!((relaunched(None), relaunched(Some((250, 4_000)))), (350, 250));
     }
 
     #[test]
