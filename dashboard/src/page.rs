@@ -204,6 +204,7 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
                     (sign_out(form_key))
                 }
                 (manage::note(choice))
+                (manage::prizes(&page.prizes, choice))
                 (manage::commands(choice))
                 main {
                     section #servers aria-label="Servers" {

@@ -11,7 +11,9 @@ use std::path::Path;
 fn main() {
     let mut args = std::env::args().skip(1);
     let file = args.next().expect("the file to create");
-    support::fill(&support::newest(Path::new(&file)));
+    let db = support::newest(Path::new(&file));
+    support::fill(&db);
+    support::owe(&db);
     if let Some(socket) = args.next() {
         support::pretend(Path::new(&socket), |asked| println!("{asked}"));
         loop {

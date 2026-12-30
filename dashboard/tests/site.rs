@@ -284,6 +284,37 @@ fn the_track_leads_to_its_page() {
 }
 
 #[test]
+fn prizes_to_pay_by_hand_stand_out() {
+    let site = Site::open(
+        |path| {
+            let db = support::newest(path);
+            support::fill(&db);
+            support::owe(&db);
+        },
+        true,
+    );
+    let (heard, asked) = channel();
+    support::pretend(&site.dir.path().join("w.sock"), move |line| heard.send(line).unwrap());
+    let cookie = site.cookie();
+    let page = site.page(&cookie, "/");
+    let prizes = part(&page, "prizes");
+    assert_eq!(prizes.matches("coppers to ").count(), 2, "neither the paid one, nor the one being paid");
+    for text in ["To pay by hand: ", "1500 coppers to ", "(maria.k)", "place 1 of the week of 28/12/2026 on Warden RPG"]
+    {
+        assert!(prizes.contains(text), "{text}: {prizes}");
+    }
+    assert!(prizes.contains("needs 1577 with the fees: 1458 missing."));
+    assert!(prizes.contains("Perhaps not paid: ") && prizes.contains("(tibor)"));
+    site.act(&cookie, "server=rpg&do=prize&what=20815-1");
+    let said = asked.try_recv().unwrap();
+    assert_eq!(said, serde_json::json!({ "server": "rpg", "by": "boss", "command": "prizes paid 20815 1" }));
+
+    // Nothing to say, but the place is there for the page to fill.
+    let site = Site::start(|path| support::fill(&support::newest(path)));
+    assert!(!part(&site.page(&site.cookie(), "/"), "prizes").contains("coppers"));
+}
+
+#[test]
 fn names_and_messages_stay_text() {
     let site = Site::start(|path| {
         let db = support::newest(path);

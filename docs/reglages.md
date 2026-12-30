@@ -104,7 +104,7 @@ Un bloc par serveur de jeu.
 | `vote_needs_finish` | `false` | Il faut avoir fini le circuit pour le noter | 0.1 |
 | `match_settings` | `MatchSettings/warden.txt` | Liste des circuits, dans le dossier `Tracks` | 0.1 |
 | `weekly_track` | `true` | [Circuit de la semaine](semaine.md) | 0.3 |
-| `weekly_prizes` | absent | Coppers des premiers : `coppers`, la liste des prix, et `weekly_limit`, le maximum d'une semaine | 0.3 |
+| `weekly_prizes` | absent | Coppers des premiers : `coppers`, la liste des prix, et `weekly_limit`, le maximum d'une semaine. Absent : aucun paiement. Voir [Prix en coppers](semaine.md#prix-en-coppers) | 0.3 |
 | `settings_from` | absent | Partage les boutons, les modes et les caractères d'un autre serveur, donné par sa `key` | 0.9 |
 | `donations` | `false` | Accepte `/donate` et `/topdons`. Le serveur de jeu doit avoir un compte United avec quelques coppers, car le jeu peut refuser la demande s'il n'en a pas. Pour les premiers, un joueur les envoie au login du serveur par la messagerie du jeu | 0.5 |
 | `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |

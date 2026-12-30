@@ -34,6 +34,13 @@ pub enum News {
         text: String,
         failure: String,
     },
+    /// The same, when the owner has to do something.
+    Alert {
+        login: String,
+        name: String,
+        text: String,
+        failure: String,
+    },
 }
 
 /// Without the codes of the game.

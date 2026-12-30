@@ -166,6 +166,10 @@ fn describe(
     Some((text.trim_end().to_owned(), private))
 }
 
+fn short(s: &str) -> String {
+    text::plain(s).chars().take(LONGEST).collect()
+}
+
 impl Session {
     /// Runs a command, and keeps it with how it ended. What it runs itself is part of it.
     pub(super) fn recorded(&mut self, login: &str, line: &str, run: impl FnOnce(&mut Self)) {
@@ -220,7 +224,35 @@ impl Session {
         if self.settings.activity_days == 0 {
             return;
         }
-        let short = |s: &str| text::plain(s).chars().take(LONGEST).collect::<String>();
+        self.write_down(kind, login, what, failure);
+        self.tell_outside(|s| News::Log {
+            login: login.to_owned(),
+            name: s.name_outside(login),
+            text: words(&short(what)),
+            failure: words(&short(failure)),
+        });
+    }
+
+    /// Something that a master admin has to do, whether logs are kept or not.
+    /// It is never said to the players.
+    pub(super) fn alert(&mut self, login: &str, what: &str, why: &str) {
+        tracing::warn!("{}: {login}: {what}, {why}", self.settings.key);
+        if self.settings.activity_days > 0 {
+            self.write_down(Kind::Warden, login, what, why);
+        }
+        self.tell_outside(|s| News::Alert {
+            login: login.to_owned(),
+            name: s.name_outside(login),
+            text: words(&short(what)),
+            failure: words(&short(why)),
+        });
+    }
+
+    fn name_outside(&self, login: &str) -> String {
+        if login.is_empty() { String::new() } else { words(&self.name_of(login)) }
+    }
+
+    fn write_down(&mut self, kind: Kind, login: &str, what: &str, failure: &str) {
         self.save(Write::Activity {
             server: Some(self.settings.key.clone()),
             at: self.now,
@@ -228,12 +260,6 @@ impl Session {
             login: login.to_owned(),
             text: short(what),
             failure: short(failure),
-        });
-        self.tell_outside(|s| News::Log {
-            login: login.to_owned(),
-            name: if login.is_empty() { String::new() } else { words(&s.name_of(login)) },
-            text: words(&short(what)),
-            failure: words(&short(failure)),
         });
     }
 

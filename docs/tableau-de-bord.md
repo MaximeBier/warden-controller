@@ -20,6 +20,8 @@ C'est un programme à part, dans le dossier `dashboard/`. Il lit la base de Ward
 
 En haut du sommaire, « Caractères spéciaux » montre tous les caractères cochés dans `/chars`, rangés par catégorie. Un clic en copie un et l'ajoute à un texte à copier. La recherche d'une lettre ou d'un mot donne les caractères qui y ressemblent. La page suit les cases cochées dans le jeu.
 
+Tout en haut, une bande jaune montre les [prix de la semaine](semaine.md) à payer à la main : à qui, combien et pourquoi. Elle part avec le bouton « Paid », si les actions sont activées, ou dans le jeu avec `/prizes`. *(0.42)*
+
 Jamais de messages privés, de mots de passe ni d'adresses IP.
 
 ## Agir depuis la page

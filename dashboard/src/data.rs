@@ -186,6 +186,25 @@ pub struct Ban {
     pub by: String,
 }
 
+/// A prize of the week that Warden did not pay, or perhaps not.
+#[derive(Debug)]
+pub struct Prize {
+    /// Key and name of the server.
+    pub key: String,
+    pub server: String,
+    /// What Warden calls it.
+    pub what: String,
+    /// The Monday of its week.
+    pub week: String,
+    pub place: i64,
+    pub login: String,
+    pub nickname: String,
+    pub coppers: i64,
+    /// It may have been paid.
+    pub unclear: bool,
+    pub why: String,
+}
+
 /// What the middle of the page shows instead of the logs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -204,6 +223,8 @@ pub struct Page {
     /// Warden does not tell its tracks.
     pub tracks: Option<Tracks>,
     pub people: Option<People>,
+    /// To pay by hand, the oldest first.
+    pub prizes: Vec<Prize>,
     /// Nickname of the player in the filter.
     pub player: String,
 }
@@ -258,6 +279,7 @@ pub fn read(path: &Path, filter: &Filter, part: Part) -> Result<Page> {
         } else {
             None
         },
+        prizes: prizes(&db, &servers).context("the prizes cannot be read")?,
         servers,
         player,
     })
@@ -387,6 +409,37 @@ fn time_left(db: &Connection, id: i64, uid: &str) -> Result<Option<i64>> {
         Some(at.parse::<i64>().ok()? - now)
     });
     Ok(left.filter(|left| *left > 0))
+}
+
+/// Warden says why in a setting. Without it, the game has not answered yet.
+fn prizes(db: &Connection, servers: &[Server]) -> Result<Vec<Prize>> {
+    if !has(db, "weekly_places")? {
+        return Ok(Vec::new());
+    }
+    let mut sql = db.prepare(
+        "SELECT w.server_id, w.week || '-' || w.place, strftime('%d/%m/%Y', w.week * 86400, 'unixepoch'), w.place,
+            p.login, p.nickname, w.coppers, w.state = 'sent', t.value
+         FROM weekly_places w JOIN players p ON p.id = w.player_id
+         JOIN settings t ON t.server_id = w.server_id AND t.name = 'prize ' || w.week || ' ' || w.place
+         WHERE w.state IN ('sent', 'failed') ORDER BY w.week, w.server_id, w.place",
+    )?;
+    let prizes = sql.query_map([], |r| {
+        let id: i64 = r.get(0)?;
+        let server = servers.iter().find(|s| s.id == id);
+        Ok(Prize {
+            key: server.map_or_else(String::new, |s| s.key.clone()),
+            server: server.map_or_else(String::new, |s| s.name.clone()),
+            what: r.get(1)?,
+            week: r.get(2)?,
+            place: r.get(3)?,
+            login: r.get(4)?,
+            nickname: r.get(5)?,
+            coppers: r.get(6)?,
+            unclear: r.get(7)?,
+            why: r.get(8)?,
+        })
+    })?;
+    Ok(prizes.collect::<rusqlite::Result<_>>()?)
 }
 
 fn queue(db: &Connection, id: i64) -> Result<Vec<Queued>> {

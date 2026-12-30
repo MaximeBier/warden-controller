@@ -48,6 +48,9 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(120);
 /// At the end of Warden.
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
+/// What calling the owner takes in a message.
+const CALL: usize = 30;
+
 /// No page is shown below a link.
 const PLAIN: u64 = 1 << 2;
 /// No phone rings and no window opens: the channel only becomes unread.
@@ -276,12 +279,19 @@ async fn settle(
 
 // ---- telling --------------------------------------------------------------
 
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Line {
+    text: String,
+    /// The owner has to see it.
+    calls: bool,
+}
+
 /// The lines for one channel.
 struct Queue {
-    lines: VecDeque<String>,
+    lines: VecDeque<Line>,
     dropped: u64,
     /// The message being sent, with a number so that Discord takes it once only.
-    message: Option<(String, String)>,
+    message: Option<(Line, String)>,
     not_before: Instant,
 }
 
@@ -290,7 +300,7 @@ impl Queue {
         Self { lines: VecDeque::new(), dropped: 0, message: None, not_before: Instant::now() }
     }
 
-    fn add(&mut self, line: String) {
+    fn add(&mut self, line: Line) {
         if self.lines.len() == KEPT {
             self.lines.pop_front();
             self.dropped += 1;
@@ -299,23 +309,25 @@ impl Queue {
     }
 
     /// As many lines as one message takes.
-    fn next_message(&mut self, number: impl FnOnce() -> String) -> Option<&(String, String)> {
+    fn next_message(&mut self, number: impl FnOnce() -> String) -> Option<&(Line, String)> {
         if self.message.is_none() {
             let mut text = match std::mem::take(&mut self.dropped) {
                 0 => String::new(),
                 n => format!("*{n} older lines were lost.*"),
             };
+            let mut calls = false;
             while let Some(line) = self.lines.front() {
-                if !text.is_empty() && lines::size(&text) + 1 + lines::size(line) > 2000 {
+                if !text.is_empty() && lines::size(&text) + 1 + lines::size(&line.text) > 2000 - CALL {
                     break;
                 }
                 if !text.is_empty() {
                     text.push('\n');
                 }
-                text.push_str(line);
+                text.push_str(&line.text);
+                calls |= line.calls;
                 self.lines.pop_front();
             }
-            self.message = (!text.is_empty()).then(|| (text, number()));
+            self.message = (!text.is_empty()).then(|| (Line { text, calls }, number()));
         }
         self.message.as_ref()
     }
@@ -384,10 +396,11 @@ impl Post<'_> {
         }
         let tag = lines::Tag { server: place.unwrap_or(0), named: servers.len() > 1 };
         let name = server.map_or_else(String::new, |key| name_of(&self.names, key));
-        if let Some((room, line)) = lines::line(shown, &name, tag, at, news)
+        let calls = matches!(news, News::Alert { .. });
+        if let Some((room, text)) = lines::line(shown, &name, tag, at, news)
             && let Some(queue) = self.queues.get_mut(&room)
         {
-            queue.add(line);
+            queue.add(Line { text, calls });
         }
     }
 
@@ -428,14 +441,16 @@ impl Post<'_> {
             *numbers += 1;
             numbers.to_string()
         };
-        let Some((text, number)) = queue.next_message(number) else { return true };
+        let Some((Line { text, calls }, number)) = queue.next_message(number) else { return true };
+        let content = if *calls { format!("<@{}> {text}", home.owner) } else { text.clone() };
+        // Nobody else is ever called, whatever players write.
+        let called = if *calls { json!({ "parse": [], "users": [home.owner] }) } else { json!({ "parse": [] }) };
         let silent = room != Room::Logs && self.shared.config.discord.as_ref().is_some_and(|d| d.silent);
         let body = json!({
-            "content": text,
+            "content": content,
             "nonce": number,
             "enforce_nonce": true,
-            // Nobody is ever called.
-            "allowed_mentions": { "parse": [] },
+            "allowed_mentions": called,
             "flags": if silent { PLAIN | SILENT } else { PLAIN },
         });
         let sent = home.rest.call(Method::POST, &format!("/channels/{channel}/messages"), Some(&body)).await;
@@ -480,13 +495,14 @@ mod tests {
     fn a_silent_discord_costs_no_memory() {
         let mut queue = Queue::new();
         for i in 0..5000 {
-            queue.add(format!("line {i} {}", "x".repeat(100)));
+            queue.add(Line { text: format!("line {i} {}", "x".repeat(100)), calls: i == 4999 });
         }
         assert_eq!(queue.lines.len(), KEPT);
         let (first, number) = queue.next_message(|| "1".into()).unwrap().clone();
-        assert!(first.starts_with("*4500 older lines were lost.*\nline 4500 ") && lines::size(&first) <= 2000);
+        assert!(first.text.starts_with("*4500 older lines were lost.*\nline 4500 "));
+        assert!(lines::size(&first.text) <= 2000 - CALL && !first.calls);
         // The same one again until it came through.
-        queue.add("new".into());
+        queue.add(Line { text: "new".into(), calls: false });
         assert_eq!(*queue.next_message(|| "2".into()).unwrap(), (first, number));
         queue.message = None;
         assert_eq!(queue.next_message(|| "2".into()).unwrap().1, "2");
