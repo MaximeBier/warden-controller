@@ -14,7 +14,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | RPG Records | Records de tmrpg.com, avec les étoiles. Laisse la place à Dedimania si le circuit n'est pas sur tmrpg.com | Montré |
 | Dedi Records | Records de Dedimania | Caché |
 | TMX Records | Records de TMX | Caché |
-| CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote | Montré |
+| CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote. Sa croix le cache, comme dans `/w edit`, et `/w live` ou `/cplive` le remet *(0.36)* | Montré |
 | Sectors Live | Les dix derniers secteurs de la course regardée : leur temps, l'écart sur chacun avec le record choisi dans `/c`, et l'écart total *(0.27)*. `/w sectors` le règle en spectateur, `/w mysectors` en jouant. Absent avec l'aspect Table, qui montre presque la même chose | Montré en spectateur seulement |
 | Server switch | Les autres serveurs publics de Warden, avec le nombre de joueurs connectés, spectateurs compris. Un clic y emmène *(0.36)* | Montré s'il y a un autre serveur public |
 | Checkpoint | Numéro du checkpoint | Montré |

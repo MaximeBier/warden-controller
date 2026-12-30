@@ -1880,9 +1880,14 @@ fn everybody_sees_where_the_others_are() {
 
     // Closed for good, for this player only.
     let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
-    assert!(!live(&click(&mut g, action::LIVE), "ann").unwrap().open);
-    assert!(!live(&pass(&mut g, "bob", 2, 30_000), "ann").unwrap().open);
-    assert!(live(&click(&mut g, action::LIVE), "ann").unwrap().open);
+    let out = click(&mut g, action::LIVE);
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Live }) && live(&out, "ann").is_none());
+    assert!(said(&out, "Checkpoints Live is off: /w live."));
+    let out = pass(&mut g, "bob", 2, 30_000);
+    assert!(live(&out, "ann").is_none() && live(&out, "cat").is_some());
+    let late = click(&mut g, action::LIVE);
+    assert!(live(&late, "ann").is_none() && !said(&late, "is off"), "a late click does nothing");
+    assert!(live(&g.chat("ann", "/w live"), "ann").is_some());
     // Only a spectator can choose whom to watch.
     let watch = action::WATCH.start() + person("bob").id;
     assert!(calls(&click(&mut g, watch)).is_empty());
@@ -2570,15 +2575,12 @@ fn settings_do_what_they_say_and_open_nothing() {
 #[test]
 fn cplive_shows_checkpoints_live_whatever_hid_it() {
     let mut g = Game::with(&["ann"]);
-    let open = |out: &[Action]| {
-        let live = |a: &Action| matches!(a, Action::Show { view: View::Live(l), .. } if l.open);
-        out.iter().any(live)
-    };
+    let open = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
     let gone = Action::Hide { to: "ann".into(), slot: Slot::Live };
     let off = g.chat("ann", "/cplive");
     assert!(off.contains(&gone) && !open(&off));
     assert!(open(&g.chat("ann", "/cplive")));
-    // Closed with its arrow, only a small button was left.
+    // Closed with its cross.
     assert!(!open(&g.input(Input::Answer { login: "ann".into(), answer: action::LIVE })));
     assert!(open(&g.chat("ann", "/cplive")));
     // Hidden with all the others.
@@ -2590,9 +2592,27 @@ fn cplive_shows_checkpoints_live_whatever_hid_it() {
     g.chat("ann", "/w f7");
     assert!(open(&g.chat("ann", "/cplive")));
     // The choice is kept.
-    g.chat("ann", "/cplive");
+    g.input(Input::Answer { login: "ann".into(), answer: action::LIVE });
     g.input(Input::Left { login: "ann".into() });
     assert!(!open(&g.input(Input::Joined(person("ann")))));
+}
+
+#[test]
+fn checkpoints_live_reduced_before_0_36_is_off_until_asked_for() {
+    let mut g = Game::with(&[]);
+    let open = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
+    for (name, value) in [("panel live", "on"), ("live", "closed")] {
+        g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+    }
+    g.store.flush();
+    let back = |g: &mut Game| {
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    assert!(!open(&back(&mut g)));
+    assert!(!open(&back(&mut g)));
+    assert!(open(&g.chat("ann", "/w live")));
+    assert!(open(&back(&mut g)), "only once");
 }
 
 #[test]

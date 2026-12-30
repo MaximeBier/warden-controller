@@ -44,8 +44,6 @@ pub(super) struct Player {
     pub stack: Vec<(Panel, Place)>,
     /// Arranging the panels, and the one that was clicked.
     pub editing: Option<Option<Panel>>,
-    /// The list of checkpoints is reduced to its title.
-    pub live_closed: bool,
     /// Panels that are off until the player asks for them.
     pub extras: BTreeSet<Extra>,
     pub joined_at: i64,

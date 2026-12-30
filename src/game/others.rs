@@ -6,7 +6,7 @@ use super::{
     events::Action,
     hud::Extra,
     session::Session,
-    text::{self, color::*},
+    text,
     windows::{OpenWindow, button, cell, link},
 };
 use crate::ui::{self, OtherServer, Servers, Slot, View, action};
@@ -117,14 +117,6 @@ impl Session {
             return self.hide(login, Slot::Servers);
         }
         self.show(login, View::Servers(Servers { rows: self.others.shown.clone(), asks }));
-    }
-
-    /// The cross on the panel itself.
-    pub(super) fn close_others(&mut self, login: &str) {
-        if self.sees(login, Extra::Servers) {
-            self.toggle_extra(login, Extra::Servers);
-            self.tell(login, format!("Server switch is off: {HIGHLIGHT}/w {}{MESSAGE}.", Extra::Servers.word()));
-        }
     }
 
     /// A click on the panel during a run: it may be hours long.

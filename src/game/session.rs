@@ -9,7 +9,7 @@ use super::{
     dashboard::{Asked, Awaited, Origin},
     door::Waiting,
     events::{Action, Input},
-    hud::Hud,
+    hud::{Extra, Hud},
     karma::{self, STEPS, SharedKarma},
     limit::{Limit, chosen_limit},
     others::Others,
@@ -561,7 +561,6 @@ impl Session {
             if let Some(old) = &known {
                 player.joined_at = old.joined_at;
                 player.panels_hidden = old.panels_hidden;
-                player.live_closed = old.live_closed;
                 player.extras = old.extras.clone();
                 player.driven = old.driven;
                 player.last_active = old.last_active;
@@ -729,11 +728,11 @@ impl Session {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)
             }
             action::TRACKS => self.command(login, "list"),
-            action::LIVE => self.toggle_live(login),
+            action::LIVE => self.close_extra(login, Extra::Live),
             action::FILM_PAUSE => self.pause_film(login),
             action::FILM_STOP => self.stop_film(login),
-            action::SECTORS => self.close_sectors(login),
-            action::SERVERS => self.close_others(login),
+            action::SECTORS => self.close_extra(login, Self::sectors_of(&self.players[login])),
+            action::SERVERS => self.close_extra(login, Extra::Servers),
             n if action::JOIN.contains(&n) => self.ask_to_leave(login, n),
             n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),
