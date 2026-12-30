@@ -25,6 +25,7 @@ mod limit;
 mod menu;
 pub mod mode;
 mod news;
+mod others;
 mod panels;
 mod paths;
 mod people;
@@ -51,6 +52,7 @@ mod windows;
 pub use events::{Action, BillResult, Input, TmxResult};
 pub use hud::ServerDetails;
 pub use news::News;
+pub use others::{Crowd, Crowds};
 pub use session::{Session, Settings};
 
 use crate::{config::Ranking, rpc::Value};

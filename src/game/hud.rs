@@ -34,10 +34,12 @@ pub enum Extra {
     Sectors,
     /// While driving.
     OwnSectors,
+    Servers,
 }
 
 impl Extra {
-    pub const ALL: [Self; 5] = [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::OwnSectors];
+    pub const ALL: [Self; 6] =
+        [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::OwnSectors, Self::Servers];
 
     /// What follows `/w`.
     pub fn word(self) -> &'static str {
@@ -47,6 +49,7 @@ impl Extra {
             Self::ServerName => "server",
             Self::Sectors => "sectors",
             Self::OwnSectors => "mysectors",
+            Self::Servers => "switch",
         }
     }
 
@@ -57,6 +60,15 @@ impl Extra {
             Self::ServerName => "Server name",
             Self::Sectors => "Sectors Live, spectating",
             Self::OwnSectors => "Sectors Live, driving",
+            Self::Servers => "Server switch",
+        }
+    }
+
+    /// In the chat, whatever the player is doing.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Sectors | Self::OwnSectors => "Sectors Live",
+            _ => self.title(),
         }
     }
 
@@ -67,12 +79,13 @@ impl Extra {
             Self::ServerName => "panel server",
             Self::Sectors => "panel sectors",
             Self::OwnSectors => "panel own sectors",
+            Self::Servers => "panel switch",
         }
     }
 
     /// Whether a player who never chose sees it.
     pub fn by_default(self) -> bool {
-        matches!(self, Self::Live | Self::Sectors)
+        matches!(self, Self::Live | Self::Sectors | Self::Servers)
     }
 
     fn slots(self) -> &'static [Slot] {
@@ -81,6 +94,7 @@ impl Extra {
             Self::Live => &[Slot::Live],
             Self::ServerName => &[Slot::ServerName],
             Self::Sectors | Self::OwnSectors => &[Slot::Sectors],
+            Self::Servers => &[Slot::Servers],
         }
     }
 }
@@ -194,7 +208,7 @@ impl Session {
         }
     }
 
-    fn sees(&self, login: &str, extra: Extra) -> bool {
+    pub(super) fn sees(&self, login: &str, extra: Extra) -> bool {
         self.players.get(login).is_some_and(|p| !p.panels_hidden && p.extras.contains(&extra))
     }
 
@@ -219,12 +233,12 @@ impl Session {
         if player.spectator { Extra::Sectors } else { Extra::OwnSectors }
     }
 
-    /// On the panel itself.
-    pub(super) fn close_sectors(&mut self, login: &str) {
-        let Some(extra) = self.players.get(login).map(Self::sectors_of) else { return };
+    /// The cross on the panel itself: as in `/w edit`, and tells how to bring it back.
+    pub(super) fn close_extra(&mut self, login: &str, extra: Extra) {
+        // A late click must not bring it back.
         if self.sees(login, extra) {
             self.toggle_extra(login, extra);
-            self.tell(login, format!("Sectors Live is off: {HIGHLIGHT}/w {}{MESSAGE}.", extra.word()));
+            self.tell(login, format!("{} is off: {HIGHLIGHT}/w {}{MESSAGE}.", extra.name(), extra.word()));
         }
     }
 
@@ -260,6 +274,7 @@ impl Session {
         }
         self.show_live(login);
         self.show_sectors(login);
+        self.show_others(login);
     }
 
     pub(super) fn hide_hud(&mut self, login: &str) {
@@ -392,7 +407,7 @@ impl Session {
         }
         let player = &self.players[login];
         let place = player.place(Panel::Live);
-        let mut rows = if player.live_closed { Vec::new() } else { self.hud.live.1.clone() };
+        let mut rows = self.hud.live.1.clone();
         // The player stays in it, last when there is not enough room.
         let last = place.lines as usize - 1;
         if let Some(own) = rows.iter().position(|r| r.id == player.id).filter(|&i| i > last) {
@@ -401,7 +416,6 @@ impl Session {
         rows.truncate(last + 1);
         let live = Live {
             width: place.width,
-            open: !player.live_closed,
             // Players do not count the finish line.
             total: self.map.checkpoints.map(|n| n as usize - 1),
             clickable: player.spectator,
@@ -410,24 +424,13 @@ impl Session {
         self.show(login, View::Live(live));
     }
 
-    pub(super) fn toggle_live(&mut self, login: &str) {
-        let Some(player) = self.players.get_mut(login) else { return };
-        player.live_closed = !player.live_closed;
-        let value = if player.live_closed { "closed" } else { "open" };
-        self.save(Write::Preference { login: login.into(), name: "live".into(), value: value.into() });
-        self.show_live(login);
-    }
-
-    /// `/cplive`: takes the panel away when all of it is on the screen,
-    /// otherwise brings it back, whatever was hiding it.
+    /// `/cplive`: takes the panel away when it is on the screen, otherwise
+    /// brings it back, whatever was hiding it.
     pub(super) fn switch_live(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        let (hidden, closed, on) = (player.panels_hidden, player.live_closed, player.extras.contains(&Extra::Live));
-        if on && !hidden && !closed {
+        let (hidden, on) = (player.panels_hidden, player.extras.contains(&Extra::Live));
+        if on && !hidden {
             return self.toggle_extra(login, Extra::Live);
-        }
-        if closed {
-            self.toggle_live(login);
         }
         if !on {
             self.toggle_extra(login, Extra::Live);

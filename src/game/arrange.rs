@@ -20,6 +20,7 @@ impl Panel {
             Self::ServerName => Some(Extra::ServerName),
             Self::Sectors if spectator => Some(Extra::Sectors),
             Self::Sectors => Some(Extra::OwnSectors),
+            Self::Servers => Some(Extra::Servers),
             _ => None,
         }
     }
@@ -45,6 +46,7 @@ impl Session {
             .into_iter()
             .filter(|&panel| panel != Panel::Admin || player.rank > Rank::Player)
             .filter(|&panel| panel != Panel::TimeLeft || self.time_left().is_some())
+            .filter(|&panel| panel != Panel::Servers || self.has_others())
             .map(|panel| {
                 let place = Place { hidden: player.place(panel).hidden, ..player.place_now(panel) };
                 let off = panel.extra(player.spectator).is_some_and(|extra| !player.extras.contains(&extra));
