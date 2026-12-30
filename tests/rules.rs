@@ -3109,12 +3109,12 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
     g.start(&["ann", "boss"]);
     assert!(first(&mut g).contains("10.00"));
     let drives = g.store.reader().unwrap().drives("uid1");
-    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [30_000]);
+    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [Some(30_000)]);
     assert!(said(&g.chat("boss", "/secrecs reset undo"), "Sector records are back."));
     assert!(first(&mut g).contains("9.00"));
     g.store.flush();
     let drives = g.store.reader().unwrap().drives("uid1");
-    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [29_000]);
+    assert_eq!(drives.routes.iter().map(|r| r.time).collect::<Vec<_>>(), [Some(29_000)]);
 }
 
 #[test]
@@ -3588,6 +3588,72 @@ fn a_new_route_is_told_with_its_number_in_secrecs() {
     assert_eq!(run(&mut g, "ann", [10_000, 20_000, 30_000]), [""; 0]);
     assert_eq!(run(&mut g, "bob", [9_000, 12_000, 28_000]), told(", the fastest: Route 1"));
     assert_eq!(g.store.reader().unwrap().drives("uid1").routes[0].gates, second);
+}
+
+/// A whole run, each question about the ways answered at once. All that came of it.
+fn drive_and_read(g: &mut Game, login: &str, times: &[u32], ways: &[(&str, &[u16])]) -> Vec<Action> {
+    g.now += 100;
+    let mut all = vec![];
+    for (i, time) in times.iter().enumerate() {
+        g.now += 40;
+        let mut out = if i + 1 < times.len() { g.pass(login, i, *time) } else { g.arrives(login, i, *time) };
+        while asked_paths(&out).is_some() {
+            let answer = paths_of(&out, 1, ways);
+            all.append(&mut out);
+            out = g.input(answer);
+            g.now += 40;
+            out.extend(g.tick());
+        }
+        all.append(&mut out);
+    }
+    all
+}
+
+#[test]
+fn the_route_of_the_record_is_always_the_first() {
+    let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
+    let other: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let mut g = with_a_record_on_tmx(settings(), &record);
+    let selected = |out: &[Action]| {
+        let tabs: Vec<_> = window(out).tabs().filter(|t| t.text.starts_with("Route")).collect();
+        (tabs.len(), tabs.iter().position(|t| t.selected))
+    };
+    let numbers =
+        |out: &[Action]| texts(out).iter().filter_map(|l| l.split('|').next()?.parse().ok()).collect::<Vec<u32>>();
+    // Nobody finished on it here, and still another one is the second.
+    let ways: [(&str, &[u16]); 2] = [("ann", &other), ("bob", &record)];
+    let out = drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
+    assert!(said(&out, "New route found: Route 2 in /secrecs."));
+    // `/secrecs` opens where all times are. The first one has those they share, and no other.
+    assert_eq!(selected(&g.chat("ann", "/secrecs")), (2, Some(1)));
+    assert_eq!(numbers(&g.chat("ann", "/secrecs")), [1, 2, 3, 4, 5]);
+    let out = g.chat("ann", "/secrecs route 1");
+    assert_eq!((selected(&out), numbers(&out)), ((2, Some(0)), vec![1, 2, 4]));
+
+    // On the route of the record: a section both have is named with it.
+    let out = drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 95_000], &ways);
+    assert!(said(&out, "New secrec in sector 4 of route 1: 10.50 (-0.50)."));
+    assert!(!said(&out, "New route"), "it was there already");
+    // Slower than the other one, and still the first.
+    assert_eq!(selected(&g.chat("ann", "/secrecs")), (2, Some(0)));
+    let out = g.chat("ann", "/secrecs 4");
+    assert_eq!(window(&out).title, "Sector 4 (Route 1)");
+    assert_eq!(numbers(&g.chat("ann", "/secrecs route 2")), [1, 2, 3, 4, 5]);
+
+    // A new record on the other one: that is the first now.
+    let third = |g: &mut Game| texts(&g.chat("ann", "/secrecs route 1"))[2].clone();
+    assert!(third(&mut g).contains("9.40"), "from 2 to 4, by bob");
+    drive_and_read(&mut g, "ann", &[10_900, 21_900, 41_900, 51_900, 61_900, 79_000], &ways);
+    assert!(third(&mut g).contains("20.00"), "from 2 to 3, by ann");
+}
+
+#[test]
+fn the_route_of_the_record_may_have_no_time_at_all() {
+    let mut g = with_a_record_on_tmx(settings(), &[5, 4, 3, 2, 1, FINISH]);
+    let ways: [(&str, &[u16]); 1] = [("ann", &[1, 2, 3, 4, 5, FINISH])];
+    drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
+    assert!(texts(&g.chat("ann", "/secrecs"))[0].contains("11.00"));
+    assert_eq!(texts(&g.chat("ann", "/secrecs route 1")), ["No sector records on this route yet."]);
 }
 
 #[test]

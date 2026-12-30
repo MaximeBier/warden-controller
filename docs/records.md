@@ -89,13 +89,14 @@ Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sie
 
 Certains circuits laissent le choix de l'ordre des checkpoints. Chaque ordre qui mène à l'arrivée est une route. *(0.29)*
 
-- `/s` montre la route de la course la plus rapide. Les boutons « Route 1 », « Route 2 »… ou `/s route 2` montrent les autres.
+- La route 1 est celle du record du monde, même si personne ne l'a encore finie sur le serveur. Les autres suivent, la plus rapide d'abord. Un nouveau record par une autre route change la route 1. Quand Warden ne connaît pas la route du record, la route 1 est la plus rapide. *(0.35)*
+- `/s` ouvre la route 1, ou la plus rapide quand personne n'a encore fini sur la route 1. Les boutons « Route 1 », « Route 2 »… ou `/s route 2` montrent les autres. Une route que personne n'a finie n'a que les temps des sections communes avec les autres. *(0.35)*
 - Seul l'ordre compte. Deux chemins différents entre deux mêmes checkpoints donnent la même section, et les raccourcis comptent.
 - Une section commune à deux routes compte dans les deux.
 - Seule une course finie crée une route. Une course non finie donne quand même ses temps de section.
-- Quand un joueur finit sur une route que `/secrecs` n'avait pas, il le lit dans le chat, avec les spectateurs qui le regardent : « New route found: Route 2 in /secrecs. » Le numéro est celui de la liste à cet instant : la plus rapide est toujours la route 1, et le message le dit : « New route found, the fastest: Route 1 in /secrecs. » Rien pour la première route du circuit. Après un « Reset », les routes sont annoncées de nouveau. Le message attend que Warden ait lu le parcours, parfois à la fin du circuit. *(0.35)*
+- Quand un joueur finit sur une route que `/secrecs` n'avait pas, il le lit dans le chat, avec les spectateurs qui le regardent : « New route found: Route 2 in /secrecs. » Quand elle devient la route 1, le message le dit : « New route found, the fastest: Route 1 in /secrecs. » Rien pour la route du record, qui est déjà dans la liste, ni pour la première route du circuit quand celle du record n'est pas connue. Après un « Reset », les routes sont annoncées de nouveau. Le message attend que Warden ait lu le parcours, parfois à la fin du circuit. *(0.35)*
 - Warden vérifie au moment où un temps peut devenir le meilleur. Il laisse au moins 30 secondes entre deux vérifications : les temps faits entre-temps sont vérifiés ensemble. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit.
-- Les temps d'avant la 0.29, et ceux que Warden n'a pas pu vérifier, restent sur la première route.
+- Les temps d'avant la 0.29, et ceux que Warden n'a pas pu vérifier, restent sur la route que `/s` ouvre.
 
 Chacun peut cacher ses propres temps : bouton « Hide » dans `/s 5`, puis « Hidden » et « Restore » pour les rendre. *(0.32)*
 
@@ -117,7 +118,7 @@ Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul 
 
 Avec plusieurs routes, deux sections ne se comparent que si elles vont d'un même checkpoint à un même autre :
 
-- Le message nomme la route quand le numéro ne suffit pas : « New secrec in sector 17 of route 1: 3.81 (-0.33) ». Le numéro et la route sont ceux de `/secrecs` à cet instant. Sur une route déjà connue, c'est la route du joueur, et le numéro de son checkpoint. Sur une nouvelle route, c'est la route la plus rapide qui a cette section. *(0.35)*
+- Le message nomme la route quand le numéro ne suffit pas : « New secrec in sector 7 of route 1: 3.81 (-0.33) ». Le numéro et la route sont ceux de `/secrecs` à cet instant. Sur une route déjà connue, c'est la route du joueur, et le numéro de son checkpoint. Sur une nouvelle route, c'est la première de la liste qui a cette section. *(0.35)*
 - Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard. Il lit aussi son parcours quand son temps est beaucoup trop rapide. *(0.35)*
 - Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes, sans nommer la route. *(0.35)*
 - La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps est à moins de 15 % du meilleur. *(0.34)*

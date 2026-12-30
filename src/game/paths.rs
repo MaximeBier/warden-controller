@@ -215,7 +215,7 @@ impl Session {
         };
         let far = known.is_some_and(|old| is_below(time, old, self.settings.section_limits.hide));
         let far = far && !self.drives().routes.is_empty();
-        let Some(old) = known.filter(|_| !far && !self.paths.strayed.contains(login)) else {
+        let Some(old) = known.filter(|_| !far) else {
             tracing::debug!("section {} of {login} in {time} waits until their way is known", section + 1);
             return;
         };
@@ -234,9 +234,9 @@ impl Session {
     /// Between which checkpoints this section goes, on the known routes the player did not leave
     /// yet: those driven here, also before a reset, and the one of the record.
     fn places_left(&mut self, login: &str, section: usize) -> Vec<(u16, u16)> {
-        let record = self.record_route();
         let way = self.paths.ways.get(login).cloned().unwrap_or_default();
-        let known = self.drives().all_routes().iter().map(|r| &r.gates[..]).chain(record.as_deref());
+        let drives = self.drives();
+        let known = drives.all_routes().iter().map(|r| &r.gates[..]).chain(drives.record());
         let mut places: Vec<_> = known.filter(|r| begins_with(r, &way)).filter_map(|r| place_at(r, section)).collect();
         places.sort_unstable();
         places.dedup();
@@ -336,7 +336,10 @@ impl Session {
         if self.paths.gates.is_none() || self.drives().routes.is_empty() {
             return false;
         }
-        self.best_sections().iter().any(|route| route.get(section).copied().flatten().is_none_or(|best| time < best))
+        // Nothing to beat on a route nobody finished on.
+        let driven: Vec<bool> = self.drives().routes.iter().map(|r| r.time.is_some()).collect();
+        let mut bests = self.best_sections().iter().zip(driven).filter(|(_, driven)| *driven);
+        bests.any(|(route, _)| route.get(section).copied().flatten().is_none_or(|best| time < best))
     }
 
     /// On each route, or as if there were one.
@@ -461,7 +464,7 @@ impl Session {
                 (from, before) = (to, time);
             }
             let known = |(_, _, from, to): &(usize, u32, u16, u16)| {
-                self.drives().routes.iter().any(|r| r.sections((*from, *to)).next().is_some())
+                self.drives().driven().any(|r| r.sections((*from, *to)).next().is_some())
             };
             let strayed = !sections.iter().all(known);
             // Without any route, there is none to leave.
@@ -490,8 +493,9 @@ impl Session {
                 let time = *path.checkpoints.last().unwrap_or(&0);
                 let old = here && path.start < self.drives().since * 1000;
                 // The first one is the only way there is: nothing to tell apart.
-                let routes = &self.drives().routes;
-                if here && !old && !routes.is_empty() && routes.iter().all(|r| r.gates != *gates) {
+                let drives = self.drives();
+                let mut known = drives.routes.iter().map(|r| &r.gates[..]).chain(drives.record()).peekable();
+                if here && !old && known.peek().is_some() && known.all(|r| r != gates) {
                     found.push((path.login.clone(), gates.clone()));
                 }
                 self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time, old });

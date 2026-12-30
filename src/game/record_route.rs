@@ -45,18 +45,15 @@ fn pace(run: &[u32], record: &[u32]) -> Pace {
 
 impl Session {
     /// None when no time is known elsewhere: the best one here is no world record.
-    fn record_time(&self) -> Option<u32> {
+    pub(super) fn record_time(&self) -> Option<u32> {
         let best = |s| Some(self.source(s)?.best()?.time);
         let elsewhere = ALL_SOURCES.into_iter().filter(|s| *s != Source::Local).filter_map(best).min()?;
         Some(best(Source::Local).map_or(elsewhere, |here| here.min(elsewhere)))
     }
 
     /// The checkpoints of the best run in their order, when they are known.
-    pub(super) fn record_route(&mut self) -> Option<Vec<u16>> {
-        let time = self.record_time()?;
-        let read = self.replays.route.as_ref().filter(|(of, gates)| *of == time && !gates.is_empty());
-        let read = read.map(|(_, gates)| gates.clone());
-        read.or_else(|| self.drives().route_in(time).map(<[u16]>::to_vec))
+    fn record_route(&mut self) -> Option<Vec<u16>> {
+        self.drives().record().map(<[u16]>::to_vec)
     }
 
     /// The replay of TMX that tells this route, when nothing else does.

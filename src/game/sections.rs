@@ -7,7 +7,7 @@
 //! Nothing is ever deleted: what counts is worked out again each time, and
 //! moderators have the last word.
 
-use super::route::{START, begins_with, place_at};
+use super::route::{START, UNKNOWN, begins_with, place_at};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Sections closer to the good runs than this are never suspicious.
@@ -78,8 +78,8 @@ impl Driven {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
     pub gates: Vec<u16>,
-    /// Of its fastest run.
-    pub time: u32,
+    /// Of its fastest run. None for the route of the record, while nobody finished on it here.
+    pub time: Option<u32>,
 }
 
 impl Route {
@@ -102,8 +102,11 @@ pub struct Drives {
     pub choices: HashMap<(usize, usize, u32), Choice>,
     /// Between which checkpoints of the track they drove, with the same keys.
     pub places: HashMap<(usize, usize, u32), (u16, u16)>,
-    /// The fastest first.
+    /// The one of the record first, when it is known, then the fastest. Empty until somebody
+    /// finished here.
     pub routes: Vec<Route>,
+    /// The route of the best run of all.
+    record: Option<Vec<u16>>,
     /// Those of all times, when only the runs after a date count.
     all_routes: Vec<Route>,
     /// This date, or 0.
@@ -208,8 +211,8 @@ impl Drives {
     pub fn know_route(&mut self, gates: &[u16], time: u32, since: Option<u32>) {
         let add = |routes: &mut Vec<Route>, time: u32| {
             match routes.iter_mut().find(|r| r.gates == gates) {
-                Some(route) => route.time = route.time.min(time),
-                None => routes.push(Route { gates: gates.to_vec(), time }),
+                Some(route) => route.time = Some(route.time.map_or(time, |best| best.min(time))),
+                None => routes.push(Route { gates: gates.to_vec(), time: Some(time) }),
             }
             routes.sort_by(|a, b| (a.time, &a.gates).cmp(&(b.time, &b.gates)));
         };
@@ -217,11 +220,52 @@ impl Drives {
         if let Some(time) = if self.since == 0 { Some(time) } else { since } {
             add(&mut self.routes, time);
         }
+        self.arrange();
+    }
+
+    /// Tells whether that is another one than before.
+    pub fn set_record(&mut self, gates: Option<Vec<u16>>) -> bool {
+        let changes = self.record != gates;
+        if changes {
+            self.record = gates;
+            self.arrange();
+        }
+        changes
+    }
+
+    pub fn record(&self) -> Option<&[u16]> {
+        self.record.as_deref()
+    }
+
+    fn arrange(&mut self) {
+        self.routes.retain(|r| r.time.is_some());
+        let record = self.record.as_ref().filter(|gates| !gates.contains(&UNKNOWN));
+        if let Some(gates) = record
+            && !self.routes.is_empty()
+            && self.routes.iter().all(|r| r.gates != *gates)
+        {
+            self.routes.push(Route { gates: gates.clone(), time: None });
+        }
+        self.routes.sort_by(|a, b| {
+            let key = |r: &Route| (Some(&r.gates) != record, r.time);
+            key(a).cmp(&key(b)).then_with(|| a.gates.cmp(&b.gates))
+        });
+    }
+
+    /// Those somebody finished on.
+    pub fn driven(&self) -> impl Iterator<Item = &Route> {
+        self.routes.iter().filter(|r| r.time.is_some())
+    }
+
+    /// The first route somebody finished on: `/secrecs` opens it, and it gets the times nobody
+    /// knows the place of.
+    pub fn home(&self) -> usize {
+        self.routes.iter().position(|r| r.time.is_some()).unwrap_or_default()
     }
 
     /// The route whose fastest run of all times took this long.
     pub fn route_in(&self, time: u32) -> Option<&[u16]> {
-        self.all_routes.iter().find(|r| r.time == time).map(|r| &r.gates[..])
+        self.all_routes.iter().find(|r| r.time == Some(time)).map(|r| &r.gates[..])
     }
 
     /// Also those nobody drove since the date.
@@ -230,7 +274,7 @@ impl Drives {
     }
 
     /// The number of a section in `/secrecs`, and the route it is on when that is not clear. The
-    /// route of the run comes first, with the number the player counts, then the fastest one.
+    /// route of the run comes first, with the number the player counts, then the first one.
     pub fn find_section(&self, way: &[u16], number: usize, place: (u16, u16)) -> (usize, Option<usize>) {
         let here = |r: &Route| place_at(&r.gates, number) == Some(place);
         if self.routes.iter().all(here) {
@@ -245,13 +289,14 @@ impl Drives {
     pub fn count_from(&mut self, since: i64) {
         self.since = since;
         self.routes = if since == 0 { self.all_routes.clone() } else { vec![] };
+        self.arrange();
     }
 
     /// Where a time counts on this route, and whether that is sure.
     fn on_route(&self, route: usize, key: (usize, usize, u32)) -> (Vec<usize>, bool) {
         match (self.routes.get(route), self.places.get(&key)) {
             (Some(route), Some(place)) => (route.sections(*place).collect(), true),
-            (None, _) | (_, None) if route == 0 => (vec![key.1], false),
+            (None, _) | (_, None) if route == self.home() => (vec![key.1], false),
             _ => (vec![], false),
         }
     }
