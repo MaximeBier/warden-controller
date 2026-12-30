@@ -2026,7 +2026,7 @@ fn on(id: i64, time: u32) -> TmxReplay {
 }
 
 fn on_tmx(replays: Vec<TmxReplay>) -> TmxMap {
-    TmxMap { track: Some(TmxTrack { id: 5, awards: 12 }), replays, older: vec![] }
+    TmxMap { track: Some(TmxTrack { id: 5, awards: 12, released: Some(18_803) }), replays, older: vec![] }
 }
 
 /// What Warden asks TMX.
@@ -2592,6 +2592,7 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     let out = g.chat("ann", "/map");
     let rows = texts(&out);
     for row in [
+        "Released|25/06/2021",
         "TMX awards|12",
         "Driven by all|2h 00min",
         "Spectated by all|2h 00min",
@@ -2615,6 +2616,19 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     assert!(rows.contains(&"Last played|3 days ago".into()), "{rows:?}");
     assert!(rows.contains(&"You spectated|2h 00min".into()), "{rows:?}");
     assert!(rows.contains(&"TMX awards|12".into()));
+    assert!(rows.contains(&"Released|25/06/2021".into()));
+}
+
+#[test]
+fn the_window_of_the_map_never_makes_up_a_release_date() {
+    let released = |g: &mut Game| texts(&g.chat("ann", "/map")).iter().any(|r| r.starts_with("Released"));
+    let mut g = Game::with(&["ann"]);
+    assert!(!released(&mut g), "TMX was not asked yet");
+    let track = Some(TmxTrack { id: 5, awards: 12, released: None });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, ..on_tmx(vec![]) }) });
+    assert!(!released(&mut g), "TMX does not tell");
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap::default()) });
+    assert!(!released(&mut g), "TMX does not have it");
 }
 
 #[test]
@@ -6986,7 +7000,7 @@ fn only_records_with_a_replay_have_the_button() {
     // The same time on TMX: of the only one with it, or of the one with that name.
     let replay = |id, time, driver: &str| TmxReplay { id, time, driver: driver.into() };
     let replays = vec![replay(1, 28_000, "Someone"), replay(2, 31_000, "W"), replay(3, 50_000, "z")];
-    let track = Some(TmxTrack { id: 5, awards: 0 });
+    let track = Some(TmxTrack { id: 5, awards: 0, released: None });
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, replays, older: vec![] }) });
     assert_eq!(buttons(&mut g), [true, false, true, false]);
     // Sent by Warden, and still known when the map comes back.

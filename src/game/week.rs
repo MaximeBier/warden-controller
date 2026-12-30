@@ -84,11 +84,6 @@ fn monday(local: i64) -> i64 {
     day - (day + 3).rem_euclid(7)
 }
 
-fn date(week: i64) -> String {
-    let date = time::Date::from_julian_day(2_440_588 + week as i32);
-    date.map_or_else(|_| String::new(), |d| format!("{:02}/{:02}/{}", d.day(), u8::from(d.month()), d.year()))
-}
-
 fn left(seconds: i64) -> String {
     let count = |n: i64, unit: &str| format!("{n} {unit}{} left", if n == 1 { "" } else { "s" });
     match seconds {
@@ -424,7 +419,7 @@ impl Session {
         let state = if unclear { "sent" } else { "failed" };
         self.save(Write::PrizeState { server, week, place, state, why: why.to_owned() });
         let what = if unclear { "Perhaps not paid, look before paying by hand" } else { "To pay by hand" };
-        let what = format!("{what}: {} coppers, place {place} of the week of {}", prize.coppers, date(week));
+        let what = format!("{what}: {} coppers, place {place} of the week of {}", prize.coppers, text::date(week));
         self.alert(&prize.login, &what, why);
         let name = self.name_of(&prize.login);
         let text = if unclear { "The weekly prize may not have been paid" } else { "Weekly prize to pay by hand" };
@@ -464,7 +459,7 @@ impl Session {
         for OpenPrize { prize, unclear, why } in &self.week.open {
             let choice = |step: &str| format!("admin prizes {step} {} {}", prize.week, prize.place);
             rows.push(vec![
-                cell(date(prize.week)),
+                cell(text::date(prize.week)),
                 cell(format!("{}.", prize.place)),
                 Self::player_cell(&self.name_of(&prize.login), &prize.login),
                 cell(format!("{} C", prize.coppers)),
@@ -536,7 +531,7 @@ impl Session {
                     Some((login, time)) => (Self::player_cell(&self.name_of(login), login), text::time(*time)),
                     None => (cell("--"), "--".to_owned()),
                 };
-                vec![cell(date(w.week)), self.track_cell(&w.uid, &w.name), winner, cell(time)]
+                vec![cell(text::date(w.week)), self.track_cell(&w.uid, &w.name), winner, cell(time)]
             };
             let mut rows: Vec<Row> = past.map(row).collect();
             if rows.is_empty() {
