@@ -733,11 +733,11 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     page.finish()
 }
 
-/// A line for each server, in the look of the buttons above them. One cross for all.
 /// Of the server switch, and of the track of the week below it.
 const WIDE: f32 = 22.0;
 const ROW: f32 = 2.1;
 
+/// A line for each server, in the look of the buttons above them. One cross for all.
 fn servers(skin: Dress, servers: &super::Servers) -> String {
     let mut page = Page::dressed(Slot::Servers, skin);
     page.open("frame", &[("posn", &"-64.2 45.3 0")]);
