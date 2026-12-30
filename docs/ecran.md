@@ -30,7 +30,7 @@ Les listes de records montrent les trois premiers, sa ligne avec celles juste au
 
 ## Passer d'un serveur à l'autre
 
-Le panneau Server switch est sous les boutons *(0.36)*, et les Server tiles sont juste en dessous. Elles remontent sous les boutons quand il est fermé, déplacé, ou qu'aucun autre serveur ne répond. Des Server tiles déplacées avec `/w edit` restent où elles sont. *(0.37)*
+Le panneau Server switch est sous les boutons *(0.36)*, et les Server tiles sont juste en dessous. Elles remontent sous les boutons quand il est fermé ou qu'aucun autre serveur ne répond, et le suivent quand il est déplacé. *(0.37)*
 
 - Il montre une ligne pour chaque autre serveur de Warden avec `access = "open"`. Un serveur de membres n'y est jamais, mais ses joueurs voient les serveurs publics.
 - Un clic quitte le serveur et rejoint l'autre. Si le joueur a passé un checkpoint dans sa course, une fenêtre demande d'abord confirmation, car la course est perdue.
@@ -48,6 +48,17 @@ Le nom est celui du serveur dans le jeu, avec ses couleurs et son écriture. Qua
 2. Cliquer une case de la grille pour le placer. Les flèches le déplacent d'un petit pas.
 3. Régler sa taille. Pour les listes, la largeur et le nombre de lignes aussi. *(0.3)*
 4. Finir avec « Done ». *(0.10)*
+
+### Lier des panneaux *(0.37)*
+
+Des panneaux liés se suivent de haut en bas : quand l'un est plus court ou disparaît, ceux du dessous remontent. Au départ, les listes de records sont liées, et les Server tiles à Server switch. Une ligne verte marque chaque groupe.
+
+- Quand un panneau est choisi, « Attach here » s'affiche sous ceux qu'il peut suivre. Un clic le lie, même au milieu d'un groupe.
+- Déplacer le premier d'un groupe déplace tout le groupe. Déplacer un autre le sort du groupe. Les flèches déplacent toujours le groupe entier.
+- Un groupe trop haut pour l'écran continue dans une colonne à côté.
+- Checkpoint, Compared time, Vote et Admin ne se lient pas.
+- « Reset » remet un panneau à sa place habituelle, avec ceux qu'il suit d'habitude s'ils y sont encore.
+- Une liste déplacée avant la 0.37 reste seule, où elle était.
 
 « Reset » remet le panneau choisi. « Reset all » les remet tous, après avoir montré la liste de ceux qui changent. *(0.10)* Une liste permet d'ajouter ou d'enlever chaque panneau. Celui des votes ne peut pas être caché.
 

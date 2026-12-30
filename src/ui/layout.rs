@@ -5,6 +5,7 @@
 
 use super::{
     Slot, action,
+    groups::Groups,
     manialink::{Label, Page, label, quad, top_label},
 };
 use std::fmt::Display;
@@ -37,8 +38,8 @@ pub enum Panel {
 /// the top to -48.
 pub(super) type Area = (f32, f32, f32, f32);
 
-const SIDE: f32 = 64.0;
-const TOP: f32 = 48.0;
+pub(super) const SIDE: f32 = 64.0;
+pub(super) const TOP: f32 = 48.0;
 const COLUMNS: i64 = 16;
 const LINES: i64 = 16;
 const SCALES: std::ops::RangeInclusive<i32> = 60..=150;
@@ -47,11 +48,6 @@ const WIDTHS: std::ops::RangeInclusive<i32> = 70..=200;
 const LINES_SHOWN: std::ops::RangeInclusive<i32> = 4..=24;
 /// Of the small and the large arrows, in tenths: 3 and 30 dots on a screen of 1920.
 const STEPS: [i32; 2] = [2, 20];
-/// Between two lists, in tenths, and from one column of lists to the next.
-const GAP: i32 = 4;
-const NEXT_COLUMN: i32 = 180;
-/// Lists end here: the best times are below.
-const LISTS_END: i32 = -280;
 /// The time left stands above the lists, which start this much lower.
 pub const TIME_ROOM: i32 = 48;
 
@@ -78,10 +74,8 @@ impl Panel {
         Self::Servers,
     ];
 
-    /// The lists of records. They stand below each other until they are moved.
+    /// The lists of records.
     pub const LISTS: [Self; 4] = [Self::Local, Self::Rpg, Self::Dedi, Self::Tmx];
-    /// The same below the buttons.
-    pub const LEFT: [Self; 2] = [Self::Servers, Self::Tiles];
 
     pub fn of(slot: Slot) -> Option<Self> {
         Some(match slot {
@@ -179,6 +173,11 @@ impl Panel {
         self != Self::Vote
     }
 
+    /// Those of the middle move by themselves, for spectators.
+    pub fn may_link(self) -> bool {
+        !matches!(self, Self::Vote | Self::Admin | Self::Counter | Self::Compare)
+    }
+
     pub fn is_list(self) -> bool {
         Self::LISTS.contains(&self)
     }
@@ -198,7 +197,7 @@ impl Panel {
     }
 
     /// Where the classic look draws it, when it is full.
-    fn area(self) -> Area {
+    pub(super) fn area(self) -> Area {
         match self {
             Self::Map => (48.9, 48.0, 15.1, 8.65),
             Self::Karma => (48.9, 32.5, 15.1, 10.75),
@@ -222,7 +221,7 @@ impl Panel {
     }
 
     /// At its usual size, with this many lines.
-    fn height(self, rows: usize) -> f32 {
+    pub(super) fn height(self, rows: usize) -> f32 {
         match self {
             Self::Live => 2.0 + 1.8 * rows as f32,
             Self::Sectors => 4.2 + 1.8 * rows as f32,
@@ -244,7 +243,7 @@ pub struct Place {
     pub width: i32,
     /// How many lines a list has.
     pub lines: i32,
-    /// A panel that was moved no longer follows the others.
+    /// Not at its usual place. Of a group, the first one tells it for all.
     pub moved: bool,
     pub hidden: bool,
 }
@@ -255,7 +254,7 @@ impl Default for Place {
     }
 }
 
-fn tenths(x: f32) -> i32 {
+pub(super) fn tenths(x: f32) -> i32 {
     (x * 10.0).round() as i32
 }
 
@@ -277,7 +276,7 @@ impl Place {
         format!("{right} {up} {scale} {width} {lines} {} {}", i32::from(moved), i32::from(hidden))
     }
 
-    fn area(self, panel: Panel) -> Area {
+    pub(super) fn area(self, panel: Panel) -> Area {
         let (x, y, width, height) = panel.area();
         let scale = self.scale as f32 / 100.0;
         let width = width * if panel.may_widen() { self.width as f32 / 100.0 } else { 1.0 };
@@ -333,32 +332,6 @@ impl Place {
         // Lists grow downwards.
         let below = if panel.has_lines() { 0.0 } else { part(height / 2.0 - y, TOP) };
         new.at(panel, left, y - (height - new_height) * below)
-    }
-
-    /// The panels nobody moved, one below the other, then in a column beside.
-    /// They share their usual top. `rows` is how many lines each one has now, when
-    /// it is shown. They start `lower` than usual, in tenths.
-    pub fn stacked(panels: impl IntoIterator<Item = (Panel, Self, usize)>, lower: i32) -> Vec<(Panel, Self)> {
-        let (mut first, mut top, mut column) = (true, 0, 0);
-        let mut stack = Vec::new();
-        for (panel, place, rows) in panels {
-            if place.moved || place.hidden {
-                stack.push((panel, place));
-                continue;
-            }
-            let usual = tenths(panel.area().1);
-            let start = usual - lower;
-            if std::mem::take(&mut first) {
-                top = start;
-            }
-            let height = tenths(panel.height(rows) * place.scale as f32 / 100.0);
-            if top != start && top - height < LISTS_END {
-                (top, column) = (start, column + 1);
-            }
-            stack.push((panel, Self { up: top - usual, right: place.right - column * NEXT_COLUMN, ..place }));
-            top -= height + GAP;
-        }
-        stack
     }
 
     /// The secrecs were part of the best times until 0.36, and at the top of
@@ -420,6 +393,9 @@ pub struct Editor {
     /// Those this player may see.
     pub panels: Vec<(Panel, Place)>,
     pub picked: Option<Panel>,
+    pub groups: Groups,
+    /// How many lines the server switch has.
+    pub servers: usize,
 }
 
 const fn nudge(right: i32, up: i32, far: bool) -> Edit {
@@ -431,6 +407,8 @@ const fn nudge(right: i32, up: i32, far: bool) -> Edit {
 pub enum Edit {
     Pick(Panel),
     Drop(i64),
+    /// Right below this one, to follow it from now on.
+    Attach(Panel),
     Nudge(Nudge),
     Resize(Size, i32),
     /// Adds or removes it.
@@ -470,6 +448,7 @@ impl Edit {
         let first = *action::EDIT.start();
         match self {
             Self::Drop(square) => first + 100 + square,
+            Self::Attach(panel) => first + 400 + panel.index(),
             Self::Pick(panel) => first + 50 + panel.index(),
             Self::Toggle(panel) => first + 75 + panel.index(),
             _ => first + Self::BUTTONS.iter().position(|b| *b == self).unwrap_or(0) as i64,
@@ -482,12 +461,15 @@ impl Edit {
             0..50 => Self::BUTTONS.get(n).copied(),
             50..75 => Panel::ALL.get(n - 50).map(|p| Self::Pick(*p)),
             75..100 => Panel::ALL.get(n - 75).map(|p| Self::Toggle(*p)),
+            400..425 => Panel::ALL.get(n - 400).map(|p| Self::Attach(*p)),
             _ => Some(n as i64 - 100).filter(|s| *s < COLUMNS * LINES).map(Self::Drop),
         }
     }
 }
 
 const FRONT: f32 = 20.0;
+/// To follow a panel: how much of the bar is over it, and below it.
+const BAR: (f32, f32) = (0.6, 1.8);
 /// The box with the buttons: how high it is, and its width.
 const BOX: f32 = FRONT + 3.0;
 const WIDTH: f32 = 44.0;
@@ -541,13 +523,75 @@ pub fn grid() -> String {
     page.finish()
 }
 
+/// Below is what the game draws: nothing follows a panel that ends there.
+const LOWEST: f32 = -36.0;
+/// Drawn by the game itself: the previous and the best time.
+const BEST: Area = (48.9, 39.17, 15.1, 6.3);
+
+fn overlap(a: Area, b: Area) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 > b.1 - b.3 && b.1 > a.1 - a.3
+}
+
 impl Editor {
+    /// What is there, with the part of the screen it takes.
+    fn shown(&self) -> impl Iterator<Item = (Panel, Area)> {
+        self.panels.iter().filter(|(_, place)| !place.hidden).map(|&(panel, place)| {
+            let (x, y, width, height) = place.area(panel);
+            let height = if panel == Panel::Servers { height + 2.2 * (self.servers.max(1) - 1) as f32 } else { height };
+            (panel, (x.max(-SIDE), y, width.min(SIDE - x), height))
+        })
+    }
+
+    fn area_of(&self, panel: Panel) -> Option<Area> {
+        self.shown().find(|(p, _)| *p == panel).map(|(_, area)| area)
+    }
+
+    /// Those that move with this one: all of its group with the first one.
+    pub fn moving(&self, panel: Panel) -> Vec<Panel> {
+        let group: Vec<_> = self.groups.of(panel).into_iter().filter(|p| self.area_of(*p).is_some()).collect();
+        if group.first() == Some(&panel) { group } else { vec![panel] }
+    }
+
+    /// The panels this one can follow: with nothing else right below them.
+    fn targets(&self, picked: Panel) -> Vec<(Panel, Area)> {
+        let moving = self.moving(picked);
+        let free = |&(panel, (x, y, width, height)): &(Panel, Area)| {
+            let group = self.groups.of(panel);
+            let below = (x, y - height, width, BAR.1);
+            let taken = |(p, area): (Panel, Area)| !group.contains(&p) && !moving.contains(&p) && overlap(below, area);
+            !self.shown().any(taken) && !overlap(below, BEST) && y - height > LOWEST
+        };
+        let other = |panel: Panel| panel != picked && panel.may_link() && self.groups.above(picked) != Some(panel);
+        match picked.may_link() {
+            true => self.shown().filter(|(panel, _)| other(*panel)).filter(free).collect(),
+            false => Vec::new(),
+        }
+    }
+
+    /// A line along those that are linked, for each column.
+    fn mark_groups(&self, page: &mut Page) {
+        for group in self.groups.all() {
+            let areas: Vec<_> = group.into_iter().filter_map(|p| self.area_of(p)).collect();
+            if areas.len() < 2 {
+                continue;
+            }
+            let right = areas[0].0 + areas[0].2 / 2.0 > 0.0;
+            for column in areas.chunk_by(|a, b| a.1 > b.1) {
+                let (first, last) = (column[0], column[column.len() - 1]);
+                let edge =
+                    |sign: f32, of: fn(&Area) -> f32| column.iter().map(|a| sign * of(a)).fold(f32::MIN, f32::max);
+                let x = if right { -edge(-1.0, |a| a.0) - 0.9 } else { edge(1.0, |a| a.0 + a.2) + 0.3 };
+                fill(page, (x, first.1, FRONT + 1.0), (0.6, first.1 - last.1 + last.3), "0d0f");
+            }
+        }
+    }
+
     pub fn draw(&self) -> String {
         let mut page = Page::new(Slot::Editor);
-        for &(panel, place) in self.panels.iter().filter(|(_, place)| !place.hidden) {
-            let (x, y, width, height) = place.area(panel);
-            let area = (x.max(-SIDE), y, width.min(SIDE - x), height);
-            let colour = if self.picked == Some(panel) { "fd0f" } else { "fffc" };
+        let moving = self.picked.map(|p| self.moving(p)).unwrap_or_default();
+        for (panel, area) in self.shown() {
+            let (y, height) = (area.1, area.3);
+            let colour = if moving.contains(&panel) { "fd0f" } else { "fffc" };
             outline(&mut page, area, colour);
             // Once one is picked, they only show the room they take.
             if self.picked.is_some() {
@@ -566,8 +610,20 @@ impl Editor {
             }
         }
         match self.picked.and_then(|p| self.panels.iter().find(|(panel, _)| *panel == p)) {
-            Some(&(panel, place)) => Self::change_box(&mut page, panel, place),
-            None => self.list_box(&mut page),
+            Some(&(panel, place)) => {
+                for (target_panel, (x, y, width, height)) in self.targets(panel) {
+                    let (top, action) = (y - height + BAR.0, Edit::Attach(target_panel).action());
+                    target(&mut page, (x, top, FRONT + 2.0), (width, BAR.0 + BAR.1), action, ["0a0e", "0f0f"]);
+                    let look = Label { align: "center", ..Label::default() };
+                    let middle = (x + width / 2.0, top - (BAR.0 + BAR.1) / 2.0, FRONT + 2.1);
+                    label(&mut page, middle, width - 1.0, "$sAttach here", look);
+                }
+                self.change_box(&mut page, panel, place);
+            }
+            None => {
+                self.mark_groups(&mut page);
+                self.list_box(&mut page);
+            }
         }
         page.finish()
     }
@@ -618,20 +674,20 @@ impl Editor {
         page.close("frame");
     }
 
-    fn change_box(page: &mut Page, panel: Panel, place: Place) {
+    fn change_box(&self, page: &mut Page, panel: Panel, place: Place) {
         const MIDDLE: Label = Label { align: "center", scale: 1.0, size: 1, colour: "ffff", action: None };
         Self::open_box(page, 17.6, &format!("$fd0{}", panel.title()));
         // Between the buttons, a click changes nothing: it must not reach the grid.
         target(page, (0.0, 0.0, BOX + 0.05), (WIDTH, 17.6), Edit::Pick(panel).action(), ["0000", "0000"]);
+        let text = match (self.moving(panel).len(), self.groups.above(panel).is_some_and(|p| self.area_of(p).is_some()))
+        {
+            (2.., _) => "$sClick anywhere on the screen to move the group there.",
+            (_, true) => "$sClick anywhere on the screen to place it there alone.",
+            _ => "$sClick anywhere on the screen to place it there.",
+        };
         // Nobody expects this from the game.
         let look = Label { size: 2, colour: "ff0f", ..MIDDLE };
-        label(
-            page,
-            (WIDTH / 2.0, -5.2, BOX + 0.2),
-            WIDTH - 3.0,
-            "$sClick anywhere on the screen to place it there.",
-            look,
-        );
+        label(page, (WIDTH / 2.0, -5.2, BOX + 0.2), WIDTH - 3.0, text, look);
         let small = || Label { colour: "cccf", ..Label::default() };
         for (x, name, far) in [(1.4, "Small step", false), (22.6, "Large step", true)] {
             label(page, (x, -8.9, BOX + 0.2), 6.6, name, small());
@@ -701,30 +757,6 @@ mod tests {
     }
 
     #[test]
-    fn lists_follow_each_other_until_they_are_moved() {
-        let shown = |panel: Panel| (panel, Place { hidden: false, ..panel.usual() }, 10);
-        let ups = |lists: Vec<_>| -> Vec<(i32, i32)> {
-            Place::stacked(lists, 0).into_iter().map(|(_, p)| (p.right, p.up)).collect()
-        };
-        assert_eq!(ups(Panel::LISTS.map(shown).into()), [(0, 0), (0, -217), (-180, 0), (-180, -217)]);
-        let (panel, place, _) = shown(Panel::Local);
-        assert_eq!(ups(vec![(panel, place, 2), shown(Panel::Rpg)]), [(0, 0), (0, -91)]);
-        assert_eq!(ups(vec![(panel, place.dropped(panel, 0), 10), shown(Panel::Rpg)])[1], (0, 0));
-    }
-
-    #[test]
-    fn the_tiles_follow_the_server_switch() {
-        let tiles = |servers: Place, rows| {
-            Place::stacked([(Panel::Servers, servers, rows), (Panel::Tiles, Panel::Tiles.usual(), 0)], 0)[1].1.up
-        };
-        let usual = Panel::Servers.usual();
-        assert_eq!((tiles(usual, 1), tiles(usual, 2)), (-25, -47));
-        // Taken away or moved, it leaves them its place.
-        assert_eq!(tiles(Place { hidden: true, ..usual }, 1), 0);
-        assert_eq!(tiles(usual.dropped(Panel::Servers, 40), 1), 0);
-    }
-
-    #[test]
     fn the_best_times_stay_where_they_were_with_the_secrecs() {
         let on_screen = |panel: Panel, place: Place| {
             let page = place.apply(panel, "<manialink id=\"7\"><quad/></manialink>".into());
@@ -742,10 +774,39 @@ mod tests {
     }
 
     #[test]
+    fn a_panel_can_follow_those_with_room_below() {
+        let editor = |hidden: &[Panel]| Editor {
+            panels: Panel::ALL.map(|p| (p, Place { hidden: hidden.contains(&p), ..p.usual() })).into(),
+            picked: None,
+            groups: Groups::default(),
+            servers: 2,
+        };
+        let off =
+            [Panel::Rpg, Panel::Dedi, Panel::Tmx, Panel::Tiles, Panel::Sectors, Panel::TimeLeft, Panel::ServerName];
+        let targets = |hidden: &[Panel], picked| -> Vec<Panel> {
+            editor(hidden).targets(picked).into_iter().map(|(panel, _)| panel).collect()
+        };
+        assert_eq!(targets(&off, Panel::Secrecs), [Panel::Local, Panel::Live, Panel::Servers]);
+        // Not the one it follows already, and one of the middle follows nobody.
+        assert!(!targets(&off[1..], Panel::Rpg).contains(&Panel::Local));
+        assert_eq!(targets(&off, Panel::Counter), []);
+        // The first one takes along those that are there.
+        assert_eq!(editor(&off).moving(Panel::Local), [Panel::Local]);
+        assert_eq!(editor(&off[1..]).moving(Panel::Local), [Panel::Local, Panel::Rpg]);
+        assert_eq!(editor(&off[1..]).moving(Panel::Rpg), [Panel::Rpg]);
+        // Both lines of the server switch are its own.
+        assert!((editor(&off).area_of(Panel::Servers).unwrap().3 - 4.3).abs() < 0.01);
+    }
+
+    #[test]
     fn every_click_is_read_back() {
         let drops = (0..COLUMNS * LINES).map(Edit::Drop);
-        for edit in
-            Edit::BUTTONS.into_iter().chain(Panel::ALL.map(Edit::Pick)).chain(Panel::ALL.map(Edit::Toggle)).chain(drops)
+        for edit in Edit::BUTTONS
+            .into_iter()
+            .chain(Panel::ALL.map(Edit::Pick))
+            .chain(Panel::ALL.map(Edit::Toggle))
+            .chain(Panel::ALL.map(Edit::Attach))
+            .chain(drops)
         {
             assert_eq!(Edit::read(edit.action()), Some(edit));
             assert!(action::EDIT.contains(&edit.action()));

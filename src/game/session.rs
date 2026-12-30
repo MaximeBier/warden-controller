@@ -14,7 +14,7 @@ use super::{
     limit::{Limit, chosen_limit},
     others::Others,
     paths::Paths,
-    player::Player,
+    player::{OnScreen, Player},
     rank::Rank,
     records::Leaderboard,
     replays::ReplaySearch,
@@ -231,7 +231,7 @@ pub struct Session {
     pub(super) people_changed: Option<i64>,
     /// Forced to spectate, to be set free at the next tick.
     pub(super) release: Vec<String>,
-    out: Vec<Action>,
+    pub(super) out: Vec<Action>,
 }
 
 /// Ten lines: the first three records, then the others around the player's own.
@@ -440,6 +440,9 @@ impl Session {
         }
         self.refresh_hud();
         self.refresh_others();
+        for login in self.logins() {
+            self.settle_places(&login);
+        }
         std::mem::take(&mut self.out)
     }
 
@@ -494,18 +497,26 @@ impl Session {
     }
 
     pub(super) fn show(&mut self, login: &str, view: View) {
-        if let Some(player) = self.players.get(login) {
+        if let Some(player) = self.players.get_mut(login) {
             let slot = view.slot();
             let place = Panel::of(slot).map_or_else(Place::default, |p| player.place_now(p));
             if place.hidden {
                 return self.hide(login, slot);
             }
             let theme = player.theme.clone();
+            if Panel::of(slot).is_some() {
+                let shown = OnScreen { view: view.clone(), aside: false };
+                let before = player.on_screen.insert(slot, shown);
+                player.unsettled |= before.is_none_or(|before| before.view.lines() != view.lines());
+            }
             self.act(Action::Show { to: login.to_owned(), theme, place, view });
         }
     }
 
     pub(super) fn hide(&mut self, login: &str, slot: Slot) {
+        if let Some(player) = self.players.get_mut(login) {
+            player.unsettled |= player.on_screen.remove(&slot).is_some();
+        }
         self.act(Action::Hide { to: login.to_owned(), slot });
     }
 

@@ -8,7 +8,7 @@ use super::{
     text,
     windows::OpenWindow,
 };
-use crate::ui::{Panel, Place};
+use crate::ui::{Groups, Panel, Place, Slot, View};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Without a checkpoint in the run and without any sign of life for this long,
@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 const AWAY: i64 = 15 * 60;
 /// The game server may tell twice that a player was put at the start.
 const PLACED_TWICE: i64 = 2;
+/// The preference with the panels that follow each other.
+pub(super) const GROUPS: &str = "groups";
 
 pub(super) struct Player {
     pub login: String,
@@ -37,8 +39,13 @@ pub(super) struct Player {
     pub panels_hidden: bool,
     /// Panels this player moved, resized or hid.
     pub places: BTreeMap<Panel, Place>,
-    /// Where those that follow each other are now, see [`Place::stacked`].
+    /// Those that follow each other.
+    pub groups: Groups,
+    /// Where each panel is now, see [`Place::stacked`].
     pub stack: BTreeMap<Panel, Place>,
+    pub(super) on_screen: HashMap<Slot, OnScreen>,
+    /// Something changed since `stack`.
+    pub(super) unsettled: bool,
     /// Arranging the panels, and the one that was clicked.
     pub editing: Option<Option<Panel>>,
     /// Panels that are off until the player asks for them.
@@ -114,6 +121,19 @@ pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, P
     places
 }
 
+/// What a panel shows, to send it again when it moves.
+pub(super) struct OnScreen {
+    pub view: View,
+    /// It left the screen to the scoreboard and keeps its room: it comes back.
+    pub aside: bool,
+}
+
+/// What was linked. Until 0.36, those that were moved left the others.
+pub(super) fn groups(preferences: &HashMap<String, String>, places: &BTreeMap<Panel, Place>) -> Groups {
+    let saved = preferences.get(GROUPS).and_then(|text| Groups::parse(text));
+    saved.unwrap_or_else(|| Groups::without(|panel| places.get(&panel).is_some_and(|place| place.moved)))
+}
+
 impl Player {
     /// As the player chose it.
     pub fn place(&self, panel: Panel) -> Place {
@@ -122,7 +142,8 @@ impl Player {
 
     /// Where it is on the screen now.
     pub fn place_now(&self, panel: Panel) -> Place {
-        self.stack.get(&panel).copied().unwrap_or_else(|| self.place(panel))
+        let place = self.place(panel);
+        self.stack.get(&panel).map_or(place, |now| Place { right: now.right, up: now.up, ..place })
     }
 
     pub fn name(&self) -> String {

@@ -54,7 +54,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Avec `/c` aussi, l'écart entre deux courses sur des routes différentes est « ? ».
 - « New secrec » ne se trompe presque plus sur une route que personne ne connaît, surtout après un « Reset ». Quand la course ne ressemble plus à celle du record du monde, le message attend que Warden ait lu où le joueur est passé. Le jeu ne s'arrête pas plus souvent pour cela.
 - Dans `/w edit`, « Secrecs » et « Best times » sont deux panneaux : chacun se déplace, s'agrandit et se cache seul. Ceux qui les avaient déplacés ou cachés les retrouvent pareils.
-- Les Server tiles sont sous Server switch, au lieu d'être cachées par lui. Elles remontent sous les boutons quand il n'est pas là.
+- Les Server tiles sont sous Server switch, au lieu d'être cachées par lui. Elles remontent sous les boutons quand il n'est pas là, et le suivent quand il est déplacé.
+- Dans `/w edit`, des panneaux se lient : ceux du dessous remontent quand celui du dessus est plus court ou disparaît, comme le faisaient les listes de records. Un clic sur « Attach here », sous un autre panneau, lie celui qui est choisi. Déplacer le premier déplace tout le groupe, déplacer un autre l'en sort. Les places déjà choisies ne changent pas.
 - Déplacer « Checkpoint » dans `/w edit` ne déplace plus « Compared time » à la visite suivante.
 - « Add to favourites » n'est plus dans `/welcome` ni `/w` : ce lien faisait quitter le serveur. Le menu Échap du jeu ajoute le serveur aux favoris sans cela. `favourite_link` n'a plus d'effet et peut être retiré.
 - Le guide TMNF du tableau de bord commence par un nouveau chapitre : comment créer un serveur, du compte à la mise en ligne, avec ou sans contrôleur.

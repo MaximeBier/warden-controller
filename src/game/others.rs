@@ -36,7 +36,7 @@ pub(super) struct Others {
     told: Option<Crowd>,
     crowds: Crowds,
     /// As the players see them, and since when.
-    pub(super) shown: Vec<OtherServer>,
+    shown: Vec<OtherServer>,
     shown_at: i64,
 }
 
@@ -112,7 +112,6 @@ impl Session {
         let Some(player) = self.players.get_mut(login) else { return };
         let asks = player.is_driving();
         player.asked_before_leaving = asks;
-        self.stack_left(login);
         if self.others.shown.is_empty() || !self.sees(login, Extra::Servers) {
             return self.hide(login, Slot::Servers);
         }
