@@ -3,6 +3,7 @@ name = "warden-dashboard"
 version = "0.1.0"
 edition = "2024"
 description = "Private web page that shows what happens on the servers of Warden Controller"
+license = "GPL-3.0-or-later"
 publish = false
 
 # Apart from Warden: its own dependencies, its own program.
