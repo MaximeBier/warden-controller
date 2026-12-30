@@ -176,8 +176,18 @@ impl Session {
         );
     }
 
-    /// `/karma details [track]` and `/karma totals [track]`. The service only tells
-    /// how many voted for each step, and the votes of the players who are here.
+    /// Name of a voter, without the login of somebody Warden never saw.
+    fn voter(&self, login: &str) -> Option<String> {
+        if let Some(p) = self.players.get(login) {
+            return Some(p.name());
+        }
+        let known = self.store.player(login)?;
+        let named = !known.nickname.is_empty() && (known.last_seen > 0 || known.nickname != login);
+        named.then(|| text::colored(&known.nickname))
+    }
+
+    /// `/karma details [track]` and `/karma totals [track]`, for everybody. The service
+    /// only tells how many voted for each step, and the votes of the players who are here.
     pub(super) fn karma_window(&mut self, login: &str, arguments: &str) {
         let (page, track) = split(arguments);
         let here = self.map.uid.clone();
@@ -190,6 +200,8 @@ impl Session {
             self.store.ratings(&map.uid).into_iter().collect::<HashMap<_, _>>()
         };
         let totals = page.eq_ignore_ascii_case("totals");
+        // Votes the service counts without telling who made them.
+        let mut more = None;
         let rows: Vec<Row> = if totals {
             let all = votes.len();
             let count = |value| votes.values().filter(|v| **v == value).count();
@@ -207,21 +219,24 @@ impl Session {
             for (player, value) in known.iter().flat_map(|g| &g.players) {
                 votes.entry(player.clone()).or_insert(*value);
             }
-            let named = |(player, value): (String, i64)| (-value, self.name_of(&player), player);
+            more = known.map(|g| g.votes).filter(|&all| all > votes.len());
+            let named = |(player, value): (String, i64)| (-value, self.voter(&player), player);
             let mut votes: Vec<_> = votes.into_iter().map(named).collect();
-            votes
-                .sort_by_cached_key(|(value, name, player)| (*value, text::plain(name).to_lowercase(), player.clone()));
-            let row = |(value, name, player): (i64, String, String)| {
+            votes.sort_by_cached_key(|(value, name, player)| {
+                (*value, name.is_none(), name.as_deref().map(|n| text::plain(n).to_lowercase()), player.clone())
+            });
+            let row = |(value, name, player): (i64, Option<String>, String)| {
                 let mark = if player == login { RECORD } else { "" };
                 let step = STEPS.iter().find(|(v, ..)| *v == -value).map_or(("", ""), |s| (s.1, s.2));
                 vec![
-                    Self::player_cell(&name, &player),
+                    name.map_or_else(|| cell("Unknown player"), |name| Self::player_cell(&name, &player)),
                     cell(format!("{mark}{}", step.1)),
                     cell(format!("{mark}{}", step.0)),
                 ]
             };
             let rows: Vec<Row> = votes.into_iter().map(row).collect();
-            if rows.is_empty() { vec![vec![cell("No votes yet.")]] } else { rows }
+            let nobody = if more.is_some() { "No votes on this server yet." } else { "No votes yet." };
+            if rows.is_empty() { vec![vec![cell(nobody)]] } else { rows }
         };
         let track = if map.uid == here { String::new() } else { format!(" uid:{}", map.uid) };
         let tab = |text: &str, page: &str, selected| Tab {
@@ -231,10 +246,11 @@ impl Session {
         };
         let tabs = vec![tab("Players", "details", !totals), tab("Totals", "totals", totals)];
         let title = format!("Karma: {}", text::colored(&map.name));
+        let player = more.map_or_else(|| "Player".to_owned(), |all| format!("Player ({all} votes on all servers)"));
         let (widths, heading): (&[f32], &[&str]) = if totals {
             (&[0.28, 0.16, 0.16, 0.18, 0.22], &["Vote", "", "Here", "Percent", "ManiaKarma"])
         } else {
-            (&[0.55, 0.3, 0.15], &["Player", "Vote", ""])
+            (&[0.55, 0.3, 0.15], &[&player, "Vote", ""])
         };
         let window = OpenWindow::new(title, ("Icons64x64_1", "ToolLeague1"), widths, rows);
         self.open(login, window.heading(heading).tabs(tabs));

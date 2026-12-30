@@ -1734,7 +1734,7 @@ fn players_rate_a_map_they_have_finished() {
     );
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
     assert_eq!(window(&g.chat("bob", "/karma totals")).rows.len(), 6);
-    assert_eq!(texts(&g.chat("bob", "/karma details")), ["old|bad|-", "$0F0ann|poor|--"]);
+    assert_eq!(texts(&g.chat("bob", "/karma details")), ["Unknown player|bad|-", "$0F0ann|poor|--"]);
     assert_eq!(texts(&g.chat("bob", "/karma details 2")), ["No votes yet."]);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
     // Without the setting, anybody can vote.
@@ -1746,6 +1746,41 @@ fn players_rate_a_map_they_have_finished() {
     g.arrive(2);
     let out = g.arrive(1);
     assert_eq!(karma(&out, "ann").unwrap().own, Some(-2), "kept in the database");
+}
+
+#[test]
+fn everybody_sees_who_voted_what() {
+    let mut g = Game::new(Settings { share_karma: true, ..settings() });
+    g.store.write(Write::Map(map(1)));
+    for i in 0..16 {
+        let login = format!("login{i}");
+        let nickname = format!("Voter {i:02}");
+        g.store.write(Write::Player { login: login.clone(), nickname, zone: String::new(), at: START });
+        g.store.write(Write::Rating { uid: "uid1".into(), login, value: 2 });
+    }
+    g.store.write(Write::Rating { uid: "uid1".into(), login: "neverseen".into(), value: 3 });
+    g.store.flush();
+    g.start(&["ann"]);
+    g.chat("ann", "/-");
+    // Ann has no rank. The panel and the command open the same list.
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::KARMA });
+    let first = texts(&out);
+    assert_eq!(first, texts(&g.chat("ann", "/karma details")));
+    assert_eq!((first.len(), &*first[0], &*first[1]), (15, "Unknown player|fantastic|+++", "Voter 00|beautiful|++"));
+    assert_eq!(window(&out).heading[0], "Player");
+    let next = texts(&g.input(Input::Answer { login: "ann".into(), answer: action::NEXT_PAGE }));
+    assert_eq!(next.last().unwrap(), "$0F0ann|$0f3bad|$0f3-", "their own in green");
+    let shown = [first, next].concat();
+    assert_eq!(shown.len(), 18);
+    assert!(shown.iter().all(|line| !line.contains("login") && !line.contains("neverseen")), "{shown:?}");
+
+    // The service counts votes of other servers, without saying whose they are.
+    let global = |votes| GlobalKarma { karma: 81, votes, ..Default::default() };
+    g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global(41)) });
+    assert_eq!(window(&g.chat("ann", "/karma details")).heading[0], "Player (41 votes on all servers)");
+    assert_eq!(window(&g.chat("ann", "/karma details 2")).heading[0], "Player", "only known for the current track");
+    g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global(18)) });
+    assert_eq!(window(&g.chat("ann", "/karma details")).heading[0], "Player", "all of them are in the list");
 }
 
 #[test]

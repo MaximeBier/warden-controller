@@ -218,7 +218,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
     Group {
         title: "Karma",
         commands: &[
-            player(&["karma"], "[details|totals] [track]", "Shows karma for the current track", |s, l, a| {
+            player(&["karma"], "[details|totals] [track]", "Shows karma and who voted what", |s, l, a| {
                 if a.is_empty() { s.tell_karma(l) } else { s.karma_window(l, a) }
             })
             .asks(&[choose("Karma", Pick::List(&[("Who voted what", "details"), ("Totals", "totals")]))
