@@ -4557,6 +4557,46 @@ fn tmrpg_is_left_alone_when_it_has_none_of_the_replays() {
 }
 
 #[test]
+fn comparing_does_not_leave_tmrpg_alone_for_longer() {
+    let settings = || Settings { rpg_replays: true, fill_replays: true, ..settings() };
+    let mut g = Game::new(settings());
+    let miss = |g: &mut Game, from: u32| {
+        for i in from..from + 5 {
+            let (site, uid, login) = (ReplaySite::Tmrpg, "uid2", format!("p{i}"));
+            g.store.write(Write::ReplayAsked { site, uid: uid.into(), login: login.clone(), time: 9_000, at: g.now });
+            g.store.write(Write::ReplayAnswered { site, uid: uid.into(), login, time: 9_000, found: false });
+        }
+        g.store.flush();
+    };
+    // Warden is relaunched each time, so that it only knows what it kept.
+    let asks = |g: &mut Game| {
+        g.relaunch(settings());
+        g.start(&["ann"]);
+        g.input(three_gates(1));
+        g.input(loaded(Remote::Rpg, vec![remote_record("a", 28_000, &[8_000, 18_000, 28_000])]));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        let mut out = g.wait(1);
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+        out.extend(g.wait(10));
+        let asked = !rpg_replays_asked(&out).is_empty();
+        g.store.flush();
+        asked
+    };
+    g.start(&["ann"]);
+    miss(&mut g, 0);
+    let until = g.now + 24 * 3_600;
+    assert!(!asks(&mut g));
+    g.now = until - 3_600;
+    miss(&mut g, 5);
+    assert!(!asks(&mut g));
+    g.now = until - 60;
+    assert!(!asks(&mut g));
+    // Those of the pause do not begin another one.
+    g.now = until;
+    assert!(asks(&mut g));
+}
+
+#[test]
 fn the_replays_of_those_who_are_here_are_read_first() {
     let mut g = Game::new(Settings { rpg_replays: true, fill_replays: true, ..settings() });
     g.start(&["ann", "bob"]);

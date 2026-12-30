@@ -14,6 +14,8 @@ pub(super) const SLOW_PAUSE: i64 = 5 * 60;
 /// tmrpg.com may say the same of a replay it does not have and of one it refuses: after so many in
 /// a row, it is left alone for a day.
 const MISSING: usize = 5;
+/// Until when, in the database.
+const LEFT_ALONE: &str = "replays rest";
 const DAY: i64 = 24 * 3600;
 
 /// Where replays are.
@@ -99,7 +101,7 @@ impl Session {
     }
 
     /// Or the time to look again.
-    fn may_read_slowly(&self, site: ReplaySite) -> Result<(), i64> {
+    fn may_read_slowly(&mut self, site: ReplaySite) -> Result<(), i64> {
         let rest = match site {
             ReplaySite::Tmx => self.store.tmx_rest(),
             ReplaySite::Tmrpg => self.store.site_rest(),
@@ -107,10 +109,17 @@ impl Session {
         if rest > self.now {
             return Err(rest);
         }
-        if site == ReplaySite::Tmrpg
-            && let Some(last) = self.store.replays_missing(site, MISSING, self.now - DAY)
-        {
-            return Err(last + DAY);
+        if site == ReplaySite::Tmrpg {
+            // Players who compare may miss some more meanwhile: that changes nothing.
+            let until = self.store.setting(&self.settings.key, LEFT_ALONE).and_then(|at| at.parse().ok()).unwrap_or(0);
+            if until > self.now {
+                return Err(until);
+            }
+            if let Some(last) = self.store.replays_missing(site, MISSING, until.max(self.now - DAY)) {
+                let until = last + DAY;
+                self.save(Write::SharedSetting { name: LEFT_ALONE.into(), value: until.to_string() });
+                return Err(until);
+            }
         }
         let (count, last) = self.store.replays_asked_since(site, self.now - DAY);
         if count >= site.each_day() {
