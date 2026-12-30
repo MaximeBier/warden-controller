@@ -21,7 +21,7 @@ pub(super) const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2],
 /// Those with a button.
 const ROUTES: usize = 5;
 
-/// What stands in the commands for a route that is not the first one.
+/// What stands in the commands for a route. Without it, they are about the one `home` tells.
 fn on(route: usize) -> String {
     format!("route {} ", route + 1)
 }

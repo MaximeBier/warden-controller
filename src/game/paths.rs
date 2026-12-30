@@ -494,7 +494,8 @@ impl Session {
                 let old = here && path.start < self.drives().since * 1000;
                 // The first one is the only way there is: nothing to tell apart.
                 let drives = self.drives();
-                let mut known = drives.routes.iter().map(|r| &r.gates[..]).chain(drives.record()).peekable();
+                let record = drives.record().filter(|gates| !gates.contains(&UNKNOWN));
+                let mut known = drives.routes.iter().map(|r| &r.gates[..]).chain(record).peekable();
                 if here && !old && known.peek().is_some() && known.all(|r| r != gates) {
                     found.push((path.login.clone(), gates.clone()));
                 }

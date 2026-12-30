@@ -3654,6 +3654,12 @@ fn the_route_of_the_record_may_have_no_time_at_all() {
     drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
     assert!(texts(&g.chat("ann", "/secrecs"))[0].contains("11.00"));
     assert_eq!(texts(&g.chat("ann", "/secrecs route 1")), ["No sector records on this route yet."]);
+
+    // Known in part only, it is not in the list: the first run here is the only route.
+    let mut g = with_a_record_on_tmx(settings(), &[5, 4, warden::game::route::UNKNOWN, 2, 1, FINISH]);
+    let out = drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
+    assert!(!said(&out, "New route"));
+    assert!(texts(&g.chat("ann", "/secrecs route 1"))[0].contains("11.00"));
 }
 
 #[test]
