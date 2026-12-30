@@ -2197,6 +2197,13 @@ fn panels_that_were_one_are_arranged_apart() {
         let out = visit(&mut g);
         assert_eq!([Slot::Times, Slot::Secrecs].map(|slot| place_of(&out, slot).map(|p| p.up)), [up; 2]);
     }
+    // The buttons were narrower until 0.38: those put at the right stay whole.
+    let mut g = Game::with(&["bob"]);
+    for (saved, right) in [(986, 937), (300, 300)] {
+        let value = format!("{saved} -100 100 100 10 1 0");
+        g.store.write(Write::Preference { login: "ann".into(), name: "place buttons".into(), value });
+        assert_eq!(place_of(&visit(&mut g), Slot::Menu).map(|p| (p.right, p.up)), Some((right, -100)));
+    }
     // Then one alone is moved, whichever it is: the other one stays.
     let smaller = "-200 100 60 100 10 1 0";
     for (saved, look, panel, other) in [

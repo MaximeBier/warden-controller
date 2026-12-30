@@ -100,6 +100,10 @@ pub(super) struct Player {
 pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, Place> {
     let place = |p: Panel| Some((p, Place::parse(preferences.get(&p.preference())?)?));
     let mut places: BTreeMap<Panel, Place> = Panel::ALL.into_iter().filter_map(place).collect();
+    // The buttons were narrower until 0.38.
+    if let Some(menu) = places.get_mut(&Panel::Menu).filter(|menu| menu.moved) {
+        *menu = menu.on_the_screen(Panel::Menu);
+    }
     // Until 0.36, the gap had other looks, each at its own place.
     let other_look = preferences.get("gap").is_some_and(|look| look != "classic");
     // Both were one panel at first.

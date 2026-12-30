@@ -79,7 +79,7 @@ agree = 5
 routes = true
 pause = 300
 pause_at_finish = 500
-pause_at_end = 1000
+pause_at_end = 10000
 # Players are told, alone, when their time in a section is below this percentage
 # of the best one known, here or in the world records. `warn_first` is for a
 # track they never finished. 0: never. `warn = 0` also keeps quiet when they leave

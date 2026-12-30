@@ -35,7 +35,8 @@ pub struct Limits {
     pub pause: u32,
     /// The same when somebody finished, as that tells the whole route.
     pub pause_at_finish: u32,
-    /// The same at the end of a track, where nobody drives. Beyond, nobody asks.
+    /// The same at the end of a track, where nobody drives. Beyond, nobody asks: Warden gives up
+    /// after 30 seconds without an answer.
     pub pause_at_end: u32,
     /// Players are told of a time below this percentage of the best one in the
     /// runs that finished. 0: never.

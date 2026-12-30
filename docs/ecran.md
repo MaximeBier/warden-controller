@@ -20,7 +20,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Server switch | Les autres serveurs publics de Warden, avec le nombre de joueurs connectés, spectateurs compris. Un clic y emmène *(0.36)* | Montré s'il y a un autre serveur public |
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi. « Sector gap », dans `/c`, met à côté l'écart sur le dernier secteur *(0.38)* | Montré |
-| Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
+| Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit HUD déplace les panneaux *(0.16, « Edit » avant la 0.39)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
 | Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure. Sous Server switch, ou sous les boutons quand il n'est pas là *(0.37)* | Caché |
 | Server name | Nom du serveur | Caché |
 | Vote | Vote en cours | Pendant un vote |

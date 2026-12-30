@@ -604,7 +604,8 @@ impl Session {
         took: u32,
         places: Result<Vec<Vec<u16>>, String>,
     ) {
-        let here = uid == self.map.uid && self.paths.asked;
+        // At the end of a track, two answers may come.
+        let here = uid == self.map.uid && (self.paths.asked || self.ending);
         if here {
             self.paths.asked = false;
             self.paths.last = Some((took, self.paths.kept()));

@@ -211,7 +211,7 @@ impl Panel {
             Self::Times => (53.5, -32.1, 9.9, 8.65),
             Self::Counter => (-8.0, -34.1, 16.0, 4.0),
             Self::Compare => (-8.0, -38.2, 16.0, 3.9),
-            Self::Menu => (-64.2, 47.8, 29.6, 2.1),
+            Self::Menu => (-64.2, 47.8, 34.5, 2.1),
             Self::Tiles => (-63.9, 45.3, 18.7, 6.5),
             Self::Vote => (-64.4, 28.6, 19.2, 5.7),
             Self::ServerName => (-64.4, 22.7, 21.0, 2.2),
@@ -296,6 +296,12 @@ impl Place {
         let left = left.min(SIDE - width).max(-SIDE);
         let top = top.max(height - TOP).min(TOP);
         Self { right: tenths(left - x), up: tenths(top - y), ..self }
+    }
+
+    /// A place chosen when the panel was smaller may be too near the side.
+    pub fn on_the_screen(self, panel: Panel) -> Self {
+        let (x, y, ..) = self.area(panel);
+        self.at(panel, x, y)
     }
 
     /// Its middle goes to the middle of this square of the grid.
