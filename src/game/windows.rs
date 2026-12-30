@@ -192,6 +192,11 @@ impl OpenWindow {
         self.group(0, tabs, true)
     }
 
+    /// Adds choices on a line of their own, below the others.
+    pub fn tabs_below(self, tabs: Vec<Tab>) -> Self {
+        self.group(1, tabs, true)
+    }
+
     /// Adds buttons that do something else than choosing.
     pub fn actions(self, tabs: Vec<Tab>) -> Self {
         self.group(0, tabs, false)

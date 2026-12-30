@@ -3724,6 +3724,13 @@ fn the_route_of_the_record_may_have_no_time_at_all() {
     assert!(texts(&g.chat("ann", "/secrecs route 1"))[0].contains("11.00"));
 }
 
+/// The buttons for the routes above a table of checkpoint times, the chosen one between brackets.
+fn route_tabs(out: &[Action]) -> String {
+    let name = |t: &warden::ui::Tab| if t.selected { format!("[{}]", t.text) } else { t.text.clone() };
+    let tabs = window(out).tabs().filter(|t| t.text.contains("Route")).map(name);
+    tabs.collect::<Vec<_>>().join(" ")
+}
+
 /// What a table of checkpoint times tells of each record: its player, its route and the rest.
 fn routes_in(out: &[Action]) -> Vec<String> {
     assert_eq!(window(out).heading[..4], ["", "Player", "Time", "Route"]);
@@ -3745,6 +3752,8 @@ fn records_are_only_compared_with_those_on_the_same_route() {
     g.input(loaded(Remote::Dedimania, vec![remote_record("ann", 90_000, &of_ann), unknown]));
     let out = g.chat("ann", "/cptms dedi gaps");
     assert_eq!(window(&out).heading[..4], ["", "Player", "Time", "1"]);
+    assert_eq!(route_tabs(&out), "");
+    assert!(said(&g.chat("ann", "/cptms dedi route 2"), "No such route on this track!"));
     assert!(text::plain(&texts(&out)[1]).ends_with("|+0.50|+0.50|+0.50|+0.50|+0.50|+1.00"), "{:?}", texts(&out));
 
     let ways: [(&str, &[u16]); 2] = [("ann", &other), ("bob", &record)];
@@ -3758,6 +3767,27 @@ fn records_are_only_compared_with_those_on_the_same_route() {
     assert_eq!(routes_in(&g.chat("ann", "/cptms dedi gaps"))[..3], [local[0], own, "p1 ?: --"]);
     let times = routes_in(&g.chat("ann", "/cptms dedi times"));
     assert_eq!(times[2], "p1 ?: 11.50 22.50 43.50 53.50 1:04.50 1:31.00", "its times are known");
+
+    // Or one route alone, with the places of the whole list and its own best times.
+    let out = g.chat("ann", "/cptms dedi");
+    assert_eq!(route_tabs(&out), "[All Routes] Route 1 Route 2");
+    let answer = button(&out, "Route 2");
+    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    assert_eq!(route_tabs(&out), "All Routes Route 1 [Route 2]");
+    assert_eq!(window(&out).heading[..4], ["", "Player", "Time", "1"]);
+    let rows = texts(&out);
+    assert!(rows[0].contains("2.|") && rows[0].ends_with("|$0f31:30.00"), "{rows:?}");
+    assert!(rows[1..].iter().all(|r| r.is_empty() || *r == rows[0]), "{rows:?}");
+    // The other views and records stay on this route, also where nobody took it.
+    let answer = button(&out, "Gaps");
+    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    assert_eq!(route_tabs(&out), "All Routes Route 1 [Route 2]");
+    let answer = button(&out, "TMX");
+    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    assert_eq!(
+        (route_tabs(&out).as_str(), &*texts(&out)[0]),
+        ("All Routes Route 1 [Route 2]", "No records on this route.")
+    );
 
     // Without a time worth a question, the way of a run is read at the end of the track. Then this
     // one is behind the other.
@@ -3774,16 +3804,15 @@ fn the_replays_of_tmx_tell_their_routes_once() {
     let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
     let mut g = with_a_record_on_tmx(settings(), &record);
     g.chat("ann", "/cptms tmx gaps");
-    // The second one is read for the table. Nobody took its route here, so `/secrecs` does not have it.
+    // The second one is read for the table. Nobody took its route here: its number comes after those of
+    // `/secrecs`.
     let asked = (0..20).find_map(|_| asked_tmx(&g.wait(1)).pop());
     let Some(Action::ReadReplay { uid, login, time: 90_000, ids, .. }) = asked else { panic!("{asked:?}") };
     let checkpoints = vec![12_000, 23_000, 44_000, 55_000, 66_000, 90_000];
     let run = TmxRun { id: ids[0], login: "yan".into(), checkpoints, gates: vec![5, 4, 3, 2, 1, FINISH] };
     let out = g.input(Input::ReplayTimes { uid, login, time: 90_000, result: Ok(vec![run]) });
-    let rows = [
-        "driver7 1: 10.00 20.00 40.00 45.00 1:00.00 1:20.00",
-        "driver8 Other: 12.00 23.00 44.00 55.00 1:06.00 1:30.00",
-    ];
+    let rows =
+        ["driver7 1: 10.00 20.00 40.00 45.00 1:00.00 1:20.00", "driver8 2: 12.00 23.00 44.00 55.00 1:06.00 1:30.00"];
     assert_eq!(routes_in(&out), rows);
     // It is kept: no replay is read again.
     g.store.flush();

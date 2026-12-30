@@ -14,7 +14,7 @@ use super::{
     session::Session,
 };
 use crate::store::Write;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 /// A crash makes a section slow too, so slow ones are asked about less often, in seconds.
 const SLOW_REST: i64 = 4 * REST;
@@ -47,25 +47,20 @@ fn pace(run: &[u32], record: &[u32]) -> Pace {
 
 /// The routes behind some records, on a track that has several.
 pub(super) struct Routes {
-    /// For each record, none when nothing tells its route.
-    ways: Vec<Option<Vec<u16>>>,
-    /// Those of `/secrecs`, in the same order.
-    listed: Vec<Vec<u16>>,
+    /// For each record the number of its route, from 0. None when nothing tells it.
+    numbers: Vec<Option<usize>>,
+    /// How many are known on this track.
+    pub count: usize,
 }
 
 impl Routes {
-    pub fn of(&self, record: usize) -> Option<&[u16]> {
-        self.ways.get(record)?.as_deref()
+    pub fn of(&self, record: usize) -> Option<usize> {
+        self.numbers.get(record).copied().flatten()
     }
 
-    /// The number is the one in `/secrecs`, where only the record and the runs driven here have a route.
-    pub fn name(&self, record: usize) -> String {
-        match self.of(record) {
-            None => "?".into(),
-            Some(way) => {
-                self.listed.iter().position(|r| r == way).map_or_else(|| "Other".into(), |r| (r + 1).to_string())
-            }
-        }
+    /// Those that some of the records took, in their order.
+    pub fn used(&self) -> BTreeSet<usize> {
+        self.numbers.iter().copied().flatten().collect()
     }
 }
 
@@ -78,24 +73,32 @@ impl Session {
         self.drives();
         let (drives, replays) = (&self.drives.as_ref()?.2, &self.replays.routes);
         let records = self.source(source)?.all();
-        let whole = |gates: &&[u16]| !gates.contains(&UNKNOWN);
-        let record = drives.record().filter(whole);
-        let mut listed: Vec<Vec<u16>> = drives.routes.iter().map(|r| r.gates.clone()).collect();
-        // The first one, as soon as somebody finishes here.
-        if listed.is_empty() {
-            listed.extend(record.map(<[u16]>::to_vec));
+        let whole = |gates: &[u16]| !gates.contains(&UNKNOWN);
+        // The numbers of `/secrecs`, where the one of the record is the first as soon as somebody
+        // finishes here. Then those it does not have, the fastest first.
+        let mut known: Vec<&[u16]> = drives.routes.iter().map(|r| &r.gates[..]).collect();
+        if known.is_empty() {
+            known.extend(drives.record().filter(|gates| whole(gates)));
         }
-        let here = drives.all_routes().iter().map(|r| &r.gates[..]).chain(record);
-        let known: HashSet<&[u16]> = here.chain(replays.values().map(Vec::as_slice)).filter(whole).collect();
+        let before = drives.all_routes().iter().map(|r| (r.time, &r.gates[..]));
+        let published = replays.iter().map(|(times, gates)| (times.last().copied(), &gates[..]));
+        let mut others: Vec<_> = before.chain(published).filter(|(_, gates)| whole(gates)).collect();
+        others.sort_unstable();
+        for (_, gates) in others {
+            if !known.contains(&gates) {
+                known.push(gates);
+            }
+        }
         if known.len() < 2 {
             return None;
         }
         let people: HashMap<&str, usize> = drives.people.iter().zip(0..).map(|((login, _), i)| (&**login, i)).collect();
-        let way = |r: &Record| {
+        let number = |r: &Record| {
             let read = || drives.way(*people.get(&*r.login)?, &r.checkpoints);
-            replays.get(&r.checkpoints).filter(|gates| whole(&&gates[..])).cloned().or_else(read)
+            let way = replays.get(&r.checkpoints).filter(|gates| whole(gates)).cloned().or_else(read)?;
+            known.iter().position(|gates| *gates == way)
         };
-        Some(Routes { ways: records.iter().map(way).collect(), listed })
+        Some(Routes { numbers: records.iter().map(number).collect(), count: known.len() })
     }
 
     /// None when no time is known elsewhere: the best one here is no world record.

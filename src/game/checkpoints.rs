@@ -43,27 +43,35 @@ pub(super) enum Shown {
 const SHOWN: [(Shown, &str, &str); 3] =
     [(Shown::Times, "times", "Times"), (Shown::Sections, "sections", "Sectors"), (Shown::Gaps, "gaps", "Gaps")];
 const TABLE_ROWS: usize = 14;
+/// Those with a button above the table, on a line of their own.
+const TABLE_ROUTES: usize = 8;
 
-/// All records with all their checkpoints: `/cptms rpg sections 11`.
+/// All records with all their checkpoints: `/cptms rpg sections 11 route 2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Table {
     source: Source,
     shown: Shown,
     /// The first checkpoint to see, from 0.
     from: usize,
+    /// Only the records on this route, from 0.
+    route: Option<usize>,
 }
 
 impl Table {
     /// None for a single record, such as `rpg 3`.
     fn read(arguments: &str, first: Source) -> Option<Self> {
-        let mut table = Self { source: first, shown: Shown::Times, from: 0 };
+        let mut table = Self { source: first, shown: Shown::Times, from: 0, route: None };
         let mut has_view = false;
-        for word in arguments.to_lowercase().split_whitespace() {
+        let arguments = arguments.to_lowercase();
+        let mut words = arguments.split_whitespace();
+        while let Some(word) = words.next() {
             if let Some(source) = ALL_SOURCES.into_iter().find(|s| s.key() == word) {
                 table.source = source;
             } else if let Some((shown, ..)) = SHOWN.iter().find(|(_, key, _)| *key == word) {
                 table.shown = *shown;
                 has_view = true;
+            } else if word == "route" {
+                table.route = Some(words.next()?.parse::<usize>().ok()?.checked_sub(1)?);
             } else {
                 table.from = word.parse::<usize>().ok().filter(|&n| has_view && n > 0)? - 1;
             }
@@ -73,7 +81,8 @@ impl Table {
 
     fn command(self) -> String {
         let shown = SHOWN.iter().find(|(s, ..)| *s == self.shown).map_or("", |(_, key, _)| key);
-        format!("cptms {} {shown} {}", self.source.key(), self.from + 1)
+        let route = self.route.map_or_else(String::new, |r| format!(" route {}", r + 1));
+        format!("cptms {} {shown} {}{route}", self.source.key(), self.from + 1)
     }
 }
 
@@ -85,6 +94,10 @@ impl Session {
     fn times_table(&mut self, login: &str, table: Table) {
         if self.board_or_reason(login, table.source).is_none() {
             return;
+        }
+        let routes = self.routes_of(table.source).map_or(1, |routes| routes.count);
+        if table.route.is_some_and(|route| route >= routes) {
+            return self.refuse(login, "No such route on this track!");
         }
         if table.source == Source::Tmx {
             self.replays.tables.insert(login.to_owned(), table);
@@ -144,7 +157,7 @@ impl Session {
             Shown::Sections => r.checkpoints[i] - i.checked_sub(1).map_or(0, |b| r.checkpoints[b]),
         };
         // Checkpoints of different routes have nothing to do with each other.
-        let mut firsts: HashMap<&[u16], &Record> = HashMap::new();
+        let mut firsts: HashMap<usize, &Record> = HashMap::new();
         for (i, r) in records.iter().enumerate().filter(|(_, r)| whole(r)) {
             if let Some(route) = routes.as_ref().and_then(|routes| routes.of(i)) {
                 firsts.entry(route).or_insert(r);
@@ -152,10 +165,17 @@ impl Session {
         }
         let ahead = |i: usize| match &routes {
             None => first,
-            Some(routes) => firsts.get(routes.of(i)?).copied(),
+            Some(routes) => firsts.get(&routes.of(i)?).copied(),
         };
+        // With one route chosen, only what is on it. The places stay those of the whole list.
+        let chosen = |i: usize| match (&routes, table.route) {
+            (Some(routes), Some(route)) => routes.of(i) == Some(route),
+            _ => true,
+        };
+        let listed: Vec<(usize, &Record)> = records.iter().enumerate().filter(|(i, _)| chosen(*i)).collect();
         let best: Vec<Option<u32>> =
-            (from..to).map(|i| records.iter().filter(whole).map(|r| value(r, i)).min()).collect();
+            (from..to).map(|i| listed.iter().map(|(_, r)| *r).filter(whole).map(|r| value(r, i)).min()).collect();
+        let names_routes = routes.is_some() && table.route.is_none();
 
         let row = |(i, r): (usize, &Record)| -> Row {
             let mark = if self.compares_with(login, table.source, &r.login) {
@@ -172,8 +192,9 @@ impl Session {
                 button(text::colored(&r.nickname), compare_command(table.source, &r.login)),
                 if known { button(time, times_command(table.source, &r.login)) } else { cell(time) },
             ];
-            if let Some(routes) = &routes {
-                row.push(cell(format!("{mark}{}", routes.name(i))));
+            if names_routes {
+                let route = routes.as_ref().and_then(|routes| routes.of(i));
+                row.push(cell(format!("{mark}{}", route.map_or_else(|| "?".into(), |r| (r + 1).to_string()))));
             }
             if !known {
                 row.push(cell(if tmx && self.is_coming(i, r) { "..." } else { "--" }));
@@ -197,8 +218,12 @@ impl Session {
             }));
             row
         };
-        let rows: Vec<Row> = records.iter().enumerate().map(row).collect();
-        let own = board.of(login).map(|(rank, r)| row((rank - 1, r)));
+        let mut rows: Vec<Row> = listed.iter().copied().map(row).collect();
+        if rows.is_empty() {
+            rows.push(vec![cell("No records on this route.")]);
+        }
+        let own = listed.iter().position(|(_, r)| r.login == login);
+        let own_row = own.map(|place| row(listed[place]));
 
         let tab = |text: String, table: Table, selected| Tab { text, command: table.command(), selected };
         let sources = ALL_SOURCES
@@ -212,12 +237,32 @@ impl Session {
             .collect();
         let views =
             SHOWN.map(|(shown, _, text)| tab(text.into(), Table { shown, from, ..table }, shown == table.shown));
+        let ways = routes.as_ref().map_or_else(Vec::new, |routes| {
+            // The chosen one always has its button.
+            let mut used: Vec<usize> = routes.used().into_iter().collect();
+            if let Some(route) = table.route {
+                used.retain(|r| *r != route);
+                used.truncate(TABLE_ROUTES - 1);
+                used.push(route);
+                used.sort_unstable();
+            }
+            used.truncate(TABLE_ROUTES);
+            // Nobody knows the route of any of these.
+            if used.is_empty() {
+                return vec![];
+            }
+            let all = tab("All Routes".into(), Table { route: None, from, ..table }, table.route.is_none());
+            let one = |r: usize| {
+                tab(format!("Route {}", r + 1), Table { route: Some(r), from, ..table }, table.route == Some(r))
+            };
+            std::iter::once(all).chain(used.into_iter().map(one)).collect()
+        });
         let last = (count - 1) / step * step;
         let to_page = |to: usize, there: bool| there.then(|| Table { from: to, ..table }.command());
         let range = if from + 1 == to { to.to_string() } else { format!("{}-{to}", from + 1) };
         let pager = (last > 0).then(|| Pager {
             text: format!("CP {range} / {count}"),
-            column: if routes.is_some() { 4 } else { 3 },
+            column: if names_routes { 4 } else { 3 },
             commands: [
                 to_page(0, from > 0),
                 to_page(from.saturating_sub(step), from > 0),
@@ -230,7 +275,7 @@ impl Session {
             (from..to).map(|i| if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }).collect();
         let mut heading = vec!["", "Player", "Time"];
         let mut columns = vec![0.07, 0.25, 0.16];
-        if routes.is_some() {
+        if names_routes {
             heading.push("Route");
             columns = vec![0.07, 0.21, 0.14, 0.11];
         }
@@ -241,15 +286,16 @@ impl Session {
         let title = self.table_title(table);
         // Another view of the same records stays on the same page.
         let open = self.players.get(login).and_then(|p| p.window.as_ref()).filter(|w| w.title == title);
-        let place = open.map_or_else(|| board.of(login).map_or(0, |(rank, _)| rank - 1), |w| w.page() * TABLE_ROWS);
+        let place = open.map_or_else(|| own.unwrap_or(0), |w| w.page() * TABLE_ROWS);
         let window = OpenWindow::new(title, RECORDS_ICON, &columns, rows)
             .width(1.6)
             .rows_per_page(TABLE_ROWS)
             .heading(&heading)
             .tabs(sources)
             .tabs(views.to_vec())
+            .tabs_below(ways)
             .pager(pager)
-            .last_row(own)
+            .last_row(own_row)
             .at_row(place);
         Some(window)
     }
@@ -281,7 +327,7 @@ impl Session {
         } else {
             match Target::parse(arguments) {
                 None | Some(Target::Off) => {
-                    return self.refuse(login, "Use /cptms rpg, dedi, local, tmx or rpg 3");
+                    return self.refuse(login, "Use /cptms rpg, dedi, local, tmx, route 2 or rpg 3");
                 }
                 Some(target) => self.reference(login, target),
             }
