@@ -107,7 +107,7 @@ Un bloc par serveur de jeu.
 | `donations` | `false` | Accepte `/donate` et `/topdons`. Le serveur de jeu doit avoir un compte United avec quelques coppers : créer la demande peut lui en coûter. Pour les premiers, un joueur les envoie au login du serveur par la messagerie du jeu | 0.5 |
 | `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |
 | `discord` | selon `access` | Ce que tout le monde lit sur [Discord](discord.md#qui-voit-quoi) | 0.6 |
-| `plain_name` | nom du serveur | Nom hors du jeu : Discord, tableau de bord et statistiques, et sur le panneau Server switch des autres serveurs *(0.36)*. Il s'appelait `discord_name`, qui marche encore | 0.10 |
+| `plain_name` | nom du serveur | Nom hors du jeu : Discord, tableau de bord et statistiques. Il s'appelait `discord_name`, qui marche encore | 0.10 |
 | `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/top100` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |
 | `tmrpg_send` | comme `[tmrpg]` | Autre choix que `send` pour ce serveur | 0.1 |
 

@@ -106,6 +106,7 @@ Warden écrit aussi au joueur, une fois par course, quand il prend une autre rou
 - La route du record vient de son replay sur TMX, lu une fois, ou de tmrpg.com quand un joueur s'y compare. Si le record a été fait ici, Warden la connaît déjà. Sans replay, ou sans aucun temps connu ailleurs que sur le serveur, il ne dit rien.
 - Il faut deux checkpoints différents : deux checkpoints côte à côte se prennent dans n'importe quel ordre.
 - Pour savoir où est le joueur, Warden lit son parcours quand ses temps ne ressemblent plus à ceux du record. Le message peut donc arriver un peu plus tard. Quand il y a trop de parcours à lire (`pause`), il ne vient pas.
+- Le serveur de jeu ne garde que les 36 premières minutes environ de chaque joueur sur un circuit. Ensuite, Warden ne sait plus où ce joueur passe jusqu'au circuit suivant, et le message ne lui vient plus. *(0.36)*
 - `warn = 0` l'arrête aussi.
 
 Un joueur qui bat le meilleur temps d'une section le lit dans le chat, lui seul : « New secrec in sector 5: 3.20 (-0.12) ». Rien si la section n'avait encore aucun temps, ni si Warden trouve le temps étonnamment rapide. *(0.33)* Les spectateurs qui le regardent à cet instant lisent le même message, mais pas en caméra libre. *(0.34)*
@@ -114,7 +115,7 @@ Avec plusieurs routes, deux sections ne se comparent que si elles vont d'un mêm
 
 - Le message nomme la route quand le numéro ne suffit pas : « New secrec in sector 7 of route 1: 3.81 (-0.33) ». Le numéro et la route sont ceux de `/secrecs` à cet instant. Sur une route déjà connue, c'est la route du joueur, et le numéro de son checkpoint. Sur une nouvelle route, c'est la première de la liste qui a cette section. *(0.35)*
 - Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard. Il lit aussi son parcours quand son temps est beaucoup trop rapide. *(0.35)*
-- Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes, sans nommer la route. *(0.35)*
+- Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes, sans nommer la route. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit. *(0.36)*
 - La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps est à moins de 15 % du meilleur. *(0.34)*
 
 Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `/secrecs`, avec une confirmation. Seules les courses commencées ensuite comptent. Rien n'est effacé, les records ne changent pas, et « Undo reset » remet tous les temps. *(0.33)*

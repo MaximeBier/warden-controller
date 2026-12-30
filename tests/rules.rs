@@ -3308,7 +3308,7 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
     let out = if asked_paths(&out).is_some() { out } else { g.tick() };
     let answer = paths_of(&out, 1, &[("ann", &second), ("bob", &first)]);
     let Input::Paths { uid, paths, ended, places, .. } = answer else { panic!() };
-    g.input(Input::Paths { uid, paths, ended, took: 641, places });
+    g.input(Input::Paths { uid, paths, ended, took: 641, places, full: vec![] });
     g.now += 60;
     g.pass("ann", 0, 10_100);
     assert!(!said(&g.pass("ann", 1, 19_200), "New secrec"));
@@ -3332,7 +3332,7 @@ fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
         g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 39_000, &[9_000, 14_000, 39_000])]));
         let out = g.drive("ann", &[10_000, 30_000, 40_000]);
         let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &first)]) else { panic!() };
-        g.input(Input::Paths { uid, paths, ended, took, places });
+        g.input(Input::Paths { uid, paths, ended, took, places, full: vec![] });
         g.now += 60;
         g.pass("ann", 0, 10_100);
         let out = g.pass("ann", 1, 15_100);
@@ -3342,6 +3342,32 @@ fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
         g.input(Input::Finish { login: "ann".into(), time: 0 });
         assert!(said(&g.pass("ann", 0, 9_900), "New secrec in sector 1: 9.90 (-0.10)."), "{took}");
     }
+}
+
+#[test]
+fn a_player_whose_way_is_no_longer_kept_is_not_asked_about() {
+    let first: [u16; 3] = [1, 2, FINISH];
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(three_gates(1));
+    g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 39_000, &[9_000, 14_000, 39_000])]));
+    let out = g.drive("ann", &[10_000, 30_000, 40_000]);
+    let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &first)]) else { panic!() };
+    g.input(Input::Paths { uid, paths, ended, took: 50, places, full: vec!["ann".into()] });
+    g.now += 60;
+    // Nothing would tell where ann is. A time that may be another section is not told.
+    g.pass("ann", 0, 10_100);
+    let out = g.pass("ann", 1, 15_100);
+    assert!(asked_paths(&out).is_none() && !said(&out, "New secrec"));
+    assert!(asked_paths(&g.arrives("ann", 2, 45_000)).is_none());
+    // Those who came later are still seen, without the runs of ann.
+    g.pass("bob", 0, 10_100);
+    let (paths, _) = asked_paths(&g.pass("bob", 1, 15_000)).unwrap();
+    assert_eq!(paths.iter().map(|p| &*p.login).collect::<Vec<_>>(), ["bob"]);
+    // Until the next track.
+    g.input(Input::MapEnded);
+    g.arrive(2);
+    g.input(three_gates(2));
+    assert!(asked_paths(&g.drive("ann", &[10_000, 20_000, 30_000])).is_some());
 }
 
 /// A track of five checkpoints, whose record is on TMX with its route.
@@ -3542,7 +3568,7 @@ fn paths_of(out: &[Action], n: u32, ways: &[(&str, &[u16])]) -> Input {
         way[..p.checkpoints.len()].to_vec()
     };
     let places = Ok(paths.iter().map(way).collect());
-    Input::Paths { uid: map(n).uid, paths, ended, took: 50, places }
+    Input::Paths { uid: map(n).uid, paths, ended, took: 50, places, full: vec![] }
 }
 
 #[test]
@@ -3952,7 +3978,7 @@ fn a_game_server_that_does_not_answer_is_left_alone() {
         let out = g.drive("ann", &[10_000, 20_000, 30_000]);
         let Some((paths, ended)) = asked_paths(&out) else { continue };
         asked += 1;
-        g.input(Input::Paths { uid: "uid1".into(), paths, ended, took: 5, places: Err("no".into()) });
+        g.input(Input::Paths { uid: "uid1".into(), paths, ended, took: 5, places: Err("no".into()), full: vec![] });
     }
     assert_eq!(asked, 3);
     // The file of this track cannot be read, or says something else than the game.
@@ -4747,7 +4773,7 @@ fn spectators_see_the_last_sectors_of_the_run() {
 
 fn on_one_of_three() -> Settings {
     let open_servers = vec![("test".into(), None), ("mini".into(), None)];
-    Settings { open_servers, plain_name: "Big one".into(), ..settings() }
+    Settings { open_servers, plain_name: "Not in the game".into(), ..settings() }
 }
 
 /// The open server beside this one, and a private one that must never show.
@@ -4782,6 +4808,11 @@ fn the_other_server_is_a_click_away() {
     let out: Vec<Action> = (0..5).flat_map(|_| g.tick()).collect();
     assert_eq!(switch(&out, "ann").flatten().unwrap().rows[0].players, 5);
     assert_eq!(out.iter().filter(|a| matches!(a, Action::Show { view: View::Servers(_), .. })).count(), 2);
+
+    // Its new colours do not wait.
+    let mut recoloured = crowds(4, 1);
+    recoloured.get_mut("mini").unwrap().name = "$F00mini".into();
+    assert_eq!(switch(&g.input(Input::Others(recoloured)), "ann").flatten().unwrap().rows[0].name, "$F00mini");
 
     // Nobody is led to a full server, nor to one that does not answer.
     g.now += 5;
@@ -4832,13 +4863,20 @@ fn only_an_open_server_tells_who_is_there() {
         let mut g = Game::new(settings);
         g.start(&["ann", "bob"]);
         g.input(changed("bob", true));
-        g.input(Input::Server(ServerDetails { login: "big".into(), max_players: 20, ..Default::default() }));
+        let name = "$o$n$f00Big $wone".into();
+        g.input(Input::Server(ServerDetails { name, login: "big".into(), max_players: 20, ..Default::default() }));
         let mut out = g.tick();
         out.extend(g.tick());
         out.into_iter().filter_map(|a| if let Action::TellOthers(c) = a { Some(c) } else { None }).collect::<Vec<_>>()
     };
-    let crowd = Crowd { login: "big".into(), name: "Big one".into(), drivers: 1, spectators: 1, places: 20 };
-    assert_eq!(told(on_one_of_three()), [crowd], "once");
+    let crowd = |name: &str| Crowd { login: "big".into(), name: name.into(), drivers: 1, spectators: 1, places: 20 };
+    assert_eq!(told(on_one_of_three()), [crowd("$o$n$F00Big one")], "once");
+    let names = vec!["$0f0Big".to_owned()];
+    assert_eq!(
+        told(Settings { names, name_minutes: 15, ..on_one_of_three() }),
+        [crowd("$0F0Big")],
+        "never the old name"
+    );
     assert_eq!(told(Settings { key: "private".into(), members_only: true, ..on_one_of_three() }), []);
 }
 

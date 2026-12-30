@@ -44,7 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
-- Nouveau panneau « Server switch », sous les boutons : les autres serveurs publics avec leur nombre de joueurs. Un clic y emmène, après une question si une course est en cours. La croix le ferme, `/w switch` le remet.
+- Nouveau panneau « Server switch », sous les boutons : les autres serveurs publics, avec leur nom aux couleurs du moment et leur nombre de joueurs. Un clic y emmène, après une question si une course est en cours. La croix le ferme, `/w switch` le remet.
 - La croix de Checkpoints Live le cache complètement, comme dans `/w edit`, au lieu de laisser un petit bouton. Warden le dit dans le chat : « Checkpoints Live is off: /w live. » `/cplive` le remet aussi. Pour ceux qui l'avaient déjà réduit, il est caché.
 - `/karma details` et le panneau ManiaKarma montrent à tous les joueurs qui a voté quoi, comme avant. Quand ManiaKarma compte plus de votes que la liste, elle donne le total : « 41 votes on all servers ». Un joueur dont Warden ne connaît pas le pseudo s'appelle « Unknown player », sans son login.
 - Le thème Parchment est proposé à tous les joueurs dans `/w theme`, plus seulement au MasterAdmin. Le thème de départ reste Classic.
@@ -52,6 +52,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/donate` compte un don même si le joueur accepte pendant une relance de Warden, et une seule fois. Une question sans réponse n'empêche plus d'en poser une autre après cinq minutes.
 - `/donate` répond à un compte Nations : « This requires a TM United Forever account! » Quand le joueur refuse dans le jeu, il lit « Transaction refused! »
 - `/help` ne montre `/donate` et `/topdons` que sur un serveur qui accepte les dons.
+- Warden ne se trompe plus sur le parcours d'un joueur resté longtemps sur un circuit : le serveur de jeu n'en garde que les 36 premières minutes environ. Au-delà, il ne devine plus sa route, au lieu de la confondre avec celle d'une course plus ancienne. « You left the route of the world record. » ne lui vient donc plus.
 - Base en version 24. Pour revenir à la 0.35, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE bills`, puis `PRAGMA user_version = 23`.
 
 ## 0.35.0

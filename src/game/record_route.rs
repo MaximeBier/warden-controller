@@ -142,6 +142,9 @@ impl Session {
         if self.settings.section_limits.warn == 0 || self.paths.off_record.contains(login) || !self.may_ask_now() {
             return;
         }
+        if !self.paths.may_tell(login) {
+            return;
+        }
         let Some(time) = self.record_time() else { return };
         let Some(run) = self.players.get(login).map(|p| &p.run).filter(|r| r.is_trusted()) else { return };
         let boards = ALL_SOURCES.into_iter().filter_map(|s| self.source(s));

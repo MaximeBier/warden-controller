@@ -409,7 +409,10 @@ impl Session {
             Input::Ranking(ranking) => self.confirm(ranking, false),
             Input::Facts(facts) => self.facts_read(facts),
             Input::Gates { uid, gates } => self.gates_read(&uid, gates),
-            Input::Paths { uid, paths, ended, took, places } => self.paths_read(&uid, &paths, ended, took, places),
+            Input::Paths { uid, paths, ended, took, places, full } => {
+                self.ways_end(&uid, full);
+                self.paths_read(&uid, &paths, ended, took, places);
+            }
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::RpgReplaySent { uid, login, time } => self.replay_on_site(&uid, &login, time),
             Input::VoteSent { uid } => {
@@ -664,7 +667,6 @@ impl Session {
         self.check_week();
         self.share_ranks();
         self.save_live();
-        self.tell_others();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
             self.racing = true;
             self.send_waiting();
@@ -677,6 +679,7 @@ impl Session {
         self.end_leaving();
         self.roll_films();
         self.change_name();
+        self.tell_others();
         for login in std::mem::take(&mut self.release) {
             // Gone, and back at the door.
             if self.door.contains_key(&login) {

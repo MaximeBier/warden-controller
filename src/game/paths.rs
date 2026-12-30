@@ -64,6 +64,8 @@ pub(super) struct Paths {
     pub off_record: HashSet<String>,
     /// One checkpoint was not the one of the record: the next one tells.
     pub perhaps_off: HashSet<String>,
+    /// Players who drove here so long that the game server no longer keeps their way.
+    full: HashSet<String>,
     asked: bool,
     pub asked_at: i64,
     /// A question that comes too early waits until then.
@@ -93,6 +95,11 @@ impl Paths {
 
     pub fn answer_lost(&mut self) {
         self.waiting |= std::mem::take(&mut self.asked);
+    }
+
+    /// Whether an answer would tell where this player was.
+    pub fn may_tell(&self, login: &str) -> bool {
+        !self.full.contains(login)
     }
 
     /// When the run going on began.
@@ -152,7 +159,7 @@ impl Session {
         if counts {
             tracing::debug!("section {} of {login} in {section:?} may count", index + 1);
         }
-        counts
+        counts && self.paths.may_tell(login)
     }
 
     /// Since the checkpoint before, when the run is known from its start.
@@ -197,6 +204,7 @@ impl Session {
         let places = self.places_left(login, section);
         let bests = self.best_sections().to_vec();
         let readable = self.paths.cost() <= f64::from(self.settings.section_limits.pause) && self.gates().is_some();
+        let readable = readable && self.paths.may_tell(login);
         let routes = &self.drives().routes;
         let best_on = |route: &Vec<Option<u32>>| route.get(section).copied().flatten();
         let best_at = |place: &(u16, u16)| {
@@ -320,7 +328,7 @@ impl Session {
 
     pub(super) fn path_ends(&mut self, login: &str, checkpoints: &[u32], finished: bool) {
         let Some(start) = self.paths.starts.remove(login) else { return };
-        if checkpoints.is_empty() || !self.settings.section_limits.routes {
+        if checkpoints.is_empty() || !self.settings.section_limits.routes || !self.paths.may_tell(login) {
             return;
         }
         self.paths.ended.push(Path { login: login.to_owned(), start, checkpoints: checkpoints.to_vec(), finished });
@@ -402,6 +410,7 @@ impl Session {
         for (login, player) in &self.players {
             if let Some(&start) = self.paths.starts.get(login)
                 && player.run.is_trusted()
+                && self.paths.may_tell(login)
             {
                 let checkpoints = player.run.checkpoints().to_vec();
                 paths.push(Path { login: login.clone(), start, checkpoints, finished: false });
@@ -414,6 +423,18 @@ impl Session {
         (self.paths.asked_at, self.paths.due) = (self.now, None);
         let ended = self.paths.ended.len();
         self.act(Action::ReadPaths { uid: self.map.uid.clone(), gates, paths, ended });
+    }
+
+    /// Comes with an answer: nobody will know where these players drive until the next track.
+    pub(super) fn ways_end(&mut self, uid: &str, full: Vec<String>) {
+        if uid != self.map.uid {
+            return;
+        }
+        for login in full {
+            if self.paths.full.insert(login.clone()) {
+                tracing::info!("{}: the game server no longer keeps the way of {login} on {uid}", self.settings.key);
+            }
+        }
     }
 
     /// `ended` of these runs were over when it was asked. `took` is in milliseconds.
@@ -444,6 +465,8 @@ impl Session {
         if here {
             self.paths.failures = 0;
             self.paths.ended.drain(..ended.min(self.paths.ended.len()));
+            let Paths { ended, full, .. } = &mut self.paths;
+            ended.retain(|p| !full.contains(&p.login));
         }
         let unknown = places.iter().flatten().filter(|g| **g == UNKNOWN).count();
         let all: usize = places.iter().map(Vec::len).sum();

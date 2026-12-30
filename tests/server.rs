@@ -287,7 +287,7 @@ async fn open_servers_lead_to_each_other() {
     let mut text = config(dir.path(), &site, &[&a, &b, &private], "");
     for (i, name) in ["Big", "Mini", "Secret"].into_iter().enumerate() {
         let key = format!("key = \"s{i}\"\n");
-        text = text.replace(&key, &format!("{key}plain_name = \"{name}\"\n"));
+        text = text.replace(&key, &format!("{key}names = [\"$f70{name}\"]\nname_minutes = 20\n"));
     }
     text += "access = \"members\"\n";
     let warden = Running::start(&text, "");

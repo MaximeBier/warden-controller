@@ -707,14 +707,14 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
 
 /// A line for each server, in the look of the buttons above them. One cross for all.
 fn servers(skin: Dress, servers: &super::Servers) -> String {
-    const WIDE: f32 = 21.0;
+    const WIDE: f32 = 22.0;
     const LINE: f32 = 2.1;
     let mut page = Page::dressed(Slot::Servers, skin);
     page.open("frame", &[("posn", &"-64.2 45.3 0")]);
     for (i, server) in servers.rows.iter().enumerate() {
         let y = 0.0 - i as f32 * (LINE + 0.1);
         quad(&mut page, (0.0, y, 0.0), (WIDE, LINE), outside(skin), None);
-        label(&mut page, (0.8, y - 1.05, 0.1), 11.2, &format!("$s{}", server.name), Label::default());
+        label(&mut page, (0.8, y - 1.05, 0.1), 12.2, &format!("$s{}", server.name), Label::default());
         let (count, colour) = match (server.full, server.players) {
             (true, _) => ("Full".to_owned(), "f66f"),
             (_, 1) => ("1 player".to_owned(), "fc0f"),

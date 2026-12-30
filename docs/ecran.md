@@ -37,7 +37,7 @@ Le panneau Server switch est sous les boutons, à la place des Server tiles. Qui
 - Le nombre de joueurs change toutes les cinq secondes au plus.
 - La croix ferme le panneau, et Warden s'en souvient. `/w switch` le remet.
 
-Le nom est celui de `plain_name`, sans couleurs.
+Le nom est celui du serveur dans le jeu, avec ses couleurs et son écriture. Quand les serveurs changent de couleurs, le panneau change en même temps qu'eux, à une ou deux secondes près.
 
 ## Déplacer et agrandir
 
