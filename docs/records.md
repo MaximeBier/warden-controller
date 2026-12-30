@@ -117,7 +117,7 @@ Warden écrit aussi au joueur quand il prend une autre route que le meilleur tem
 - Une seule fois par circuit, même après un `/restart` ou une relance de Warden : ensuite, c'est qu'il le veut. Le message peut revenir une fois quand le circuit est rejoué après un autre. *(0.39)* Avant, il venait à chaque course.
 - Il faut deux checkpoints différents : deux checkpoints côte à côte se prennent dans n'importe quel ordre.
 - Pour savoir où est le joueur, Warden lit son parcours quand ses temps ne ressemblent plus à ceux du record. Le message peut donc arriver un peu plus tard. Quand il y a trop de parcours à lire (`pause`), il ne vient pas.
-- Le serveur de jeu ne garde que les 36 premières minutes environ de chaque joueur sur un circuit. Ensuite, Warden ne sait plus où ce joueur passe jusqu'au circuit suivant, et le message ne lui vient plus. *(0.36)*
+- Sur un serveur où `VehicleNetQuality` est à 1, le jeu ne garde que les 36 premières minutes environ de chaque joueur sur un circuit. Ensuite, Warden ne sait plus où ce joueur passe jusqu'au circuit suivant, et le message ne lui vient plus. À 0, cette limite n'a pas été vue. *(0.39)*
 - `warn = 0` l'arrête aussi.
 
 Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu, RPG ou Dedimania, lit un autre message : « You may have missed a checkpoint: you left the route of the world record. » *(0.39)*

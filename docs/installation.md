@@ -10,6 +10,8 @@ Il faut une machine Linux et un serveur TrackMania Forever dédié. Un seul cont
 4. Facultatif : `warden import sauvegarde.sql` reprend une base XAseco ou PyXaseco.
 5. Installer `deploy/warden.service` pour systemd. Il relance Warden après un arrêt, ce dont `/w relaunch` a besoin, et rend le chat au serveur de jeu après une panne.
 
+Garder `VehicleNetQuality` à 0 sur le serveur de jeu, avec la méthode `SetVehicleNetQuality`. À 1, il note des positions plus détaillées : les lire arrête le jeu plus longtemps, et il cesse de noter le parcours d'un joueur après 36 minutes sur un circuit. Aucun fichier ne garde ce choix : le vérifier après un redémarrage du jeu. Voir [Records et comparaison](records.md#meilleur-temps-de-chaque-section).
+
 Les ports XML-RPC du serveur de jeu et la base ne doivent jamais être ouverts sur Internet.
 
 ## Commandes du programme
