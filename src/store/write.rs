@@ -588,10 +588,11 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::PrizeState { server, week, place, state, why } => {
             let server = server_id(db, server)?;
             // Never back: neither what was paid, nor what was left to somebody, is due again.
+            // One that was left may be sent with `/pay`, without a clear answer.
             let changed = db.execute(
                 "UPDATE weekly_places SET state = ?4 WHERE server_id = ?1 AND week = ?2 AND place = ?3
                    AND (state = ?4 OR state = 'due' AND ?4 <> 'paid' OR state = 'sent' AND ?4 <> 'due'
-                       OR state = 'failed' AND ?4 = 'paid')",
+                       OR state = 'failed' AND ?4 IN ('sent', 'paid'))",
                 params![server, week, *place as i64, state],
             )?;
             let name = why_not_paid(*week, *place);

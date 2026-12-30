@@ -29,6 +29,7 @@ mod news;
 mod others;
 mod panels;
 mod paths;
+mod pay;
 mod people;
 mod player;
 mod prefix;
@@ -56,6 +57,7 @@ pub use events::{Action, BillResult, Input, REFUSED, TmxResult};
 pub use hud::ServerDetails;
 pub use news::News;
 pub use others::{Crowd, Crowds};
+pub use pay::{Order, PAYMENT, Payment};
 pub use session::{Session, Settings};
 pub use week::NOT_SAVED;
 

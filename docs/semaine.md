@@ -36,7 +36,7 @@ Facultatif. `weekly_prizes` donne des coppers aux premiers de la semaine, une ou
 
 ### Quand un prix n'est pas payé
 
-*(0.42)* Warden lit le solde du serveur juste avant chaque prix. S'il ne suffit pas pour ce prix et ses frais, ou si le jeu refuse, rien ne part et Warden n'essaie plus : c'est à payer à la main, par la messagerie du jeu. Si la réponse du jeu se perd, le prix est peut-être parti : demander au joueur avant de payer.
+*(0.42)* Warden lit le solde du serveur juste avant chaque prix. S'il ne suffit pas pour ce prix et ses frais, ou si le jeu refuse, rien ne part et Warden n'essaie plus : c'est à payer à la main, par la messagerie du jeu ou avec [`/pay`](#payer-un-joueur). Si la réponse du jeu se perd, le prix est peut-être parti : demander au joueur avant de payer.
 
 L'alerte dit qui payer, combien et pourquoi. Les joueurs ne la voient pas. Elle est :
 
@@ -46,6 +46,20 @@ L'alerte dit qui payer, combien et pourquoi. Les joueurs ne la voient pas. Elle 
 - dans `/logs` et dans le journal de Warden.
 
 Après avoir remis une ancienne copie de la base, Warden ne sait plus ce qu'il a payé depuis. Retirer `weekly_prizes` avant de le relancer si une semaine s'est terminée entre-temps.
+
+### Payer un joueur
+
+*(0.43)* `/pay <login> <coppers>` envoie des coppers du compte du serveur à un joueur, présent ou non. La commande est réservée aux MasterAdmins et ne marche que dans le jeu, ni depuis le tableau de bord ni depuis Discord. Dans `/prizes`, le bouton « Pay » fait la même chose pour un prix, qui quitte la liste une fois payé.
+
+Une fenêtre montre d'abord le joueur, le montant, les frais estimés et le solde du serveur avant et après. Elle prévient si :
+
+- personne n'est jamais venu avec ce login ;
+- il ne reste plus assez pour les prix de la semaine ;
+- ce prix a peut-être déjà été payé.
+
+Rien ne part sans le bouton « Pay », et il ne compte qu'une fois. Warden relit alors le solde, écrit le paiement dans sa base, puis l'envoie. À la fin, il dit les frais réels, c'est-à-dire ce que le serveur a perdu en plus du montant. Ils sont aussi dans `/logs` et dans le journal de Warden.
+
+Si la réponse du jeu se perd, Warden ne recommence pas : il prévient le propriétaire comme pour un prix. Demander au joueur avant de payer de nouveau.
 
 ## Sans circuit de la semaine
 

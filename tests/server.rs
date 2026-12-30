@@ -18,10 +18,11 @@ use tokio::{
 };
 use warden::{
     config::Config,
-    game::{MapInfo, replays::TmxTrack},
+    game::{MapInfo, PAYMENT, replays::TmxTrack},
     rpc::Value,
     server::{self, Shared, now},
     store::{Bill, Store, WeeklyPlace, Write},
+    ui::action,
 };
 
 struct Running {
@@ -810,6 +811,67 @@ async fn a_server_without_enough_coppers_pays_nothing() {
     let left = open(&warden.store).remove(0);
     assert!(!left.unclear && left.why.ends_with("needs 1577 with the fees: 1 missing"), "{}", left.why);
     assert_eq!((game.count("Pay", ""), game.count("ChatSendServerMessage", "prize")), (0, 0));
+    warden.stop().await;
+}
+
+/// Asks for 5 coppers to ann, and presses the button of the question.
+async fn pay_ann(game: &FakeServer) {
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "MasterAdmin: boss joined").await;
+    game.chat("boss", "/pay ann 5");
+    let page = "SendDisplayManialinkPageToLogin";
+    game.expect(page, "Send these coppers?").await;
+    game.chat("boss", "/pay yes 12345");
+    game.expect("ChatSendServerMessageToLogin", "This question is over").await;
+    assert_eq!(game.count("Pay", ""), 0, "only its own button counts");
+    let shown = game
+        .calls(page)
+        .into_iter()
+        .filter_map(|p| p.iter().map(|v| v.str().to_owned()).find(|t| t.contains("Send these")));
+    let shown = shown.collect::<Vec<_>>().pop().unwrap();
+    let actions = shown.split("action=\"").skip(1).filter_map(|t| t.split('"').next()?.parse::<i64>().ok());
+    let press = i32::try_from(actions.filter(|n| *n >= action::DYNAMIC).min().unwrap()).unwrap();
+    for _ in 0..2 {
+        game.emit("PlayerManialinkPageAnswer", vec![7.into(), "boss".into(), press.into()]);
+    }
+}
+
+#[tokio::test]
+async fn coppers_leave_once_with_their_real_fees() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    pay_ann(&game).await;
+    game.expect("Pay", "ann").await;
+    game.expect("ChatSendServerMessageToLogin", "Fees: 1, 3 were expected. The server has 4994 left.").await;
+    warden.store.flush();
+    let saved = warden.store.reader().unwrap().setting("s0", PAYMENT);
+    assert_eq!((game.count("Pay", ""), saved.as_deref()), (1, Some("")));
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_payment_without_an_answer_is_never_sent_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let config = config(dir.path(), &site, &[&game], "");
+    game.state.lock().unwrap().dies = true;
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    pay_ann(&game).await;
+    game.expect("Pay", "ann").await;
+    game.expect("ChatSendServerMessageToLogin", "may not have been paid: look before paying again").await;
+    warden.stop().await;
+
+    game.state.lock().unwrap().dies = false;
+    let started = game.count("GetCurrentRanking", "");
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > started).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(game.count("Pay", ""), 1);
     warden.stop().await;
 }
 

@@ -6,8 +6,8 @@ use crate::{
     dashboard::Desks,
     discord::Discord,
     game::{
-        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, NOT_SAVED, PlayerInfo, REFUSED, Remote, RemoteRecords,
-        ServerDetails, ServerTime, Session, Settings, TmxResult,
+        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, NOT_SAVED, Order, PAYMENT, PlayerInfo, REFUSED, Remote,
+        RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::{Origin, Reply},
         mode::Mode,
         replay_queue::ReplayClock,
@@ -18,7 +18,7 @@ use crate::{
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
     services::{self, Failure, MAX_REFUSALS, dedimania, gbx, karma, replay, retry_delay, tmrpg, tmx},
-    store::{Bill, Prize, Store, Write},
+    store::{Bill, Reader, Store, Write},
     ui::{Screens, Slot},
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -777,9 +777,29 @@ impl Runner {
             Action::Pay { prize, label } => {
                 let (client, store, server) = (client.clone(), self.shared.store.clone(), self.server.key.clone());
                 self.answer(async move {
-                    let result = pay(&client, store, server, &prize, &label).await;
+                    let (week, place) = (prize.week, prize.place);
+                    tracing::info!("paying {} coppers for week {week}, place {place}", prize.coppers);
+                    let sent =
+                        move |db: &Reader| db.prize_state(&server, week, place).is_some_and(|state| state == "sent");
+                    let result = pay(&client, store, sent, &prize.login, prize.coppers, &label).await;
                     tracing::info!("prize of week {}, place {}: {result:?}", prize.week, prize.place);
                     Some(Input::Prize { prize, result })
+                });
+            }
+            Action::PayPlayer { payment, label } => {
+                let (client, store, server) = (client.clone(), self.shared.store.clone(), self.server.key.clone());
+                self.answer(async move {
+                    let Order { login, coppers, .. } = payment.order.clone();
+                    tracing::info!("paying {coppers} coppers to {login}");
+                    let saved = payment.saved();
+                    let sent = move |db: &Reader| db.setting(&server, PAYMENT).is_some_and(|value| value == saved);
+                    let result = pay(&client, store, sent, &login, coppers, &label).await;
+                    tracing::info!("payment of {coppers} coppers to {login}: {result:?}");
+                    let after = match result {
+                        BillResult::Paid => coppers_after(&client, payment.before - i64::from(coppers)).await,
+                        _ => None,
+                    };
+                    Some(Input::Payment { payment, result, after })
                 });
             }
             Action::AskCoppers { login, coppers, label } => {
@@ -975,18 +995,36 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
 }
 
 /// Coppers that left cannot come back, so anything unclear counts as sent.
-async fn pay(client: &Client, store: Store, server: String, prize: &Prize, label: &str) -> BillResult {
-    let (week, place) = (prize.week, prize.place);
-    let saved = tokio::task::spawn_blocking(move || {
-        store.flush_for_good().ok()?;
-        store.reader().ok()?.prize_state(&server, week, place)
-    });
-    if saved.await.ok().flatten().as_deref() != Some("sent") {
+/// So nothing is asked before the database says that it was `sent`.
+async fn pay(
+    client: &Client,
+    store: Store,
+    sent: impl FnOnce(&Reader) -> bool + Send + 'static,
+    login: &str,
+    coppers: u32,
+    label: &str,
+) -> BillResult {
+    let saved =
+        tokio::task::spawn_blocking(move || store.flush_for_good().is_ok() && store.reader().is_ok_and(|db| sent(&db)));
+    if !saved.await.unwrap_or(false) {
         return BillResult::Failed(NOT_SAVED.into());
     }
-    let coppers = i32::try_from(prize.coppers).unwrap_or(0);
-    tracing::info!("paying {coppers} coppers for week {week}, place {place}");
-    bill_paid(client, "Pay", vec![prize.login.as_str().into(), coppers.into(), label.into()]).await
+    let coppers = i32::try_from(coppers).unwrap_or(0);
+    bill_paid(client, "Pay", vec![login.into(), coppers.into(), label.into()]).await
+}
+
+/// The coppers of the server once a payment left: at most so many. The game may
+/// take a moment to count it.
+async fn coppers_after(client: &Client, most: i64) -> Option<i64> {
+    let mut after = None;
+    for _ in 0..10 {
+        after = client.call("GetServerCoppers", vec![]).await.ok().map(|n| n.int());
+        if after.is_some_and(|n| n <= most) {
+            break;
+        }
+        sleep(Duration::from_secs(2)).await;
+    }
+    after
 }
 
 /// Waits for the answer of a player who was asked for coppers. Nothing leaves

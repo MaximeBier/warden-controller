@@ -124,7 +124,8 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/remove` | | Retire un circuit du serveur, après confirmation. Les temps restent | Moderator | 0.1 |
 | `/nextweek` | | Choisit le prochain circuit de la semaine. `auto` : au hasard *(0.10)* | MasterAdmin | 0.3 |
 | `/thisweek` | | Change celui de cette semaine. `auto` : au hasard *(0.10)*. `off` : plus de circuit de la semaine *(0.11)* | MasterAdmin | 0.3 |
-| `/prizes` | | Liste les prix de la semaine à payer à la main, avec un bouton « Paid » quand c'est fait | MasterAdmin | 0.42 |
+| `/prizes` | | Liste les prix de la semaine à payer à la main. « Pay » les paie avec `/pay` *(0.43)*, « Paid » dit que c'est fait | MasterAdmin | 0.42 |
+| `/pay` | | Envoie des coppers du compte du serveur : `/pay <login> <coppers>`, après confirmation. Voir [Payer un joueur](semaine.md#payer-un-joueur) | MasterAdmin | 0.43 |
 | `/delsec` | | Cache le meilleur temps d'une section. Peut être rendu | Moderator | 0.1 |
 | `/delrec` | | Supprime un record local, et tous les temps de ce joueur sur ce circuit | MasterAdmin | 0.1 |
 

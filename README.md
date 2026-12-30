@@ -37,7 +37,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for a site stay on disk until they are delivered.
 - A private web page to follow the servers and look after them from afar: see [`dashboard/`](dashboard/README.md).
 - A Discord bot, off by default.
-- Donations in coppers with `/donate`, off by default.
+- Donations in coppers with `/donate`, off by default. Payments with `/pay`, after a question.
 - Import of an XAseco or PyXaseco database, and a copy of the database every day.
 
 ## Use
