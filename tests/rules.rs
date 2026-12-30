@@ -5131,6 +5131,8 @@ fn a_run_is_not_lost_by_a_click_on_the_other_server() {
     let out = g.click("ann", action::JOIN.start);
     let link = window(&out).rows.iter().flatten().find_map(|c| c.url.clone());
     assert_eq!(link.as_deref(), Some("tmtp://#join=mini_login"));
+    let page = warden::ui::theme("classic").draw(&View::Window(window(&out).clone()));
+    assert!(page.contains("manialink=\"tmtp://#join=mini_login\""), "the game follows it, not a web browser");
     assert!(!switch(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").flatten().unwrap().asks);
 }
 

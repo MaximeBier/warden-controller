@@ -1,9 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, Gap, GlobalScore, Group,
-    KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View, VotePanel,
-    Window, action, layout,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, Gap, GlobalScore,
+    Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View,
+    VotePanel, Window, action, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
     skin::{Skin, logo},
@@ -1158,6 +1158,7 @@ fn window(skin: Dress, w: &Window) -> String {
             let cell_width = if row.len() == 1 { width } else { w.columns.get(i).map_or(0.1, |c| c / total * width) };
             let target: Option<(&'static str, &dyn Display)> = match (&cell.action, &cell.url) {
                 (Some(action), _) => Some(("action", action)),
+                (None, Some(url)) if url.starts_with(GAME_LINK) => Some(("manialink", url)),
                 (None, Some(url)) => Some(("url", url)),
                 (None, None) => None,
             };
