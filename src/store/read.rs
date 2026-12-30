@@ -789,6 +789,14 @@ impl Reader {
         self.one(sql, params![site.name(), since], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_default()
     }
 
+    /// When the last replay was asked for, if a site had none of the last `count` asked for since then.
+    pub fn replays_missing(&self, site: ReplaySite, count: usize, since: i64) -> Option<i64> {
+        let sql = "SELECT max(at) FROM (SELECT at, answered FROM replays_asked
+                   WHERE site = ?1 AND at > ?2 AND answered <> 0 ORDER BY at DESC LIMIT ?3)
+                   HAVING count(*) = ?3 AND min(answered) = 2";
+        self.one(sql, params![site.name(), since, count as i64], |r| r.get(0))
+    }
+
     pub fn activity_asked(&self, game: Ranking) -> i64 {
         self.one("SELECT at FROM site_activity_asked WHERE game = ?1", [game.key()], |r| r.get(0)).unwrap_or(0)
     }

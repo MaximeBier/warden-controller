@@ -3938,6 +3938,34 @@ fn the_replays_of_tmrpg_are_read_little_by_little_when_the_site_agrees() {
 }
 
 #[test]
+fn tmrpg_is_left_alone_when_it_has_none_of_the_replays() {
+    let mut g = Game::new(Settings { rpg_replays: true, fill_replays: true, ..settings() });
+    g.start(&["ann"]);
+    g.input(three_gates(1));
+    g.chat("ann", "/c off");
+    let record = |i: u32| remote_record(&format!("p{i}"), 28_000 + i, &[8_000, 18_000, 28_000 + i]);
+    g.input(loaded(Remote::Rpg, (0..9).map(record).collect()));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    let ask = |g: &mut Game, seconds| {
+        let mut asked = Vec::new();
+        for _ in 0..seconds {
+            for a in g.wait(1) {
+                if let Action::ReadRpgReplay { uid, login, time, .. } = a {
+                    asked.push(login.clone());
+                    g.input(Input::RpgReplay { uid, login, time, result: Ok(None) });
+                    g.store.flush();
+                }
+            }
+        }
+        asked
+    };
+    assert_eq!(ask(&mut g, 23 * 3_600), ["p0", "p1", "p2", "p3", "p4"]);
+    assert_eq!(ask(&mut g, 3 * 3_600), ["p5", "p6", "p7", "p8"]);
+}
+
+#[test]
 fn the_servers_take_turns_to_read_replays() {
     let first = Settings { ..settings() };
     let second = Settings { key: "other".into(), ..first.clone() };

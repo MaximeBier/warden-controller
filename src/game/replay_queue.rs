@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 /// Seconds between two of them on the same site.
 pub(super) const SLOW_PAUSE: i64 = 5 * 60;
+/// tmrpg.com says the same of a replay it does not have and of one it refuses: after so many in a
+/// row, it is left alone for a day.
+const MISSING: usize = 5;
 const DAY: i64 = 24 * 3600;
 
 /// Where replays are.
@@ -104,6 +107,11 @@ impl Session {
         if rest > self.now {
             return Err(rest);
         }
+        if site == ReplaySite::Tmrpg
+            && let Some(last) = self.store.replays_missing(site, MISSING, self.now - DAY)
+        {
+            return Err(last + DAY);
+        }
         let (count, last) = self.store.replays_asked_since(site, self.now - DAY);
         if count >= site.each_day() {
             return Err(self.now + 2 * SLOW_PAUSE);
@@ -119,13 +127,13 @@ impl Session {
     }
 
     /// The site has it or not, but there is no need to ask again.
-    pub(super) fn replay_answered(&mut self, site: ReplaySite, uid: &str, login: &str, time: u32) {
+    pub(super) fn replay_answered(&mut self, site: ReplaySite, uid: &str, login: &str, time: u32, found: bool) {
         if uid == self.map.uid
             && let Some(answered) = self.replays.asked.get_mut(&(site, login.into(), time))
         {
             *answered = true;
         }
-        self.save(Write::ReplayAnswered { site, uid: uid.into(), login: login.into(), time });
+        self.save(Write::ReplayAnswered { site, uid: uid.into(), login: login.into(), time, found });
     }
 
     /// Whether the times of this record are known without its route, and no replay was read for it.

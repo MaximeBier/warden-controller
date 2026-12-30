@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.39.0 | 26 | Rien |
+| 0.39.0 | 27 | `fill_replays` dans `[tmrpg]`, facultatif, avec l'accord du site |
 | 0.38.0 | 26 | Rien |
 | 0.37.0 | 25 | Rien. `favourite_link` peut être retiré |
 | 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
@@ -47,7 +47,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.39.0
 
-- La base ne change pas.
+- Les « ? » de `/cptms` disparaissent peu à peu : tant que quelqu'un joue un circuit, Warden y lit un replay de TMX toutes les cinq minutes, au plus 100 par jour, pour connaître la route de chaque record. Ceux lus avant la 0.37 sont relus une fois.
+- Avec le nouveau réglage `fill_replays`, éteint au départ, il lit de même les replays de tmrpg.com que TMX n'a pas, au plus 30 par jour. Leurs temps intermédiaires viennent avec.
+- Un replay n'est jamais demandé deux fois, même s'il n'existe pas.
+- Sur un circuit qui a plusieurs routes, se comparer à un record RPG lit aussi la sienne.
+- Quand TMX refuse une demande, Warden ne lui demande plus que ce qu'un joueur attend, pendant un jour au moins.
+- Base en version 27. Pour revenir à la 0.38, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE replays_asked`, `DROP TABLE tmx_rest`, puis `PRAGMA user_version = 26`.
 
 ## 0.38.0
 

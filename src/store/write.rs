@@ -92,6 +92,8 @@ pub enum Write {
         uid: String,
         login: String,
         time: u32,
+        /// Whether the site has it.
+        found: bool,
     },
     /// Nothing is read from TMX without somebody asking until then.
     TmxRest {
@@ -447,10 +449,10 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 params![map_id(db, uid)?, site.name(), login, time, at],
             )?;
         }
-        Write::ReplayAnswered { site, uid, login, time } => {
+        Write::ReplayAnswered { site, uid, login, time, found } => {
             db.execute(
-                "UPDATE replays_asked SET answered = 1 WHERE map_id = ?1 AND site = ?2 AND login = ?3 AND time = ?4",
-                params![map_id(db, uid)?, site.name(), login, time],
+                "UPDATE replays_asked SET answered = ?5 WHERE map_id = ?1 AND site = ?2 AND login = ?3 AND time = ?4",
+                params![map_id(db, uid)?, site.name(), login, time, if *found { 1 } else { 2 }],
             )?;
         }
         Write::TmxRest { until } => {

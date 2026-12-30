@@ -244,8 +244,8 @@ impl Session {
             self.replays.site_asked.insert((login.clone(), time));
         }
         let with_gates = here && self.replays.with_gates;
-        if result.is_ok() {
-            self.replay_answered(ReplaySite::Tmrpg, &uid, &login, time);
+        if let Ok(found) = &result {
+            self.replay_answered(ReplaySite::Tmrpg, &uid, &login, time, found.is_some());
         }
         match result {
             Ok(Some((from, checkpoints, mut gates))) => {
@@ -616,7 +616,7 @@ impl Session {
         }
         match result {
             Ok(mut runs) => {
-                self.replay_answered(ReplaySite::Tmx, &uid, &login, time);
+                self.replay_answered(ReplaySite::Tmx, &uid, &login, time, !runs.is_empty());
                 if uid == self.map.uid {
                     self.replays.drivers.extend(runs.iter().map(|r| (r.id, r.login.clone())));
                 }

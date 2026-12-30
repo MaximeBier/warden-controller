@@ -49,7 +49,7 @@ Un replay dit où le joueur est passé, donc la route de son record pour `/cptms
 - Les meilleurs records d'abord. Ceux qui sont sur TMX sont lus là, jamais sur tmrpg.com.
 - Un replay n'est jamais demandé deux fois, même s'il n'existe pas ou après une relance. Sans réponse du site, Warden essaie encore le lendemain, au plus tôt.
 - Les replays de TMX lus avant la 0.37, quand Warden ne gardait pas la route, sont relus une fois.
-- Un refus arrête tout pendant un jour au moins. Pour un replay de tmrpg.com, 403 veut seulement dire qu'il n'existe pas : le refus est alors 429.
+- Un refus arrête tout pendant un jour au moins. Pour un replay, tmrpg.com répond 403 quand il ne l'a pas, comme pour un refus : après cinq de suite, Warden n'en lit plus de lui-même pendant un jour.
 
 ## ManiaKarma
 
