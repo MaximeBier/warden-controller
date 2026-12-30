@@ -151,9 +151,22 @@ impl Session {
         let unread = |r: &&Record| {
             let run = (r.login.clone(), r.time);
             let asked = self.was_asked(ReplaySite::Tmx, r) || self.replays.route_asked == Some(r.time);
-            !asked && (self.lacks_route(r) || !self.replays.known.contains_key(&run))
+            !asked && (self.lacks_route(r) || !self.replays.known.contains_key(&run) && !self.is_known_elsewhere(r))
         };
         self.first_to_read(board.all().iter().filter(unread))
+    }
+
+    /// Whether the times and the route of this record of TMX are known for the same run, driven here
+    /// or read on tmrpg.com. TMX gives other logins: the time says so, when nobody else has it.
+    fn is_known_elsewhere(&self, record: &Record) -> bool {
+        let alone = self.replays.list().unwrap_or_default().iter().filter(|r| r.time == record.time).count() == 1;
+        let boards = [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)];
+        alone
+            && boards.into_iter().flatten().any(|b| {
+                let mut same = b.all().iter().filter(|r| r.time == record.time);
+                let run = same.next().filter(|_| same.next().is_none());
+                run.is_some_and(|r| !r.checkpoints.is_empty() && !self.lacks_route(r))
+            })
     }
 
     /// The replays of TMX are there too, but they are read on TMX.

@@ -662,6 +662,11 @@ impl Session {
             }
             if run.login != login && is_on(self.board(Remote::Rpg), &run.login) {
                 found.push((run.login.clone(), (run.checkpoints.clone(), run.gates.clone())));
+            } else if login.starts_with('#')
+                && let Some(record) = self.only_record_in(time).filter(|r| r.checkpoints.is_empty())
+                && self.is_other_account(run, record)
+            {
+                found.push((record.login.clone(), (run.checkpoints.clone(), run.gates.clone())));
             }
         }
         found
@@ -671,6 +676,19 @@ impl Session {
     fn has_rpg_record(&self, driver: &str, login: &str) -> bool {
         !driver.eq_ignore_ascii_case(login)
             && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.login.eq_ignore_ascii_case(driver)))
+    }
+
+    /// The RPG record in this time, when there is only one.
+    fn only_record_in(&self, time: u32) -> Option<&Record> {
+        let mut records = self.board(Remote::Rpg)?.all().iter().filter(|r| r.time == time);
+        records.next().filter(|_| records.next().is_none())
+    }
+
+    /// Whether this replay is the run of the only RPG record in its time, sent from another account.
+    fn is_other_account(&self, run: &TmxRun, record: &Record) -> bool {
+        let records = self.board(Remote::Rpg).map_or(&[][..], |b| b.all());
+        let only_replay = self.replays.list.iter().flatten().filter(|r| r.time == record.time).count() == 1;
+        only_replay && !records.iter().any(|r| r.login.eq_ignore_ascii_case(&run.login))
     }
 
     fn choose_run(&self, uid: &str, login: &str, time: u32, runs: Vec<TmxRun>) -> Option<ReadRun> {
@@ -684,11 +702,8 @@ impl Session {
         if login.starts_with('#') {
             return Some(read(run));
         }
-        let records = self.board(Remote::Rpg).filter(|_| uid == self.map.uid).map_or(&[][..], |b| b.all());
-        let only_record = records.iter().filter(|r| r.time == time).count() == 1;
-        let only_replay = self.replays.list.iter().flatten().filter(|r| r.time == time).count() == 1;
-        let somebody_else = records.iter().any(|r| r.login.eq_ignore_ascii_case(&run.login));
-        let accepted = only_record && only_replay && !somebody_else;
+        let record = self.only_record_in(time).filter(|_| uid == self.map.uid);
+        let accepted = record.is_some_and(|r| self.is_other_account(run, r));
         let verdict = if accepted { "accepted" } else { "refused" };
         tracing::info!("the replay of {} in {time} on {uid} is {verdict} for {login}", run.login);
         accepted.then(|| read(run))

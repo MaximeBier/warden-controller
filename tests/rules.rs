@@ -4178,6 +4178,60 @@ fn the_replays_of_those_who_are_here_are_read_first() {
 }
 
 #[test]
+fn a_run_that_is_on_both_sites_is_read_once() {
+    let begins = |settings, records: Vec<Record>, list: Vec<TmxReplay>| {
+        let mut g = Game::new(settings);
+        g.start(&["ann"]);
+        g.input(three_gates(1));
+        g.input(loaded(Remote::Rpg, records));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        g.wait(1);
+        g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+        (g, Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list)) })
+    };
+    let best = || remote_record("w", 27_000, &[7_000, 17_000, 27_000]);
+    let list = |same| vec![on(7, 27_000), on(8, 28_000), on(9, same)];
+    // Read on tmrpg.com for whoever compares with it, before TMX gives its list.
+    for (same, then) in [(29_000, vec!["#9"]), (28_000, vec!["#8", "#9"])] {
+        let settings = Settings { rpg_replays: true, ..settings() };
+        let (mut g, listed) = begins(settings, vec![best(), remote_record("x", 28_000, &[])], list(same));
+        g.chat("ann", "/c rpg 2");
+        g.input(listed);
+        assert_eq!(rpg_replays_asked(&g.wait(5)).len(), 1);
+        let found = Ok(Some((Upload::Tmx, vec![8_000, 18_000, 28_000], vec![2, 1, FINISH])));
+        g.input(Input::RpgReplay { uid: "uid1".into(), login: "x".into(), time: 28_000, result: found });
+        g.chat("ann", "/c off");
+        let mut asked = Vec::new();
+        for _ in 0..1_000 {
+            for login in replays_asked(&g.wait(1)) {
+                let time = if login == "#7" {
+                    27_000
+                } else if login == "#8" {
+                    28_000
+                } else {
+                    same
+                };
+                g.input(replay_of(&login, &[time - 20_000, time - 10_000, time], &[1, 2, FINISH]));
+                asked.push(login);
+            }
+        }
+        assert_eq!(asked[0], "#7", "the record");
+        assert_eq!(asked[1..], then, "when two have the same time, nobody knows whose it is");
+    }
+    // Read on TMX, where the player has another account.
+    let (mut g, listed) = begins(settings(), vec![best(), remote_record("x", 28_000, &[])], list(29_000));
+    g.chat("ann", "/c tmx 2");
+    g.wait(1);
+    g.input(listed);
+    let asked = replays_asked(&g.wait(5));
+    assert_eq!(asked[0], "#8");
+    let out = g.input(replay_of("#8", &[8_000, 18_000, 28_000], &[2, 1, FINISH]));
+    let of_x = |a: &Action| matches!(a, Action::Save(Write::ReplayTimes { login, gates, .. }) if login == "x" && gates[0] == 2);
+    assert!(out.iter().any(of_x));
+    assert!(!replays_asked(&g.wait(600)).contains(&"x".to_owned()));
+}
+
+#[test]
 fn the_servers_take_turns_to_read_replays() {
     let first = Settings { ..settings() };
     let second = Settings { key: "other".into(), ..first.clone() };
