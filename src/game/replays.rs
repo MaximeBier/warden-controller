@@ -223,7 +223,8 @@ impl Session {
     fn wanted_of_site(&self, login: &str, target: Target) -> Option<(String, u32)> {
         let board = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
         let record = board.all().get(target.rpg_rank(board, login)? - 1)?;
-        (record.checkpoints.is_empty() && !self.site_answered(record)).then(|| (record.login.clone(), record.time))
+        let asks = record.checkpoints.is_empty() && !self.site_answered(record) && !self.is_only_on_dedimania(record);
+        asks.then(|| (record.login.clone(), record.time))
     }
 
     /// Whether tmrpg.com told already what it has of this record. One that was sent since is there.
@@ -231,6 +232,15 @@ impl Session {
         let run = (record.login.clone(), record.time);
         let answered = self.replays.asked.get(&(ReplaySite::Tmrpg, run.0.clone(), run.1)) == Some(&true);
         self.replays.site_asked.contains(&run) || answered && !self.replays.on_site.contains(&run)
+    }
+
+    /// Whether the site took this record from Dedimania, which has no replays, and nobody sent it one:
+    /// it never had any of those that were asked for.
+    pub(super) fn is_only_on_dedimania(&self, record: &Record) -> bool {
+        let there = self.board(Remote::Dedimania).and_then(|b| b.of(&record.login));
+        there.is_some_and(|(_, r)| r.time == record.time)
+            && !self.replays.on_site.contains(&(record.login.clone(), record.time))
+            && !self.is_on_tmx(record)
     }
 
     pub(super) fn site_replay_read(
@@ -504,7 +514,8 @@ impl Session {
         let rpg = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
         let record = rpg.all().get(target.rpg_rank(rpg, login)? - 1)?;
         let on_tmx = self.replays.list.iter().flatten().any(|r| r.time == record.time);
-        let asks = !on_tmx && !self.site_answered(record) && self.lacks_route(record);
+        let absent = self.site_answered(record) || self.is_only_on_dedimania(record);
+        let asks = !on_tmx && !absent && self.lacks_route(record);
         let several = asks && self.gates().is_some() && self.known_routes().len() > 1;
         (several && self.store.site_rest() <= self.now).then(|| (record.login.clone(), record.time))
     }

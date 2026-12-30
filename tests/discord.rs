@@ -286,7 +286,7 @@ impl Running {
         let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warden=debug").try_init();
         let config = Config::parse(config).unwrap();
         let (store, _) = Store::start(&config.database).unwrap();
-        let shared = Arc::new(Shared::new(config, store).unwrap());
+        let shared = Arc::new(Shared::new(config, store, "http://127.0.0.1:1").unwrap());
         let (stop, stopped) = watch::channel(false);
         let discord = tokio::spawn(discord::run(shared.clone()));
         let all = shared.clone();

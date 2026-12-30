@@ -133,7 +133,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     let (store, writer) = Store::start(&config.database)?;
     let (stop, stopped) = watch::channel(false);
     let (restart, mut restart_asked) = mpsc::channel(1);
-    let shared = Arc::new(Shared::new(config, store)?);
+    let shared = Arc::new(Shared::new(config, store, warden::services::tmx::URL)?);
 
     let mut servers = JoinSet::new();
     for server in shared.config.servers.clone() {

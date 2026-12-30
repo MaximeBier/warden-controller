@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 /// Seconds between two of them on the same site.
 pub(super) const SLOW_PAUSE: i64 = 5 * 60;
-/// tmrpg.com says the same of a replay it does not have and of one it refuses: after so many in a
-/// row, it is left alone for a day.
+/// tmrpg.com may say the same of a replay it does not have and of one it refuses: after so many in
+/// a row, it is left alone for a day.
 const MISSING: usize = 5;
 const DAY: i64 = 24 * 3600;
 
@@ -180,6 +180,7 @@ impl Session {
             (r.checkpoints.is_empty() || self.lacks_route(r))
                 && !self.was_asked(ReplaySite::Tmrpg, r)
                 && !on_tmx.iter().any(|t| t.time == r.time)
+                && !self.is_only_on_dedimania(r)
         };
         self.first_to_read(board.all().iter().filter(unread))
     }

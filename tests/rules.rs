@@ -4255,6 +4255,43 @@ fn the_replays_of_tmrpg_are_read_little_by_little_when_the_site_agrees() {
 }
 
 #[test]
+fn a_record_from_dedimania_has_no_replay_on_tmrpg() {
+    let mut g = Game::new(Settings { rpg_replays: true, fill_replays: true, ..settings() });
+    g.start(&["ann"]);
+    g.input(three_gates(1));
+    g.chat("ann", "/c off");
+    g.store.write(Write::SiteReplay { uid: "uid1".into(), login: "sent".into(), time: 31_000 });
+    g.store.flush();
+    g.arrive(2);
+    g.arrive(1);
+    g.input(three_gates(1));
+    let all = [("both", 28_000), ("rpg", 29_000), ("faster", 30_000), ("sent", 31_000)];
+    g.input(loaded(Remote::Rpg, all.map(|(login, time)| remote_record(login, time, &[])).into()));
+    // One is faster on tmrpg.com than on Dedimania, and one was sent there by Warden.
+    let times = |login, time: u32| remote_record(login, time, &[]);
+    let dedi = vec![times("both", 28_000), times("sent", 31_000), times("faster", 32_000)];
+    g.input(loaded(Remote::Dedimania, dedi));
+    g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    let mut asked = Vec::new();
+    let mut ask = |g: &mut Game, seconds| {
+        for _ in 0..seconds {
+            for login in rpg_replays_asked(&g.wait(1)) {
+                let time = all.iter().find(|r| r.0 == login).unwrap().1;
+                asked.push(login.clone());
+                g.input(Input::RpgReplay { uid: "uid1".into(), login, time, result: Ok(None) });
+            }
+        }
+        asked.clone()
+    };
+    assert_eq!(ask(&mut g, 1_000), ["rpg", "faster", "sent"]);
+    // Nor when somebody compares with it.
+    g.chat("ann", "/c 1");
+    assert_eq!(ask(&mut g, 20).len(), 3);
+}
+
+#[test]
 fn tmrpg_is_left_alone_when_it_has_none_of_the_replays() {
     let mut g = Game::new(Settings { rpg_replays: true, fill_replays: true, ..settings() });
     g.start(&["ann"]);

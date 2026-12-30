@@ -113,6 +113,13 @@ fn replay_file(site: &str, uid: &str, login: &str, time: u32, from: Upload) -> O
     Some(file)
 }
 
+/// The storage behind the site also answers 403 for a file it does not have, and signs its answers.
+/// Without that, the site itself refused.
+fn is_absent(response: &Response) -> bool {
+    let by_storage = response.headers().contains_key("x-amz-request-id");
+    response.status() == StatusCode::NOT_FOUND || response.status() == StatusCode::FORBIDDEN && by_storage
+}
+
 /// Checkpoints of a record, from its replay and where that is from. Without
 /// knowing it, both files are tried. With the checkpoints of the track, also the
 /// order it took them in. None when the site does not have it.
@@ -128,8 +135,7 @@ pub async fn checkpoints(
         let file =
             replay_file(&shared.config.tmrpg.replays_url, uid, login, time, from).context("replays_url is wrong")?;
         let mut response = shared.http.get(file).send().await?;
-        // It refuses what it does not have.
-        if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
+        if is_absent(&response) {
             continue;
         }
         response = heed(shared, response).error_for_status()?;

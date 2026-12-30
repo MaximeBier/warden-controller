@@ -36,9 +36,7 @@ impl Running {
         let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warden=debug").try_init();
         let config = Config::parse(config).unwrap();
         let (store, _) = Store::start(&config.database).unwrap();
-        let mut shared = Shared::new(config, store.clone()).unwrap();
-        shared.tmx_url = tmx_url.into();
-        let shared = Arc::new(shared);
+        let shared = Arc::new(Shared::new(config, store.clone(), tmx_url).unwrap());
         let (stop, stopped) = watch::channel(false);
         let (ask, restart) = mpsc::channel(1);
         let task = tokio::spawn(async move {
@@ -899,7 +897,7 @@ async fn checkpoints_come_from_the_replay_of_the_record_somebody_compares_with()
             br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"zed","best_score":28000},{"login":"yan","best_score":29000}]}"#
                 .to_vec(),
         ),
-        "GET /files/uid1/zed_28000_tmx.Replay.Gbx" => (403, vec![]),
+        "GET /files/uid1/zed_28000_tmx.Replay.Gbx" => (403, support::ABSENT.to_vec()),
         "GET /files/uid1/zed_28000_tmrpg.Replay.Gbx" => {
             (200, support::replay_file("uid1", "zed", &[9_000, 19_000, 28_000], true))
         }
@@ -926,6 +924,23 @@ async fn checkpoints_come_from_the_replay_of_the_record_somebody_compares_with()
 }
 
 #[tokio::test]
+async fn a_replay_that_is_refused_is_not_one_that_is_absent() {
+    for (body, refused) in [(support::ABSENT, false), (b"blocked", true)] {
+        let (site, _) = web(move |_, _| (403, body.to_vec())).await;
+        let dir = tempfile::tempdir().unwrap();
+        let game = FakeServer::start(dir.path().to_owned()).await;
+        let text = config(dir.path(), &site, &[&game], "")
+            .replace("[tmrpg]\n", &format!("[tmrpg]\nreplays = true\nreplays_url = \"{site}/files/\"\n"));
+        let config = Config::parse(&text).unwrap();
+        let (store, _) = Store::start(&config.database).unwrap();
+        let shared = Shared::new(config, store.clone(), "http://127.0.0.1:1").unwrap();
+        let found = warden::services::tmrpg::checkpoints(&shared, "uid1", "zed", 28_000, None, None).await;
+        store.flush();
+        assert_eq!((found.is_err(), store.reader().unwrap().site_rest() > 0), (refused, refused));
+    }
+}
+
+#[tokio::test]
 async fn a_refusal_of_the_site_stops_the_reading() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;
@@ -947,7 +962,7 @@ async fn a_refusal_of_the_site_stops_the_reading() {
     let reader = store.reader().unwrap();
     // Also after a relaunch.
     for _ in 0..2 {
-        let shared = Arc::new(Shared::new(Config::parse(&text).unwrap(), store.clone()).unwrap());
+        let shared = Arc::new(Shared::new(Config::parse(&text).unwrap(), store.clone(), "http://127.0.0.1:1").unwrap());
         let task = tokio::spawn(warden::services::activity::keep_every(shared, Duration::from_millis(100)));
         until("refused", || reader.site_rest() > 0).await;
         tokio::time::sleep(Duration::from_millis(2500)).await;
@@ -1021,7 +1036,7 @@ async fn ranks_are_read_again_where_the_site_has_news() {
     }
     store.write(Write::TmxNumbers(vec![("new".into(), 70002)]));
     store.flush();
-    let shared = Arc::new(Shared::new(config, store.clone()).unwrap());
+    let shared = Arc::new(Shared::new(config, store.clone(), "http://127.0.0.1:1").unwrap());
     let task = tokio::spawn(warden::services::activity::keep_every(shared, Duration::from_millis(20)));
     let reader = store.reader().unwrap();
     until("both read", || reader.rpg_ranks("zed").len() + reader.rpg_ranks("yan").len() == 2).await;

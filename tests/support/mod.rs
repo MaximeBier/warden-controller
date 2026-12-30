@@ -350,6 +350,9 @@ pub async fn web(answers: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync + 
     web_with_bodies(move |request, _, base| answers(request, base)).await
 }
 
+/// What the storage behind tmrpg.com says of a file it does not have, with a 403.
+pub const ABSENT: &[u8] = b"<Error><Code>AccessDenied</Code></Error>";
+
 /// The same, for answers that depend on what is sent.
 pub async fn web_with_bodies(
     answers: impl Fn(&str, &[u8], &str) -> (u16, Vec<u8>) + Send + Sync + 'static,
@@ -378,8 +381,10 @@ pub async fn web_with_bodies(
                 stream.read_exact(&mut body).await.unwrap();
                 let (status, answer) = answers(&request, &body, &base);
                 log.lock().unwrap().push((request, body));
+                let signed = if answer == ABSENT { "x-amz-request-id: 1\r\n" } else { "" };
+                let size = answer.len();
                 let head =
-                    format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.len());
+                    format!("HTTP/1.1 {status} X\r\n{signed}content-length: {size}\r\nconnection: close\r\n\r\n");
                 stream.write_all(head.as_bytes()).await.unwrap();
                 stream.write_all(&answer).await.unwrap();
             });
