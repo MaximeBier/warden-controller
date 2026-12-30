@@ -6,6 +6,7 @@ use super::{
     hud::ServerDetails,
     news::News,
     others::{Crowd, Crowds},
+    pay::Payment,
     records::Record,
     replays::{SiteRun, TmxMap, TmxRun},
     route::{Gate, Path},
@@ -83,6 +84,12 @@ pub enum Input {
     Prize {
         prize: Prize,
         result: BillResult,
+    },
+    /// Answer to [`Action::PayPlayer`], with the coppers of the server once it was paid.
+    Payment {
+        payment: Payment,
+        result: BillResult,
+        after: Option<i64>,
     },
     /// Answer to [`Action::AskCoppers`] and [`Action::WatchBill`]. Without a
     /// number, the player was not even asked.
@@ -207,6 +214,9 @@ impl Input {
             Input::MapBegan(map) => format!("map {} ({}) began", map.uid, text::plain(&map.name)),
             Input::Coppers(r) => format!("coppers of the server: {}", outcome(r.is_ok())),
             Input::Prize { prize, result } => format!("prize of {} coppers: {result:?}", prize.coppers),
+            Input::Payment { payment, result, .. } => {
+                format!("payment of {} coppers: {result:?}", payment.order.coppers)
+            }
             Input::Donation { login, coppers, result, .. } => format!("{coppers} coppers from {login}: {result:?}"),
             Input::MapEnded => "map ended".into(),
             Input::Racing(on) => format!("racing: {on}"),
@@ -299,6 +309,11 @@ pub enum Action {
     /// Pays a prize that is already saved as sent.
     Pay {
         prize: Prize,
+        label: String,
+    },
+    /// Sends coppers to a player, once they are saved as sent.
+    PayPlayer {
+        payment: Payment,
         label: String,
     },
     /// The game asks this player whether they give coppers to the game server.

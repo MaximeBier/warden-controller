@@ -3,8 +3,8 @@
 use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
-        Action, BillResult, Crowd, Crowds, Input, MapInfo, NOT_SAVED, News, PlayerInfo, REFUSED, Remote, RemoteRecords,
-        ServerDetails, ServerTime, Session, Settings, TmxResult,
+        Action, BillResult, Crowd, Crowds, Input, MapInfo, NOT_SAVED, News, PAYMENT, Payment, PlayerInfo, REFUSED,
+        Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
@@ -7997,6 +7997,216 @@ fn a_prize_above_the_limit_stays() {
     let out = g.input(Input::Coppers(Ok(9_000)));
     assert!(paid(&out).is_empty());
     assert_eq!(alerts(&out)[0][2], "it is above weekly_limit");
+}
+
+/// What `/pay` sends.
+fn sends(out: &[Action]) -> Vec<Payment> {
+    let pay = |a: &Action| if let Action::PayPlayer { payment, .. } = a { Some(payment.clone()) } else { None };
+    out.iter().filter_map(pay).collect()
+}
+
+/// The question of `/pay`, line by line, for a server that has so many coppers.
+fn question(g: &mut Game, command: &str, coppers: i64) -> (Vec<Action>, String) {
+    assert_eq!(asked(&g.chat("boss", command)), 1, "{command}");
+    let out = g.input(Input::Coppers(Ok(coppers)));
+    let line = |r: &Vec<warden::ui::Cell>| r.iter().map(|c| c.text.clone()).collect::<Vec<_>>().join(": ");
+    let lines = window(&out).rows.iter().map(line).collect::<Vec<_>>().join("\n");
+    (out, lines)
+}
+
+/// The payment that leaves once the button is pressed.
+fn sent(g: &mut Game, question: &[Action], coppers: i64) -> Payment {
+    let out = g.click("boss", button(question, "Pay"));
+    assert_eq!((asked(&out), sends(&out).len()), (1, 0), "the coppers are read again before");
+    sends(&g.input(Input::Coppers(Ok(coppers)))).remove(0)
+}
+
+fn paying(g: &Game) -> Option<String> {
+    g.store.flush();
+    g.store.reader().unwrap().setting("test", PAYMENT).filter(|value| !value.is_empty())
+}
+
+fn ended(payment: &Payment, result: BillResult, after: Option<i64>) -> Input {
+    Input::Payment { payment: payment.clone(), result, after }
+}
+
+#[test]
+fn a_payment_leaves_once_after_its_question() {
+    let mut g = Game::new(Settings { news: true, activity_days: 30, ..settings() });
+    g.start(&["boss", "ann"]);
+    let (out, lines) = question(&mut g, "/pay ann 5", 2_200);
+    assert!(sends(&out).is_empty() && paying(&g).is_none(), "nothing leaves before the button");
+    for line in ["Coppers: 5", "Fees, about: 3", "The server has: 2200", "It keeps, about: 2192"] {
+        assert!(lines.contains(line), "{line}: {lines}");
+    }
+    assert!(lines.contains("ann") && !lines.contains("Nobody came") && !lines.contains("weekly"), "{lines}");
+
+    // The button counts once, however often it is pressed.
+    let pay = button(&out, "Pay");
+    assert_eq!(asked(&g.click("boss", pay)), 1);
+    assert_eq!(asked(&g.click("boss", pay)), 0);
+    assert_eq!(asked(&g.chat("boss", &format!("/pay yes {}", g.now))), 0);
+    assert!(said(&g.chat("boss", "/pay bob 5"), "Another payment is being made, try again in a minute!"));
+    let out = g.input(Input::Coppers(Ok(2_200)));
+    let payment = sends(&out).remove(0);
+    assert_eq!((payment.order.login.as_str(), payment.order.coppers, payment.before), ("ann", 5, 2_200));
+    let place = |wanted: fn(&Action) -> bool| out.iter().position(wanted).unwrap();
+    let saved = place(|a| matches!(a, Action::Save(Write::Setting { name, .. }) if name == PAYMENT));
+    assert!(saved < place(|a| matches!(a, Action::PayPlayer { .. })), "saved before it leaves");
+    assert_eq!(paying(&g), Some(payment.saved()));
+    assert!(sends(&g.input(Input::Coppers(Ok(2_200)))).is_empty(), "a late answer pays nothing");
+
+    // Its real fees are what the server lost.
+    let out = g.input(ended(&payment, BillResult::Paid, Some(2_194)));
+    assert!(said(&out, "Paid 5 coppers to ann. Fees: 1, 3 were expected. The server has 2194 left."));
+    assert!(only_for(&out, "boss") && alerts(&out).is_empty());
+    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text.contains("fees 1, 3 expected, 2194 left"));
+    assert!(out.iter().any(kept), "{out:?}");
+    assert!(paying(&g).is_none());
+    assert_eq!(asked(&g.click("boss", pay)) + asked(&g.wait(7_200)), 0);
+    assert!(said(&g.chat("boss", &format!("/pay yes {}", payment.number)), "This question is over, start again!"));
+}
+
+#[test]
+fn a_payment_needs_an_owner_in_the_game_and_enough_coppers() {
+    let mut g = Game::new(Settings { news: true, ..settings() });
+    g.start(&["boss", "ann"]);
+    g.input(Input::Joined(PlayerInfo { united: false, ..person("nat") }));
+    assert!(said(&g.chat("ann", "/pay ann 5"), "You don't have the required admin rights to do that!"));
+    g.chat("boss", "/mod ann");
+    assert!(said(&g.chat("ann", "/pay ann 5"), "You don't have the required admin rights to do that!"));
+    for wrong in ["", " ann", " ann 0", " ann -5", " ann 5.5", " ann 5 6", " ann 3000000000", " 5 ann"] {
+        let out = g.chat("boss", &format!("/pay{wrong}"));
+        assert_eq!(asked(&out), 0, "{wrong}");
+    }
+    assert!(said(&g.chat("boss", "/pay nat 5"), "which cannot receive coppers!"));
+    for command in ["pay ann 5", "admin pay ann 5", "prizes pay 20808 1"] {
+        let (by, command) = ("boss".to_owned(), command.to_owned());
+        let dashboard = Input::Dashboard { id: 1, by: by.clone(), command: command.clone() };
+        assert_eq!(asked(&g.input(dashboard)) + asked(&g.input(Input::Discord { id: 2, by, command })), 0);
+    }
+
+    // 5, 5 % and 2, read before the question and again before it leaves.
+    assert_eq!(asked(&g.chat("boss", "/pay ann 5")), 1);
+    let out = g.input(Input::Coppers(Ok(7)));
+    assert!(said(&out, "Nothing was paid: the server has 7 coppers and needs 8 with the fees!"));
+    let (out, _) = question(&mut g, "/pay ann 5", 8);
+    g.click("boss", button(&out, "Pay"));
+    let out = g.input(Input::Coppers(Ok(7)));
+    assert!(sends(&out).is_empty() && said(&out, "Nothing was paid"));
+    assert_eq!(asked(&g.chat("boss", "/pay ann 5")), 1);
+    let out = g.input(Input::Coppers(Err("a long story".into())));
+    assert!(said(&out, "the coppers of the server cannot be read!") && !said(&out, "story"));
+
+    // A login that never came may be a mistake.
+    let (_, lines) = question(&mut g, "/pay an 5", 100);
+    assert!(lines.contains("Nobody came here with this login: check it."), "{lines}");
+    // A question from before a relaunch says nothing any more.
+    let (out, _) = question(&mut g, "/pay ann 5", 100);
+    let pay = button(&out, "Pay");
+    g.store.flush();
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.start(&["boss"]);
+    assert_eq!(asked(&g.click("boss", pay)) + asked(&g.chat("boss", &format!("/pay yes {}", g.now))), 0);
+}
+
+#[test]
+fn a_payment_without_a_clear_answer_is_for_the_owner() {
+    let what = "Perhaps not paid, look before paying again: 5 coppers";
+    let set = || Settings { news: true, activity_days: 30, ..settings() };
+    let begin = || {
+        let mut g = Game::new(set());
+        g.start(&["boss", "ann"]);
+        let (out, _) = question(&mut g, "/pay ann 5", 100);
+        let payment = sent(&mut g, &out, 100);
+        (g, payment)
+    };
+    let only = |g: &Game, out: &[Action], why: &str| {
+        assert_eq!(alerts(out), [["ann", what, why].map(String::from)]);
+        assert!(only_for(out, "boss") && sends(out).is_empty() && paying(g).is_none());
+    };
+
+    let (mut g, payment) = begin();
+    let out = g.input(ended(&payment, BillResult::Unknown("timeout".into()), None));
+    only(&g, &out, "no clear answer of the game: timeout");
+    assert!(said(&out, "5 coppers to ann may not have been paid: look before paying again."));
+
+    // Warden stops before the answer.
+    let (mut g, _) = begin();
+    g.store.flush();
+    g.session = Session::new(set(), g.store.reader().unwrap());
+    let out = g.start(&["boss"]);
+    only(&g, &out, "Warden stopped before the answer of the game");
+    g.session = Session::new(set(), g.store.reader().unwrap());
+    assert!(alerts(&g.start(&["boss"])).is_empty(), "said once");
+
+    // The game server is lost, then answers after all, during another payment.
+    let (mut g, first) = begin();
+    let out = g.start(&["boss"]);
+    only(&g, &out, "the game server was lost before its answer");
+    let (out, _) = question(&mut g, "/pay ann 5", 100);
+    let second = sent(&mut g, &out, 100);
+    assert_ne!(first.number, second.number);
+    assert!(said(&g.input(ended(&first, BillResult::Paid, None)), "Paid 5 coppers to ann. The fees are not known."));
+    assert_eq!(paying(&g), Some(second.saved()), "the other one still leaves");
+    assert!(alerts(&g.input(ended(&first, BillResult::Unknown("closed".into()), None))).is_empty());
+
+    // Refused, nothing left: the reason is only in the logs.
+    let out = g.input(ended(&second, BillResult::Failed("Login unknown.".into()), None));
+    assert!(said(&out, "Nothing was paid: the game refused it!") && !said(&out, "Login unknown"));
+    assert!(alerts(&out).is_empty() && paying(&g).is_none());
+}
+
+#[test]
+fn a_weekly_prize_is_paid_from_its_list() {
+    let mut g = prizes(&[1_500, 500], &[("ann", 29_000), ("bob", 31_000)]);
+    g.wait(60);
+    assert_eq!(asked(&g.wait(60)), 1);
+    assert!(said(&g.chat("boss", "/pay ann 5"), "Another payment is being made"), "a prize is leaving");
+    g.input(Input::Coppers(Ok(10)));
+    // Only one payment uses the coppers of the server at a time.
+    let (out, lines) = question(&mut g, "/pay ann 5", 2_111);
+    assert!(lines.contains("Not enough is left for the weekly prizes: they need 2104."), "{lines}");
+    let payment = sent(&mut g, &out, 2_111);
+    assert_eq!(asked(&g.wait(120)), 0, "the second prize waits");
+    g.input(ended(&payment, BillResult::Paid, Some(2_103)));
+    assert_eq!(asked(&g.wait(60)), 1);
+    g.input(Input::Coppers(Ok(10)));
+    let (_, lines) = question(&mut g, "/pay ann 5", 2_112);
+    assert!(!lines.contains("Not enough"), "{lines}");
+
+    // Only in the game, also for a prize.
+    let from_afar = Input::Dashboard { id: 1, by: "boss".into(), command: "prizes pay 20808 1".into() };
+    let out = g.input(from_afar);
+    assert!(asked(&out) == 0 && format!("{out:?}").contains("This command only works in the game!"), "{out:?}");
+
+    // The first of the list, without a clear answer: it may be paid then.
+    let list = g.chat("boss", "/prizes");
+    let pay = |g: &mut Game, list: &[Action]| {
+        assert_eq!(asked(&g.click("boss", button(list, "Pay"))), 1);
+        g.input(Input::Coppers(Ok(5_000)))
+    };
+    let out = pay(&mut g, &list);
+    let payment = sent(&mut g, &out, 5_000);
+    assert_eq!((payment.order.login.as_str(), payment.order.coppers), ("ann", 1_500));
+    g.input(ended(&payment, BillResult::Unknown("timeout".into()), None));
+    assert_eq!(g.prize(1).as_deref(), Some("sent"));
+    let list = g.chat("boss", "/prizes");
+    assert!(window(&list).rows[1][0].text.contains("Perhaps paid, no clear answer of the game: timeout"));
+
+    let out = pay(&mut g, &list);
+    let warns = |a: &Action| format!("{a:?}").contains("may have been paid already");
+    assert!(out.iter().any(warns), "{out:?}");
+    let payment = sent(&mut g, &out, 5_000);
+    g.input(ended(&payment, BillResult::Paid, Some(3_423)));
+    assert_eq!(g.prize(1).as_deref(), Some("paid"));
+    let list = g.chat("boss", "/prizes");
+    assert!(window(&list).rows[0][2].text.contains("bob"));
+    // Said to be paid before the button is pressed.
+    pay(&mut g, &list);
+    g.chat("boss", "/prizes paid 20808 2");
+    let out = g.chat("boss", &format!("/pay yes {}", g.now.max(payment.number + 1)));
+    assert!(said(&out, "This prize is not to pay!") && asked(&out) == 0);
 }
 
 #[test]

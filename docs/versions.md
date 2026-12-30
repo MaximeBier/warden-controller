@@ -51,6 +51,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.43.0
 
+- `/pay <login> <coppers>` : un MasterAdmin envoie des coppers du compte du serveur, dans le jeu seulement. Une fenêtre montre d'abord les frais et le solde, et prévient s'il ne reste plus assez pour les prix de la semaine. Un paiement ne part qu'une fois, et ses frais réels sont dits à la fin. Voir [Payer un joueur](semaine.md#payer-un-joueur).
+- `/prizes` : un bouton « Pay » paie un prix de la même façon.
 - La base ne change pas.
 
 ## 0.42.0
