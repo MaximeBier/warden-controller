@@ -26,7 +26,7 @@ use std::{
 };
 
 /// Each file brings the database one version further. Never change an old one.
-const UPGRADES: [&str; 23] = [
+const UPGRADES: [&str; 24] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -50,6 +50,7 @@ const UPGRADES: [&str; 23] = [
     include_str!("upgrade-21.sql"),
     include_str!("upgrade-22.sql"),
     include_str!("upgrade-23.sql"),
+    include_str!("upgrade-25.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {

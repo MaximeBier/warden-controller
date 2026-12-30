@@ -14,7 +14,7 @@ use super::{
     windows::{Cell, OpenWindow, Pager, RECORDS_ICON, Row, Tab, button, button_row, cell},
 };
 use crate::store::Write;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub(super) const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
 
@@ -36,7 +36,7 @@ pub(super) fn times_command(source: Source, who: &str) -> String {
 pub(super) enum Shown {
     Times,
     Sections,
-    /// Behind the first record.
+    /// Behind the first record on the same route.
     Gaps,
 }
 
@@ -120,7 +120,8 @@ impl Session {
         format!("{} Checkpoint Times on {}", table.source.label(), text::plain(&self.map.name))
     }
 
-    fn table_window(&self, login: &str, table: Table) -> Option<OpenWindow> {
+    fn table_window(&mut self, login: &str, table: Table) -> Option<OpenWindow> {
+        let routes = self.routes_of(table.source);
         let board = self.source(table.source)?;
         let records = board.all();
         let tmx = table.source == Source::Tmx;
@@ -142,6 +143,17 @@ impl Session {
             Shown::Times | Shown::Gaps => r.checkpoints[i],
             Shown::Sections => r.checkpoints[i] - i.checked_sub(1).map_or(0, |b| r.checkpoints[b]),
         };
+        // Checkpoints of different routes have nothing to do with each other.
+        let mut firsts: HashMap<&[u16], &Record> = HashMap::new();
+        for (i, r) in records.iter().enumerate().filter(|(_, r)| whole(r)) {
+            if let Some(route) = routes.as_ref().and_then(|routes| routes.of(i)) {
+                firsts.entry(route).or_insert(r);
+            }
+        }
+        let ahead = |i: usize| match &routes {
+            None => first,
+            Some(routes) => firsts.get(routes.of(i)?).copied(),
+        };
         let best: Vec<Option<u32>> =
             (from..to).map(|i| records.iter().filter(whole).map(|r| value(r, i)).min()).collect();
 
@@ -160,8 +172,16 @@ impl Session {
                 button(text::colored(&r.nickname), compare_command(table.source, &r.login)),
                 if known { button(time, times_command(table.source, &r.login)) } else { cell(time) },
             ];
+            if let Some(routes) = &routes {
+                row.push(cell(format!("{mark}{}", routes.name(i))));
+            }
             if !known {
                 row.push(cell(if tmx && self.is_coming(i, r) { "..." } else { "--" }));
+                return row;
+            }
+            let first = ahead(i);
+            if table.shown == Shown::Gaps && first.is_none() {
+                row.push(cell("--"));
                 return row;
             }
             row.extend((from..to).map(|i| {
@@ -197,7 +217,7 @@ impl Session {
         let range = if from + 1 == to { to.to_string() } else { format!("{}-{to}", from + 1) };
         let pager = (last > 0).then(|| Pager {
             text: format!("CP {range} / {count}"),
-            column: 3,
+            column: if routes.is_some() { 4 } else { 3 },
             commands: [
                 to_page(0, from > 0),
                 to_page(from.saturating_sub(step), from > 0),
@@ -208,8 +228,13 @@ impl Session {
 
         let numbers: Vec<String> =
             (from..to).map(|i| if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }).collect();
-        let heading: Vec<&str> = ["", "Player", "Time"].into_iter().chain(numbers.iter().map(String::as_str)).collect();
+        let mut heading = vec!["", "Player", "Time"];
         let mut columns = vec![0.07, 0.25, 0.16];
+        if routes.is_some() {
+            heading.push("Route");
+            columns = vec![0.07, 0.21, 0.14, 0.11];
+        }
+        heading.extend(numbers.iter().map(String::as_str));
         columns.extend(vec![1.1 / step as f32; step]);
         // The text of the last one stays inside the window.
         columns.push(0.03);

@@ -77,6 +77,13 @@ La fenêtre reste ouverte après un choix, pour comparer les aspects. *(0.10)*
 - **Sections** : le temps entre deux checkpoints ;
 - **Gaps** : l'écart avec le premier.
 
+Quand le circuit a plusieurs routes connues, une colonne « Route » s'ajoute. Avec une seule route, rien ne change. *(0.37)*
+
+- Le numéro est celui de `/secrecs` : la route 1 est celle du record du monde. « Other » est une route que `/secrecs` n'a pas, parce que personne ne l'a finie sur le serveur, ou pas depuis un « Reset ».
+- « ? » : la route de cette course n'est pas connue. Warden la connaît par le parcours qu'il a lu sur le serveur, ou par le replay de TMX ou de tmrpg.com. Un record Dedimania ou RPG n'a sa route que si la même course, avec les mêmes temps, est connue par là. Les replays lus avant la 0.37 ne sont pas relus : seule la route du record est connue.
+- Une course roulée ici peut rester « ? » jusqu'à la fin du circuit, quand Warden lit les derniers parcours.
+- **Gaps** ne compare que des courses de la même route : le premier de chaque route montre ses temps, les suivants leur écart avec lui. Une course « ? » n'a pas d'écart.
+
 Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sienne et un bouton pour s'y comparer. `/cptms rpg 3` y va directement.
 
 ## Meilleur temps de chaque section
