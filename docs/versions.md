@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.37.0 | 25 | Rien |
+| 0.37.0 | 25 | Rien. `favourite_link` peut être retiré |
 | 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
 | 0.35.0 | 23 | Rien |
 | 0.34.0 | 22 | Rien |
@@ -56,6 +56,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Dans `/w edit`, « Secrecs » et « Best times » sont deux panneaux : chacun se déplace, s'agrandit et se cache seul. Ceux qui les avaient déplacés ou cachés les retrouvent pareils.
 - Les Server tiles sont sous Server switch, au lieu d'être cachées par lui. Elles remontent sous les boutons quand il n'est pas là.
 - Déplacer « Checkpoint » dans `/w edit` ne déplace plus « Compared time » à la visite suivante.
+- « Add to favourites » n'est plus dans `/welcome` ni `/w` : ce lien faisait quitter le serveur. Le menu Échap du jeu ajoute le serveur aux favoris sans cela. `favourite_link` n'a plus d'effet et peut être retiré.
+- Le guide TMNF du tableau de bord commence par un nouveau chapitre : comment créer un serveur, du compte à la mise en ligne, avec ou sans contrôleur.
 - Base en version 25. Pour revenir à la 0.36, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE replay_times DROP COLUMN gates`, puis `PRAGMA user_version = 24`.
 
 ## 0.36.0

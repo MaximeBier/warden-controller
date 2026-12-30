@@ -19,13 +19,16 @@ Remove a line when the answer is written, with its evidence, in the right chapte
 | 11 | Trigger of `StadiumCheckpointRingHRoad`, and of the dirt and grass checkpoints | a replay on a track that has one | [9](09-trajectories.md#from-points-to-checkpoints) |
 | 12 | Does `Ignore` always keep the chat lines from the controller? | mute, type, read the log | [4](04-callbacks-players.md#chat) |
 | 13 | Do `$l[https://…]` links open? | one in the chat, one in a label | [7](07-text.md#links) |
-| 14 | Does a ManiaCode `add_favourite`, opened from a button during a race, add the server **without leaving it**? | a small XML file over `http://`, one click | [6](06-manialinks.md#links) |
-| 15 | What does `#join=` do when the server is **full**? Does the player come in as a spectator, or go back to the menu? | a server with one place, two players | [6](06-manialinks.md#links) |
+| 14 | What does `#join=` do when the server is **full**? Does the player come in as a spectator, or go back to the menu? | a server with one place, two players | [6](06-manialinks.md#links) |
 
 ## To check with documents or people
 
+- [Chapter 0](00-create-a-server.md) on **Windows** and **at home**: nobody has followed it there from end to end. The creation of a Nations account in the game was read too, not tried.
+- What does the server write when the master server **refuses its login**? Never seen.
+- Does a track list work without `<ident>`?
+- Is there a maximum length for the password of a server account?
+- Is the deposit of a ladder server returned when it is unregistered?
 - Dedimania: may times be sent in the middle of a track, and how often? Ask its author.
-- The unit of `connection_uploadrate`: kbit/s or KB/s. The two official texts differ.
 - A complete list of the styles and substyles of **Nations** Forever.
 - The maximum size of a request and of a page as the server sees it, not as clients limit it.
 - `AutoSaveValidationReplays`, `GetValidationReplay`: content and cost, never tried here.
@@ -34,6 +37,6 @@ Remove a line when the answer is written, with its evidence, in the right chapte
 ## Not covered yet
 
 - Referee mode, relay servers, tunnel data.
-- Ladder: how points are given, and what the server limits change.
+- Ladder: how points are given, and what the [server limits](00-create-a-server.md#coppers-and-ladder) change for each player.
 - Forced mods, music and skins in practice.
 - MediaTracker, track editing.

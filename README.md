@@ -73,7 +73,7 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 | `deploy` | systemd service, daily copy to a Windows computer, token of the bot |
 | `tools` | Scripts for studies made beside the game, not needed to run Warden |
 | `docs` | What Warden does, for players and admins, in French |
-| `guide` | How the game server and its services behave, for who writes a controller, in English. Nothing in it is about Warden |
+| `guide` | How to create a game server, and how it and its services behave, for who writes a controller, in English. Nothing in it is about Warden |
 
 `cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server, the sites (`tests/server.rs`) and Discord (`tests/discord.rs`).
 

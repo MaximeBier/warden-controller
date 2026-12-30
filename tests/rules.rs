@@ -5037,25 +5037,6 @@ fn the_lists_on_the_screen_show_who_is_here() {
 }
 
 #[test]
-fn a_master_admin_tries_the_link_to_the_favourites() {
-    let mut g = Game::with(&["ann", "boss"]);
-    let link = |out: &[Action]| {
-        let found = |c: &warden::ui::Cell| c.url.as_deref() == Some("tmtp://#addfavourite=server_1");
-        window(out).rows.iter().flatten().any(found)
-    };
-    assert!(!link(&g.chat("boss", "/w")), "the login of the server is not known");
-    g.input(Input::Server(ServerDetails { login: "server_1".into(), ..Default::default() }));
-    for command in ["/w", "/welcome"] {
-        assert!(link(&g.chat("boss", command)), "{command}");
-        assert!(!link(&g.chat("ann", command)), "{command}");
-    }
-    g.relaunch(Settings { favourite_link: true, ..settings() });
-    g.start(&["ann"]);
-    g.input(Input::Server(ServerDetails { login: "server_1".into(), ..Default::default() }));
-    assert!(link(&g.chat("ann", "/w")));
-}
-
-#[test]
 fn a_spectator_compares_the_driver_with_the_record_they_chose() {
     let mut g = Game::with(&["ann", "bob"]);
     g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000]), record("y", &[10_000, 20_000, 30_000])]);
@@ -5197,6 +5178,8 @@ fn a_run_is_not_lost_by_a_click_on_the_other_server() {
     let out = g.click("ann", action::JOIN.start);
     let link = window(&out).rows.iter().flatten().find_map(|c| c.url.clone());
     assert_eq!(link.as_deref(), Some("tmtp://#join=mini_login"));
+    let page = warden::ui::theme("classic").draw(&View::Window(window(&out).clone()));
+    assert!(page.contains("manialink=\"tmtp://#join=mini_login\""), "the game follows it, not a web browser");
     assert!(!switch(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").flatten().unwrap().asks);
 }
 

@@ -55,7 +55,7 @@ Le nom est celui du serveur dans le jeu, avec ses couleurs et son écriture. Qua
 
 ## La fenêtre `/w`
 
-Elle réunit ces choix : cacher les panneaux, les déplacer, thème, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue, le lien du Discord *(0.26)* et « Add to favourites », qui ajoute le serveur aux favoris du jeu. *(0.29)* Ce dernier lien n'est montré qu'au MasterAdmin tant que `favourite_link` est éteint : il ajoute bien le favori, mais le jeu quitte le serveur.
+Elle réunit ces choix : cacher les panneaux, les déplacer, thème, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue et le lien du Discord *(0.26)*.
 
 ## Thèmes
 

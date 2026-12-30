@@ -1,5 +1,7 @@
 # 2. The dedicated server
 
+This chapter says what each option does. To make a server from nothing, step by step, begin with [chapter 0](00-create-a-server.md).
+
 The last version is 2.11.26, built 2011-02-21, for Windows and Linux. ([methodscompare]) It serves both Nations Forever and United Forever players on Stadium tracks. ([hub])
 
 ## Files
@@ -11,7 +13,7 @@ The last version is 2.11.26, built 2011-02-21, for Windows and Linux. ([methodsc
 | `GameData/Tracks/MatchSettings/*.txt` | playlist and game settings, XML |
 | `GameData/Tracks/Replays/` | replays the server writes |
 | `GameData/guestlist.txt`, `blacklist.txt` | loaded at start |
-| `GameLog…txt`, `ConsoleLog…txt` | logs, in a `Logs` folder (**A** for the folder) |
+| `GameLog…txt`, `ConsoleLog…txt` | logs, in the folder `Logs` next to the program: one console log for each start, one game log for each login. **V** 2026-12-30 |
 
 Challenges and match settings must stay under `GameData/Tracks`. ([readme]) On Linux the server expects UTF-8 file names. ([readme]) The place of replays is in [chapter 9](09-trajectories.md#how-to-get-one).
 
@@ -36,23 +38,23 @@ Options are split on spaces, with no way to escape them: put names with spaces i
 ## dedicated_cfg.txt
 
 - `authorization_levels`: three accounts, `SuperAdmin`, `Admin` and `User`. **The default passwords are the level names**: change them. User only reads. Admin manages a running server. SuperAdmin also starts, stops and blacklists. ([readme])
-- `masterserver_account`: the server's own login and password. One login per running server. A player's account works, but the player then cannot go online at the same time. ([readme]) Created on the TMF player page. ([hub])
-- `server_options`: name, comment, passwords, `max_players`, `max_spectators`, `ladder_mode`, vote timeout and ratio, `allow_challenge_download`, `autosave_replays`. ([readme])
-- `system_config`: rates, ports, addresses. ([readme]) The unit of the rates is not clear: the readme says KBps, the description of `GetSystemInfo` says kbps. ([readme], [methods])
+- `masterserver_account`: the server's own login and password. One login per running server. A player's account works, but the player then cannot go online at the same time. ([readme]) How to create one: [chapter 0](00-create-a-server.md#2-create-the-server-account).
+- `server_options`: name (**required**: without one the server stops at once, **V** 2026-12-27), comment, passwords, `max_players`, `max_spectators`, `ladder_mode`, vote timeout and ratio, `allow_challenge_download`, `autosave_replays`. ([readme])
+- `system_config`: rates, ports, addresses. ([readme]) The rates are in **kilobits per second**: the file delivered with 2.11.26 says so (**F** 2026-12-30), and so does the description of `GetSystemInfo`. ([methods]) The readme says KBps, but it is older.
 
 | Port | Default | Open to the Internet |
 |---|---|---|
 | `server_port` | 2350, TCP and UDP | yes |
-| `server_p2p_port` | 3450, TCP and UDP | yes, for skins and tracks between players |
+| `server_p2p_port` | 3450, TCP | yes, for skins and tracks between players |
 | `xmlrpc_port` | 5000, TCP | **never** |
 
-Port numbers: ([readme]). TCP and UDP both needed: **A**. The readme itself says security on the XML-RPC channel is weak and barely tested. Keep `xmlrpc_allowremote` to `False` and run the controller on the same machine, or through an SSH tunnel. ([readme])
+Port numbers: ([readme]). The program listens on 2350 in TCP and UDP, and on 3450 in TCP only. With `xmlrpc_allowremote` at `False`, it listens on 5000 for the machine itself only. **V** 2026-12-30. The readme itself says security on the XML-RPC channel is weak and barely tested. Keep `xmlrpc_allowremote` to `False` and run the controller on the same machine, or through an SSH tunnel. ([readme])
 
-The sample file spells the download rate tag `connection_donwloadrate`; the explanation below it writes it correctly. ([readme]) Copy the tag from the file shipped with your server.
+The sample in the readme spells the download rate tag `connection_donwloadrate`. ([readme]) The file delivered with 2.11.26 has it right, `connection_downloadrate`. **F** 2026-12-30
 
 ## Match settings
 
-A `<playlist>` with `<gameinfos>` (mode and limits), `<filter>` (`random_map_order`) and one `<challenge><file>…</file></challenge>` per track. ([readme]) `SaveMatchSettings(file)` writes it from the running server, and `LoadMatchSettings(file)` reads it back. ([methods]) Save it after each change to the track list, otherwise the change dies with the server. **A**
+A `<playlist>` with `<gameinfos>` (mode and limits), `<filter>` (`random_map_order`) and one `<challenge><file>…</file></challenge>` per track. ([readme]) Nadeo's own lists add the UId of the track, `<ident>…</ident>`, after the file. **F** 2026-12-30 `SaveMatchSettings(file)` writes it from the running server, and `LoadMatchSettings(file)` reads it back. ([methods]) Save it after each change to the track list, otherwise the change dies with the server. **A**
 
 ## The server list
 
