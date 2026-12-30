@@ -8,10 +8,10 @@ use super::{
     activity::Kind,
     commands::split,
     events::{Action, BillResult},
+    fees::with_fees,
     rank::Rank,
     session::Session,
     text::color::*,
-    week::with_fees,
     windows::{OpenWindow, Row, button, cell},
 };
 use crate::store::{Prize, Reader, Write};
@@ -173,19 +173,19 @@ impl Session {
                 return;
             }
         };
-        let before = match coppers {
+        let read = match coppers {
             Ok(coppers) => *coppers,
             Err(e) => {
                 tracing::warn!("GetServerCoppers: {e}");
                 return self.refuse(&order.by, "Nothing was paid: the coppers of the server cannot be read!");
             }
         };
-        let needed = with_fees(order.coppers);
+        let (before, needed) = (self.without_fees(read), with_fees(order.coppers));
         if before < needed {
             let why = format!("Nothing was paid: the server has {before} coppers and needs {needed} with the fees!");
             return self.refuse(&order.by, why);
         }
-        if sure { self.send_payment(order, before) } else { self.show_payment(order, before) }
+        if sure { self.send_payment(order, read) } else { self.show_payment(order, before) }
     }
 
     fn show_payment(&mut self, order: Order, before: i64) {
@@ -248,6 +248,7 @@ impl Session {
     /// Connected again, or started: no answer comes any more for what was sent.
     pub(super) fn look_at_lost_payment(&mut self) {
         if let Step::Sent(payment) = std::mem::take(&mut self.payments.step) {
+            self.wait_for_fees(payment.before, payment.order.coppers, None, false);
             self.leave_payment(&payment, "the game server was lost before its answer");
         }
         if let Some(payment) = self.payments.lost.take() {
@@ -255,13 +256,15 @@ impl Session {
         }
     }
 
-    /// The end of a payment, with the coppers of the server after it.
-    pub(super) fn payment_ended(&mut self, payment: &Payment, result: BillResult, after: Option<i64>) {
+    pub(super) fn payment_ended(&mut self, payment: &Payment, result: BillResult) {
         let here = matches!(&self.payments.step, Step::Sent(sent) if sent == payment);
+        let Order { by, login, coppers, prize } = &payment.order;
         if here {
             self.payments.step = Step::Free;
+            if !matches!(result, BillResult::Failed(_)) {
+                self.wait_for_fees(payment.before, *coppers, Some(by), result == BillResult::Paid);
+            }
         }
-        let Order { by, login, coppers, prize } = &payment.order;
         let what = format!("{coppers} coppers to {login}");
         match result {
             // Also when somebody was told to look at it.
@@ -269,19 +272,10 @@ impl Session {
                 if here {
                     self.save_payment(String::new());
                 }
-                let expected = with_fees(*coppers) - i64::from(*coppers);
-                // Less than nothing: some were given to the server meanwhile.
-                let fee = after.map(|after| payment.before - after - i64::from(*coppers)).filter(|fee| *fee >= 0);
-                let (short, long) = match (fee, after) {
-                    (Some(fee), Some(after)) => (
-                        format!("fees {fee}, at most {expected} expected, {after} left"),
-                        format!("Fees: {HIGHLIGHT}{fee}{MESSAGE}. The server has {HIGHLIGHT}{after}{MESSAGE} left"),
-                    ),
-                    _ => (format!("fees not known, at most {expected} expected"), "The fees are not known".to_owned()),
-                };
-                tracing::info!("{}: paid {what}, {short}", self.settings.key);
-                self.keep(Kind::Admin, by, &format!("Paid {what}: {short}"), "");
-                let text = format!("Paid {}. {long}.", self.what_leaves(&payment.order));
+                tracing::info!("{}: paid {what}", self.settings.key);
+                self.keep(Kind::Admin, by, &format!("Paid {what}"), "");
+                let text =
+                    format!("Paid {}. The game takes its fees some minutes later.", self.what_leaves(&payment.order));
                 self.tell_payer(by, &text);
                 if let Some((week, place)) = *prize {
                     self.close_prize(week, place);

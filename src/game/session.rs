@@ -10,6 +10,7 @@ use super::{
     dashboard::{Asked, Awaited, Origin},
     door::Waiting,
     events::{Action, Input, Presence},
+    fees::Fees,
     hud::{Extra, Hud},
     karma::{self, STEPS, SharedKarma},
     limit::{Limit, chosen_limit},
@@ -214,6 +215,7 @@ pub struct Session {
     pub(super) chat_history: VecDeque<ChatLine>,
     pub(super) week: Week,
     pub(super) payments: Payments,
+    pub(super) fees: Option<Fees>,
     /// Those the game asks for coppers, and since when.
     pub(super) donating: HashMap<String, i64>,
     /// The next one, when it was chosen since the start.
@@ -315,6 +317,7 @@ impl Session {
             film_pages: None,
             week,
             payments,
+            fees: None,
             donating: HashMap::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
@@ -361,13 +364,15 @@ impl Session {
                 self.started(map, maps, players, ranking);
                 self.look_at_lost_prizes();
                 self.look_at_lost_payment();
+                self.ask_for_fees_again();
                 self.watch_bills();
             }
             Input::Coppers(coppers) => {
+                self.fees_read(&coppers);
                 self.coppers_to_pay(&coppers);
                 self.coppers(coppers);
             }
-            Input::Payment { payment, result, after } => self.payment_ended(&payment, result, after),
+            Input::Payment { payment, result } => self.payment_ended(&payment, result),
             Input::Prize { prize, result } => self.prize_paid(&prize, result),
             Input::Donation { bill, login, coppers, result } => self.donated(bill, &login, coppers, result),
             Input::Server(details) => self.server_details(details),
@@ -720,6 +725,7 @@ impl Session {
     fn tick(&mut self) {
         self.count_paths();
         self.check_week();
+        self.look_at_fees();
         self.share_ranks();
         self.save_live();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
@@ -781,6 +787,7 @@ impl Session {
             action::WARDEN => self.command(login, "warden"),
             action::MAP => self.command(login, "map"),
             action::SECTIONS => self.command(login, "secrecs"),
+            action::BEST_CPS => self.command(login, "best-cps"),
             action::KARMA => self.karma_window(login, "details"),
             n if action::KARMA_VOTES.contains(&n) => {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)

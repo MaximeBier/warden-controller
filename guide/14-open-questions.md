@@ -13,7 +13,7 @@ Remove a line when the answer is written, with its evidence, in the right chapte
 | 5 | Does `VehicleNetQuality` decide between 61 and 17 bytes? | same server, both values | [9](09-trajectories.md#two-sample-formats) |
 | 6 | Which parts of `<custom_ui>` act in **Rounds** and on the score table? What does `global` do? | each one off, one screenshot | [6](06-manialinks.md#the-games-own-interface) |
 | 7 | **Rounds, Team, Laps, Cup** and warm-up: order of callbacks, checkpoints over several laps, points | a full match with two players | [5](05-tracks-modes.md#game-modes) |
-| 8 | Is **`Pay`** free for larger amounts too? 50 coppers were, for both sides. Can a server without coppers send a bill? What fee does it pay for larger bills than 20? | the coppers of both, before and after | [12](12-coppers.md) |
+| 8 | What is the fee of **`Pay`** for more than 50 coppers, and how long after does it leave? Can a server without coppers send a bill? What fee does it pay for larger bills than 20? | read the balance for an hour after | [12](12-coppers.md) |
 | 9 | Does a player who unchecked **Download** in the launcher see the pictures of ManiaLinks? | never loaded picture | [6](06-manialinks.md#quad) |
 | 10 | What makes the short **freezes when somebody joins**? The server is not the cause: custom cars are suspected | same player with and without a heavy car | [2](02-server.md#bandwidth-and-appearance) |
 | 11 | Trigger of `StadiumCheckpointRingHRoad`, and of the dirt and grass checkpoints | a replay on a track that has one | [9](09-trajectories.md#from-points-to-checkpoints) |

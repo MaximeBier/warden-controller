@@ -2056,7 +2056,7 @@ fn on(id: i64, time: u32) -> TmxReplay {
 }
 
 fn on_tmx(replays: Vec<TmxReplay>) -> TmxMap {
-    TmxMap { track: Some(TmxTrack { id: 5, awards: 12 }), replays, older: vec![] }
+    TmxMap { track: Some(TmxTrack { id: 5, awards: 12, released: Some(18_803) }), replays, older: vec![] }
 }
 
 /// What Warden asks TMX.
@@ -2622,6 +2622,7 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     let out = g.chat("ann", "/map");
     let rows = texts(&out);
     for row in [
+        "Released|25/06/2021",
         "TMX awards|12",
         "Driven by all|2h 00min",
         "Spectated by all|2h 00min",
@@ -2645,6 +2646,19 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     assert!(rows.contains(&"Last played|3 days ago".into()), "{rows:?}");
     assert!(rows.contains(&"You spectated|2h 00min".into()), "{rows:?}");
     assert!(rows.contains(&"TMX awards|12".into()));
+    assert!(rows.contains(&"Released|25/06/2021".into()));
+}
+
+#[test]
+fn the_window_of_the_map_never_makes_up_a_release_date() {
+    let released = |g: &mut Game| texts(&g.chat("ann", "/map")).iter().any(|r| r.starts_with("Released"));
+    let mut g = Game::with(&["ann"]);
+    assert!(!released(&mut g), "TMX was not asked yet");
+    let track = Some(TmxTrack { id: 5, awards: 12, released: None });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, ..on_tmx(vec![]) }) });
+    assert!(!released(&mut g), "TMX does not tell");
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap::default()) });
+    assert!(!released(&mut g), "TMX does not have it");
 }
 
 #[test]
@@ -3564,6 +3578,141 @@ fn section_records_show_who_was_the_fastest_where() {
     assert_ne!(w.rows[0][0].action, w.rows[1][0].action);
     assert_eq!(warden::ui::theme("classic").draw(&View::Window(w.clone())).matches("NavButton").count(), 4);
     assert_eq!(window(&g.chat("ann", "/secrecs f")).title, "Sector F");
+}
+
+#[test]
+fn best_cps_show_how_soon_each_player_got_there() {
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    assert!(said(&g.chat("ann", "/best-cps"), "No checkpoint times on this track!"));
+    g.drive("ann", &[9_000, 20_000, 30_000]);
+    // The run that fails counts, and nobody reads anything about it.
+    g.now += 100;
+    let mut out = g.pass("bob", 0, 9_500);
+    out.extend(g.pass("bob", 1, 18_000));
+    // Also while it goes on.
+    assert!(texts(&g.chat("ann", "/bcp"))[1].starts_with("2|$0F0bob|18.00"));
+    out.extend(g.input(Input::Finish { login: "bob".into(), time: 0 }));
+    // Only the warning about the sector itself.
+    assert!(chat(&out).iter().all(|(_, t)| t.contains(" in sector 2 beats all")), "{:?}", chat(&out));
+    g.drive("bob", &[10_000, 21_000, 31_000]);
+
+    let rows = ["1|$0F0ann|$ffc9.00|9.00|", "2|$0F0bob|18.00|20.00|$f76+2.00", "F|$0F0ann|$ffc30.00|30.00|"];
+    for command in ["/best-cps", "/bcp", "/BEST-CPS", "/BCP"] {
+        assert_eq!(texts(&g.chat("ann", command)), rows);
+    }
+    let out = g.click("ann", action::BEST_CPS);
+    assert_eq!(texts(&out), rows);
+    let answer = button(&out, "bob");
+    let out = g.click("ann", answer);
+    assert_eq!((&*window(&out).title, window(&out).back), ("Best CPs: CP 2", true));
+    assert_eq!(texts(&out), ["1.|$0F0bob|bob|18.00||", "$ffc2.|$0F0ann|$ffcann|$ffc20.00|$f76+2.00|Hide"]);
+    let answer = button(&out, "Finish");
+    assert_eq!(window(&g.click("ann", answer)).title, "Best CPs: Finish");
+    for wrong in ["/bcp 9", "/bcp 0", "/bcp x", "/bcp route"] {
+        assert!(chat(&g.chat("ann", wrong)).iter().any(|(_, t)| t.contains("Use /best-cps") || t.contains("No such")));
+    }
+
+    // Nobody hides the times of others, but for a moderator.
+    g.chat("ann", "/bcp hide 2 bob 8500");
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+    let out = g.chat("boss", "/bcp 2");
+    let answer = button(&out, "Remove");
+    let out = g.click("boss", answer);
+    assert!(texts(&out)[1].starts_with("2.|$0F0bob|bob|21.00|"), "{:?}", texts(&out));
+    assert!(said(&g.chat("ann", "/bcp hidden"), "No hidden"));
+    g.relaunch(settings());
+    g.start(&["ann", "bob", "boss"]);
+    let out = g.chat("boss", "/bcp hidden");
+    assert_eq!(texts(&out), ["2|$0F0bob|bob|18.00|Removed|Restore"]);
+    let answer = button(&out, "Restore");
+    g.click("boss", answer);
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+    // Their own ones come back the same way.
+    let out = g.chat("bob", "/bcp 2");
+    let answer = button(&out, "Hide");
+    g.click("bob", answer);
+    assert!(texts(&g.chat("ann", "/bcp"))[1].starts_with("2|$0F0ann|$ffc20.00"));
+    let out = g.chat("bob", "/bcp hidden");
+    let answer = button(&out, "Restore");
+    g.click("bob", answer);
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+
+    // They start again with the secrecs, and come back with them.
+    g.now += 100;
+    g.chat("boss", "/secrecs reset yes");
+    assert!(said(&g.chat("ann", "/bcp"), "No checkpoint times on this track!"));
+    g.chat("boss", "/secrecs reset undo");
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+}
+
+#[test]
+fn best_cps_of_another_route_are_read_when_nobody_drives() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(three_gates(1));
+    let ways: [(&str, &[u16]); 2] = [("ann", &[1, 2, FINISH]), ("bob", &[2, 1, FINISH])];
+    for (login, times) in [("ann", [10_000, 20_000, 30_000]), ("bob", [9_000, 12_000, 31_000])] {
+        drive_and_read(&mut g, login, &times, &ways);
+    }
+    let shown = |g: &mut Game, route: u32| {
+        texts(&g.chat("ann", &format!("/bcp route {route}"))).iter().map(|l| text::plain(l)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&mut g, 1), ["1|ann|10.00|10.00|", "2|ann|20.00|20.00|", "F|ann|30.00|30.00|"]);
+    let second = shown(&mut g, 2);
+    assert_eq!(second, ["1|bob|9.00|--|", "2|bob|12.00|--|", "F|bob|31.00|--|"]);
+    assert!(said(&g.chat("ann", "/bcp route 3"), "No such route on this track!"));
+
+    // Slower than both in each sector, but earlier than before for this player: that is not worth a
+    // pause of those who drive.
+    g.now += 100;
+    drive_and_read(&mut g, "ann", &[11_000, 23_000, 35_000], &[("ann", &[2, 1, FINISH])]);
+    g.now += 100;
+    for (index, time) in [(0, 10_500), (1, 22_000)] {
+        assert!(asked_paths(&g.pass("ann", index, time)).is_none());
+    }
+    assert!(asked_paths(&g.input(Input::Finish { login: "ann".into(), time: 0 })).is_none());
+    let own = |g: &mut Game| shown(g, 2)[1].split('|').nth(3).unwrap().to_owned();
+    assert_eq!(own(&mut g), "23.00");
+    let out = g.input(Input::MapEnded);
+    g.input(paths_of(&out, 1, &[("ann", &[2, 1, FINISH])]));
+    assert_eq!(own(&mut g), "22.00");
+    // Nothing is left to read.
+    assert!(asked_paths(&g.input(Input::MapEnded)).is_none());
+}
+
+#[test]
+fn the_button_of_the_best_cps_goes_with_the_one_of_the_secrecs() {
+    use warden::ui::Edit;
+    let visit = |g: &mut Game| {
+        g.store.flush();
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    let mut g = Game::with(&["bob"]);
+    let usual = place_of(&visit(&mut g), Slot::BestCps);
+    assert_eq!(usual.map(|p| (p.right, p.up)), Some((0, 0)));
+    // Those who hid the other one do not get this one.
+    for (saved, there) in [("0 0 100 100 10 0 1", false), ("-200 100 100 100 10 1 0", true)] {
+        let name = "place secrecs".into();
+        g.store.write(Write::Preference { login: "ann".into(), name, value: saved.into() });
+        let place = place_of(&visit(&mut g), Slot::BestCps);
+        assert_eq!(place.map(|p| (p.right, p.up)), there.then_some((-200, 100)));
+    }
+    // From then on, each has its own place.
+    g.click("ann", Edit::Open.action());
+    g.click("ann", Edit::Pick(Panel::Secrecs).action());
+    g.click("ann", Edit::Drop(0).action());
+    g.click("ann", Edit::Done.action());
+    let out = visit(&mut g);
+    assert_eq!(place_of(&out, Slot::BestCps).map(|p| (p.right, p.up)), Some((-200, 100)));
+    assert_ne!(place_of(&out, Slot::Secrecs).map(|p| (p.right, p.up)), Some((-200, 100)));
+    // It leaves the screen with the others.
+    let gone = |out: &[Action]| {
+        out.iter().any(|a| matches!(a, Action::Hide { to, slot } if to == "ann" && *slot == Slot::BestCps))
+    };
+    g.chat("ann", "/w driving");
+    assert!(gone(&g.pass("ann", 0, 10_000)));
+    assert!(place_of(&g.input(Input::Finish { login: "ann".into(), time: 0 }), Slot::BestCps).is_some());
+    assert!(gone(&g.click("ann", action::TOGGLE_PANELS)));
 }
 
 #[test]
@@ -7016,7 +7165,7 @@ fn only_records_with_a_replay_have_the_button() {
     // The same time on TMX: of the only one with it, or of the one with that name.
     let replay = |id, time, driver: &str| TmxReplay { id, time, driver: driver.into() };
     let replays = vec![replay(1, 28_000, "Someone"), replay(2, 31_000, "W"), replay(3, 50_000, "z")];
-    let track = Some(TmxTrack { id: 5, awards: 0 });
+    let track = Some(TmxTrack { id: 5, awards: 0, released: None });
     g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, replays, older: vec![] }) });
     assert_eq!(buttons(&mut g), [true, false, true, false]);
     // Sent by Warden, and still known when the map comes back.
@@ -8058,6 +8207,17 @@ fn paid(out: &[Action]) -> Vec<Prize> {
     out.iter().filter_map(pay).collect()
 }
 
+/// For two hours, even when the server has enough: only its fees are looked at.
+fn nothing_leaves(g: &mut Game) {
+    for _ in 0..12 {
+        let out = g.wait(600);
+        assert!(paid(&out).is_empty());
+        if asked(&out) > 0 {
+            assert!(paid(&g.input(Input::Coppers(Ok(9_000)))).is_empty());
+        }
+    }
+}
+
 /// Who to pay by hand, for how much, and why.
 fn alerts(out: &[Action]) -> Vec<[String; 3]> {
     let alert = |a: &Action| match a {
@@ -8095,7 +8255,7 @@ fn prizes_leave_once() {
     let third = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
     assert_eq!((third.login.as_str(), third.place, third.coppers), ("bob", 3, 100));
     g.input(Input::Prize { prize: third, result: BillResult::Paid });
-    assert_eq!(asked(&g.wait(7_200)), 0, "nothing left");
+    nothing_leaves(&mut g);
     assert_eq!(g.store.reader().unwrap().prizes_sent("test", 20_808), 1_600);
 
     // Neither the same week again, nor an old state, makes it due again.
@@ -8133,7 +8293,7 @@ fn a_prize_the_server_cannot_pay_is_for_the_owner() {
     g.input(Input::Prize { prize: second, result: BillResult::Paid });
 
     // The owner may have paid it: Warden never does, even with enough coppers.
-    assert_eq!(asked(&g.wait(7_200)), 0);
+    nothing_leaves(&mut g);
     g.settings_of_prizes(&[1_500, 500], 2_000);
     let out = g.start(&["ann"]);
     assert_eq!((asked(&g.wait(7_200)), alerts(&out).len()), (0, 0), "said once");
@@ -8169,7 +8329,7 @@ fn a_prize_without_a_clear_answer_is_never_sent_again() {
     };
     let never_again = |g: &mut Game| {
         assert_eq!(g.prize(1).as_deref(), Some("sent"));
-        assert_eq!(asked(&g.wait(7_200)), 0);
+        nothing_leaves(g);
         g.settings_of_prizes(&[1_500], 1_500);
         assert!(alerts(&g.start(&["boss"])).is_empty(), "said once");
         assert_eq!(asked(&g.wait(7_200)), 0);
@@ -8272,8 +8432,8 @@ fn paying(g: &Game) -> Option<String> {
     g.store.reader().unwrap().setting("test", PAYMENT).filter(|value| !value.is_empty())
 }
 
-fn ended(payment: &Payment, result: BillResult, after: Option<i64>) -> Input {
-    Input::Payment { payment: payment.clone(), result, after }
+fn ended(payment: &Payment, result: BillResult) -> Input {
+    Input::Payment { payment: payment.clone(), result }
 }
 
 #[test]
@@ -8302,15 +8462,90 @@ fn a_payment_leaves_once_after_its_question() {
     assert_eq!(paying(&g), Some(payment.saved()));
     assert!(sends(&g.input(Input::Coppers(Ok(2_200)))).is_empty(), "a late answer pays nothing");
 
-    // Its real fees are what the server lost.
-    let out = g.input(ended(&payment, BillResult::Paid, Some(2_194)));
-    assert!(said(&out, "Paid 5 coppers to ann. Fees: 1. The server has 2194 left."));
+    // The game takes its fees later: nothing is said of them now.
+    let out = g.input(ended(&payment, BillResult::Paid));
+    assert!(said(&out, "Paid 5 coppers to ann. The game takes its fees some minutes later."));
     assert!(only_for(&out, "boss") && alerts(&out).is_empty());
-    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text.contains("fees 1, at most 3 expected, 2194 left"));
-    assert!(out.iter().any(kept), "{out:?}");
     assert!(paying(&g).is_none());
-    assert_eq!(asked(&g.click("boss", pay)) + asked(&g.wait(7_200)), 0);
+    assert_eq!(asked(&g.click("boss", pay)), 0);
     assert!(said(&g.chat("boss", &format!("/pay yes {}", payment.number)), "This question is over, start again!"));
+}
+
+#[test]
+fn the_fees_of_a_payment_are_told_once_the_game_took_them() {
+    let begin = || {
+        let mut g = Game::new(Settings { donations: true, activity_days: 30, ..settings() });
+        g.start(&["boss", "ann"]);
+        let (out, _) = question(&mut g, "/pay ann 50", 100);
+        let payment = sent(&mut g, &out, 100);
+        g.input(ended(&payment, BillResult::Paid));
+        g
+    };
+    let read = |g: &mut Game, coppers: i64| {
+        assert_eq!(asked(&g.wait(600)), 1);
+        assert_eq!(asked(&g.wait(60)), 0, "one answer at a time");
+        g.input(Input::Coppers(Ok(coppers)))
+    };
+
+    let mut g = begin();
+    assert_eq!(asked(&g.wait(599)), 0, "not at once");
+    // Not taken yet: they are kept aside, 5 for 50.
+    let (_, lines) = question(&mut g, "/pay ann 5", 50);
+    assert!(lines.contains("The server has: 45"), "{lines}");
+    assert!(!said(&read(&mut g, 50), "Fees"), "nothing is said of no fees");
+    assert!(!said(&read(&mut g, 45), "Fees"), "they may still grow");
+    let (_, lines) = question(&mut g, "/pay ann 5", 45);
+    assert!(lines.contains("The server has: 45"), "counted once: {lines}");
+    let out = read(&mut g, 45);
+    assert!(said(&out, "Fees of the 50 coppers paid: 5. The server has 45 left.") && only_for(&out, "boss"));
+    assert_eq!(asked(&g.wait(7_200)), 0);
+
+    // An hour without any.
+    let mut g = begin();
+    let said_at = |g: &mut Game| said(&read(g, 50), "Fees of the 50 coppers paid: 0. The server has 50 left.");
+    assert_eq!([1, 2, 3, 4, 5, 6].map(|_| said_at(&mut g)), [false, false, false, false, false, true]);
+
+    // A donation came meanwhile, or the answer was lost.
+    let mut g = begin();
+    g.input(bill_end(1, "ann", 20, BillResult::Paid));
+    assert_eq!(asked(&g.wait(600)), 1);
+    g.start(&["boss"]);
+    for _ in 0..6 {
+        assert!(!said(&read(&mut g, 60), "Fees"));
+    }
+    assert_eq!(asked(&g.wait(7_200)), 0);
+}
+
+#[test]
+fn the_second_prize_counts_the_fees_of_the_first() {
+    let second = |before: i64, left: i64| {
+        let mut g = prizes(&[1_500, 500], &[("ann", 29_000), ("bob", 31_000)]);
+        g.wait(60);
+        g.wait(60);
+        let first = paid(&g.input(Input::Coppers(Ok(before)))).remove(0);
+        g.input(Input::Prize { prize: first, result: BillResult::Paid });
+        g.wait(60);
+        let out = g.input(Input::Coppers(Ok(left)));
+        (paid(&out).len(), alerts(&out), g)
+    };
+    // Whether the game took the 77 of the first one already, or not.
+    assert_eq!(second(2_104, 604).0, 1);
+    assert_eq!(second(2_104, 527).0, 1);
+    let (sent, alert, _) = second(2_103, 603);
+    assert_eq!((sent, alert[0][2].as_str()), (0, "the server has 526 coppers and needs 527 with the fees: 1 missing"));
+
+    // Their fees are kept together in the logs, never told to the players.
+    let (_, _, mut g) = second(2_200, 700);
+    let prize = Prize { week: 20_808, place: 2, login: "bob".into(), coppers: 500 };
+    g.input(Input::Prize { prize, result: BillResult::Paid });
+    let mut read = || {
+        g.wait(600);
+        g.input(Input::Coppers(Ok(96)))
+    };
+    read();
+    let out = read();
+    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text == "Fees of 2000 coppers paid: 104, 96 left");
+    assert!(out.iter().any(kept) && chat(&out).is_empty(), "{out:?}");
 }
 
 #[test]
@@ -8373,7 +8608,7 @@ fn a_payment_without_a_clear_answer_is_for_the_owner() {
     };
 
     let (mut g, payment) = begin();
-    let out = g.input(ended(&payment, BillResult::Unknown("timeout".into()), None));
+    let out = g.input(ended(&payment, BillResult::Unknown("timeout".into())));
     only(&g, &out, "no clear answer of the game: timeout");
     assert!(said(&out, "5 coppers to ann may not have been paid: look before paying again."));
 
@@ -8393,12 +8628,12 @@ fn a_payment_without_a_clear_answer_is_for_the_owner() {
     let (out, _) = question(&mut g, "/pay ann 5", 100);
     let second = sent(&mut g, &out, 100);
     assert_ne!(first.number, second.number);
-    assert!(said(&g.input(ended(&first, BillResult::Paid, None)), "Paid 5 coppers to ann. The fees are not known."));
+    assert!(said(&g.input(ended(&first, BillResult::Paid)), "Paid 5 coppers to ann."));
     assert_eq!(paying(&g), Some(second.saved()), "the other one still leaves");
-    assert!(alerts(&g.input(ended(&first, BillResult::Unknown("closed".into()), None))).is_empty());
+    assert!(alerts(&g.input(ended(&first, BillResult::Unknown("closed".into())))).is_empty());
 
     // Refused, nothing left: the reason is only in the logs.
-    let out = g.input(ended(&second, BillResult::Failed("Login unknown.".into()), None));
+    let out = g.input(ended(&second, BillResult::Failed("Login unknown.".into())));
     assert!(said(&out, "Nothing was paid: the game refused it!") && !said(&out, "Login unknown"));
     assert!(alerts(&out).is_empty() && paying(&g).is_none());
 }
@@ -8415,10 +8650,10 @@ fn a_weekly_prize_is_paid_from_its_list() {
     assert!(lines.contains("Not enough is left for the weekly prizes: they need 2104."), "{lines}");
     let payment = sent(&mut g, &out, 2_111);
     assert_eq!(asked(&g.wait(120)), 0, "the second prize waits");
-    g.input(ended(&payment, BillResult::Paid, Some(2_103)));
+    g.input(ended(&payment, BillResult::Paid));
     assert_eq!(asked(&g.wait(60)), 1);
     g.input(Input::Coppers(Ok(10)));
-    let (_, lines) = question(&mut g, "/pay ann 5", 2_112);
+    let (_, lines) = question(&mut g, "/pay ann 5", 2_115);
     assert!(!lines.contains("Not enough"), "{lines}");
 
     // Only in the game, also for a prize.
@@ -8435,7 +8670,7 @@ fn a_weekly_prize_is_paid_from_its_list() {
     let out = pay(&mut g, &list);
     let payment = sent(&mut g, &out, 5_000);
     assert_eq!((payment.order.login.as_str(), payment.order.coppers), ("ann", 1_500));
-    g.input(ended(&payment, BillResult::Unknown("timeout".into()), None));
+    g.input(ended(&payment, BillResult::Unknown("timeout".into())));
     assert_eq!(g.prize(1).as_deref(), Some("sent"));
     let list = g.chat("boss", "/prizes");
     assert!(window(&list).rows[1][0].text.contains("Perhaps paid, no clear answer of the game: timeout"));
@@ -8444,7 +8679,7 @@ fn a_weekly_prize_is_paid_from_its_list() {
     let warns = |a: &Action| format!("{a:?}").contains("may have been paid already");
     assert!(out.iter().any(warns), "{out:?}");
     let payment = sent(&mut g, &out, 5_000);
-    g.input(ended(&payment, BillResult::Paid, Some(3_423)));
+    g.input(ended(&payment, BillResult::Paid));
     assert_eq!(g.prize(1).as_deref(), Some("paid"));
     let list = g.chat("boss", "/prizes");
     assert!(window(&list).rows[0][2].text.contains("bob"));

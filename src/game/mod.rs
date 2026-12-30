@@ -3,6 +3,7 @@
 pub mod activity;
 mod arrange;
 mod averages;
+mod best_cps;
 mod buttons;
 mod character_families;
 mod characters;
@@ -18,6 +19,7 @@ mod donate;
 mod door;
 mod driving;
 mod events;
+mod fees;
 mod film;
 mod hud;
 pub mod karma;

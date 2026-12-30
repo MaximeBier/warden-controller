@@ -1,12 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.44.0**.
+En service sur les serveurs Warden : **0.45.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.45.0 | 27 | `send_during_map` et `tell_players` dans `[servers.dedimania]`, facultatifs |
+| 0.45.0 | 28 | `send_during_map` et `tell_players` dans `[servers.dedimania]`, facultatifs |
 | 0.44.0 | 27 | Rien |
 | 0.43.0 | 27 | Rien |
 | 0.42.0 | 27 | `weekly_prizes`, pour payer les gagnants de la semaine, et `comment`, pour la description du serveur, facultatifs |
@@ -53,6 +53,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.45.0
 
+- `/pay` ne dit plus les frais tout de suite, car le jeu les prend quelques minutes après. Warden relit le solde et les dit une fois qu'il les a vus. Le deuxième prix de la semaine compte les frais du premier.
+- `/map` : la date de sortie du circuit, celle de son premier envoi sur TMX. Voir [La fiche du circuit](circuits.md#la-fiche-du-circuit).
+- `/best-cps` ou `/bcp` : le meilleur temps auquel chaque joueur est arrivé à chaque checkpoint, courses non finies comprises, pour chaque route. Les courses déjà faites y sont. Rien dans le chat. Voir [Meilleur passage](records.md#meilleur-passage-à-chaque-checkpoint-045).
+- Un bouton « Best CPs » au-dessus de « Secrecs ». Il se déplace, s'agrandit et se cache seul dans Edit HUD. Des listes de records agrandies qui descendraient sous lui passent dans une colonne à côté.
+- Warden est un logiciel libre, sous licence GPL-3 ou plus récente.
+- Base 28 : la date de sortie des circuits. Elle arrive avec la prochaine lecture de TMX, quand le circuit est joué, sans demande de plus.
 - Dedimania reçoit aussi les temps quand le circuit recommence, par `/restart` ou `/replay`. Avant, ils attendaient qu'un autre circuit commence.
 - Un nouveau premier de Dedimania est envoyé dès qu'il est roulé, sans attendre la fin du circuit. Voir [Dedimania](services.md#dedimania).
 - Dedimania sait qui joue sur un serveur ouvert, pour montrer le dernier serveur de chaque joueur. Un serveur de membres n'annonce personne, sauf avec `tell_players`.
@@ -64,7 +70,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - La croix qui cache le chat, au-dessus du « + » du jeu, est là tout le temps et plus seulement dans `/w edit`. « Show chat », au même endroit, le remet.
 - Après une relance, ou au retour sur un circuit, RPG Records et Dedimania gardent les temps faits ici que le site ne montre pas encore. L'ancien classement ne revient plus, et un temps moins bon n'est plus annoncé comme un record.
 - Dedimania reçoit toujours le meilleur temps de la partie : après une relance, un temps moins bon pouvait prendre sa place.
-- `/pay` montre les frais comme un maximum : le premier vrai paiement n'en a eu aucun. Les frais réels des prix de la semaine sont notés dans le journal de Warden.
+- `/pay` montre les frais comme un maximum. Les frais lus juste après un prix de la semaine sont notés dans le journal de Warden. Le jeu en prend sans doute plus tard, voir [Payer un joueur](semaine.md#payer-un-joueur).
 - `/ignore` n'existe plus. Sans `chat_prefix`, le chat ne passe plus jamais par Warden.
 - La base ne change pas.
 

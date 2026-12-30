@@ -13,6 +13,10 @@ use anyhow::{Context, Result, ensure};
 use reqwest::StatusCode;
 use serde::{Deserialize, de::DeserializeOwned};
 use std::time::Duration;
+use time::{
+    Date,
+    macros::{date, format_description},
+};
 
 pub const URL: &str = "https://tmnf.exchange";
 const MAX_SIZE: usize = 16 * 1024 * 1024;
@@ -80,6 +84,8 @@ struct Track {
     track_id: i64,
     awards: Option<i64>,
     updated_at: Option<String>,
+    /// When the first version was sent.
+    uploaded_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -107,7 +113,8 @@ async fn search<T: DeserializeOwned>(shared: &Shared, path: String) -> Result<Ve
 /// track was changed too, by those who sent none since: most of them are of another track.
 pub async fn map(shared: &Shared, uid: &str) -> Result<TmxMap> {
     ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
-    let tracks: Vec<Track> = search(shared, format!("api/tracks?fields=TrackId,Awards,UpdatedAt&uid={uid}")).await?;
+    let tracks: Vec<Track> =
+        search(shared, format!("api/tracks?fields=TrackId,Awards,UpdatedAt,UploadedAt&uid={uid}")).await?;
     let Some(track) = tracks.first() else { return Ok(TmxMap::default()) };
     tokio::time::sleep(PAUSE).await;
     let id = track.track_id;
@@ -121,7 +128,14 @@ pub async fn map(shared: &Shared, uid: &str) -> Result<TmxMap> {
     let (older, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(is_older);
     let list = |rows: Vec<Row>| rows.into_iter().filter_map(read).collect();
     let awards = track.awards.unwrap_or_default();
-    Ok(TmxMap { track: Some(TmxTrack { id, awards }), replays: list(rows), older: list(older) })
+    let released = track.uploaded_at.as_deref().and_then(day);
+    Ok(TmxMap { track: Some(TmxTrack { id, awards, released }), replays: list(rows), older: list(older) })
+}
+
+/// The day of `2021-06-25T14:58:25`, since 1970. An empty date is the year 1 there.
+fn day(at: &str) -> Option<i64> {
+    let date = Date::parse(at.get(..10)?, format_description!("[year]-[month]-[day]")).ok()?;
+    Some((date - date!(1970 - 01 - 01)).whole_days()).filter(|&days| days > 0)
 }
 
 pub async fn replay(shared: &Shared, id: i64) -> Result<Vec<u8>> {
@@ -168,6 +182,15 @@ pub fn read_header(file: &[u8]) -> Result<MapInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_day_of_a_track_is_read() {
+        assert_eq!(day("1970-01-02T23:59:59"), Some(1));
+        assert_eq!(day("2021-06-25T14:58:25.17"), Some(18_803));
+        for nothing in ["", "0001-01-01T00:00:00", "2021-13-01T00:00:00", "yesterday", "aaaaaaaaa\u{e9}"] {
+            assert_eq!(day(nothing), None, "{nothing}");
+        }
+    }
 
     #[test]
     fn header_is_read() {

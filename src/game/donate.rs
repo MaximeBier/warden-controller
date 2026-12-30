@@ -67,6 +67,7 @@ impl Session {
         let here = self.players.contains_key(login);
         match result {
             BillResult::Paid => {
+                self.mix_fees();
                 let name = self.name_of(login);
                 if coppers >= LARGE {
                     self.say(format!(

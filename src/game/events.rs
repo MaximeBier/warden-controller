@@ -85,11 +85,10 @@ pub enum Input {
         prize: Prize,
         result: BillResult,
     },
-    /// Answer to [`Action::PayPlayer`], with the coppers of the server once it was paid.
+    /// Answer to [`Action::PayPlayer`].
     Payment {
         payment: Payment,
         result: BillResult,
-        after: Option<i64>,
     },
     /// Answer to [`Action::AskCoppers`] and [`Action::WatchBill`]. Without a
     /// number, the player was not even asked.
@@ -214,7 +213,7 @@ impl Input {
             Input::MapBegan(map) => format!("map {} ({}) began", map.uid, text::plain(&map.name)),
             Input::Coppers(r) => format!("coppers of the server: {}", outcome(r.is_ok())),
             Input::Prize { prize, result } => format!("prize of {} coppers: {result:?}", prize.coppers),
-            Input::Payment { payment, result, .. } => {
+            Input::Payment { payment, result } => {
                 format!("payment of {} coppers: {result:?}", payment.order.coppers)
             }
             Input::Donation { login, coppers, result, .. } => format!("{coppers} coppers from {login}: {result:?}"),
@@ -316,8 +315,6 @@ pub enum Action {
     /// Pays a prize that is already saved as sent.
     Pay {
         prize: Prize,
-        /// Coppers of the server before it.
-        before: i64,
         label: String,
     },
     /// Sends coppers to a player, once they are saved as sent.

@@ -48,7 +48,7 @@ Refused or not wanted: ([dedidoc])
 
 And in practice: send the complete list of checkpoints, the last equal to the time. No replay is needed for TMF. ([xaseco])
 
-**Time Attack and Rounds are two rankings.** Laps goes with Time Attack, Cup with Rounds. ([dedidoc]) The answer of `CurrentChallenge` holds the ranking of the mode you announce. A server in Time Attack never sees the times made in Rounds. Announcing a mode you do not play to read the other ranking needs their agreement.
+**Time Attack and Rounds are two rankings.** Laps goes with Time Attack, Cup with Rounds. ([dedidoc]) The answer of `CurrentChallenge` holds the ranking of the mode you announce. A server in Time Attack never sees the times made in Rounds. Dedimania agreed that any controller announces Rounds only to read these records, which its help page does not say. Announce Time Attack again in the same request.
 
 ## Reliability
 

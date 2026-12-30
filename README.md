@@ -14,6 +14,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 - `/compare` (`/c`): the run against any record, at each checkpoint. By default, the record just ahead of the player's own. The checkpoints of an RPG record come from its replay on tmrpg.com or TMX, or from the same run on Dedimania.
 - `/cptms`: all records with their checkpoints in one table, as times, sectors or gaps.
 - `/secrecs` (`/s`): the best time of each sector, unfinished runs included, for each route of the track. A player hides their own times, a moderator those of anybody, and nothing is deleted.
+- `/best-cps` (`/bcp`): how soon each player reached each checkpoint, unfinished runs included, for each route of the track.
 - `/stats`: more than 40 statistics about you, the players, the tracks and the server.
 
 **Tracks**
@@ -109,3 +110,17 @@ The rest is in [`docs/discord.md`](docs/discord.md).
 The main events go to the standard output. Everything else goes to `logs/warden.log`, next to the database: commands, records, votes, map changes, the panels sent, and how long each step took. Lines that start with `slow:` are steps that took too long. Old files are deleted. Passwords, private messages and the text of the chat are never written.
 
 Change `level` under `[log]` (`info`, `debug` or `trace`), then `kill -HUP` the process: no restart is needed.
+
+## Taking part
+
+Bugs and ideas are welcome as issues, in English or French. [`CLAUDE.md`](CLAUDE.md) has the rules for a change, whoever writes it: much of Warden is written with Claude Code.
+
+Please keep player data, logins and passwords out of issues, logs included. Ask the sites before you turn on the settings that need their agreement: `docs/reglages.md` says which.
+
+## License
+
+Copyright (C) 2026 MaximeBier.
+
+Warden is free software under the [GNU General Public License](LICENSE), version 3 or any later one, without any warranty. The font of the dashboard, in `dashboard/assets`, has [its own licence](dashboard/assets/FONT-LICENSE).
+
+Warden has nothing to do with Nadeo or Ubisoft. No code of XAseco or PyXaseco is in it, only their behaviour and the places and colours players know.

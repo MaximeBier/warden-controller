@@ -563,7 +563,8 @@ async fn presence(access: &str, more: &str) -> Vec<String> {
     let warden = Running::start(&config(dir.path(), &site, &[&game], &settings), "");
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     game.join("boss");
-    game.expect("ChatSendServerMessage", "boss").await;
+    // Not a message: they may be there already when Warden starts.
+    game.expect("SendDisplayManialinkPageToLogin", "").await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     game.emit("PlayerDisconnect", vec!["boss".into()]);
     game.expect("ChatSendServerMessage", "left after").await;
@@ -743,7 +744,7 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
             br#"{"challenge_uid":"uid1","stars":1,"records":[{"login":"zed","nickname_raw":"Zed","best_score":28000}]}"#.to_vec(),
         ),
         r if r.starts_with("GET /api/tracks?") => {
-            (200, br#"{"More":false,"Results":[{"TrackId":5,"Awards":3,"UpdatedAt":"2011-12-02T19:10:16"}]}"#.to_vec())
+            (200, br#"{"More":false,"Results":[{"TrackId":5,"Awards":3,"UpdatedAt":"2011-12-02T19:10:16","UploadedAt":"2011-11-27T16:54:19"}]}"#.to_vec())
         }
         r if r.starts_with("GET /api/replays?") => {
             // The last one was driven on the track before it changed.
@@ -766,7 +767,7 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
     let saved = (("zed".to_owned(), 28_000), vec![9_000, 19_000, 28_000]);
     until("times saved", || reader.replay_times("uid1", 0).contains(&saved)).await;
     let (track, best, _) = reader.tmx("uid1").unwrap();
-    assert_eq!((track, best), (Some(TmxTrack { id: 5, awards: 3 }), Some(28_000)));
+    assert_eq!((track, best), (Some(TmxTrack { id: 5, awards: 3, released: Some(15_305) }), Some(28_000)));
     game.chat("ann", "/c 1");
     game.expect("ChatSendServerMessageToLogin", "Comparing with").await;
     assert_eq!(game.count("ChatSendServerMessageToLogin", "checkpoint times"), 0);
@@ -999,7 +1000,7 @@ async fn pay_ann(game: &FakeServer) {
 }
 
 #[tokio::test]
-async fn coppers_leave_once_with_their_real_fees() {
+async fn coppers_leave_once() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;
     let (site, _) = web(no_site).await;
@@ -1007,7 +1008,7 @@ async fn coppers_leave_once_with_their_real_fees() {
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     pay_ann(&game).await;
     game.expect("Pay", "ann").await;
-    game.expect("ChatSendServerMessageToLogin", "Fees: 1. The server has 4994 left.").await;
+    game.expect("ChatSendServerMessageToLogin", "Paid 5 coppers to ann. The game takes its fees").await;
     warden.store.flush();
     let saved = warden.store.reader().unwrap().setting("s0", PAYMENT);
     assert_eq!((game.count("Pay", ""), saved.as_deref()), (1, Some("")));

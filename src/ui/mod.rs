@@ -42,6 +42,7 @@ pub mod action {
     /// Compare with one's own best time.
     pub const OWN_BEST: i64 = 15;
     pub const SECTIONS: i64 = 16;
+    pub const BEST_CPS: i64 = 17;
     pub const VOTE_YES: i64 = 18;
     pub const VOTE_NO: i64 = 19;
     pub const KARMA: i64 = 30;
@@ -92,6 +93,7 @@ pub enum Slot {
     ServerName,
     Live,
     Times,
+    BestCps,
     Secrecs,
     Editor,
     Grid,
@@ -107,7 +109,7 @@ pub enum Slot {
 
 impl Slot {
     /// All but [`Slot::Game`], which is no page.
-    pub const PAGES: [Self; 28] = [
+    pub const PAGES: [Self; 29] = [
         Self::Window,
         Self::Counter,
         Self::Compare,
@@ -126,6 +128,7 @@ impl Slot {
         Self::ServerName,
         Self::Live,
         Self::Times,
+        Self::BestCps,
         Self::Secrecs,
         Self::Editor,
         Self::Grid,
@@ -167,6 +170,7 @@ impl Slot {
             Slot::Servers => 25,
             Slot::Secrecs => 26,
             Slot::ChatCorner => 27,
+            Slot::BestCps => 28,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -192,6 +196,8 @@ pub enum View {
     Records(RecordsPanel),
     /// The best time of each list, at the bottom right.
     Times(BestTimes),
+    /// The button that opens the best times at each checkpoint.
+    BestCps,
     /// The button that opens the best times of each section.
     Secrecs,
     /// The map being played.
@@ -268,6 +274,7 @@ impl View {
             View::Sectors(_) => Slot::Sectors,
             View::Servers(_) => Slot::Servers,
             View::Times(_) => Slot::Times,
+            View::BestCps => Slot::BestCps,
             View::Secrecs => Slot::Secrecs,
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
