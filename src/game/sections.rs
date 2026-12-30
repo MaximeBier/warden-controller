@@ -54,7 +54,7 @@ impl Default for Limits {
             routes: true,
             pause: 300,
             pause_at_finish: 500,
-            pause_at_end: 1_000,
+            pause_at_end: 10_000,
             warn: 85,
             warn_first: 97,
         }

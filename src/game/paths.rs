@@ -3,8 +3,9 @@
 //!
 //! The answer holds all that was driven since the track began, and the game
 //! server does nothing else meanwhile. So it is only asked when a time may be
-//! the best of its section, and not again at once. When that takes too long, it
-//! is asked one last time at the end of the track.
+//! the best of its section, or tell something else that is new, and not again
+//! at once. When that takes too long, it is asked one last time at the end of
+//! the track.
 
 use super::{
     checkpoints::ALL_SOURCES,
@@ -44,13 +45,19 @@ const TOLD_LEFT: &str = "left the route";
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
 /// Seconds between two questions, at least. Times that come meanwhile share the next one.
-pub(super) const REST: i64 = 30;
-/// At most.
-const LONG_REST: i64 = 3 * 60;
+pub(super) const REST: i64 = 5;
+/// An answer that takes no longer, in milliseconds, is felt by nobody.
+const SHORT: i64 = 50;
+/// Up to what is expected to take so many milliseconds, a first time where routes part is read too.
+const EARLY: f64 = 100.0;
+/// For so many milliseconds more, the next question waits another second.
+const LONGER: i64 = 4;
+/// Seconds after a relaunch before the runs that were not read are asked for.
+const SETTLED: i64 = 30;
 /// Two answers about the same run may differ by so many milliseconds in when it began.
 const SAME_RUN: i64 = 1_000;
 /// A section time older than this, in milliseconds, is no news any more.
-const OLD: i64 = 2 * REST * 1000;
+const OLD: i64 = 60_000;
 /// A run this many percent behind the best record still tells what is fast.
 const GOOD: u64 = 10;
 /// The blue of the original messages about sections.
@@ -81,7 +88,7 @@ pub(super) struct Paths {
     courses: Vec<Course>,
     /// A time that may count was not looked at yet.
     waiting: bool,
-    /// The same for the first time in a section: the next finish is soon enough.
+    /// The same for the first time in a section: the next finish is soon enough on a long track.
     unplaced: bool,
     /// Players who drove here so long that the game server no longer keeps their way.
     full: HashSet<String>,
@@ -152,15 +159,15 @@ impl Paths {
     }
 
     /// Seconds between the last question and the next one. The game stops for the answer: after
-    /// 300 ms, 90 seconds when somebody finished, as that tells the whole route, or else 3 minutes.
-    pub fn rest(&self, finished: bool) -> i64 {
+    /// 100 ms, that is 17 seconds, and nearly two minutes after 500 ms.
+    pub fn rest(&self) -> i64 {
         let took = self.last.map_or(0, |(took, _)| i64::from(took));
-        (took * if finished { 3 } else { 6 } / 10).clamp(REST, LONG_REST)
+        REST + (took - SHORT).max(0) / LONGER
     }
 
     /// The age, in milliseconds, up to which something is still news: it may have waited for its turn.
     pub fn news_age(&self) -> i64 {
-        OLD.max((self.rest(false) + REST) * 1_000)
+        OLD.max((self.rest() + SETTLED) * 1_000)
     }
 
     /// What the next answer should take, in milliseconds.
@@ -309,7 +316,10 @@ impl Session {
             places.iter().map(|place| self.best_of(*place).and_then(|best| best.time())).collect();
         let may_beat = bests.iter().flatten().any(|best| time < *best);
         let may_ask = !by_number && self.gates().is_some() && self.paths.may_tell(login);
-        self.paths.unplaced |= may_ask && !places.is_empty() && bests.iter().all(Option::is_none);
+        let first_here = may_ask && !places.is_empty() && bests.iter().all(Option::is_none);
+        self.paths.unplaced |= first_here;
+        // Early on a track, nobody feels it: where routes part, it is known at once which one it is.
+        let tells = first_here && places.len() > 1 && self.paths.cost() <= EARLY;
         let readable = may_ask && self.may_ask_now();
         let best = match bests[..] {
             [best] => best,
@@ -323,7 +333,7 @@ impl Session {
         });
         if readable && (others_wait || places.len() > 1 && may_beat || doubtful) {
             tracing::debug!("section {} of {login} in {time} waits until their way is known", section + 1);
-            return may_beat;
+            return may_beat || tells;
         }
         if let Some(course) = self.paths.course_going_on(login) {
             course.compared = section + 1;
@@ -337,7 +347,7 @@ impl Session {
             }
             self.tell_section_record(login, section, time, best);
         }
-        may_ask && may_beat && driven
+        tells || may_ask && may_beat && driven
     }
 
     fn who(&mut self, login: &str) -> usize {
@@ -500,7 +510,7 @@ impl Session {
                 over: true,
                 to_read: Some(path),
             });
-            self.paths.due = Some(self.now + REST);
+            self.paths.due = Some(self.now + SETTLED);
             self.paths.finish_waits = true;
         }
     }
@@ -517,7 +527,7 @@ impl Session {
         if self.paths.asked || self.gates().is_none() {
             return;
         }
-        let next = self.paths.asked_at + self.paths.rest(finished);
+        let next = self.paths.asked_at + self.paths.rest();
         if self.now < next {
             self.paths.due = Some(self.paths.due.map_or(next, |due| due.min(next)));
             return;
