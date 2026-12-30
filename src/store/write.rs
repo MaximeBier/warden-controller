@@ -1,4 +1,4 @@
-use super::read::WeeklyTrack;
+use super::read::{Bill, WeeklyTrack};
 use super::{pack, pack_gates, rank_code};
 use crate::{
     config::Ranking,
@@ -187,10 +187,16 @@ pub enum Write {
         place: usize,
         state: &'static str,
     },
-    Donation {
+    /// A player was asked for coppers.
+    Bill {
         server: String,
-        login: String,
-        coppers: u32,
+        bill: Bill,
+    },
+    /// The game said how it ended. A paid one becomes a donation, once.
+    BillEnded {
+        server: String,
+        id: i64,
+        paid: bool,
         at: i64,
     },
     /// All the tracks of a server.
@@ -548,11 +554,23 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 params![server_id(db, server)?, week, *place as i64, state],
             )?;
         }
-        Write::Donation { server, login, coppers, at } => {
+        Write::Bill { server, bill } => {
+            // The same number again is from before the game server restarted.
             db.execute(
-                "INSERT INTO donations(server_id, player_id, coppers, at) VALUES (?1, ?2, ?3, ?4)",
-                params![server_id(db, server)?, player_id(db, login)?, coppers, at],
+                "INSERT OR REPLACE INTO bills(server_id, bill, player_id, coppers, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![server_id(db, server)?, bill.id, player_id(db, &bill.login)?, bill.coppers, bill.at],
             )?;
+        }
+        Write::BillEnded { server, id, paid, at } => {
+            let server = server_id(db, server)?;
+            if *paid {
+                db.execute(
+                    "INSERT INTO donations(server_id, player_id, coppers, at)
+                     SELECT server_id, player_id, coppers, ?3 FROM bills WHERE server_id = ?1 AND bill = ?2",
+                    params![server, id, at],
+                )?;
+            }
+            db.execute("DELETE FROM bills WHERE server_id = ?1 AND bill = ?2", params![server, id])?;
         }
         Write::ServerMaps { server, uids } => {
             let server = server_id(db, server)?;

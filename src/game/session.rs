@@ -9,9 +9,10 @@ use super::{
     dashboard::{Asked, Awaited, Origin},
     door::Waiting,
     events::{Action, Input},
-    hud::Hud,
+    hud::{Extra, Hud},
     karma::{self, STEPS, SharedKarma},
     limit::{Limit, chosen_limit},
+    others::Others,
     paths::Paths,
     player::Player,
     rank::Rank,
@@ -202,8 +203,8 @@ pub struct Session {
     /// Whether the chat passes through Warden, once the game server was told.
     pub(super) routed: Option<bool>,
     pub(super) week: Week,
-    /// Those the game asks for coppers now.
-    pub(super) donating: HashSet<String>,
+    /// Those the game asks for coppers, and since when.
+    pub(super) donating: HashMap<String, i64>,
     /// The next one, when it was chosen since the start.
     pub(super) week_choice: Option<String>,
     /// Settings of `/mode` changed since the start.
@@ -224,6 +225,7 @@ pub struct Session {
     /// What the dashboard knows, and since when.
     live: Option<(i64, Live)>,
     pub(super) hud: Hud,
+    pub(super) others: Others,
     pub(super) no_replay_before: i64,
     /// Forced to spectate since then, and not seen among the spectators yet.
     pub(super) leaving: BTreeMap<String, i64>,
@@ -294,7 +296,7 @@ impl Session {
             touched: HashSet::new(),
             film_pages: None,
             week,
-            donating: HashSet::new(),
+            donating: HashMap::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
             routed: None,
@@ -303,6 +305,7 @@ impl Session {
             facts_here: None,
             live: None,
             hud: Hud::new(visitors),
+            others: Others::default(),
             no_replay_before: 0,
             maps: Vec::new(),
             history: Vec::new(),
@@ -334,13 +337,14 @@ impl Session {
         match input {
             Input::Started { map, maps, players, ranking } => {
                 self.forget_payment();
-                self.donating.clear();
                 self.started(map, maps, players, ranking);
+                self.watch_bills();
             }
             Input::Coppers(coppers) => self.coppers(coppers),
             Input::Prize { prize, result } => self.prize_paid(&prize, result),
-            Input::Donation { login, coppers, result } => self.donated(&login, coppers, result),
+            Input::Donation { bill, login, coppers, result } => self.donated(bill, &login, coppers, result),
             Input::Server(details) => self.server_details(details),
+            Input::Others(crowds) => self.others_changed(crowds),
             Input::Joined(info) => self.joined(info),
             Input::Chat { login, .. }
             | Input::Answer { login, .. }
@@ -434,6 +438,7 @@ impl Session {
             }
         }
         self.refresh_hud();
+        self.refresh_others();
         std::mem::take(&mut self.out)
     }
 
@@ -508,6 +513,7 @@ impl Session {
     fn started(&mut self, map: MapInfo, maps: Vec<MapInfo>, players: Vec<PlayerInfo>, ranking: Vec<ServerTime>) {
         let mut before = std::mem::take(&mut self.players);
         self.live = None;
+        self.forget_told();
         // Their answers were lost with the last connection.
         self.awaited.clear();
         let same_map = self.map.uid == map.uid;
@@ -555,7 +561,6 @@ impl Session {
             if let Some(old) = &known {
                 player.joined_at = old.joined_at;
                 player.panels_hidden = old.panels_hidden;
-                player.live_closed = old.live_closed;
                 player.extras = old.extras.clone();
                 player.driven = old.driven;
                 player.last_active = old.last_active;
@@ -659,6 +664,7 @@ impl Session {
         self.check_week();
         self.share_ranks();
         self.save_live();
+        self.tell_others();
         if self.change_asked.is_some_and(|at| self.now - at >= CHANGE_WAIT) {
             self.racing = true;
             self.send_waiting();
@@ -684,7 +690,6 @@ impl Session {
         self.search_replays();
         self.end_waits();
         self.mark_who_is_here();
-        self.end_flashes();
         self.end_redraws();
         self.load_karma();
         if !self.players.is_empty() && self.now - self.facts_asked >= PLAY_TIME_PERIOD {
@@ -722,10 +727,12 @@ impl Session {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)
             }
             action::TRACKS => self.command(login, "list"),
-            action::LIVE => self.toggle_live(login),
+            action::LIVE => self.close_extra(login, Extra::Live),
             action::FILM_PAUSE => self.pause_film(login),
             action::FILM_STOP => self.stop_film(login),
-            action::SECTORS => self.close_sectors(login),
+            action::SECTORS => self.close_extra(login, Self::sectors_of(&self.players[login])),
+            action::SERVERS => self.close_extra(login, Extra::Servers),
+            n if action::JOIN.contains(&n) => self.ask_to_leave(login, n),
             n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),
             action::VOTE_YES if self.vote.is_some() => self.cast(login, true),

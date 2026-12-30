@@ -16,10 +16,7 @@ use super::{
     text::{self, color::*},
     welcome,
 };
-use crate::{
-    store::Write,
-    ui::{GapLook, theme},
-};
+use crate::{store::Write, ui::theme};
 
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
@@ -58,12 +55,17 @@ impl Session {
         self.players.values().filter(|p| p.spectator).map(|p| (p.login.clone(), p.watching)).collect()
     }
 
-    pub(super) fn new_player(&self, info: PlayerInfo) -> Player {
+    pub(super) fn new_player(&mut self, info: PlayerInfo) -> Player {
         let mut preferences = self.store.preferences(&info.login);
+        // Until 0.35, the cross of Checkpoints Live left a small button.
+        if preferences.get("live").is_some_and(|v| v == "closed") {
+            for (name, value) in [(Extra::Live.preference(), "off"), ("live", "open")] {
+                self.save(Write::Preference { login: info.login.clone(), name: name.into(), value: value.into() });
+                preferences.insert(name.into(), value.into());
+            }
+        }
         Player {
             rank: self.rank_of(&info.login),
-            gap_look: preferences.get("gap").and_then(|v| GapLook::named(v)).unwrap_or_default(),
-            flash: None,
             redraws: Vec::new(),
             theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
             stack: Vec::new(),
@@ -73,7 +75,6 @@ impl Session {
                 .into_iter()
                 .filter(|e| preferences.get(e.preference()).map_or(e.by_default(), |v| v == "on"))
                 .collect(),
-            live_closed: preferences.get("live").is_some_and(|v| v == "closed"),
             all_stats: false,
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
             knows_commands: preferences.contains_key(welcome::KNOWS),
@@ -82,6 +83,7 @@ impl Session {
             nickname: info.nickname,
             zone: info.zone,
             ladder: info.ladder,
+            united: info.united,
             spectator: info.spectator,
             joined_at: self.now,
             last_active: self.now,
@@ -89,6 +91,7 @@ impl Session {
             driven: 0,
             driven_until: self.now,
             on_the_way: false,
+            asked_before_leaving: false,
             placed_at: None,
             film: None,
             run: Run::default(),

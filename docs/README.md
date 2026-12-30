@@ -30,7 +30,7 @@ Cette documentation décrit tout ce que Warden sait faire. Les textes du jeu son
 
 | Commande | Effet |
 |---|---|
-| `/w` | Réglages : panneaux, thème, façon de montrer l'écart |
+| `/w` | Réglages : panneaux, thème |
 | `/w edit` | Déplacer, agrandir ou cacher les panneaux |
 | `/c` | Comparer sa course avec un record |
 | `/cptms` | Tous les temps intermédiaires des records |

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{Edit, Editor, GapLook, Panel, Place, Slot, View},
+    ui::{Edit, Editor, Panel, Place, Slot, View},
 };
 
 impl Panel {
@@ -20,6 +20,7 @@ impl Panel {
             Self::ServerName => Some(Extra::ServerName),
             Self::Sectors if spectator => Some(Extra::Sectors),
             Self::Sectors => Some(Extra::OwnSectors),
+            Self::Servers => Some(Extra::Servers),
             _ => None,
         }
     }
@@ -45,6 +46,7 @@ impl Session {
             .into_iter()
             .filter(|&panel| panel != Panel::Admin || player.rank > Rank::Player)
             .filter(|&panel| panel != Panel::TimeLeft || self.time_left().is_some())
+            .filter(|&panel| panel != Panel::Servers || self.has_others())
             .map(|panel| {
                 let place = Place { hidden: player.place(panel).hidden, ..player.place_now(panel) };
                 let off = panel.extra(player.spectator).is_some_and(|extra| !player.extras.contains(&extra));
@@ -104,10 +106,6 @@ impl Session {
             (Edit::Resize(what, steps), Some(panel)) => {
                 self.change_place(login, panel, |p| p.resized(panel, what, steps));
             }
-            (Edit::Look, Some(Panel::Compare)) => {
-                let next = player.gap_look.next();
-                self.choose_gap_look(login, next);
-            }
             // It was picked, so it is there, even if it usually is not.
             (Edit::Reset, Some(panel)) => {
                 self.change_place(login, panel, |p| Place { hidden: p.hidden, ..panel.usual() });
@@ -120,11 +118,10 @@ impl Session {
     /// Panels that are not as they usually are.
     fn changed_panels(&self, login: &str) -> Vec<Panel> {
         let Some(player) = self.players.get(login) else { return Vec::new() };
-        let look = |panel| panel == Panel::Compare && player.gap_look != GapLook::Classic;
         let place = |panel: Panel| player.places.get(&panel).is_some_and(|p| *p != panel.usual());
         let changed = |e: Extra| player.extras.contains(&e) != e.by_default();
         let extra = |panel: Panel| [false, true].into_iter().filter_map(|s| panel.extra(s)).any(changed);
-        Panel::ALL.into_iter().filter(|&p| place(p) || extra(p) || look(p)).collect()
+        Panel::ALL.into_iter().filter(|&p| place(p) || extra(p)).collect()
     }
 
     fn ask_reset(&mut self, login: &str) {
@@ -147,7 +144,6 @@ impl Session {
         for panel in std::mem::take(&mut player.places).into_keys() {
             self.keep_place(login, panel);
         }
-        self.choose_gap_look(login, GapLook::Classic);
         changed.into_iter().for_each(|extra| self.toggle_extra(login, extra));
         self.start_arranging(login);
     }
@@ -163,5 +159,9 @@ impl Session {
     fn keep_place(&mut self, login: &str, panel: Panel) {
         let place = self.players[login].place(panel);
         self.save(Write::Preference { login: login.into(), name: panel.preference(), value: place.save() });
+        // From now on, it is not the place of an old look: see `places`.
+        if panel == Panel::Compare {
+            self.save(Write::Preference { login: login.into(), name: "gap".into(), value: "classic".into() });
+        }
     }
 }

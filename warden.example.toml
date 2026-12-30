@@ -28,7 +28,8 @@ chat_days = 30
 # A square picture for the button of Warden, instead of an icon of the game.
 # logo = "http://example.org/logo.png"
 # Show everybody the link that adds the server to their favourites, in /welcome
-# and /w. Without this, only master admins see it.
+# and /w. Without this, only master admins see it. The game leaves the server
+# when it is clicked: better left off.
 # favourite_link = true
 
 # Lets the dashboard run commands in the name of a master admin, such as
@@ -157,7 +158,8 @@ weekly_track = true
 # weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }
 
 # Players may give coppers to the account of the game server with /donate. It
-# has to be a United account, with a few coppers for the first fees.
+# has to be a United account, with a few coppers for the first fees: a player
+# sends them to its login with the messages of the game.
 # donations = true
 
 # A symbol before each name in the chat, for the rank and the winner of the

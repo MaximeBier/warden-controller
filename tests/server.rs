@@ -20,8 +20,8 @@ use warden::{
     config::Config,
     game::{MapInfo, replays::TmxTrack},
     rpc::Value,
-    server::{self, Shared},
-    store::{Store, WeeklyPlace, Write},
+    server::{self, Shared, now},
+    store::{Bill, Store, WeeklyPlace, Write},
 };
 
 struct Running {
@@ -275,6 +275,38 @@ async fn servers_do_not_mix() {
     b.expect("ChatSendServerMessage", "added to the jukebox by").await;
     let starts = a.count("GetCurrentRanking", "");
     until("back", || a.count("GetCurrentRanking", "") > starts || a.count("Authenticate", "") > 1).await;
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn open_servers_lead_to_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || FakeServer::start(dir.path().to_owned());
+    let (a, b, private) = (start().await, start().await, start().await);
+    let (site, _) = web(no_site).await;
+    let mut text = config(dir.path(), &site, &[&a, &b, &private], "");
+    for (i, name) in ["Big", "Mini", "Secret"].into_iter().enumerate() {
+        let key = format!("key = \"s{i}\"\n");
+        text = text.replace(&key, &format!("{key}plain_name = \"{name}\"\n"));
+    }
+    text += "access = \"members\"\n";
+    let warden = Running::start(&text, "");
+    for s in [&a, &b, &private] {
+        until("start", || s.count("GetCurrentRanking", "") > 0).await;
+    }
+    let panel = "SendDisplayManialinkPageToLogin";
+    a.join("ann");
+    private.join("boss");
+    a.expect(panel, r#"text="Mini""#).await;
+    private.expect(panel, r#"text="Mini""#).await;
+    private.expect(panel, r#"text="Big""#).await;
+    b.join("bob");
+    a.expect(panel, "1 player").await;
+    for s in [&a, &b] {
+        assert_eq!(s.count(panel, "Secret"), 0);
+    }
+    b.expect(panel, r#"text="Big""#).await;
+    assert_eq!(b.count(panel, r#"text="Mini""#), 0, "not to itself");
     warden.stop().await;
 }
 
@@ -637,6 +669,45 @@ async fn a_player_gives_coppers() {
     game.expect("ChatSendServerMessage", "Received a donation of 150 coppers from ann").await;
     warden.store.flush();
     assert_eq!(warden.store.reader().unwrap().donators(10), [("ann".to_owned(), 150)]);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_donation_survives_a_relaunch() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let config = config(dir.path(), &site, &[&game], "donations = true\n");
+    let donators = |s: &Store| s.reader().unwrap().donators(10);
+    game.set_bill("Issued", 1_000);
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "ann").await;
+    game.chat("ann", "/donate 150");
+    until("the question", || game.count("GetBillState", "") > 0).await;
+    warden.stop().await;
+
+    // The player says yes while Warden is away.
+    game.set_bill("Payed", 1_000);
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    game.expect("ChatSendServerMessage", "Received a donation of 150 coppers from ann").await;
+    warden.store.flush();
+    assert_eq!(donators(&warden.store), [("ann".to_owned(), 150)]);
+    assert_eq!(game.count("SendBill", ""), 1, "nobody is asked again");
+
+    // After a restart of the game server, the same number is the bill of somebody else.
+    let bill = Bill { id: 7, login: "ann".into(), coppers: 90, at: now() - 60 };
+    warden.store.write(Write::Bill { server: "s0".into(), bill });
+    warden.store.flush();
+    game.set_bill("Payed", 30);
+    warden.stop().await;
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("the question", || game.count("GetNetworkStats", "") > 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    warden.store.flush();
+    assert_eq!(donators(&warden.store), [("ann".to_owned(), 150)]);
+    assert_eq!(game.count("Pay", ""), 0, "no copper ever leaves the account of the server");
     warden.stop().await;
 }
 

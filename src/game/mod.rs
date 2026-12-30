@@ -25,6 +25,7 @@ mod limit;
 mod menu;
 pub mod mode;
 mod news;
+mod others;
 mod panels;
 mod paths;
 mod people;
@@ -48,9 +49,11 @@ mod week;
 mod welcome;
 mod windows;
 
-pub use events::{Action, BillResult, Input, TmxResult};
+pub use donate::BILL_LIFE;
+pub use events::{Action, BillResult, Input, REFUSED, TmxResult};
 pub use hud::ServerDetails;
 pub use news::News;
+pub use others::{Crowd, Crowds};
 pub use session::{Session, Settings};
 
 use crate::{config::Ranking, rpc::Value};
@@ -104,6 +107,8 @@ pub struct PlayerInfo {
     /// `World|France|…`
     pub zone: String,
     pub ladder: i64,
+    /// A United account, the only ones with coppers.
+    pub united: bool,
     pub spectator: bool,
     /// Number the game server gives to the player while they are here.
     pub id: i64,
@@ -127,6 +132,7 @@ impl PlayerInfo {
             nickname: v.get("NickName").str().to_owned(),
             zone: v.get("Path").str().to_owned(),
             ladder: world.get("Ranking").int(),
+            united: v.get("OnlineRights").int() == 3,
             spectator: v.get("IsSpectator").bool(),
             id: v.get("PlayerId").int(),
             watching: None,

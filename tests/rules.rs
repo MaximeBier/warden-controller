@@ -3,8 +3,8 @@
 use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
-        Action, BillResult, Input, MapInfo, News, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime,
-        Session, Settings, TmxResult,
+        Action, BillResult, Crowd, Crowds, Input, MapInfo, News, PlayerInfo, REFUSED, Remote, RemoteRecords,
+        ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
@@ -14,10 +14,10 @@ use warden::{
     },
     rpc::{Call, Value},
     services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
-    store::{self, ActivityFilter, Store, WeeklyPlace, Write},
+    store::{self, ActivityFilter, Bill, Store, WeeklyPlace, Write},
     ui::{
-        CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
-        VotePanel, action,
+        CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
+        action,
     },
 };
 
@@ -51,6 +51,7 @@ fn person(login: &str) -> PlayerInfo {
         nickname: format!("$0f0{login}"),
         zone: "World|France".into(),
         ladder: 42,
+        united: true,
         spectator: false,
         id: login.bytes().map(i64::from).sum(),
         watching: None,
@@ -139,6 +140,12 @@ impl Game {
             }
         }
         actions
+    }
+
+    /// What is on disk now.
+    fn reader(&self) -> store::Reader {
+        self.store.flush();
+        self.store.reader().unwrap()
     }
 
     fn chat(&mut self, login: &str, text: &str) -> Vec<Action> {
@@ -1267,7 +1274,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     for _ in 0..2 {
         let out = g.input(Input::Finish { login: "ann".into(), time: 0 });
         let line = compared(&out, "ann").unwrap();
-        assert_eq!((&*line.reference, line.comparison, line.passed), ("Dedi 2", ended, 0));
+        assert_eq!((&*line.reference, line.comparison), ("Dedi 2", ended));
         assert_eq!(counter(&out, "ann").unwrap().passed, 0);
     }
     // The next record is another one.
@@ -1341,13 +1348,6 @@ fn the_window_compares_every_checkpoint() {
     );
     assert_eq!(w.rows[0][5].text, "F");
     // Another choice, one click away, without closing the window.
-    let look = w.tabs().find(|t| t.text == "Look").unwrap().action;
-    let out = g.input(Input::Answer { login: "ann".into(), answer: look });
-    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Line") });
-    assert_eq!(window(&out).title, "Checkpoint gap", "stays, to try the others");
-    let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
-    let w = window(&out);
-    assert!(w.title.starts_with("Compare"), "back to the comparison: {}", w.title);
     let off = w.tabs().find(|t| t.text == "Off").unwrap().action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: off });
     assert!(window(&out).tabs().any(|t| t.text == "Off" && t.selected));
@@ -1734,7 +1734,7 @@ fn players_rate_a_map_they_have_finished() {
     );
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
     assert_eq!(window(&g.chat("bob", "/karma totals")).rows.len(), 6);
-    assert_eq!(texts(&g.chat("bob", "/karma details")), ["old|bad|-", "$0F0ann|poor|--"]);
+    assert_eq!(texts(&g.chat("bob", "/karma details")), ["Unknown player|bad|-", "$0F0ann|poor|--"]);
     assert_eq!(texts(&g.chat("bob", "/karma details 2")), ["No votes yet."]);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
     // Without the setting, anybody can vote.
@@ -1746,6 +1746,41 @@ fn players_rate_a_map_they_have_finished() {
     g.arrive(2);
     let out = g.arrive(1);
     assert_eq!(karma(&out, "ann").unwrap().own, Some(-2), "kept in the database");
+}
+
+#[test]
+fn everybody_sees_who_voted_what() {
+    let mut g = Game::new(Settings { share_karma: true, ..settings() });
+    g.store.write(Write::Map(map(1)));
+    for i in 0..16 {
+        let login = format!("login{i}");
+        let nickname = format!("Voter {i:02}");
+        g.store.write(Write::Player { login: login.clone(), nickname, zone: String::new(), at: START });
+        g.store.write(Write::Rating { uid: "uid1".into(), login, value: 2 });
+    }
+    g.store.write(Write::Rating { uid: "uid1".into(), login: "neverseen".into(), value: 3 });
+    g.store.flush();
+    g.start(&["ann"]);
+    g.chat("ann", "/-");
+    // Ann has no rank. The panel and the command open the same list.
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::KARMA });
+    let first = texts(&out);
+    assert_eq!(first, texts(&g.chat("ann", "/karma details")));
+    assert_eq!((first.len(), &*first[0], &*first[1]), (15, "Unknown player|fantastic|+++", "Voter 00|beautiful|++"));
+    assert_eq!(window(&out).heading[0], "Player");
+    let next = texts(&g.input(Input::Answer { login: "ann".into(), answer: action::NEXT_PAGE }));
+    assert_eq!(next.last().unwrap(), "$0F0ann|$0f3bad|$0f3-", "their own in green");
+    let shown = [first, next].concat();
+    assert_eq!(shown.len(), 18);
+    assert!(shown.iter().all(|line| !line.contains("login") && !line.contains("neverseen")), "{shown:?}");
+
+    // The service counts votes of other servers, without saying whose they are.
+    let global = |votes| GlobalKarma { karma: 81, votes, ..Default::default() };
+    g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global(41)) });
+    assert_eq!(window(&g.chat("ann", "/karma details")).heading[0], "Player (41 votes on all servers)");
+    assert_eq!(window(&g.chat("ann", "/karma details 2")).heading[0], "Player", "only known for the current track");
+    g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global(18)) });
+    assert_eq!(window(&g.chat("ann", "/karma details")).heading[0], "Player", "all of them are in the list");
 }
 
 #[test]
@@ -1880,9 +1915,14 @@ fn everybody_sees_where_the_others_are() {
 
     // Closed for good, for this player only.
     let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
-    assert!(!live(&click(&mut g, action::LIVE), "ann").unwrap().open);
-    assert!(!live(&pass(&mut g, "bob", 2, 30_000), "ann").unwrap().open);
-    assert!(live(&click(&mut g, action::LIVE), "ann").unwrap().open);
+    let out = click(&mut g, action::LIVE);
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Live }) && live(&out, "ann").is_none());
+    assert!(said(&out, "Checkpoints Live is off: /w live."));
+    let out = pass(&mut g, "bob", 2, 30_000);
+    assert!(live(&out, "ann").is_none() && live(&out, "cat").is_some());
+    let late = click(&mut g, action::LIVE);
+    assert!(live(&late, "ann").is_none() && !said(&late, "is off"), "a late click does nothing");
+    assert!(live(&g.chat("ann", "/w live"), "ann").is_some());
     // Only a spectator can choose whom to watch.
     let watch = action::WATCH.start() + person("bob").id;
     assert!(calls(&click(&mut g, watch)).is_empty());
@@ -2003,33 +2043,39 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
 }
 
 #[test]
-fn the_gap_has_other_looks() {
-    let mut g = Game::with(&["ann", "bob"]);
+fn the_other_looks_of_the_gap_are_gone() {
+    use warden::ui::{Edit, Place};
+    let mut g = Game::with(&["bob"]);
     g.drive("bob", &[10_000, 20_000, 30_000]);
-    g.chat("ann", "/c local 1");
-    let hides = |out: &[Action], slot| out.iter().any(|a| matches!(a, Action::Hide { slot: s, .. } if *s == slot));
-    // One that counts the checkpoints itself takes the place of the counter.
-    let out = g.chat("ann", "/w gap ribbon");
-    assert!(hides(&out, Slot::Counter));
-    assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Ribbon);
-    g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
-    // Still ahead, but this section was slower.
-    let line = compared(&g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 }), "ann").unwrap();
-    let sections: Vec<i64> = line.steps.iter().map(|s| s.gap.section).collect();
-    assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0F0bob", 2));
-    let out = g.chat("ann", "/gap table");
-    assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Table);
-    assert!(counter(&g.chat("ann", "/c off"), "ann").is_some());
-    // In large letters for three seconds, the counter stays.
-    g.chat("ann", "/c local 1");
-    g.wait(5);
-    let out = g.chat("ann", "/gap flash");
-    assert!(compared(&out, "ann").is_none() && counter(&out, "ann").is_some());
-    g.drive("ann", &[9_000, 19_500]);
-    let out = g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
-    assert!(compared(&out, "ann").is_some());
-    assert!(!hides(&g.wait(2), Slot::Compare));
-    assert!(hides(&g.wait(2), Slot::Compare));
+    assert!(said(&g.chat("bob", "/gap"), "Unknown command"));
+    assert!(said(&g.chat("bob", "/w gap"), "Use /w"));
+    // Ann had another look, moved and larger. Its place means nothing now.
+    let keep = |g: &Game, name: &str, value: &str| {
+        g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+    };
+    keep(&g, "gap", "ribbon");
+    keep(&g, "place compared time", "-100 -300 120 100 10 1 0");
+    keep(&g, "compare", "local 1");
+    g.store.flush();
+    let place = |out: &[Action]| {
+        let compared = |a: &Action| match a {
+            Action::Show { to, place, view: View::Compare(_), .. } if to == "ann" => Some(*place),
+            _ => None,
+        };
+        out.iter().rev().find_map(compared)
+    };
+    let out = g.input(Input::Joined(person("ann")));
+    let usual = Panel::Compare.usual();
+    assert_eq!(place(&out), Some(Place { scale: 120, ..usual }));
+    assert!(counter(&out, "ann").is_some());
+    // Once moved again, it stays there.
+    g.click("ann", Edit::Open.action());
+    g.click("ann", Edit::Pick(Panel::Compare).action());
+    let moved = place(&g.click("ann", Edit::Drop(0).action())).unwrap();
+    assert!(moved.moved);
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    assert_eq!(place(&g.input(Input::Joined(person("ann")))), Some(moved));
 }
 
 #[test]
@@ -2571,15 +2617,12 @@ fn settings_do_what_they_say_and_open_nothing() {
 #[test]
 fn cplive_shows_checkpoints_live_whatever_hid_it() {
     let mut g = Game::with(&["ann"]);
-    let open = |out: &[Action]| {
-        let live = |a: &Action| matches!(a, Action::Show { view: View::Live(l), .. } if l.open);
-        out.iter().any(live)
-    };
+    let open = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
     let gone = Action::Hide { to: "ann".into(), slot: Slot::Live };
     let off = g.chat("ann", "/cplive");
     assert!(off.contains(&gone) && !open(&off));
     assert!(open(&g.chat("ann", "/cplive")));
-    // Closed with its arrow, only a small button was left.
+    // Closed with its cross.
     assert!(!open(&g.input(Input::Answer { login: "ann".into(), answer: action::LIVE })));
     assert!(open(&g.chat("ann", "/cplive")));
     // Hidden with all the others.
@@ -2591,9 +2634,27 @@ fn cplive_shows_checkpoints_live_whatever_hid_it() {
     g.chat("ann", "/w f7");
     assert!(open(&g.chat("ann", "/cplive")));
     // The choice is kept.
-    g.chat("ann", "/cplive");
+    g.input(Input::Answer { login: "ann".into(), answer: action::LIVE });
     g.input(Input::Left { login: "ann".into() });
     assert!(!open(&g.input(Input::Joined(person("ann")))));
+}
+
+#[test]
+fn checkpoints_live_reduced_before_0_36_is_off_until_asked_for() {
+    let mut g = Game::with(&[]);
+    let open = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
+    for (name, value) in [("panel live", "on"), ("live", "closed")] {
+        g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+    }
+    g.store.flush();
+    let back = |g: &mut Game| {
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    assert!(!open(&back(&mut g)));
+    assert!(!open(&back(&mut g)));
+    assert!(open(&g.chat("ann", "/w live")));
+    assert!(open(&back(&mut g)), "only once");
 }
 
 #[test]
@@ -4655,6 +4716,103 @@ fn spectators_see_the_last_sectors_of_the_run() {
     assert!(shown(&g.chat("bob", "/w sectors"), "bob").flatten().is_some());
 }
 
+fn on_one_of_three() -> Settings {
+    let open_servers = vec![("test".into(), None), ("mini".into(), None)];
+    Settings { open_servers, plain_name: "Big one".into(), ..settings() }
+}
+
+/// The open server beside this one, and a private one that must never show.
+fn crowds(drivers: usize, spectators: usize) -> Crowds {
+    let crowd =
+        |name: &str| Crowd { login: format!("{name}_login"), name: name.into(), drivers, spectators, places: 20 };
+    ["mini", "private", "test"].map(|key| (key.to_owned(), crowd(key))).into()
+}
+
+/// The panel this player got last, `None` inside when it was taken away.
+fn switch(out: &[Action], who: &str) -> Option<Option<warden::ui::Servers>> {
+    out.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Servers(s), .. } if to == who => Some(Some(s.clone())),
+        Action::Hide { to, slot: Slot::Servers } if to == who => Some(None),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_other_server_is_a_click_away() {
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann", "bob"]);
+    let shown = switch(&g.input(Input::Others(crowds(2, 1))), "ann").flatten().unwrap();
+    let rows: Vec<_> = shown.rows.iter().map(|r| (r.name.as_str(), r.login.as_str(), r.players, r.full)).collect();
+    assert_eq!(rows, [("mini", "mini_login", 3, false)], "spectators count, private servers never show");
+    let draw = |s: &warden::ui::Servers| warden::ui::theme("classic").draw(&View::Servers(s.clone()));
+    assert!(draw(&shown).contains("manialink=\"tmtp://#join=mini_login\""));
+
+    // Many arrivals are one change.
+    assert_eq!(switch(&g.input(Input::Others(crowds(3, 1))), "ann"), None);
+    assert_eq!(switch(&g.input(Input::Others(crowds(4, 1))), "ann"), None);
+    let out: Vec<Action> = (0..5).flat_map(|_| g.tick()).collect();
+    assert_eq!(switch(&out, "ann").flatten().unwrap().rows[0].players, 5);
+    assert_eq!(out.iter().filter(|a| matches!(a, Action::Show { view: View::Servers(_), .. })).count(), 2);
+
+    // Nobody is led to a full server, nor to one that does not answer.
+    g.now += 5;
+    let full = switch(&g.input(Input::Others(crowds(20, 0))), "ann").flatten().unwrap();
+    assert!(full.rows[0].full && !draw(&full).contains("tmtp"));
+    g.now += 5;
+    assert_eq!(switch(&g.input(Input::Others(Crowds::new())), "ann"), Some(None));
+}
+
+#[test]
+fn a_run_is_not_lost_by_a_click_on_the_other_server() {
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann", "bob"]);
+    assert!(!switch(&g.input(Input::Others(crowds(1, 0))), "ann").flatten().unwrap().asks);
+    let out = g.pass("ann", 0, 10_000);
+    let asks = switch(&out, "ann").flatten().unwrap();
+    assert!(asks.asks && switch(&out, "bob").is_none());
+    assert!(!warden::ui::theme("classic").draw(&View::Servers(asks)).contains("tmtp"));
+    assert_eq!(switch(&g.pass("ann", 1, 20_000), "ann"), None, "not at each checkpoint");
+    let out = g.click("ann", action::JOIN.start);
+    let link = window(&out).rows.iter().flatten().find_map(|c| c.url.clone());
+    assert_eq!(link.as_deref(), Some("tmtp://#join=mini_login"));
+    assert!(!switch(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").flatten().unwrap().asks);
+}
+
+#[test]
+fn the_server_switch_stays_closed() {
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann"]);
+    g.input(Input::Others(crowds(1, 0)));
+    let out = g.click("ann", action::SERVERS);
+    assert_eq!(switch(&out, "ann"), Some(None));
+    assert!(said(&out, "Server switch is off: /w switch."));
+    g.relaunch(on_one_of_three());
+    g.start(&["ann"]);
+    assert!(switch(&g.input(Input::Others(crowds(2, 0))), "ann").flatten().is_none());
+    assert!(switch(&g.chat("ann", "/w switch"), "ann").flatten().is_some());
+
+    // Without another server, there is nothing to choose.
+    let rows = |out: &[Action]| window(out).rows.iter().flatten().any(|c| c.text == "Server switch");
+    assert!(rows(&g.chat("ann", "/w")));
+    assert!(!rows(&Game::with(&["ann"]).chat("ann", "/w")));
+}
+
+#[test]
+fn only_an_open_server_tells_who_is_there() {
+    let told = |settings: Settings| {
+        let mut g = Game::new(settings);
+        g.start(&["ann", "bob"]);
+        g.input(changed("bob", true));
+        g.input(Input::Server(ServerDetails { login: "big".into(), max_players: 20, ..Default::default() }));
+        let mut out = g.tick();
+        out.extend(g.tick());
+        out.into_iter().filter_map(|a| if let Action::TellOthers(c) = a { Some(c) } else { None }).collect::<Vec<_>>()
+    };
+    let crowd = Crowd { login: "big".into(), name: "Big one".into(), drivers: 1, spectators: 1, places: 20 };
+    assert_eq!(told(on_one_of_three()), [crowd], "once");
+    assert_eq!(told(Settings { key: "private".into(), members_only: true, ..on_one_of_three() }), []);
+}
+
 #[test]
 fn an_ignored_player_is_not_read() {
     let full = |actions: &[Action]| -> Vec<String> {
@@ -5154,7 +5312,7 @@ fn the_time_a_track_was_played_goes_on_after_a_relaunch() {
 #[test]
 fn words_a_command_does_not_know_are_errors() {
     let mut g = Game::with(&["ann", "boss"]);
-    for line in ["/w styme classic", "/gap nothing", "/karma x", "/top100 x", "/w style nothing"] {
+    for line in ["/w styme classic", "/w gap line", "/karma x", "/top100 x", "/w style nothing"] {
         assert!(said(&g.chat("ann", line), "Use /"), "{line}");
     }
     assert!(said(&g.chat("boss", "/mode nothing"), "Use /mode"));
@@ -5619,6 +5777,18 @@ fn pictures_that_come_late_are_shown_all_the_same() {
 }
 
 #[test]
+fn everybody_may_choose_parchment() {
+    warden::ui::find_pictures_at("http://example.org/themes");
+    let mut g = Game::with(&["ann"]);
+    let list = g.chat("ann", "/w theme");
+    let fetches = |a: &Action| matches!(a, Action::Show { to, view: View::Pictures, .. } if to == "ann");
+    assert!(list.iter().any(fetches), "before the look is chosen");
+    let out = g.click("ann", button(&list, "Parchment"));
+    let chosen = |a: &Action| matches!(a, Action::Show { theme, view: View::Window(_), .. } if theme == "parchment");
+    assert!(out.iter().any(chosen));
+}
+
+#[test]
 fn only_the_master_admin_tests_a_picture() {
     let mut g = Game::with(&["ann", "boss"]);
     let shown = |out: &[Action]| {
@@ -5777,20 +5947,100 @@ fn coppers_are_given_only_when_the_server_wants_them() {
     assert!(!asked(&g.chat("ann", "/donate -50")));
     assert!(asked(&g.chat("ann", "/donate 50")));
     assert!(!asked(&g.chat("ann", "/donate 50")), "one question at a time");
-    let end = |login: &str, coppers, result| Input::Donation { login: login.into(), coppers, result };
-    let out = g.input(end("ann", 50, BillResult::Failed("refused".into())));
-    assert!(said(&out, "Transaction failed: refused."), "{:?}", chat(&out));
+    bill(&g, 1, "ann", 50);
+    let out = g.input(bill_end(1, "ann", 50, BillResult::Failed(REFUSED.into())));
+    assert!(said(&out, "Transaction refused!"), "{:?}", chat(&out));
     assert!(said(&g.chat("ann", "/topdons"), "No donations yet!"));
     assert!(asked(&g.chat("ann", "/donate 50")));
-    assert!(said(&g.input(end("ann", 50, BillResult::Paid)), "You made a donation of 50 coppers. Thank You!"));
+    bill(&g, 2, "ann", 50);
+    assert!(said(&g.input(bill_end(2, "ann", 50, BillResult::Paid)), "You made a donation of 50 coppers. Thank You!"));
     g.chat("bob", "/donate 200");
+    bill(&g, 3, "bob", 200);
     assert!(said(
-        &g.input(end("bob", 200, BillResult::Paid)),
+        &g.input(bill_end(3, "bob", 200, BillResult::Paid)),
         "Received a donation of 200 coppers from bob. Thank You!"
     ));
-    g.store.flush();
     let out = g.chat("ann", "/topdons");
     assert_eq!(window(&out).rows[1][2].text, "$ffc50");
+}
+
+/// The game server gave a number to the question.
+fn bill(g: &Game, id: i64, login: &str, coppers: u32) {
+    g.store.write(Write::Bill { server: "test".into(), bill: Bill { id, login: login.into(), coppers, at: g.now } });
+}
+
+fn bill_end(id: i64, login: &str, coppers: u32, result: BillResult) -> Input {
+    Input::Donation { bill: Some(id), login: login.into(), coppers, result }
+}
+
+#[test]
+fn a_donation_counts_once_and_only_when_it_is_paid() {
+    let watched = |out: &[Action]| -> Vec<i64> {
+        out.iter().filter_map(|a| if let Action::WatchBill(b) = a { Some(b.id) } else { None }).collect()
+    };
+    let mut g = Game::new(Settings { donations: true, ..settings() });
+    g.start(&["ann", "bob"]);
+    g.chat("ann", "/donate 50");
+    bill(&g, 7, "ann", 50);
+    // The game server was lost before the answer: nothing is known, nothing counts.
+    let out = g.input(bill_end(7, "ann", 50, BillResult::Unknown("lost".into())));
+    assert!(chat(&out).is_empty(), "{:?}", chat(&out));
+    assert!(g.reader().donators(10).is_empty());
+
+    // Back again, Warden asks how it ended, and the player gets no second question meanwhile.
+    assert_eq!(watched(&g.start(&["ann", "bob"])), [7]);
+    assert!(said(&g.chat("ann", "/donate 50"), "Answer the first question of the game!"));
+    g.input(bill_end(7, "ann", 50, BillResult::Paid));
+    g.input(bill_end(7, "ann", 50, BillResult::Paid));
+    assert_eq!(g.reader().donators(10), [("ann".to_owned(), 50)], "told twice, counted once");
+    assert!(watched(&g.start(&["ann", "bob"])).is_empty());
+
+    // Neither a refusal, an error, nor a question that was never asked counts.
+    for (id, why) in [(8, REFUSED), (9, "error")] {
+        bill(&g, id, "bob", 90);
+        g.input(bill_end(id, "bob", 90, BillResult::Failed(why.into())));
+    }
+    let failed = BillResult::Failed("Not enough coppers.".into());
+    let out = g.input(Input::Donation { bill: None, login: "bob".into(), coppers: 90, result: failed });
+    assert!(said(&out, "Transaction failed!") && !said(&out, "Not enough"), "{:?}", chat(&out));
+    assert_eq!(g.reader().donators(10).len(), 1);
+
+    // A window of the game that stays open: another question later, and both may be paid.
+    g.chat("bob", "/donate 20");
+    bill(&g, 10, "bob", 20);
+    g.now += 299;
+    assert!(said(&g.chat("bob", "/donate 30"), "Answer the first question of the game!"));
+    g.now += 1;
+    assert!(g.chat("bob", "/donate 30").iter().any(|a| matches!(a, Action::AskCoppers { .. })));
+    bill(&g, 11, "bob", 30);
+    g.input(bill_end(10, "bob", 20, BillResult::Paid));
+    g.input(bill_end(11, "bob", 30, BillResult::Paid));
+    assert_eq!(g.reader().donators(10)[1], ("bob".to_owned(), 50));
+
+    // After a day, nobody answers any more.
+    bill(&g, 12, "ann", 40);
+    g.store.flush();
+    g.now += 24 * 3600;
+    assert!(watched(&g.start(&["ann"])).is_empty());
+}
+
+#[test]
+fn donations_need_a_united_account() {
+    let mut g = Game::new(Settings { donations: true, ..settings() });
+    g.start(&["bob"]);
+    g.input(Input::Joined(PlayerInfo { united: false, ..person("ann") }));
+    let out = g.chat("ann", "/donate 100");
+    assert!(said(&out, "This requires a TM United Forever account!"), "{:?}", chat(&out));
+    assert!(!out.iter().any(|a| matches!(a, Action::AskCoppers { .. })));
+    // Without the setting, the help does not name them.
+    let helped = |g: &mut Game| {
+        let out = g.chat("bob", "/help in Players");
+        window(&out).rows.iter().filter(|r| ["/donate", "/topdons"].iter().any(|c| r[0].text.contains(c))).count()
+    };
+    assert_eq!(helped(&mut g), 2);
+    let mut off = Game::with(&["bob"]);
+    assert_eq!(helped(&mut off), 0);
+    assert!(said(&off.chat("bob", "/topdons"), "Donations are disabled on this server!"));
 }
 
 fn news(out: &[Action]) -> Vec<News> {

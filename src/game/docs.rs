@@ -6,13 +6,12 @@ use super::{
     rank::{Rank, Right},
     stat_pages::PAGES,
 };
-use crate::ui::{self, GapLook, Panel};
+use crate::ui::{self, Panel};
 use std::collections::{BTreeMap, BTreeSet};
 
 const COMMANDS: &str = include_str!("../../docs/commandes.md");
 const SETTINGS: &str = include_str!("../../docs/reglages.md");
 const SCREEN: &str = include_str!("../../docs/ecran.md");
-const RECORDS: &str = include_str!("../../docs/records.md");
 const STATISTICS: &str = include_str!("../../docs/statistiques.md");
 const VERSIONS: &str = include_str!("../../docs/versions.md");
 
@@ -72,18 +71,15 @@ fn every_setting_is_told() {
 }
 
 #[test]
-fn every_page_panel_and_look_is_told() {
+fn every_page_and_panel_is_told() {
     let known = |text: &'static str| lines(text).map(|l| l[0]).collect::<BTreeSet<_>>();
     let pages = known(STATISTICS);
     for page in PAGES.iter().flat_map(|(_, pages)| *pages) {
         assert!(pages.contains(page.name), "{} is missing in docs/statistiques.md", page.name);
     }
     let screen = known(SCREEN);
-    for name in Panel::ALL.map(Panel::title).into_iter().chain(ui::themes(true).map(|t| t.name())) {
+    for name in Panel::ALL.map(Panel::title).into_iter().chain(ui::themes().map(|t| t.name())) {
         assert!(screen.contains(name), "{name} is missing in docs/ecran.md");
-    }
-    for look in GapLook::ALL {
-        assert!(known(RECORDS).contains(look.title()), "{} is missing in docs/records.md", look.title());
     }
 }
 

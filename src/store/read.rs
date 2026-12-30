@@ -156,6 +156,16 @@ pub struct WeeklyTrack {
     pub winner: Option<(String, u32)>,
 }
 
+/// Coppers a player was asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bill {
+    /// Number the game server gave to it, until it restarts.
+    pub id: i64,
+    pub login: String,
+    pub coppers: u32,
+    pub at: i64,
+}
+
 /// Coppers for one of the first of a week.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prize {
@@ -654,6 +664,16 @@ impl Reader {
         );
         // Without an answer, nothing may be sent.
         sum.map_or(u32::MAX, |n| n as u32)
+    }
+
+    /// Bills since then whose end is not known.
+    pub fn open_bills(&self, server: &str, since: i64) -> Vec<Bill> {
+        self.list(
+            "SELECT b.bill, p.login, b.coppers, b.at FROM bills b JOIN players p ON p.id = b.player_id
+             JOIN servers s ON s.id = b.server_id WHERE s.key = ?1 AND b.at > ?2 ORDER BY b.at",
+            params![server, since],
+            |r| Ok(Bill { id: r.get(0)?, login: r.get(1)?, coppers: r.get(2)?, at: r.get(3)? }),
+        )
     }
 
     /// Who gave the most coppers, to any of the servers.

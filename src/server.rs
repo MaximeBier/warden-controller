@@ -6,8 +6,8 @@ use crate::{
     dashboard::Desks,
     discord::Discord,
     game::{
-        Action, BillResult, Input, MapInfo, PlayerInfo, Remote, RemoteRecords, ServerDetails, ServerTime, Session,
-        Settings, TmxResult,
+        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, PlayerInfo, REFUSED, Remote, RemoteRecords,
+        ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::{Origin, Reply},
         mode::Mode,
         replays::TmxRun,
@@ -17,7 +17,7 @@ use crate::{
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
     services::{self, Failure, MAX_REFUSALS, dedimania, gbx, karma, replay, retry_delay, tmrpg, tmx},
-    store::{Prize, Store, Write},
+    store::{Bill, Prize, Store, Write},
     ui::{Screens, Slot},
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -60,6 +60,8 @@ pub struct Shared {
     pub tmx_url: String,
     pub desks: Desks,
     pub discord: Discord,
+    /// Who is on the open servers that are connected.
+    crowds: watch::Sender<Crowds>,
     /// Tracks whose RPG ranks a server reads or has read, so that no other one does.
     ranks_read: Mutex<HashSet<String>>,
 }
@@ -74,6 +76,7 @@ impl Shared {
             tmx_url: tmx::URL.into(),
             desks: Desks::default(),
             discord,
+            crowds: watch::Sender::default(),
             ranks_read: Mutex::default(),
         })
     }
@@ -151,13 +154,16 @@ pub async fn run(
     let not_live = |store: &Store| store.write(Write::NotLive { server: server.key.clone(), at: now() });
     not_live(&runner.shared.store);
     let mut pause = Duration::from_secs(1);
+    let mut crowds = runner.shared.crowds.subscribe();
     while !*stop.borrow() {
         let started = Instant::now();
         let end = tokio::select! {
-            end = runner.connection(&mut answers) => end,
+            end = runner.connection(&mut answers, &mut crowds) => end,
             _ = stop.wait_for(|&s| s) => break,
         };
         not_live(&runner.shared.store);
+        // The others no longer lead there.
+        runner.shared.crowds.send_if_modified(|crowds| crowds.remove(&server.key).is_some());
         runner.replies.clear();
         if let Err(e) = end {
             tracing::warn!(server = server.key, "{e:#}; trying again in {} s", pause.as_secs());
@@ -258,7 +264,11 @@ struct Minute {
 
 impl Runner {
     /// One connection, from the first call until it is lost.
-    async fn connection(&mut self, answers: &mut mpsc::UnboundedReceiver<Input>) -> Result<()> {
+    async fn connection(
+        &mut self,
+        answers: &mut mpsc::UnboundedReceiver<Input>,
+        crowds: &mut watch::Receiver<Crowds>,
+    ) -> Result<()> {
         let (client, mut callbacks) =
             Client::connect(&self.server.address).await.context("the game server cannot be reached")?;
         let started = self.start(&client).await.context("the game server did not accept Warden")?;
@@ -268,6 +278,7 @@ impl Runner {
         self.joining.clear();
         self.screens.forget_all();
         self.apply(&client, started);
+        crowds.mark_changed();
         let mut desk = self.shared.desks.open(&self.server.key);
 
         let mut second = Box::pin(sleep(to_next_second()));
@@ -311,6 +322,7 @@ impl Runner {
                         Origin::Discord => Input::Discord { id, by, command },
                     }
                 }
+                Ok(()) = crowds.changed() => Input::Others(crowds.borrow_and_update().clone()),
                 _ = minute.tick() => {
                     self.sum_up();
                     continue;
@@ -728,19 +740,42 @@ impl Runner {
                 });
             }
             Action::AskCoppers { login, coppers, label } => {
-                let client = client.clone();
+                let (client, store, server) = (client.clone(), self.shared.store.clone(), self.server.key.clone());
                 self.answer(async move {
                     let asked = i32::try_from(coppers).unwrap_or(0);
                     let to_the_server = "".into();
                     let bill = vec![login.as_str().into(), asked.into(), label.as_str().into(), to_the_server];
-                    let result = match bill_paid(&client, "SendBill", bill).await {
-                        // Nothing left the account of the server, so it cannot be worse.
-                        BillResult::Unknown(why) if why == ERROR => BillResult::Failed(why),
-                        result => result,
+                    let (bill, result) = match client.call("SendBill", bill).await {
+                        Ok(id) => {
+                            let bill = Bill { id: id.int(), login: login.clone(), coppers, at: now() };
+                            store.write(Write::Bill { server, bill: bill.clone() });
+                            (Some(bill.id), bill_ended(&client, &bill).await)
+                        }
+                        Err(RpcError::Fault { message, .. }) => (None, BillResult::Failed(message)),
+                        Err(e) => (None, BillResult::Unknown(e.to_string())),
                     };
                     tracing::info!("{coppers} coppers from {login}: {result:?}");
-                    Some(Input::Donation { login, coppers, result })
+                    Some(Input::Donation { bill, login, coppers, result })
                 });
+            }
+            Action::WatchBill(bill) => {
+                let client = client.clone();
+                self.answer(async move {
+                    let result = match client.call("GetNetworkStats", vec![]).await {
+                        // The number may be the one of somebody else now.
+                        Ok(stats) if bill.at < now() - stats.get("Uptime").int() => {
+                            BillResult::Unknown("the game server restarted".into())
+                        }
+                        Ok(_) => bill_ended(&client, &bill).await,
+                        Err(e) => BillResult::Unknown(e.to_string()),
+                    };
+                    let Bill { id, login, coppers, .. } = bill;
+                    tracing::info!("{coppers} coppers from {login}, asked before: {result:?}");
+                    Some(Input::Donation { bill: Some(id), login, coppers, result })
+                });
+            }
+            Action::TellOthers(crowd) => {
+                self.shared.crowds.send_modify(|crowds| _ = crowds.insert(self.server.key.clone(), crowd));
             }
             Action::Restart => {
                 let _ = self.restart.try_send(());
@@ -867,6 +902,7 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
                 nickname: p.get("NickName").str().to_owned(),
                 zone: String::new(),
                 ladder: p.get("LadderRanking").int(),
+                united: false,
                 spectator,
                 id: p.get("PlayerId").int(),
                 watching,
@@ -891,8 +927,29 @@ async fn pay(client: &Client, store: Store, server: String, prize: &Prize, label
     bill_paid(client, "Pay", vec![prize.login.as_str().into(), coppers.into(), label.into()]).await
 }
 
-/// How a transaction may end.
-const ERROR: &str = "error";
+/// Waits for the answer of a player who was asked for coppers. Nothing leaves
+/// the account of the server here, so an error is a failure.
+async fn bill_ended(client: &Client, bill: &Bill) -> BillResult {
+    let id = i32::try_from(bill.id).unwrap_or(0);
+    loop {
+        match client.call("GetBillState", vec![id.into()]).await {
+            Ok(state) => match state.get("StateName").str() {
+                "Payed" => return BillResult::Paid,
+                "Refused" => return BillResult::Failed(REFUSED.into()),
+                "Error" => return BillResult::Failed("error".into()),
+                _ => {}
+            },
+            Err(RpcError::Fault { .. }) => {}
+            Err(e) => return BillResult::Unknown(e.to_string()),
+        }
+        let age = now() - bill.at;
+        if age > BILL_LIFE {
+            return BillResult::Unknown("no answer".into());
+        }
+        // The window of the game stays open: they may still say yes.
+        sleep(Duration::from_secs(if age < 300 { 2 } else { 60 })).await;
+    }
+}
 
 /// Starts a transaction and waits for its end, up to five minutes.
 async fn bill_paid(client: &Client, method: &str, arguments: Vec<Value>) -> BillResult {
@@ -907,8 +964,8 @@ async fn bill_paid(client: &Client, method: &str, arguments: Vec<Value>) -> Bill
         match client.call("GetBillState", vec![bill.clone()]).await {
             Ok(state) => match state.get("StateName").str() {
                 "Payed" => return BillResult::Paid,
-                "Refused" => return BillResult::Failed("refused".into()),
-                "Error" => return BillResult::Unknown(ERROR.into()),
+                "Refused" => return BillResult::Failed(REFUSED.into()),
+                "Error" => return BillResult::Unknown("error".into()),
                 _ => {}
             },
             Err(RpcError::Fault { .. }) => {}

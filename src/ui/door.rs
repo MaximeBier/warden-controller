@@ -1,7 +1,7 @@
 //! What strangers see while they wait for a member.
 
 use super::{
-    Door, GAME_LINK, Slot,
+    Door, Slot, join_link,
     manialink::{Page, quad},
     skin::Skin,
 };
@@ -69,7 +69,7 @@ pub(super) fn draw(skin: Option<&'static Skin>, door: &Door) -> String {
                 ("sizen", &format!("{} {}", BUTTON.0, BUTTON.1)),
                 ("focusareacolor1", &"0000"),
                 ("focusareacolor2", &"fff4"),
-                ("manialink", &format!("{GAME_LINK}#join={login}")),
+                ("manialink", &join_link(login)),
                 ("text", &" "),
             ],
         );

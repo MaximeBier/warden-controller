@@ -8,7 +8,6 @@ mod classic;
 mod compact;
 mod door;
 mod film;
-mod gap;
 mod layout;
 mod manialink;
 mod skin;
@@ -16,7 +15,6 @@ mod skin;
 use std::collections::HashMap;
 
 pub use classic::LOGO;
-pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};
 
@@ -53,6 +51,9 @@ pub mod action {
     pub const FILM_PAUSE: i64 = 43;
     pub const FILM_STOP: i64 = 44;
     pub const SECTORS: i64 = 45;
+    pub const SERVERS: i64 = 46;
+    /// Plus the number of the server to go to.
+    pub const JOIN: std::ops::Range<i64> = 60..70;
     pub const TOGGLE_PANELS: i64 = 90;
     /// Clicks while the panels are being arranged.
     pub const EDIT: std::ops::RangeInclusive<i64> = 500..=999;
@@ -96,6 +97,7 @@ pub enum Slot {
     TimeLeft,
     Film,
     Sectors,
+    Servers,
 }
 
 impl Slot {
@@ -125,6 +127,7 @@ impl Slot {
             Slot::TimeLeft => 22,
             Slot::Film => 23,
             Slot::Sectors => 24,
+            Slot::Servers => 25,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -170,6 +173,8 @@ pub enum View {
     /// Checkpoints of everybody.
     Live(Live),
     Sectors(Sectors),
+    /// The way to the other servers.
+    Servers(Servers),
     /// To arrange the panels.
     Editor(Editor),
     /// Behind it, once a panel was clicked: where it can go.
@@ -203,6 +208,7 @@ impl View {
             View::ServerName(_) => Slot::ServerName,
             View::Live(_) => Slot::Live,
             View::Sectors(_) => Slot::Sectors,
+            View::Servers(_) => Slot::Servers,
             View::Times(_) => Slot::Times,
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
@@ -258,15 +264,7 @@ pub struct Counter {
 pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
-    /// Whose time it is.
-    pub name: String,
     pub comparison: Comparison,
-    /// Like the counter.
-    pub passed: usize,
-    pub total: Option<usize>,
-    /// Each checkpoint so far, the finish line included.
-    pub steps: Vec<Step>,
-    pub look: GapLook,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }
@@ -280,12 +278,6 @@ pub enum Comparison {
     /// Not started yet: the final time of the reference.
     ToBeat(u32),
     Gap(Gap),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Step {
-    pub time: u32,
-    pub gap: Gap,
 }
 
 /// In milliseconds, negative when ahead.
@@ -423,6 +415,28 @@ pub struct Clock {
     pub beat: i64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Servers {
+    pub rows: Vec<OtherServer>,
+    /// The player has a run to lose: a click asks first.
+    pub asks: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtherServer {
+    pub name: String,
+    pub login: String,
+    /// Spectators included.
+    pub players: usize,
+    /// Nobody else can drive there.
+    pub full: bool,
+}
+
+/// The address that sends a player to the server with this login.
+pub fn join_link(login: &str) -> String {
+    format!("{GAME_LINK}#join={login}")
+}
+
 /// The last sections of a run against those of a record.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sectors {
@@ -448,7 +462,6 @@ pub struct Sector {
 pub struct Live {
     /// 100 is the usual width.
     pub width: i32,
-    pub open: bool,
     /// Checkpoints of the map, without the finish line.
     pub total: Option<usize>,
     /// Drivers can be clicked to watch them.
@@ -482,8 +495,6 @@ pub struct Group {
     pub tabs: Vec<Tab>,
     /// One of them is chosen. Otherwise each does something of its own.
     pub choice: bool,
-    /// At the end of the line, away from the others.
-    pub right: bool,
 }
 
 impl Window {
@@ -539,10 +550,9 @@ pub trait Theme: Sync {
 static THEMES: [&dyn Theme; 6] =
     [&classic::Classic, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &skin::PARCHMENT, &compact::Compact];
 
-/// Themes a player can choose. The first one is the default. Those with pictures
-/// were not seen in the game yet: only master admins may try them.
-pub fn themes(all: bool) -> impl Iterator<Item = &'static dyn Theme> {
-    THEMES[..if all { 5 } else { 4 }].iter().copied().filter(|t| t.is_ready())
+/// Themes a player can choose. The first one is the default, the last one is not offered.
+pub fn themes() -> impl Iterator<Item = &'static dyn Theme> {
+    THEMES[..5].iter().copied().filter(|t| t.is_ready())
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {
