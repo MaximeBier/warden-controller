@@ -106,6 +106,7 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 - XAseco plugins and Trakman open the ManiaLink `addfavorite?action=add&server=…&name=…&zone=…` instead ([trakman]). It is a page of a third party, in the browser of the game, that asks for a confirmation. It also receives the login of the player. **V** 2026-12-30
 - `manialink="http://…"` on a file that holds `<maniacode noconfirmation="1"><add_favourite><login>LOGIN</login></add_favourite></maniacode>` adds the server and the player stays on it, but the browser of the game opens on an empty page, over the race. **V** 2026-12-30, one click.
 - **Best left to the game**: its own menu, with Esc during a race, has a line for the favourites of the server. It reads "Remove server from favourite" once the server is there, which also tells whether a link worked. **V** 2026-12-30
+- Neither `tmtp://` form works from the description of a server: see [chapter 2](02-server.md#the-server-list).
 - Inside text, see [chapter 7](07-text.md#links).
 
 ## The game's own interface
