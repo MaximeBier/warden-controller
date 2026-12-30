@@ -224,6 +224,11 @@ impl Drives {
         self.all_routes.iter().find(|r| r.time == time).map(|r| &r.gates[..])
     }
 
+    /// Also those nobody drove since the date.
+    pub fn all_routes(&self) -> &[Route] {
+        &self.all_routes
+    }
+
     /// Only what is driven from now on counts, or everything again with 0.
     pub fn count_from(&mut self, since: i64) {
         self.since = since;
@@ -283,8 +288,8 @@ impl Drives {
         }
     }
 
-    /// The best time between the two checkpoints of `this` one, which is left out,
-    /// and the number of the section on the fastest route that has it.
+    /// The best time between the two checkpoints of `this` one, which is left out.
+    /// None when no route has this section.
     pub fn best_besides(
         &self,
         this: (usize, usize, u32),
@@ -292,9 +297,8 @@ impl Drives {
         expected: Option<&[Option<u32>]>,
         limits: &Limits,
         now: &[Driven],
-    ) -> Option<(usize, u32)> {
+    ) -> Option<u32> {
         let place = *self.places.get(&this)?;
-        let section = self.routes.iter().find_map(|r| r.sections(place).next())?;
         let same = |route: usize, (key, too_fast): ((usize, usize, u32), bool)| {
             let (sections, sure) = self.on_route(route, key);
             self.why_hidden(key, too_fast, sure).is_none()
@@ -302,9 +306,7 @@ impl Drives {
         };
         let times = self.times(count, expected, limits, now);
         let others = times.iter().filter(|(key, _)| **key != this).map(|(key, (_, too_fast))| (*key, *too_fast));
-        let best =
-            others.filter(|t| (0..self.routes.len()).any(|route| same(route, *t))).map(|(key, _)| key.2).min()?;
-        Some((section, best))
+        others.filter(|t| (0..self.routes.len()).any(|route| same(route, *t))).map(|(key, _)| key.2).min()
     }
 
     /// What counts on a route, with the same arguments as `times`.

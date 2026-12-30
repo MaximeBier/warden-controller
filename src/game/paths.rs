@@ -48,6 +48,8 @@ pub(super) struct Paths {
     waiting: bool,
     /// Players whose run left the known routes. If it finishes, that is a new one.
     strayed: HashSet<String>,
+    /// The checkpoints of each run going on, as far as they were read.
+    ways: HashMap<String, Vec<u16>>,
     /// Told in this run that they left the route of the record.
     pub off_record: HashSet<String>,
     /// One checkpoint was not the one of the record: the next one tells.
@@ -131,6 +133,7 @@ impl Session {
         *known = if index == 0 { start } else { start.min(*known) };
         if index == 0 {
             self.paths.strayed.remove(login);
+            self.paths.ways.remove(login);
             self.paths.off_record.remove(login);
             self.paths.perhaps_off.remove(login);
         }
@@ -186,13 +189,45 @@ impl Session {
         let beaten = self.paths.beaten.get(&section).copied();
         let Some(old) = known.into_iter().chain(beaten).min().filter(|old| time < *old) else { return };
         let far = is_below(time, old, self.settings.section_limits.hide);
-        if self.paths.strayed.contains(login) || far && !self.drives().routes.is_empty() {
+        let doubtful = self.paths.strayed.contains(login) || far && !self.drives().routes.is_empty();
+        if doubtful || !self.is_same_section(login, section) {
             tracing::debug!("section {} of {login} in {time} is told when their way is known", section + 1);
             return;
         }
         self.paths.beaten.insert(section, time);
         self.paths.told.insert((login.to_owned(), section, time));
         self.say_section_record(login, section, time, old);
+    }
+
+    /// Whether the times known by this number are of the section just driven, on each route the
+    /// player may be on. After a reset, some routes have no time yet.
+    fn is_same_section(&mut self, login: &str, section: usize) -> bool {
+        let record = self.record_route();
+        let bests = self.best_sections().to_vec();
+        let way = self.paths.ways.get(login).cloned().unwrap_or_default();
+        let drives = self.drives();
+        let mut known = drives.all_routes().iter().map(|r| &r.gates[..]).chain(record.as_deref()).peekable();
+        if known.peek().is_none() {
+            return true;
+        }
+        let begins_so = |route: &&[u16]| way.iter().zip(*route).all(|(read, gate)| read == gate || *read == UNKNOWN);
+        let place = |route: &[u16]| {
+            let from = section.checked_sub(1).map_or(Some(START), |i| route.get(i).copied());
+            from.zip(route.get(section).copied())
+        };
+        let mut places: Vec<_> = known.filter(begins_so).map(place).collect();
+        places.sort_unstable();
+        places.dedup();
+        // Without a route that counts, all times went by their number.
+        if drives.routes.is_empty() {
+            return places.len() == 1;
+        }
+        let has_time = |wanted: &Option<(u16, u16)>| {
+            let mut counting = drives.routes.iter().zip(&bests);
+            counting
+                .any(|(route, best)| place(&route.gates) == *wanted && best.get(section).copied().flatten().is_some())
+        };
+        !places.is_empty() && places.iter().all(has_time)
     }
 
     /// Now that the ways are known: section times that are the best between the same two
@@ -211,13 +246,15 @@ impl Session {
             let best = drives.best_besides((who, number, time), count, expected.as_deref(), &limits, &now);
             // Between these two checkpoints it may not be that fast after all.
             let doubted = |old| self.paths.doubted.contains(&key) && is_below(time, old, limits.hide);
-            if let Some((section, old)) = best.filter(|(_, old)| time < *old && !doubted(*old)) {
+            if let Some(old) = best.filter(|old| time < *old && !doubted(*old)) {
                 self.paths.told.insert(key);
-                self.say_section_record(&login, section, time, old);
+                self.say_section_record(&login, number, time, old);
             }
         }
     }
 
+    /// `section` is the checkpoint of the run, as the player counts them. It is also the number on
+    /// their route in `/secrecs`, once they finished.
     fn say_section_record(&mut self, login: &str, section: usize, time: u32, old: u32) {
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
         tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
@@ -392,6 +429,10 @@ impl Session {
             // Without any route, there is none to leave.
             if here && number >= ended && strayed && !self.drives().routes.is_empty() {
                 self.paths.strayed.insert(path.login.clone());
+            }
+            let goes_on = self.paths.start_of(&path.login).is_some_and(|start| (start - path.start).abs() < 1_000);
+            if here && number >= ended && goes_on {
+                self.paths.ways.insert(path.login.clone(), gates.clone());
             }
             if here && !self.ending {
                 let recent = self.clock() - path.start - OLD;
