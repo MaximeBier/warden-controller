@@ -2,8 +2,9 @@ name: build
 
 on:
   push:
-    # main only gets versions that were built already.
-    branches: ["v*"]
+    # main only gets versions that were built already. What is compiled there serves the next ones,
+    # as each version has its own branch.
+    branches: ["v*", main]
     paths: ["src/**", "tests/**", "docs/**", "Cargo.*", ".github/tests.sh", ".github/workflows/build.yml"]
   workflow_dispatch:
 
@@ -25,18 +26,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # The number of Warden changes Cargo.lock with each version: only the libraries count.
+      - id: libraries
+        run: echo "key=$( (rustc -V; sed '/^name = "warden-controller"$/,+1d' Cargo.lock) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
+        id: compiled
         with:
           path: |
             ~/.cargo/registry
             target
-          key: build-${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock') }}
-          # The number of Warden changes this file with each version, and nothing else.
+          key: build-${{ runner.os }}-22.04-${{ steps.libraries.outputs.key }}
           restore-keys: build-${{ runner.os }}-22.04-
       # A failed test gives no program: the next steps are left out.
-      - run: .github/tests.sh cargo build --release --locked
-      - run: cd target/release && sha256sum warden | tee warden.sha256
-      - uses: actions/upload-artifact@v4
+      - if: github.ref_name != 'main' || steps.compiled.outputs.cache-hit != 'true'
+        run: .github/tests.sh cargo build --release --locked
+      - if: github.ref_name != 'main'
+        run: cd target/release && sha256sum warden | tee warden.sha256
+      - if: github.ref_name != 'main'
+        uses: actions/upload-artifact@v4
         with:
           name: warden-linux-x86_64
           path: |
