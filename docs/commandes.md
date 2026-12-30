@@ -15,7 +15,6 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | `/dedirecs` | | Records de Dedimania | 0.1 |
 | `/tmxrecs` | | Records de TMX | 0.1 |
 | `/compare` | `/c`, `/ztrack` | Compare la course avec un record. Sans rien, ouvre la fenêtre de choix. Voir [la liste des choix](records.md#comparer-sa-course) | 0.1 |
-| `/gap` | | Change la façon de montrer l'écart : `classic`, `line`, `ribbon`, `edge`, `table` ou `flash` | 0.4 |
 | `/cptms` | | Temps à chaque checkpoint. Suivi de `rpg`, `dedi`, `local` ou `tmx`, puis d'un rang | 0.1 |
 | `/sectms` | | Temps de chaque section | 0.1 |
 | `/rpgcptms` | | Temps aux checkpoints des records RPG | 0.1 |
@@ -92,7 +91,6 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | Mot après `/w` | Effet | Depuis |
 |---|---|---|
 | `edit` | Déplacer, agrandir, cacher ou ajouter des panneaux | 0.2 |
-| `gap` | Façon de montrer l'écart | 0.4 |
 | `theme` | Liste des thèmes, ou un thème tout de suite : `/w theme smoke`. `style` marche aussi | 0.21 |
 | `live` | Panneau Checkpoints Live | 0.1 |
 | `sectors` | Panneau Sectors Live en spectateur | 0.27 |

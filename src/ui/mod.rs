@@ -8,7 +8,6 @@ mod classic;
 mod compact;
 mod door;
 mod film;
-mod gap;
 mod layout;
 mod manialink;
 mod skin;
@@ -16,7 +15,6 @@ mod skin;
 use std::collections::HashMap;
 
 pub use classic::LOGO;
-pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};
 
@@ -258,15 +256,7 @@ pub struct Counter {
 pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
-    /// Whose time it is.
-    pub name: String,
     pub comparison: Comparison,
-    /// Like the counter.
-    pub passed: usize,
-    pub total: Option<usize>,
-    /// Each checkpoint so far, the finish line included.
-    pub steps: Vec<Step>,
-    pub look: GapLook,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }
@@ -280,12 +270,6 @@ pub enum Comparison {
     /// Not started yet: the final time of the reference.
     ToBeat(u32),
     Gap(Gap),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Step {
-    pub time: u32,
-    pub gap: Gap,
 }
 
 /// In milliseconds, negative when ahead.

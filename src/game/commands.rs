@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{self, DiscordButton, GAME_LINK, GapLook, LOGO},
+    ui::{self, DiscordButton, GAME_LINK, LOGO},
 };
 
 pub(super) struct Command {
@@ -156,12 +156,6 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
             player(
-                &["gap"],
-                "[classic|line|ribbon|edge|table|flash]",
-                "Changes how the gap is shown at checkpoints",
-                |s, l, a| s.warden(l, &format!("gap {a}")),
-            ),
-            player(
                 &["cptms"],
                 "[rpg|dedi|local|tmx] [rank]",
                 "Displays all checkpoint times of the records",
@@ -280,7 +274,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(
                 &["warden", "w"],
-                "[edit|style|gap|live|tiles|server|shortcuts|reminders]",
+                "[edit|style|live|tiles|server|shortcuts|reminders]",
                 "Changes your Warden settings",
                 Session::warden,
             ),
@@ -524,13 +518,11 @@ impl Session {
         let extra = |word: &str| Extra::ALL.iter().any(|e| e.word() == word);
         let known = match command.names[0] {
             _ if first.is_empty() => true,
-            "gap" => GapLook::named(arguments).is_some(),
             "karma" => is(&["details", "totals"]),
             "week" => is(&["winners", "leaderboard"]),
             "top100" | "topsums" | "toprecs" => is(&["local", "rpg"]),
             "warden" => match first {
                 "theme" | "style" => rest.is_empty() || self.theme_named(login, rest).is_some(),
-                "gap" => rest.is_empty() || GapLook::named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),
                 _ => extra(first) || is(&["relaunch", "names", "f7", "edit", "reset", "shortcuts", "reminders"]),
             },
@@ -1176,16 +1168,6 @@ impl Session {
                     self.theme_window(login);
                 }
             }
-            "gap" => match GapLook::named(value) {
-                Some(look) => {
-                    self.choose_gap_look(login, look);
-                    // It stays there, to try the others.
-                    if self.click.is_some() {
-                        self.gap_window(login);
-                    }
-                }
-                None => self.gap_window(login),
-            },
             _ => match Extra::ALL.into_iter().find(|e| e.word() == if what == "panels" { value } else { what }) {
                 Some(extra) => {
                     self.toggle_extra(login, extra);
@@ -1219,17 +1201,6 @@ impl Session {
         }
         let window = OpenWindow::new("Shortcuts", ("Icons128x128_1", "Options"), &[0.6, 0.4], rows);
         self.open(login, window.heading(&["Command", "Shortcut"]));
-    }
-
-    fn gap_window(&mut self, login: &str) {
-        let now = self.players[login].gap_look;
-        let row = |look: GapLook| {
-            let mark = if look == now { "$ff0" } else { "" };
-            let command = format!("warden gap {}", look.title().to_lowercase());
-            vec![button(format!("{mark}{}", look.title()), command)]
-        };
-        let rows = GapLook::ALL.map(row).into();
-        self.open(login, OpenWindow::new("Checkpoint gap", ("Icons128x128_1", "Options"), &[1.0], rows));
     }
 
     fn theme_window(&mut self, login: &str) {
@@ -1290,7 +1261,6 @@ impl Session {
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
             vec![button("Move and resize panels", "warden edit"), cell("")],
             vec![button("Theme", "warden theme"), cell(text::capitalised(&player.theme))],
-            vec![button("Checkpoint gap", "warden gap"), cell(player.gap_look.title())],
         ];
         for extra in Extra::ALL {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };

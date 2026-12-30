@@ -44,6 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
+- `/gap` et les aspects Line, Ribbon, Edge, Table et Flash n'existent plus. L'écart s'affiche toujours au-dessus du temps, comme dans XAseco. Ceux qui avaient un autre aspect retrouvent celui-ci, à sa place habituelle. « Compared time » se cache, se déplace et s'agrandit toujours dans `/w edit`.
 - La base ne change pas.
 
 ## 0.35.0

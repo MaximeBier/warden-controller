@@ -16,10 +16,7 @@ use super::{
     text::{self, color::*},
     welcome,
 };
-use crate::{
-    store::Write,
-    ui::{GapLook, theme},
-};
+use crate::{store::Write, ui::theme};
 
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
@@ -62,8 +59,6 @@ impl Session {
         let mut preferences = self.store.preferences(&info.login);
         Player {
             rank: self.rank_of(&info.login),
-            gap_look: preferences.get("gap").and_then(|v| GapLook::named(v)).unwrap_or_default(),
-            flash: None,
             redraws: Vec::new(),
             theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
             stack: Vec::new(),

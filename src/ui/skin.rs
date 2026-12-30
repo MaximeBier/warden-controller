@@ -58,12 +58,9 @@ pub struct Skin {
     /// Drawn with pictures, in a folder of this name. `panel` and `window` are
     /// only for what has no picture.
     pub pictures: bool,
-    /// Of the run against another one: ahead, behind, not driven yet.
+    /// Of the run against another one: ahead, behind.
     pub faster: &'static str,
     pub slower: &'static str,
-    pub to_come: &'static str,
-    /// A gap written on one of the first two.
-    pub on_gap: &'static str,
 }
 
 pub static PARCHMENT: Skin = Skin {
@@ -89,8 +86,6 @@ pub static PARCHMENT: Skin = Skin {
     pictures: true,
     faster: "147f",
     slower: "a11f",
-    to_come: "3213",
-    on_gap: "fecf",
 };
 
 const DARK: Skin = Skin {
@@ -116,8 +111,6 @@ const DARK: Skin = Skin {
     pictures: false,
     faster: "5bff",
     slower: "f65f",
-    to_come: "fff3",
-    on_gap: "111f",
 };
 
 pub static SMOKE: Skin = DARK;
@@ -523,12 +516,6 @@ impl Skin {
         quad
     }
 
-    /// A panel at this place, in a theme with pictures.
-    pub(super) fn sheet(&self, (x, y, z): (f32, f32, f32), (width, height): (f32, f32)) -> Option<Attributes> {
-        let place = vec![("posn", format!("{x} {y} {z}")), ("sizen", format!("{width} {height}"))];
-        self.pictures.then(|| self.paper(&place, "paper")).flatten()
-    }
-
     /// Sheets go a little beyond the place itself, with their torn edges. None for
     /// a line of a list, which is no button to look at.
     fn paper(&self, attributes: &Attributes, group: &str) -> Option<Attributes> {
@@ -640,7 +627,7 @@ mod tests {
             spectator: watching,
             watching: watching.then(name),
         };
-        let mut views = vec![
+        let views = vec![
             View::ServerName(name()),
             View::Map(MapPanel { width: 100, name: name(), author: name(), author_time: None }),
             View::Live(Live {
@@ -675,18 +662,6 @@ mod tests {
                 pages: 1,
             }),
         ];
-        views.extend(GapLook::ALL.map(|look| {
-            View::Compare(CompareLine {
-                reference: "RPG 1".into(),
-                name: name(),
-                comparison: Comparison::ToBeat(1),
-                passed: 0,
-                total: None,
-                steps: vec![],
-                look,
-                raised: false,
-            })
-        }));
         // What each letter looks like, whatever is written between them.
         let colours = |text: &str| {
             let (mut colour, mut out) = (String::new(), String::new());
