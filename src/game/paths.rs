@@ -11,7 +11,7 @@ use super::{
     checkpoints::ALL_SOURCES,
     events::Action,
     route::{FINISH, Gate, Leaves, Path, UNKNOWN},
-    sections::{Best, Place, is_below, sections_between},
+    sections::{Best, Driven, Place, is_below, sections_between},
     session::Session,
     text,
 };
@@ -555,7 +555,8 @@ impl Session {
     pub(super) fn look_at_last_paths(&mut self) {
         // A finished run may be on a route nobody knows.
         let finished = |c: &Course| c.to_read.as_ref().is_some_and(|p| p.finished);
-        if !self.paths.waiting && !self.paths.unplaced && !self.paths.courses.iter().any(finished) {
+        let known = self.paths.waiting || self.paths.unplaced || self.paths.courses.iter().any(finished);
+        if !known && !self.may_pass_earlier() {
             return;
         }
         let cost = self.paths.cost();
@@ -564,6 +565,18 @@ impl Session {
             return;
         }
         self.ask_paths();
+    }
+
+    /// Whether a run that was not read may be on `/best-cps`. During the track, nobody asks for that.
+    fn may_pass_earlier(&mut self) -> bool {
+        let paths: Vec<Path> = self.paths.courses.iter().filter_map(|c| c.to_read.clone()).collect();
+        let (at, count) = (self.now, self.map.checkpoints.map(|n| n as usize));
+        let runs: Vec<Driven> = paths
+            .into_iter()
+            .map(|path| Driven { who: self.who(&path.login), at, checkpoints: path.checkpoints })
+            .collect();
+        let limits = self.settings.section_limits.clone();
+        self.drives().may_pass_earlier(count, &limits, &runs)
     }
 
     fn ask_paths(&mut self) {

@@ -219,7 +219,7 @@ pub async fn records(
 }
 
 /// The records of the map in Rounds, only to read them. Dedimania gives them to
-/// a server that announces this mode, and agreed that Warden does so for this.
+/// a server that announces this mode, and agreed that any controller does so for this.
 /// The same request announces Time Attack again, and nobody is said to play Rounds.
 pub async fn rounds_records(
     http: &Client,

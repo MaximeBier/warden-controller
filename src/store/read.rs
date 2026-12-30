@@ -516,12 +516,14 @@ impl Reader {
     /// What TMX says of a map: the map there, its best time, and when it was asked.
     pub fn tmx(&self, uid: &str) -> Option<(Option<TmxTrack>, Option<u32>, i64)> {
         self.one(
-            "SELECT m.tmx_id, b.awards, b.time, b.checked_at FROM tmx_best b JOIN maps m ON m.id = b.map_id
+            "SELECT m.tmx_id, b.awards, b.time, b.checked_at, b.released FROM tmx_best b JOIN maps m ON m.id = b.map_id
              WHERE m.uid = ?1",
             [uid],
             |r| {
                 let (id, awards): (Option<i64>, Option<i64>) = (r.get(0)?, r.get(1)?);
-                Ok((id.zip(awards).map(|(id, awards)| TmxTrack { id, awards }), r.get(2)?, r.get(3)?))
+                let released = r.get(4)?;
+                let track = id.zip(awards).map(|(id, awards)| TmxTrack { id, awards, released });
+                Ok((track, r.get(2)?, r.get(3)?))
             },
         )
     }

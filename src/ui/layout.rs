@@ -20,6 +20,7 @@ pub enum Panel {
     Dedi,
     Tmx,
     Times,
+    BestCps,
     Secrecs,
     Counter,
     Menu,
@@ -52,7 +53,7 @@ const STEPS: [i32; 2] = [2, 20];
 pub const TIME_ROOM: i32 = 48;
 
 impl Panel {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -60,6 +61,7 @@ impl Panel {
         Self::Dedi,
         Self::Tmx,
         Self::Times,
+        Self::BestCps,
         Self::Secrecs,
         Self::Counter,
         Self::Menu,
@@ -86,6 +88,7 @@ impl Panel {
             Slot::DediRecords => Self::Dedi,
             Slot::TmxRecords => Self::Tmx,
             Slot::Times => Self::Times,
+            Slot::BestCps => Self::BestCps,
             Slot::Secrecs => Self::Secrecs,
             Slot::Counter => Self::Counter,
             Slot::Compare => Self::Compare,
@@ -125,6 +128,7 @@ impl Panel {
             Self::Dedi => &[Slot::DediRecords],
             Self::Tmx => &[Slot::TmxRecords],
             Self::Times => &[Slot::Times],
+            Self::BestCps => &[Slot::BestCps],
             Self::Secrecs => &[Slot::Secrecs],
             Self::Counter => &[Slot::Counter],
             Self::Compare => &[Slot::Compare],
@@ -149,6 +153,7 @@ impl Panel {
             Self::Dedi => "Dedi Records",
             Self::Tmx => "TMX Records",
             Self::Times => "Best times",
+            Self::BestCps => "Best CPs",
             Self::Secrecs => "Secrecs",
             Self::Counter => "Checkpoint",
             Self::Compare => "Compared time",
@@ -214,6 +219,7 @@ impl Panel {
             Self::Map => (48.9, 48.0, 15.1, 8.65),
             Self::Karma => (48.9, 32.5, 15.1, 10.75),
             Self::Local | Self::Rpg | Self::Dedi | Self::Tmx => (48.9, 21.35, 15.1, 21.3),
+            Self::BestCps => (53.5, -26.3, 9.9, 2.5),
             Self::Secrecs => (53.5, -28.75, 9.9, 2.5),
             Self::Times => (53.5, -32.1, 9.9, 8.65),
             Self::Counter => (-8.0, -34.1, 16.0, 4.0),
@@ -357,6 +363,15 @@ impl Place {
     pub fn without_secrecs(self) -> Self {
         let below = Panel::Secrecs.area().1 - Panel::Times.area().1;
         Self { up: self.up + tenths(below * (100 - self.scale) as f32 / 100.0), ..self }
+    }
+
+    /// The button of the best CPs came later: it goes with the one of the secrecs, right above it,
+    /// or below when that is at the top of the screen.
+    pub fn beside_secrecs(self) -> Self {
+        let step = Panel::BestCps.area().1 - Panel::Secrecs.area().1;
+        let up = |steps: f32| self.up + tenths(step * (steps * self.scale as f32 / 100.0 - 1.0));
+        let above = Self { up: up(1.0), ..self };
+        if above.area(Panel::BestCps).1 > TOP { Self { up: up(-1.0), ..self } } else { above }
     }
 
     /// Moves a finished page there.
@@ -910,6 +925,21 @@ mod tests {
     }
 
     #[test]
+    fn the_best_cps_stand_right_above_the_secrecs() {
+        assert_eq!(Panel::Secrecs.usual().beside_secrecs(), Panel::BestCps.usual());
+        for scale in [60, 100, 150] {
+            let secrecs = Place { right: -300, up: 200, scale, moved: true, ..Place::default() };
+            let (best, below) = (secrecs.beside_secrecs().area(Panel::BestCps), secrecs.area(Panel::Secrecs));
+            // The two bars touch each other.
+            assert!((best.1 - best.3 - below.1).abs() < 0.13 && best.0 == below.0, "{scale}: {best:?} {below:?}");
+            // At the top of the screen, there is only room below.
+            let secrecs = secrecs.at(Panel::Secrecs, 0.0, TOP);
+            let (best, above) = (secrecs.beside_secrecs().area(Panel::BestCps), secrecs.area(Panel::Secrecs));
+            assert!((above.1 - above.3 - best.1).abs() < 0.13, "{scale}: {best:?} {above:?}");
+        }
+    }
+
+    #[test]
     fn a_panel_can_follow_those_with_room_below() {
         let editor = |hidden: &[Panel]| Editor {
             panels: Panel::ALL.map(|p| (p, Place { hidden: hidden.contains(&p), ..p.usual() })).into(),
@@ -924,7 +954,7 @@ mod tests {
         let targets = |hidden: &[Panel], picked| -> Vec<Panel> {
             editor(hidden).targets(picked).into_iter().map(|(panel, _)| panel).collect()
         };
-        assert_eq!(targets(&off, Panel::Secrecs), [Panel::Local, Panel::Live, Panel::Servers]);
+        assert_eq!(targets(&off, Panel::Secrecs), [Panel::Local, Panel::BestCps, Panel::Live, Panel::Servers]);
         // Not the one it follows already, and one of the middle follows nobody.
         assert!(!targets(&off[1..], Panel::Rpg).contains(&Panel::Local));
         assert_eq!(targets(&off, Panel::Counter), []);

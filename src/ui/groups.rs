@@ -8,8 +8,8 @@ const USUAL: [&[Panel]; 2] = [&[Panel::Local, Panel::Rpg, Panel::Dedi, Panel::Tm
 /// Between two of them, in tenths, and between two columns when one is full.
 const GAP: i32 = 4;
 const BESIDE: f32 = 2.9;
-/// The lists end here in their usual place: the best times are below.
-const LISTS_END: i32 = -280;
+/// The lists end here in their usual place: the best CPs, the secrecs and the best times are below.
+const LISTS_END: i32 = -265;
 
 /// From top to bottom. A panel in none of them stands alone.
 #[derive(Debug, Clone, PartialEq)]

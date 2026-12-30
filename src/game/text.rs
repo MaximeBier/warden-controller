@@ -59,6 +59,13 @@ pub fn ago(seconds: i64) -> String {
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
+/// `28/12/2026`, from a number of days since 1970.
+pub fn date(days: i64) -> String {
+    let day =
+        i32::try_from(days).ok().and_then(|days| ::time::Date::from_julian_day(days.checked_add(2_440_588)?).ok());
+    day.map_or_else(String::new, |d| format!("{:02}/{:02}/{}", d.day(), u8::from(d.month()), d.year()))
+}
+
 /// What a `$` code does.
 enum Code<'a> {
     Text(char),

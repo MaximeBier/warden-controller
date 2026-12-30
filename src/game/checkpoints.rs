@@ -21,10 +21,10 @@ pub(super) const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2],
 pub(super) const SECTOR_MESSAGES: &str = "sector messages";
 
 /// Those with a button.
-const ROUTES: usize = 5;
+pub(super) const ROUTES: usize = 5;
 
 /// What stands in the commands for a route. Without it, they are about the one `home` tells.
-fn on(route: usize) -> String {
+pub(super) fn on(route: usize) -> String {
     format!("route {} ", route + 1)
 }
 
@@ -460,11 +460,11 @@ impl Session {
     }
 
     /// For the title, when there are several.
-    fn route_name(&mut self, route: usize) -> String {
+    pub(super) fn route_name(&mut self, route: usize) -> String {
         if self.drives().routes.len() < 2 { String::new() } else { format!(" (Route {})", route + 1) }
     }
 
-    fn read_section(&self, text: &str) -> Option<usize> {
+    pub(super) fn read_section(&self, text: &str) -> Option<usize> {
         let count = self.map.checkpoints.map(|n| n as usize);
         let section = match text {
             "f" | "F" => count? - 1,
@@ -658,11 +658,7 @@ impl Session {
                 cell(text::colored(nickname)),
                 cell(who),
                 cell(text::time(t.time)),
-                cell(match why {
-                    Hidden::ByHand => "Removed",
-                    Hidden::ByOwner => "Hidden",
-                    Hidden::TooFast => "Too fast",
-                }),
+                cell(why.name()),
                 button(
                     "Restore",
                     match moderates {

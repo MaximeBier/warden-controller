@@ -41,6 +41,10 @@ Cette documentation décrit tout ce que Warden sait faire. Les textes du jeu son
 | `/help` | Toutes les commandes, qui se lancent d'un clic |
 | `F7` | Cache ou montre tous les panneaux |
 
+## Licence
+
+Warden est un logiciel libre, sous licence GPL-3 ou plus récente : chacun peut l'utiliser, le modifier et le partager. Qui distribue une version modifiée doit en donner le code, sous la même licence.
+
 ## Numéros de version
 
 Un numéro en italique, comme *(0.7)*, donne la version où la fonction est arrivée. Sans numéro, elle existe depuis la première version. La page [Versions](versions.md) dit quelle version tourne sur les serveurs et ce qui arrive avec la suivante.
