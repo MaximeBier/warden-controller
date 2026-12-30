@@ -35,9 +35,13 @@ jobs:
             dashboard/target
           key: dashboard-${{ runner.os }}-22.04-${{ hashFiles('dashboard/Cargo.lock') }}
       - run: cargo test --release --locked
-      - run: cargo build --release --locked
-      - run: cd target/release && sha256sum warden-dashboard | tee warden-dashboard.sha256
-      - uses: actions/upload-artifact@v4
+      # Nobody uses the program of a pull request.
+      - if: github.event_name != 'pull_request'
+        run: cargo build --release --locked
+      - if: github.event_name != 'pull_request'
+        run: cd target/release && sha256sum warden-dashboard | tee warden-dashboard.sha256
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
         with:
           name: warden-dashboard-linux-x86_64
           path: |

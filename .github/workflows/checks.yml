@@ -3,7 +3,11 @@ name: checks
 # Before a change joins the next version. No program comes out of it.
 on:
   pull_request:
-    paths: ["src/**", "tests/**", "docs/**", "Cargo.*", "warden.example.toml", ".github/workflows/checks.yml"]
+    paths: ["src/**", "tests/**", "docs/**", "Cargo.*", "warden.example.toml", ".github/tests.sh", ".github/workflows/checks.yml"]
+  # Once for each version: pull requests only find what was compiled here, not what others did.
+  push:
+    branches: [next]
+    paths: ["Cargo.lock", ".github/workflows/checks.yml"]
 
 permissions:
   contents: read
@@ -28,6 +32,7 @@ jobs:
             ~/.cargo/registry
             target
           key: checks-${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock') }}
+          restore-keys: checks-${{ runner.os }}-22.04-
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: .github/tests.sh
