@@ -700,7 +700,7 @@ fn write(page: &mut Page, x: f32, y: f32, scale: f32, align: &str, width: f32, t
 
 fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     let wide = 21.0 * sectors.width as f32 / 100.0;
-    let height = 4.2 + 1.8 * sectors.rows.len() as f32;
+    let height = layout::Panel::Sectors.height(sectors.rows.len());
     let mut page = Page::dressed(Slot::Sectors, skin);
     page.open("frame", &[("posn", &"-64.4 -4.4 0")]);
     // The background of the lists of records.
