@@ -52,6 +52,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - « Sectors Live » devient « Gap History », seulement pour qui regarde un joueur : à chaque checkpoint, le temps, l'écart total et celui du secteur. Le temps du secteur n'y est plus. `/w gaps` le montre ou le cache, et `/w mysectors` n'existe plus.
 - La fenêtre de `/c` montre la dernière course, terminée ou non, jusqu'au premier checkpoint de la suivante. Elle n'a plus la colonne des temps du record. Ses choix sont Next, PB, RPG 1 ou Dedi 1, et Off ; « Others » ouvre les listes de `/cptms`.
 - Avec `/c` aussi, l'écart entre deux courses sur des routes différentes est « ? ».
+- « New secrec » ne se trompe presque plus sur une route que personne ne connaît, surtout après un « Reset ». Quand la course ne ressemble plus à celle du record du monde, le message attend que Warden ait lu où le joueur est passé. Le jeu ne s'arrête pas plus souvent pour cela.
 - Base en version 25. Pour revenir à la 0.36, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE replay_times DROP COLUMN gates`, puis `PRAGMA user_version = 24`.
 
 ## 0.36.0

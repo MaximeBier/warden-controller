@@ -206,8 +206,9 @@ impl Session {
     }
 
     /// The player who beats the best time of a section is told, and whoever watches them. That is at
-    /// once when all routes they may be on have this section. Otherwise `tell_read_records` does it,
-    /// once their way is read, and those that follow wait too. Tells whether it has to be read.
+    /// once when all routes they may be on have this section and nothing looks like another one.
+    /// Otherwise `tell_read_records` does it, once their way is read, and those that follow wait too.
+    /// Tells whether it has to be read.
     pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) -> bool {
         let counts = self.may_count(section, time);
         let places = self.places_left(login, section);
@@ -252,8 +253,13 @@ impl Session {
         if time >= old {
             return false;
         }
-        if let Some(held) = self.paths.held.get_mut(login).filter(|_| readable) {
-            held.push(section);
+        // A route nobody knows has other sections with these numbers. The way is read anyway.
+        let doubtful = readable && counts && place.is_some_and(|p| !self.is_like_record(login, section, time, p));
+        if doubtful {
+            tracing::debug!("section {} of {login} in {time} is not like the record: it waits", section + 1);
+        }
+        if readable && (doubtful || self.paths.held.contains_key(login)) {
+            self.paths.held.entry(login.to_owned()).or_default().push(section);
             return true;
         }
         self.paths.beaten.insert(place.map_or(Mark::Number(section), Mark::Place), time);
@@ -265,7 +271,7 @@ impl Session {
 
     /// Between which checkpoints this section goes, on the known routes the player did not leave
     /// yet: those driven here, also before a reset, and the one of the record.
-    fn places_left(&mut self, login: &str, section: usize) -> Vec<(u16, u16)> {
+    pub(super) fn places_left(&mut self, login: &str, section: usize) -> Vec<(u16, u16)> {
         let way = self.paths.ways.get(login).cloned().unwrap_or_default();
         let drives = self.drives();
         let known = drives.all_routes().iter().map(|r| &r.gates[..]).chain(drives.record());

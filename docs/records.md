@@ -123,7 +123,8 @@ Avec plusieurs routes, deux sections ne se comparent que si elles vont d'un mêm
 - Les messages d'une course viennent dans l'ordre des sections. Quand Warden doit d'abord lire le parcours pour l'une d'elles, les suivantes attendent avec elle. *(0.36)*
 - Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard. Il lit aussi son parcours quand son temps est beaucoup trop rapide, *(0.35)* mais pas quand le record du monde est aussi rapide dans cette section. *(0.36)*
 - Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes, sans nommer la route. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit. *(0.36)*
-- La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps est à moins de 15 % du meilleur, *(0.34)* ou de celui du record du monde dans cette section. *(0.36)*
+- Quand la route du record du monde est connue, Warden compare aussi la course avec lui. Si un temps ne ressemble pas au sien, compte tenu du rythme du joueur, celui-ci est peut-être sur une route que personne ne connaît : le message attend alors que Warden ait lu où il est passé. *(0.37)*
+- La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps ressemble à celui de l'autre section, ou quand il y a trop de parcours à lire. *(0.37)*
 
 Le MasterAdmin peut repartir de zéro sur un circuit : bouton « Reset » dans `/secrecs`, avec une confirmation. Seules les courses commencées ensuite comptent. Rien n'est effacé, les records ne changent pas, et « Undo reset » remet tous les temps. *(0.33)*
 

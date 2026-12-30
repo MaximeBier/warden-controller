@@ -11,6 +11,7 @@ use super::{
     records::Record,
     replays::TmxReplay,
     route::{Leaves, Path, UNKNOWN, begins_with, leaves, place_at},
+    sections::is_below,
     session::Session,
 };
 use crate::store::Write;
@@ -27,18 +28,26 @@ enum Pace {
     Slower,
 }
 
+fn section(run: &[u32], i: usize) -> f64 {
+    f64::from(run[i].saturating_sub(i.checked_sub(1).map_or(0, |i| run[i])).max(1))
+}
+
+/// How much longer than the record this run usually needs for a section.
+fn usual(run: &[u32], record: &[u32]) -> f64 {
+    let mut ratios: Vec<f64> = (0..run.len().min(record.len())).map(|i| section(run, i) / section(record, i)).collect();
+    ratios.sort_by(f64::total_cmp);
+    ratios.get(ratios.len() / 2).copied().unwrap_or(1.0)
+}
+
 /// About the last section of this run, against the same one of the record.
 fn pace(run: &[u32], record: &[u32]) -> Pace {
-    let time = |c: &[u32], i: usize| f64::from(c[i].saturating_sub(i.checked_sub(1).map_or(0, |i| c[i])).max(1));
     // Over the finish line, everybody is at the same place.
     if run.is_empty() || run.len() >= record.len() {
         return Pace::Same;
     }
     let last = run.len() - 1;
-    let mut before: Vec<f64> = (0..last).map(|i| time(run, i) / time(record, i)).collect();
-    before.sort_by(f64::total_cmp);
-    let expected = time(record, last) * before.get(before.len() / 2).copied().unwrap_or(1.0);
-    match time(run, last) {
+    let expected = section(record, last) * usual(&run[..last], record);
+    match section(run, last) {
         t if t < expected * 0.7 && t + 1_000.0 < expected => Pace::Faster,
         t if t > expected * 1.5 && t > expected + 2_000.0 => Pace::Slower,
         _ => Pace::Same,
@@ -159,6 +168,30 @@ impl Session {
         let same = place_at(self.drives().record()?, section) == Some(place);
         let times = self.record_run().filter(|_| same)?;
         Some(times.get(section)? - section.checked_sub(1).map_or(0, |before| times[before]))
+    }
+
+    /// Whether a section, the next one of this run, may be told as it is: the player may just as well
+    /// be on a route nobody knows. Then it is slower than the one of the record, for the pace of
+    /// the run, or another one since the way was last read was not like the record.
+    pub(super) fn is_like_record(&mut self, login: &str, number: usize, time: u32, place: (u16, u16)) -> bool {
+        let Some(of_record) = self.record_section(number, place) else { return true };
+        let read = self.paths.way(login).map_or(0, <[u16]>::len);
+        let mut same = Vec::new();
+        for i in read..number {
+            if let [place] = self.places_left(login, i)[..]
+                && self.record_section(i, place).is_some()
+            {
+                same.push(i);
+            }
+        }
+        let (Some(player), Some(record)) = (self.players.get(login), self.record_run()) else { return true };
+        let run = player.run.checkpoints();
+        let run = &run[..number.min(run.len())];
+        if same.into_iter().any(|i| i < run.len() && pace(&run[..=i], record) != Pace::Same) {
+            return false;
+        }
+        let expected = f64::from(of_record) * usual(run, record).max(1.0);
+        !is_below(expected as u32, time, self.settings.section_limits.hide)
     }
 
     /// The replay of TMX that tells this route, when nothing else does.
