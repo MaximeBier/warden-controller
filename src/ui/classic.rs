@@ -1,9 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, Gap, GlobalScore,
-    Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View,
-    VotePanel, Window, action, layout,
+    AdminButton, BestTimes, Cell, Chat, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, Gap,
+    GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft,
+    View, VotePanel, Window, action, layout,
     manialink::Page,
     manialink::{Label, cross, label, quad, top_label},
     skin::{Skin, logo},
@@ -53,7 +53,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Editor(e) => e.draw(),
         View::TimeLeft(t) => time_left(skin, t),
         View::Film(f) => super::film::draw(f),
-        View::ChatCorner { hidden } => chat_corner(skin, *hidden),
+        View::ChatCorner(chat) => chat_corner(skin, *chat),
         View::Grid => layout::grid(),
         View::Pictures => super::skin::all_pictures(),
         View::Image(address) => image(address),
@@ -911,15 +911,18 @@ fn admin(skin: Dress, buttons: &[AdminButton]) -> String {
 }
 
 /// Right above the button of the game that enlarges the chat. The picture of who
-/// wrote last is right above it.
-fn chat_corner(skin: Dress, hidden: bool) -> String {
+/// wrote last is right above it. The line below the cross tells what is chosen, in
+/// the colours of the editor.
+fn chat_corner(skin: Dress, chat: Chat) -> String {
     let mut page = Page::dressed(Slot::ChatCorner, skin);
     page.open("frame", &[("posn", &"-64 -33.5 0")]);
-    if hidden {
-        quad(&mut page, (0.0, 0.0, 0.1), (9.0, 2.3), outside(skin), Some(layout::Edit::ShowChat.action()));
-        label(&mut page, (4.5, -1.15, 0.2), 8.0, "Show chat", Label { align: "center", ..Label::default() });
-    } else {
-        cross(&mut page, (0.1, -0.1, 0.2), layout::Edit::HideChat.action());
+    let click = layout::Edit::Chat(chat.next()).action();
+    cross(&mut page, (0.1, -0.1, 0.2), click);
+    layout::fill(&mut page, (0.4, -2.0, 0.2), (1.2, 0.3), chat.light());
+    // The text of the chat is there otherwise.
+    if chat == Chat::Hidden {
+        quad(&mut page, (2.2, 0.0, 0.1), (9.0, 2.3), outside(skin), Some(click));
+        label(&mut page, (6.7, -1.15, 0.2), 8.0, "Show chat", Label { align: "center", ..Label::default() });
     }
     page.close("frame");
     page.finish()
@@ -1441,14 +1444,14 @@ mod tests {
                 }),
                 View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),
                 View::Game { map_box: false, chat: page == 1, times: page == 2 },
-                View::ChatCorner { hidden: page == 1 },
+                View::ChatCorner([Chat::Shown, Chat::Driving, Chat::Hidden][page % 3]),
                 View::Film(crate::ui::Film { page, pages: 9, characters: vec!['&', '<', '★'], paused: page == 1 }),
                 View::Editor(Editor {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),
                     picked: (page == 1).then_some(Panel::Local),
                     groups: Default::default(),
                     clearing: Default::default(),
-                    chat_hidden: page == 2,
+                    chat: if page == 2 { Chat::Hidden } else { Chat::Shown },
                     servers: page,
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),

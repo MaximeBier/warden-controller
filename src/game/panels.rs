@@ -29,7 +29,7 @@ impl Session {
         self.players.get_mut(login).unwrap().of_the_game = wanted;
         self.show(login, View::Game { map_box, chat: wanted.chat, times: wanted.times });
         match wanted.corner {
-            Some(hidden) => self.show(login, View::ChatCorner { hidden }),
+            Some(chat) => self.show(login, View::ChatCorner(chat)),
             None => self.hide(login, Slot::ChatCorner),
         }
     }

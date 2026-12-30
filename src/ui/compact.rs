@@ -42,7 +42,7 @@ impl Theme for Compact {
             | View::Pictures
             | View::TimeLeft(_)
             | View::Film(_)
-            | View::ChatCorner { .. }
+            | View::ChatCorner(_)
             | View::Keys => Classic.draw(view),
         }
     }

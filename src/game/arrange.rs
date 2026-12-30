@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{Edit, Editor, Groups, Panel, Place, Slot, View},
+    ui::{Chat, Edit, Editor, Groups, Panel, Place, Slot, View},
 };
 
 impl Panel {
@@ -79,7 +79,7 @@ impl Session {
             picked,
             groups: player.groups.clone(),
             clearing: player.clearing.clone(),
-            chat_hidden: player.chat_hidden,
+            chat: player.chat(),
             servers: player.on_screen.get(&Slot::Servers).map_or(1, |shown| shown.view.lines()),
         }
     }
@@ -100,8 +100,8 @@ impl Session {
                 false => self.start_arranging(login),
             };
         }
-        if matches!(edit, Edit::HideChat | Edit::ShowChat) {
-            self.hide_chat(login, edit == Edit::HideChat);
+        if let Edit::Chat(chat) = edit {
+            self.set_chat(login, chat);
             // The list shows it too, when it is there.
             return self.show_editor(login);
         }
@@ -121,7 +121,6 @@ impl Session {
                 self.toggle_panel(login, panel);
             }
             (Edit::Cycle(panel), None) if panel.may_hide() => self.cycle_panel(login, panel),
-            (Edit::CycleChat, None) => self.cycle_chat(login),
             (Edit::Drop(square), Some(panel)) => {
                 let place = player.place_now(panel).dropped(panel, square);
                 self.move_panel(login, panel, place);
@@ -175,18 +174,6 @@ impl Session {
                 }
                 self.toggle_panel(login, panel);
             }
-        }
-    }
-
-    fn cycle_chat(&mut self, login: &str) {
-        let Some(player) = self.players.get(login) else { return };
-        let (off, clears) = (player.chat_hidden, player.clearing.chat);
-        // Hidden while they drive, or no longer when it comes back.
-        if clears == off {
-            self.toggle_chat_clearing(login);
-        }
-        if clears || off {
-            self.hide_chat(login, !off);
         }
     }
 
@@ -273,7 +260,7 @@ impl Session {
 
     fn ask_reset(&mut self, login: &str) {
         let changed = self.changed_panels(login);
-        let chat = self.players.get(login).filter(|p| p.chat_hidden).map(|_| "Chat");
+        let chat = self.players.get(login).filter(|p| p.chat() != Chat::Shown).map(|_| "Chat");
         let changed: Vec<_> = changed.into_iter().map(Panel::title).chain(chat).collect();
         if changed.is_empty() {
             self.start_arranging(login);
@@ -297,9 +284,7 @@ impl Session {
         if !own.is_empty() {
             self.keep_clearing(login);
         }
-        if self.players[login].chat_hidden {
-            self.hide_chat(login, false);
-        }
+        self.set_chat(login, Chat::Shown);
         for panel in places.into_keys() {
             self.keep_place(login, panel);
         }

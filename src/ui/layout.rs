@@ -466,6 +466,41 @@ impl Clearing {
     }
 }
 
+/// Whether a player has the chat of the game. One choice, for the cross next to
+/// it and for the list of the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Chat {
+    #[default]
+    Shown,
+    /// Gone while they drive.
+    Driving,
+    Hidden,
+}
+
+impl Chat {
+    /// What the next click makes of it.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Shown => Self::Driving,
+            Self::Driving => Self::Hidden,
+            Self::Hidden => Self::Shown,
+        }
+    }
+
+    pub fn light(self) -> &'static str {
+        light(self == Self::Hidden, self == Self::Driving)
+    }
+}
+
+/// The colour of what is off, hidden while they drive, or shown.
+fn light(hidden: bool, clears: bool) -> &'static str {
+    match hidden {
+        true => "a00f",
+        false if clears => "fd0f",
+        false => "0c0f",
+    }
+}
+
 /// The screen where a player arranges their panels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Editor {
@@ -474,7 +509,7 @@ pub struct Editor {
     pub picked: Option<Panel>,
     pub groups: Groups,
     pub clearing: Clearing,
-    pub chat_hidden: bool,
+    pub chat: Chat,
     /// How many lines the server switch has.
     pub servers: usize,
 }
@@ -499,12 +534,10 @@ pub enum Edit {
     /// The same for all panels, then for the chat.
     ClearAll,
     ClearChat,
-    /// Takes the chat away for good, or brings it back. Not only while they arrange.
-    HideChat,
-    ShowChat,
+    /// Makes this of the chat. Not only while they arrange.
+    Chat(Chat),
     /// In the list: shown, hidden while they drive, then not there at all.
     Cycle(Panel),
-    CycleChat,
     Reset,
     Back,
     ResetAll,
@@ -539,9 +572,9 @@ impl Edit {
         Self::Clear(Some(true)),
         Self::ClearAll,
         Self::ClearChat,
-        Self::HideChat,
-        Self::ShowChat,
-        Self::CycleChat,
+        Self::Chat(Chat::Hidden),
+        Self::Chat(Chat::Shown),
+        Self::Chat(Chat::Driving),
     ];
 
     pub fn action(self) -> i64 {
@@ -577,7 +610,7 @@ const BOX: f32 = FRONT + 3.0;
 const WIDTH: f32 = 44.0;
 
 /// A plain rectangle.
-fn fill(page: &mut Page, (x, y, z): (f32, f32, f32), (width, height): (f32, f32), colour: &str) {
+pub fn fill(page: &mut Page, (x, y, z): (f32, f32, f32), (width, height): (f32, f32), colour: &str) {
     let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} {height:.2}"));
     page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
 }
@@ -764,7 +797,7 @@ impl Editor {
         let mut lines: Vec<_> = panels
             .map(|(panel, place)| (panel.title(), Edit::Cycle(*panel), place.hidden, self.clearing.takes(*panel)))
             .collect();
-        lines.push((CHAT, Edit::CycleChat, self.chat_hidden, self.clearing.chat));
+        lines.push((CHAT, Edit::Chat(self.chat.next()), self.chat == Chat::Hidden, self.chat == Chat::Driving));
         let driving = TOP - 0.2 - lines.len().div_ceil(COLUMNS) as f32 * LINE;
         let bottom = driving - 4.0;
         Self::open_box(page, 5.4 - bottom, "Click a panel, then anywhere on the screen to place it.");
@@ -776,12 +809,8 @@ impl Editor {
             let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, TOP - (i / COLUMNS) as f32 * LINE);
             let action = Some(edit.action());
             quad(page, (x, y, BOX + 0.1), (width - 0.3, LINE - 0.1), ("Bgs1InRace", "NavButton"), action);
-            let (light, colour) = match hidden {
-                true => ("a00f", "999f"),
-                false if clears => ("fd0f", "ffff"),
-                false => ("0c0f", "ffff"),
-            };
-            fill(page, (x + 1.1, y - 1.0, BOX + 0.2), (0.9, 0.9), light);
+            fill(page, (x + 1.1, y - 1.0, BOX + 0.2), (0.9, 0.9), light(hidden, clears));
+            let colour = if hidden { "999f" } else { "ffff" };
             let look = Label { colour, ..Label::default() };
             label(page, (x + 3.0, y - LINE / 2.0, BOX + 0.2), width - 3.8, name, look);
         }
@@ -794,7 +823,7 @@ impl Editor {
         );
         for (x, width, name, clears, edit) in [
             (13.0, 16.5, "All panels", self.clearing.all, Edit::ClearAll),
-            (29.8, 13.2, CHAT, self.clearing.chat, Edit::ClearChat),
+            (29.8, 13.2, CHAT, self.chat == Chat::Driving, Edit::ClearChat),
         ] {
             Self::button(
                 page,
@@ -952,7 +981,7 @@ mod tests {
             picked: None,
             groups: Groups::default(),
             clearing: Clearing::default(),
-            chat_hidden: false,
+            chat: Chat::Shown,
             servers: 2,
         };
         let off =
