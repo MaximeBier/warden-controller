@@ -60,6 +60,8 @@ pub struct TmxReplay {
 pub struct TmxTrack {
     pub id: i64,
     pub awards: i64,
+    /// The day it was first sent there, since 1970. Changing the track later does not move it.
+    pub released: Option<i64>,
 }
 
 /// What TMX knows of a map. Empty when it does not have it.

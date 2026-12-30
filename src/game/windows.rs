@@ -747,6 +747,7 @@ impl Session {
             ("Author time", m.author_time.map_or_else(none, text::time)),
         ];
         if let Some(track) = self.replays.track {
+            rows.extend(track.released.map(|day| ("Released", text::date(day))));
             rows.push(("TMX awards", track.awards.to_string()));
         }
         let best = self.personal_best(login);

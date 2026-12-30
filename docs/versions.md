@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.45.0 | 27 | Rien |
+| 0.45.0 | 28 | Rien |
 | 0.44.0 | 27 | Rien |
 | 0.43.0 | 27 | Rien |
 | 0.42.0 | 27 | `weekly_prizes`, pour payer les gagnants de la semaine, et `comment`, pour la description du serveur, facultatifs |
@@ -54,7 +54,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.45.0
 
 - `/pay` ne dit plus les frais tout de suite, car le jeu les prend quelques minutes après. Warden relit le solde et les dit une fois qu'il les a vus. Le deuxième prix de la semaine compte les frais du premier.
-- La base ne change pas.
+- `/map` : la date de sortie du circuit, celle de son premier envoi sur TMX. Voir [La fiche du circuit](circuits.md#la-fiche-du-circuit).
+- Base 28 : la date de sortie des circuits. Elle arrive avec la prochaine lecture de TMX, quand le circuit est joué, sans demande de plus.
 
 ## 0.44.0
 

@@ -78,7 +78,9 @@ Les numéros suivent les étoiles, de la plus haute à la plus basse, et ne chan
 
 ## La fiche du circuit
 
-`/map` donne le temps de l'auteur, les récompenses TMX, la dernière fois où le circuit a été joué, le temps passé dessus par tous et par soi, son propre record, son rang RPG et l'écart avec le premier. Le temps restant s'y ajoute s'il y a une limite. *(0.10)* Deux liens ouvrent la page TMX et la page tmrpg.com.
+`/map` donne le temps de l'auteur, la date de sortie *(0.45)*, les récompenses TMX, la dernière fois où le circuit a été joué, le temps passé dessus par tous et par soi, son propre record, son rang RPG et l'écart avec le premier. Le temps restant s'y ajoute s'il y a une limite. *(0.10)* Deux liens ouvrent la page TMX et la page tmrpg.com.
+
+La date de sortie est celle du premier envoi du circuit sur TMX. Une mise à jour par son auteur ne la change pas. La ligne manque quand le circuit n'est pas sur TMX, ou tant que TMX n'a pas répondu. *(0.45)*
 
 ## Ajouter et retirer
 
