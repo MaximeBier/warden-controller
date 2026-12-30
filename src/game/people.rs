@@ -17,6 +17,7 @@ use super::{
     welcome,
 };
 use crate::{store::Write, ui::theme};
+use std::collections::BTreeMap;
 
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
@@ -68,7 +69,7 @@ impl Session {
             rank: self.rank_of(&info.login),
             redraws: Vec::new(),
             theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
-            stack: Vec::new(),
+            stack: BTreeMap::new(),
             places: places(&preferences),
             editing: None,
             extras: Extra::ALL

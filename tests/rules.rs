@@ -2128,6 +2128,74 @@ fn the_other_looks_of_the_gap_are_gone() {
     assert_eq!(place(&g.input(Input::Joined(person("ann")))), Some(moved));
 }
 
+/// Where the last page of this panel went on the screen of ann.
+fn place_of(out: &[Action], slot: Slot) -> Option<warden::ui::Place> {
+    out.iter().rev().find_map(|a| match a {
+        Action::Show { to, place, view, .. } if to == "ann" && view.slot() == slot => Some(*place),
+        _ => None,
+    })
+}
+
+#[test]
+fn panels_that_were_one_are_arranged_apart() {
+    use warden::ui::Edit;
+    let mut g = Game::with(&["ann", "bob"]);
+    let visit = |g: &mut Game| {
+        g.store.flush();
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    // With something to compare with.
+    g.drive("bob", &[10_000, 20_000, 30_000]);
+    g.chat("ann", "/c local 1");
+    // The other one stays where it is, at the next visit too.
+    for (panel, slot, other) in
+        [(Panel::Times, Slot::Times, Slot::Secrecs), (Panel::Counter, Slot::Counter, Slot::Compare)]
+    {
+        g.click("ann", Edit::Open.action());
+        g.click("ann", Edit::Pick(panel).action());
+        let out = g.click("ann", Edit::Drop(0).action());
+        let (moved, usual) = (place_of(&out, slot).unwrap(), place_of(&out, other).unwrap());
+        assert!(moved.moved && !usual.moved, "{panel:?}");
+        g.click("ann", Edit::Done.action());
+        let out = visit(&mut g);
+        assert_eq!((place_of(&out, slot), place_of(&out, other)), (Some(moved), Some(usual)));
+    }
+    g.click("ann", Edit::Open.action());
+    let out = g.click("ann", Edit::Toggle(Panel::Secrecs).action());
+    assert!(place_of(&out, Slot::Secrecs).is_none() && place_of(&out, Slot::Times).is_some());
+
+    // Those who moved or hid both until 0.36 keep them there.
+    let mut g = Game::with(&["bob"]);
+    for (together, up) in [("-200 100 100 100 10 1 0", Some(100)), ("0 0 100 100 10 0 1", None)] {
+        let name = "place best times".into();
+        g.store.write(Write::Preference { login: "ann".into(), name, value: together.into() });
+        let out = visit(&mut g);
+        assert_eq!([Slot::Times, Slot::Secrecs].map(|slot| place_of(&out, slot).map(|p| p.up)), [up; 2]);
+    }
+    // Then one alone is moved, whichever it is: the other one stays.
+    let smaller = "-200 100 60 100 10 1 0";
+    for (saved, look, panel, other) in [
+        ("place best times", "classic", Panel::Secrecs, Slot::Times),
+        ("place best times", "classic", Panel::Times, Slot::Secrecs),
+        ("place checkpoint", "ribbon", Panel::Compare, Slot::Counter),
+        ("place checkpoint", "ribbon", Panel::Counter, Slot::Compare),
+    ] {
+        let mut g = Game::with(&["bob"]);
+        g.drive("bob", &[10_000, 20_000, 30_000]);
+        for (name, value) in [(saved, smaller), ("gap", look), ("compare", "local 1")] {
+            g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+        }
+        let before = place_of(&visit(&mut g), other);
+        g.click("ann", Edit::Open.action());
+        g.click("ann", Edit::Pick(panel).action());
+        g.click("ann", Edit::Drop(0).action());
+        g.click("ann", Edit::Done.action());
+        assert!(before.is_some());
+        assert_eq!(place_of(&visit(&mut g), other), before, "{panel:?}");
+    }
+}
+
 #[test]
 fn a_list_is_sorted_by_rank() {
     let mut g = Game::with(&["bob"]);
@@ -5134,6 +5202,44 @@ fn a_run_is_not_lost_by_a_click_on_the_other_server() {
     let page = warden::ui::theme("classic").draw(&View::Window(window(&out).clone()));
     assert!(page.contains("manialink=\"tmtp://#join=mini_login\""), "the game follows it, not a web browser");
     assert!(!switch(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").flatten().unwrap().asks);
+}
+
+#[test]
+fn the_tiles_stand_below_the_server_switch() {
+    use warden::ui::Edit;
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann"]);
+    let up = |out: &[Action]| place_of(out, Slot::Tiles).map(|p| p.up);
+    assert_eq!(up(&g.chat("ann", "/w tiles")), Some(0), "no other server answers yet");
+    let out = g.input(Input::Others(crowds(1, 0)));
+    let below = up(&out).unwrap();
+    assert!(below < 0 && place_of(&out, Slot::Clock).unwrap().up == below);
+    // They are not sent again for a number that changes.
+    g.now += 5;
+    let out = g.input(Input::Others(crowds(2, 0)));
+    assert!(switch(&out, "ann").flatten().is_some() && up(&out).is_none());
+    assert_eq!(up(&g.click("ann", action::SERVERS)), Some(0));
+    assert_eq!(up(&g.chat("ann", "/w switch")), Some(below));
+    // It leaves its place to them when it is moved, and they keep the one they were given.
+    g.click("ann", Edit::Open.action());
+    g.click("ann", Edit::Pick(Panel::Servers).action());
+    assert_eq!(up(&g.click("ann", Edit::Drop(120).action())), Some(0));
+    assert_eq!(up(&g.click("ann", Edit::Reset.action())), Some(below));
+    g.click("ann", Edit::Pick(Panel::Tiles).action());
+    let moved = up(&g.click("ann", Edit::Drop(120).action())).unwrap();
+    assert!(moved < below);
+    g.click("ann", Edit::Done.action());
+    assert_eq!(up(&g.click("ann", action::SERVERS)), None);
+    // The server that is gone comes back.
+    g.click("ann", Edit::Open.action());
+    g.click("ann", Edit::Pick(Panel::Tiles).action());
+    g.click("ann", Edit::Reset.action());
+    g.click("ann", Edit::Done.action());
+    g.chat("ann", "/w switch");
+    g.now += 5;
+    assert_eq!(up(&g.input(Input::Others(Crowds::new()))), Some(0));
+    g.now += 5;
+    assert_eq!(up(&g.input(Input::Others(crowds(1, 0)))), Some(below));
 }
 
 #[test]

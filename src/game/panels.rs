@@ -34,7 +34,7 @@ impl Session {
         // Warden shows the same things at the same place.
         self.show_game(login);
         if hidden {
-            for slot in [Slot::Times, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
+            for slot in [Slot::Times, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
             self.hide_lists(login);
@@ -142,9 +142,10 @@ impl Session {
         let lower = clock.map_or(0, |p| TIME_ROOM * p.scale / 100);
         let stack = Place::stacked(lists.iter().map(shown), lower);
         if let Some(player) = self.players.get_mut(login) {
-            player.stack = stack;
+            player.stack.extend(stack);
         }
         self.show(login, View::Times(times));
+        self.show(login, View::Secrecs);
         for (panel, place, list) in lists {
             match list {
                 Some(list) => self.show(login, View::Records(RecordsPanel { panel, width: place.width, list })),

@@ -19,6 +19,7 @@ pub enum Panel {
     Dedi,
     Tmx,
     Times,
+    Secrecs,
     Counter,
     Menu,
     Tiles,
@@ -55,7 +56,7 @@ const LISTS_END: i32 = -280;
 pub const TIME_ROOM: i32 = 48;
 
 impl Panel {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -63,6 +64,7 @@ impl Panel {
         Self::Dedi,
         Self::Tmx,
         Self::Times,
+        Self::Secrecs,
         Self::Counter,
         Self::Menu,
         Self::Tiles,
@@ -78,6 +80,8 @@ impl Panel {
 
     /// The lists of records. They stand below each other until they are moved.
     pub const LISTS: [Self; 4] = [Self::Local, Self::Rpg, Self::Dedi, Self::Tmx];
+    /// The same below the buttons.
+    pub const LEFT: [Self; 2] = [Self::Servers, Self::Tiles];
 
     pub fn of(slot: Slot) -> Option<Self> {
         Some(match slot {
@@ -88,6 +92,7 @@ impl Panel {
             Slot::DediRecords => Self::Dedi,
             Slot::TmxRecords => Self::Tmx,
             Slot::Times => Self::Times,
+            Slot::Secrecs => Self::Secrecs,
             Slot::Counter => Self::Counter,
             Slot::Compare => Self::Compare,
             Slot::Menu => Self::Menu,
@@ -125,6 +130,7 @@ impl Panel {
             Self::Dedi => &[Slot::DediRecords],
             Self::Tmx => &[Slot::TmxRecords],
             Self::Times => &[Slot::Times],
+            Self::Secrecs => &[Slot::Secrecs],
             Self::Counter => &[Slot::Counter],
             Self::Compare => &[Slot::Compare],
             Self::Menu => &[Slot::Menu],
@@ -148,6 +154,7 @@ impl Panel {
             Self::Dedi => "Dedi Records",
             Self::Tmx => "TMX Records",
             Self::Times => "Best times",
+            Self::Secrecs => "Secrecs",
             Self::Counter => "Checkpoint",
             Self::Compare => "Compared time",
             Self::Menu => "Buttons",
@@ -196,7 +203,8 @@ impl Panel {
             Self::Map => (48.9, 48.0, 15.1, 8.65),
             Self::Karma => (48.9, 32.5, 15.1, 10.75),
             Self::Local | Self::Rpg | Self::Dedi | Self::Tmx => (48.9, 21.35, 15.1, 21.3),
-            Self::Times => (53.5, -28.75, 9.9, 12.0),
+            Self::Secrecs => (53.5, -28.75, 9.9, 2.5),
+            Self::Times => (53.5, -32.1, 9.9, 8.65),
             Self::Counter => (-8.0, -34.1, 16.0, 4.0),
             Self::Compare => (-8.0, -38.2, 16.0, 3.9),
             Self::Menu => (-64.2, 47.8, 29.6, 2.1),
@@ -208,8 +216,19 @@ impl Panel {
             Self::TimeLeft => (48.9, 21.6, 15.1, 5.0),
             // Below Checkpoints Live when it is full, above the cameras of the game.
             Self::Sectors => (-64.4, -4.4, 21.0, 22.2),
-            // Below the buttons, where the tiles are when somebody wants them. A line for each server.
+            // Below the buttons, with the tiles under it. A line for each server.
             Self::Servers => (-64.2, 45.3, 22.0, 2.1),
+        }
+    }
+
+    /// At its usual size, with this many lines.
+    fn height(self, rows: usize) -> f32 {
+        match self {
+            Self::Live => 2.0 + 1.8 * rows as f32,
+            Self::Sectors => 4.2 + 1.8 * rows as f32,
+            Self::Servers => 2.2 * rows as f32 - 0.1,
+            _ if self.is_list() => list_height(rows),
+            _ => self.area().3,
         }
     }
 }
@@ -225,7 +244,7 @@ pub struct Place {
     pub width: i32,
     /// How many lines a list has.
     pub lines: i32,
-    /// A list that was moved no longer follows the others.
+    /// A panel that was moved no longer follows the others.
     pub moved: bool,
     pub hidden: bool,
 }
@@ -262,12 +281,7 @@ impl Place {
         let (x, y, width, height) = panel.area();
         let scale = self.scale as f32 / 100.0;
         let width = width * if panel.may_widen() { self.width as f32 / 100.0 } else { 1.0 };
-        let height = match panel {
-            Panel::Live => 2.0 + 1.8 * self.lines as f32,
-            Panel::Sectors => 4.2 + 1.8 * self.lines as f32,
-            _ if panel.is_list() => list_height(self.lines as usize),
-            _ => height,
-        };
+        let height = if panel.has_lines() { panel.height(self.lines as usize) } else { height };
         (x + self.right as f32 / 10.0, y + self.up as f32 / 10.0, width * scale, height * scale)
     }
 
@@ -321,21 +335,23 @@ impl Place {
         new.at(panel, left, y - (height - new_height) * below)
     }
 
-    /// The lists nobody moved, one below the other, then in a column beside.
-    /// `rows` is how many lines each one has now, when it is shown. They start
-    /// `lower` than usual, in tenths.
-    pub fn stacked(lists: impl IntoIterator<Item = (Panel, Self, usize)>, lower: i32) -> Vec<(Panel, Self)> {
-        let (_, start, ..) = Panel::Local.area();
-        let usual = tenths(start);
-        let start = usual - lower;
-        let (mut top, mut column) = (start, 0);
+    /// The panels nobody moved, one below the other, then in a column beside.
+    /// They share their usual top. `rows` is how many lines each one has now, when
+    /// it is shown. They start `lower` than usual, in tenths.
+    pub fn stacked(panels: impl IntoIterator<Item = (Panel, Self, usize)>, lower: i32) -> Vec<(Panel, Self)> {
+        let (mut first, mut top, mut column) = (true, 0, 0);
         let mut stack = Vec::new();
-        for (panel, place, rows) in lists {
+        for (panel, place, rows) in panels {
             if place.moved || place.hidden {
                 stack.push((panel, place));
                 continue;
             }
-            let height = tenths(list_height(rows) * place.scale as f32 / 100.0);
+            let usual = tenths(panel.area().1);
+            let start = usual - lower;
+            if std::mem::take(&mut first) {
+                top = start;
+            }
+            let height = tenths(panel.height(rows) * place.scale as f32 / 100.0);
             if top != start && top - height < LISTS_END {
                 (top, column) = (start, column + 1);
             }
@@ -343,6 +359,13 @@ impl Place {
             top -= height + GAP;
         }
         stack
+    }
+
+    /// The secrecs were part of the best times until 0.36, and at the top of
+    /// them. This is where the best times alone were on the screen.
+    pub fn without_secrecs(self) -> Self {
+        let below = Panel::Secrecs.area().1 - Panel::Times.area().1;
+        Self { up: self.up + tenths(below * (100 - self.scale) as f32 / 100.0), ..self }
     }
 
     /// Moves a finished page there.
@@ -687,6 +710,35 @@ mod tests {
         let (panel, place, _) = shown(Panel::Local);
         assert_eq!(ups(vec![(panel, place, 2), shown(Panel::Rpg)]), [(0, 0), (0, -91)]);
         assert_eq!(ups(vec![(panel, place.dropped(panel, 0), 10), shown(Panel::Rpg)])[1], (0, 0));
+    }
+
+    #[test]
+    fn the_tiles_follow_the_server_switch() {
+        let tiles = |servers: Place, rows| {
+            Place::stacked([(Panel::Servers, servers, rows), (Panel::Tiles, Panel::Tiles.usual(), 0)], 0)[1].1.up
+        };
+        let usual = Panel::Servers.usual();
+        assert_eq!((tiles(usual, 1), tiles(usual, 2)), (-25, -47));
+        // Taken away or moved, it leaves them its place.
+        assert_eq!(tiles(Place { hidden: true, ..usual }, 1), 0);
+        assert_eq!(tiles(usual.dropped(Panel::Servers, 40), 1), 0);
+    }
+
+    #[test]
+    fn the_best_times_stay_where_they_were_with_the_secrecs() {
+        let on_screen = |panel: Panel, place: Place| {
+            let page = place.apply(panel, "<manialink id=\"7\"><quad/></manialink>".into());
+            let numbers = |text: &str| -> Vec<f32> { text.split(' ').take(2).map(|n| n.parse().unwrap()).collect() };
+            let frames: Vec<_> = page.split("posn=\"").skip(1).map(numbers).collect();
+            // Where the page puts the top of the best times.
+            (frames[0][1] + place.scale as f32 / 100.0 * (frames[1][1] + Panel::Times.area().1), frames[0][0])
+        };
+        for scale in [60, 90, 100, 150] {
+            let together = Place { right: -300, up: 200, scale, moved: true, ..Place::default() };
+            let (before, after) =
+                (on_screen(Panel::Secrecs, together), on_screen(Panel::Times, together.without_secrecs()));
+            assert!((before.0 - after.0).abs() < 0.11 && before.1 == after.1, "{scale}: {before:?} {after:?}");
+        }
     }
 
     #[test]
