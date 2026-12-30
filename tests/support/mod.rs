@@ -179,6 +179,7 @@ impl FakeServer {
             "GetStatus" => members(vec![("Code", 4.into()), ("Name", "Running - Play".into())]),
             "GetTracksDirectory" => s.tracks.to_str().unwrap().into(),
             "GetCurrentChallengeInfo" => s.maps[s.current].clone(),
+            "GetNextChallengeInfo" => s.maps[s.next.unwrap_or((s.current + 1) % s.maps.len())].clone(),
             "GetChallengeList" => {
                 let (count, start) = (call.params[0].int() as usize, call.params[1].int() as usize);
                 if start >= s.maps.len() {

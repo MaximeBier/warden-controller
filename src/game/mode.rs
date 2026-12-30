@@ -376,9 +376,9 @@ impl Session {
         if self.mode() == Mode::TimeAttack {
             return;
         }
-        let next = self.queue.iter().find_map(|q| self.find_map(&q.uid)).cloned();
-        if let Some(map) = next {
+        if let Some(map) = self.first_queued().cloned() {
             tracing::info!("next track from the jukebox: {}", text::plain(&map.name));
+            self.change_to = Some(map.file.clone());
             self.call("ChooseNextChallenge", vec![map.file.into()]);
         }
     }

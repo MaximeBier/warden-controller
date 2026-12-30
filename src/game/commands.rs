@@ -187,6 +187,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(&["map", "track"], "", "Shows info about the current track", |s, l, _| s.map_window(l)),
             player(&["playtime"], "", "Shows how long this track has been played", |s, l, _| s.tell_play_time(l)),
+            player(&["nextmap"], "", "Shows which track comes next", |s, l, _| s.ask_next_map(l)),
             player(
                 &["list", "l", "maps"],
                 "[nofin|finished|new] [words]",

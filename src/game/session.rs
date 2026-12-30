@@ -176,6 +176,8 @@ pub struct Session {
     pub(super) no_vote_before: [i64; 2],
     /// When Warden last asked for a map change.
     pub(super) change_asked: Option<i64>,
+    /// The file of the map this change goes to, or `None` for the next one of the game server.
+    pub(super) change_to: Option<String>,
     pub(super) going_back: bool,
     pub(super) racing: bool,
     /// From the end of the map until the next one begins.
@@ -323,6 +325,7 @@ impl Session {
             limit: Limit::default(),
             door: BTreeMap::new(),
             change_asked: None,
+            change_to: None,
             going_back: false,
             racing: true,
             ending: false,
@@ -411,6 +414,7 @@ impl Session {
                 }
             }
             Input::MapList(maps) => self.maps_listed(maps),
+            Input::NextMap { login, result } => self.next_map_read(&login, result),
             Input::Maps(maps) => {
                 for map in maps {
                     self.save(Write::Map(map));

@@ -421,6 +421,64 @@ fn queued_maps_come_first() {
 }
 
 #[test]
+fn the_next_map_is_the_one_that_will_be_played() {
+    let asks = |out: &[Action]| out.iter().any(|a| matches!(a, Action::ReadNextMap { login } if login == "ann"));
+    let next = |g: &mut Game| chat(&g.chat("ann", "/nextmap"));
+    let told = |n: u32| vec![("ann".to_owned(), format!("> The next track will be Map {n}."))];
+
+    let mut g = Game::with(&["ann", "bob", "boss"]);
+    // Only the game server knows the order of its list.
+    let out = g.chat("ann", "/nextmap");
+    assert!(asks(&out) && chat(&out).is_empty());
+    let answer = |result| Input::NextMap { login: "ann".into(), result };
+    assert_eq!(chat(&g.input(answer(Ok(map(2))))), told(2));
+    assert!(said(&g.input(answer(Err("gone".into()))), "The next track is not known!"));
+
+    // The jukebox comes first, also when it was filled during the question.
+    g.chat("bob", "/juke 3");
+    assert_eq!(next(&mut g), told(3));
+    assert_eq!(chat(&g.input(answer(Ok(map(2))))), told(3));
+    g.chat("bob", "/juke 2");
+    assert_eq!(next(&mut g), told(3));
+    g.chat("bob", "/drop uid3");
+    assert_eq!(next(&mut g), told(2));
+    g.chat("boss", "/replay");
+    assert_eq!(next(&mut g), told(1));
+    g.chat("boss", "/drop uid1");
+
+    // A restart leaves the jukebox as it is.
+    g.input(Input::Racing(true));
+    g.chat("boss", "/restart");
+    g.input(Input::MapEnded);
+    assert_eq!(next(&mut g), told(1));
+    g.arrive(1);
+    assert_eq!(next(&mut g), told(2));
+
+    // Too late for the jukebox.
+    g.chat("boss", "/next");
+    g.input(Input::MapEnded);
+    g.chat("bob", "/drop uid2");
+    g.chat("bob", "/juke 3");
+    assert_eq!(next(&mut g), told(2));
+    g.input(Input::MapBegan(map(2)));
+    assert_eq!(next(&mut g), told(3));
+    // Asked while the track is loading: it leaves as soon as it is there.
+    g.chat("boss", "/admin previous");
+    assert_eq!(next(&mut g), told(1));
+    g.input(Input::Racing(true));
+    assert_eq!(next(&mut g), told(1));
+    g.arrive(1);
+    assert_eq!(next(&mut g), told(3));
+
+    // A vote passed without anything in the jukebox.
+    g.chat("bob", "/drop uid3");
+    g.chat("boss", "/next");
+    g.input(Input::MapEnded);
+    g.chat("bob", "/juke 3");
+    assert!(asks(&g.chat("ann", "/nextmap")));
+}
+
+#[test]
 fn a_map_is_queued_with_one_click() {
     let mut g = Game::with(&["ann"]);
     let list = g.chat("ann", "/list nofin map 2");
