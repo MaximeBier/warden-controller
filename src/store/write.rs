@@ -770,6 +770,9 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             db.execute("INSERT OR REPLACE INTO ratings VALUES (?1, ?2, ?3)", ids)?;
         }
         Write::Deliver { server, service, subject, payload, at } => {
+            if better_one_waits(db, server, service, subject, payload)? {
+                return Ok(());
+            }
             // Replacing gives a new id, so a delivery already under way cannot
             // mark the newer one as done.
             db.execute(
@@ -790,6 +793,32 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether the waiting delivery is a faster run of the same player, not deleted since. What is not
+/// a time, such as a vote, is always replaced.
+fn better_one_waits(db: &Connection, server: &str, service: &str, subject: &str, payload: &str) -> Result<bool> {
+    let read = |text: &str| -> Option<(String, String, i64)> {
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        let word = |name: &str| Some(value[name].as_str()?.to_owned());
+        Some((word("uid")?, word("login")?, value["time"].as_i64()?))
+    };
+    let Some((.., new)) = read(payload) else { return Ok(false) };
+    let waiting: Option<String> = db
+        .query_row(
+            "SELECT o.payload FROM outbox o JOIN servers s ON s.id = o.server_id
+             WHERE s.key = ?1 AND o.service = ?2 AND o.subject = ?3 AND o.given_up = 0",
+            [server, service, subject],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some((uid, login, time)) = waiting.as_deref().and_then(read).filter(|(.., time)| *time < new) else {
+        return Ok(false);
+    };
+    let driven =
+        "SELECT EXISTS (SELECT 1 FROM runs r JOIN maps m ON m.id = r.map_id JOIN players p ON p.id = r.player_id
+                  WHERE m.uid = ?1 AND p.login = ?2 AND r.time = ?3)";
+    Ok(db.query_row(driven, params![uid, login, time], |r| r.get(0))?)
 }
 
 /// Saves a finished run, then updates the player's record.

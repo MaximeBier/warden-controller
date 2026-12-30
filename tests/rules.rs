@@ -284,6 +284,129 @@ fn one_message_covers_all_rankings() {
     assert!(!out.iter().any(|a| matches!(a, Action::SendReplay { .. })), "nothing new to send");
 }
 
+/// The replay of this run is ready to be sent, as the program does it.
+fn waits_for_the_site(g: &Game, login: &str, time: u32) {
+    let payload = format!(r#"{{"file":"a.Replay.Gbx","uid":"uid1","login":"{login}","time":{time}}}"#);
+    let (server, service, subject) = ("test".into(), "tmrpg".into(), format!("uid1/{login}"));
+    g.store.write(Write::Deliver { server, service, subject, payload, at: g.now });
+    g.store.flush();
+}
+
+#[test]
+fn an_old_list_of_the_site_does_not_undo_a_new_time() {
+    let old = || vec![record("x", &[9_000, 18_000, 27_000]), record("ann", &[11_000, 22_000, 33_000])];
+    let ranks = |out: &[Action]| -> Vec<(String, u32)> {
+        let board = out.iter().rev().find_map(|a| match a {
+            Action::Save(Write::RpgRanks { logins, .. }) => Some(logins.clone()),
+            _ => None,
+        });
+        board.unwrap().into_iter().zip(1..).collect()
+    };
+    let first = |login: &str, other: &str| vec![(login.to_owned(), 1), (other.to_owned(), 2)];
+
+    let mut g = Game::with(&["ann"]);
+    assert_eq!(ranks(&g.remote(Remote::Rpg, old())), first("x", "ann"));
+    assert!(said(&g.drive("ann", &[8_000, 16_000, 24_000]), "1. RPG"));
+    waits_for_the_site(&g, "ann", 24_000);
+
+    // Relaunched before the replay left, then before the site shows it.
+    for sent in [false, true] {
+        if sent {
+            g.input(Input::RpgReplaySent { uid: "uid1".into(), login: "ann".into(), time: 24_000 });
+            let waiting = g.reader().deliveries("test", "tmrpg", g.now);
+            g.store.write(Write::Delivered { id: waiting[0].id });
+        }
+        g.now += 600;
+        g.relaunch(settings());
+        let out = g.start(&["ann"]);
+        assert_eq!(out.iter().filter(|a| matches!(a, Action::LoadRemote { remote: Remote::Rpg, .. })).count(), 1);
+        assert_eq!(ranks(&g.remote(Remote::Rpg, old())), first("ann", "x"), "sent: {sent}");
+        let rows = window(&g.chat("ann", "/rpgrecs")).rows.clone();
+        assert!(rows[0].iter().any(|c| c.text.contains("24.00")), "{rows:?}");
+        // Better than what the site says, but no record.
+        let out = g.drive("ann", &[8_000, 16_000, 25_000]);
+        assert!(!out.iter().any(|a| matches!(a, Action::SendReplay { .. })) && chat(&out).is_empty());
+    }
+
+    // The same when the track comes back.
+    g.arrive(2);
+    g.arrive(1);
+    assert_eq!(ranks(&g.remote(Remote::Rpg, old())), first("ann", "x"));
+    // The site has better since.
+    let new = vec![record("x", &[9_000, 18_000, 23_000]), record("ann", &[8_000, 16_000, 24_000])];
+    g.arrive(2);
+    g.arrive(1);
+    assert_eq!(ranks(&g.remote(Remote::Rpg, new)), first("x", "ann"));
+    // A list still without it long after is right: the site did not want it.
+    g.now += 8 * 24 * 3600;
+    g.relaunch(settings());
+    g.start(&["ann"]);
+    assert_eq!(ranks(&g.remote(Remote::Rpg, old())), first("x", "ann"));
+}
+
+#[test]
+fn only_times_on_their_way_are_added_to_the_list_of_the_site() {
+    let old = || vec![record("x", &[9_000, 18_000, 27_000])];
+    let mut g = Game::with(&["ann", "bob", "cid"]);
+    // While the site is still asked.
+    g.drive("ann", &[8_000, 16_000, 24_000]);
+    g.remote(Remote::Rpg, old());
+    let rows = window(&g.chat("ann", "/rpgrecs")).rows.clone();
+    assert!(rows[0].iter().any(|c| c.text.contains("24.00")), "{rows:?}");
+
+    // Bob drives while nothing is sent, and the replay of Cid is refused for good.
+    g.relaunch(Settings { send_rpg: false, ..settings() });
+    g.start(&["ann", "bob", "cid"]);
+    g.drive("bob", &[8_000, 16_000, 23_000]);
+    g.drive("cid", &[8_000, 16_000, 22_000]);
+    waits_for_the_site(&g, "cid", 22_000);
+    let id = g.reader().deliveries("test", "tmrpg", g.now)[0].id;
+    g.store.write(Write::DeliveryFailed { id, error: "no".into(), not_before: g.now, give_up: true });
+    waits_for_the_site(&g, "ann", 24_000);
+    g.relaunch(settings());
+    g.start(&["ann", "bob", "cid"]);
+    g.remote(Remote::Rpg, old());
+    let rows = window(&g.chat("ann", "/rpgrecs")).rows.clone();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+}
+
+#[test]
+fn dedimania_keeps_the_times_that_wait_for_the_end_of_the_track() {
+    // Full, so that a slow time has no place.
+    let old = || (1..=30).map(|n| record(&format!("p{n}"), &[9_000, 18_000, 30_000 + n])).collect::<Vec<_>>();
+    let mut g = Game::with(&["ann", "bob"]);
+    g.remote(Remote::Dedimania, old());
+    assert!(said(&g.drive("ann", &[8_000, 16_000, 24_000]), "1. Dedimania"));
+    g.relaunch(settings());
+    g.start(&["ann", "bob"]);
+    // Before the answer: it waits as well, but is too slow.
+    g.drive("bob", &[10_000, 20_000, 40_000]);
+    g.remote(Remote::Dedimania, old());
+    let rows = window(&g.chat("ann", "/dedirecs")).rows.clone();
+    assert!(rows[0].iter().any(|c| c.text.contains("24.00")), "{rows:?}");
+    assert!(!rows.iter().flatten().any(|c| c.text.contains("40.00")), "{rows:?}");
+    // Only the best time leaves, with its own checkpoints.
+    let of_ann = |g: &Game| -> Vec<String> {
+        let waiting = g.reader().deliveries("test", "dedimania", g.now).into_iter().map(|d| d.payload);
+        waiting.filter(|p| p.contains(r#""login":"ann""#)).collect()
+    };
+    let best = of_ann(&g);
+    assert!(best.len() == 1 && best[0].contains("[8000,16000,24000]"), "{best:?}");
+    let out = g.drive("ann", &[8_000, 16_000, 25_000]);
+    assert!(!out.iter().any(|a| matches!(a, Action::Save(Write::Deliver { .. }))) && chat(&out).is_empty());
+    let slower = |g: &Game| {
+        let (server, service, subject) = ("test".into(), "dedimania".into(), "uid1/ann".into());
+        let payload = best[0].replace("24000", "25000");
+        g.store.write(Write::Deliver { server, service, subject, payload, at: g.now });
+    };
+    slower(&g);
+    assert_eq!(of_ann(&g), best);
+    // Unless an admin deleted it.
+    g.store.write(Write::DeleteRecord { uid: "uid1".into(), login: "ann".into() });
+    slower(&g);
+    assert!(of_ann(&g)[0].contains("25000"));
+}
+
 #[test]
 fn times_wait_on_disk_for_dedimania() {
     let mut g = Game::with(&["ann"]);
@@ -5361,11 +5484,11 @@ fn the_table_leaves_out_what_the_rpg_records_have_already() {
         let tabs = window(out).tabs().map(|t| t.text.clone()).take_while(|t| t != "Times");
         tabs.collect::<Vec<_>>().join(" ")
     };
-    g.drive("ann", &[9_000, 19_000, 30_000]);
     g.input(loaded(Remote::Dedimania, vec![remote_record("x", 28_000, &[8_000, 18_000, 28_000])]));
     assert_eq!(tabs(&g.chat("ann", "/cptms")), "RPG Dedi Local TMX", "not read yet");
     g.input(loaded(Remote::Rpg, vec![]));
     assert_eq!(tabs(&g.chat("ann", "/cptms")), "RPG Dedi Local TMX", "nothing there");
+    g.drive("ann", &[9_000, 19_000, 30_000]);
     g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[])]));
     assert_eq!(tabs(&g.chat("ann", "/cptms")), "RPG Local");
     // The same run is there with its checkpoints, and who asks for the others still gets them.

@@ -6,12 +6,13 @@ use super::{
     clear::Moving,
     events::Action,
     mode::Mode,
-    records::Leaderboard,
+    records::{Leaderboard, Record},
     session::{CHANGE_ASKED, CHANGE_WINDOW, PLAYED_SINCE, RACE_BEGAN, RemoteState, Session},
     text::{self, color::*},
 };
 use crate::{
     rpc::{Call, Value},
+    services::{dedimania, tmrpg},
     store::Write,
     ui::Panel,
 };
@@ -41,6 +42,7 @@ impl Session {
             (player.driven, player.driven_until) = (0, self.now);
         }
         self.remote.clear();
+        self.sent.clear();
         self.new_replay_search();
         self.last_driven = self.store.time_on_map(&self.map.uid).1;
         self.record_buttons.get_mut().new_map();
@@ -118,6 +120,22 @@ impl Session {
         }
     }
 
+    /// The list of a service, with the times driven here that it does not show yet. Without them,
+    /// an old list would come back when Warden is relaunched or when the track is played again.
+    fn with_sent_times(&self, remote: Remote, uid: &str, records: Vec<Record>) -> Leaderboard {
+        let mut board = Leaderboard::new(records);
+        let mut sent = self.store.sent_times(remote.key(), uid, self.now - tmrpg::SLOWEST_UPDATE);
+        if uid == self.map.uid {
+            sent.extend(self.sent.iter().filter(|(to, _)| *to == remote).map(|(_, record)| record.clone()));
+        }
+        if remote == Remote::Dedimania {
+            let last = board.all().get(dedimania::MAX_RANK as usize - 1).map(|r| r.time);
+            sent.retain(|r| last.is_none_or(|last| r.time < last));
+        }
+        board.catch_up(sent);
+        board
+    }
+
     pub(super) fn remote_loaded(&mut self, remote: Remote, uid: &str, result: Result<Option<RemoteRecords>, String>) {
         if let (Remote::Rpg, Ok(found)) = (remote, &result) {
             self.save(Write::MapOnRpg { uid: uid.into(), known: found.is_some() });
@@ -129,7 +147,8 @@ impl Session {
             match result {
                 // Another track, but its ranks are worth keeping.
                 Ok(Some(found)) if remote == Remote::Rpg => {
-                    let logins = Leaderboard::new(found.records).all().iter().map(|r| r.login.clone()).collect();
+                    let board = self.with_sent_times(remote, uid, found.records);
+                    let logins = board.all().iter().map(|r| r.login.clone()).collect();
                     self.save(Write::RpgRanks { uid: uid.into(), logins });
                 }
                 Err(e) if remote == Remote::Rpg => {
@@ -141,15 +160,21 @@ impl Session {
             }
             return;
         }
-        let Some(state) = self.remote.get_mut(&remote) else { return };
-        *state = match result {
+        if !self.remote.contains_key(&remote) {
+            return;
+        }
+        let state = match result {
             Ok(None) => RemoteState::UnknownMap,
-            Ok(Some(r)) => RemoteState::Ready { board: Leaderboard::new(r.records), stars: r.stars, part: r.part },
+            Ok(Some(r)) => {
+                let board = self.with_sent_times(remote, uid, r.records);
+                RemoteState::Ready { board, stars: r.stars, part: r.part }
+            }
             Err(e) => {
                 tracing::warn!("{} records unavailable: {e}", remote.name());
                 RemoteState::Failed
             }
         };
+        self.remote.insert(remote, state);
         if remote == Remote::Rpg
             && let Some(board) = self.board(remote)
         {

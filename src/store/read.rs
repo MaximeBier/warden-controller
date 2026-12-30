@@ -474,6 +474,34 @@ impl Reader {
         self.list(sql, [uid], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
+    /// The best time of each player driven here on a map that is on its way to this service: it
+    /// waits, or tmrpg.com has it from a run since `since` and may not show it yet.
+    pub fn sent_times(&self, service: &str, uid: &str, since: i64) -> Vec<Record> {
+        self.list(
+            "WITH sent(login, time, since) AS (
+                SELECT json_extract(payload, '$.login'), json_extract(payload, '$.time'), 0 FROM outbox
+                WHERE service = ?1 AND given_up = 0 AND json_extract(payload, '$.uid') = ?2
+                UNION ALL
+                SELECT s.login, s.time, ?3 FROM site_replays s JOIN maps m ON m.id = s.map_id
+                WHERE ?1 = 'tmrpg' AND m.uid = ?2
+             )
+             SELECT p.login, p.nickname, min(r.time), r.finished_at, r.checkpoints FROM sent s
+             JOIN players p ON p.login = s.login
+             JOIN runs r ON r.map_id = (SELECT id FROM maps WHERE uid = ?2) AND r.player_id = p.id AND r.time = s.time
+             WHERE r.finished_at >= s.since GROUP BY p.id",
+            params![service, uid, since],
+            |r| {
+                Ok(Record {
+                    login: r.get(0)?,
+                    nickname: r.get(1)?,
+                    time: r.get(2)?,
+                    set_at: r.get(3)?,
+                    checkpoints: unpack(&r.get::<_, Vec<u8>>(4)?),
+                })
+            },
+        )
+    }
+
     /// Whether tmrpg.com has this map, when that is known.
     pub fn on_tmrpg(&self, uid: &str) -> Option<bool> {
         self.one("SELECT on_tmrpg FROM maps WHERE uid = ?1", [uid], |r| r.get(0)).flatten()

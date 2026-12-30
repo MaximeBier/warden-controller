@@ -344,6 +344,7 @@ impl Session {
     }
 
     fn deliver(&mut self, remote: Remote, record: &Record) {
+        self.sent.push((remote, record.clone()));
         match remote {
             Remote::Rpg => self.act(Action::SendReplay {
                 uid: self.map.uid.clone(),
