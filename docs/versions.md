@@ -59,6 +59,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Avec le nouveau réglage `fill_replays`, éteint au départ, il lit de même les replays de tmrpg.com que TMX n'a pas, au plus 30 par jour. Leurs temps intermédiaires viennent avec.
 - Un replay n'est jamais demandé deux fois, même s'il n'existe pas.
 - Sur un circuit qui a plusieurs routes, se comparer à un record RPG lit aussi la sienne.
+- Les records de TMX n'affichent plus les temps faits avant la dernière mise à jour du circuit sur TMX, sauf si le même temps est connu sur ce circuit par tmrpg.com, Dedimania ou le serveur.
+- Warden ne lit plus ces replays, ni ceux d'une course dont il connaît déjà la route et les temps intermédiaires grâce à l'autre site ou au serveur.
 - Quand TMX refuse une demande, Warden ne lui demande plus que ce qu'un joueur attend, pendant un jour au moins.
 - Une relance de Warden au milieu d'un circuit n'oublie plus les courses finies dont il doit encore lire le parcours : leur route s'affiche ensuite dans `/secrecs` et `/cptms`.
 - Warden retient d'un circuit à l'autre, et quand il est relancé, combien de temps une lecture arrête le jeu. Il ne fait plus de longue pause pendant une course juste après une relance.

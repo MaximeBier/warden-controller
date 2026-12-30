@@ -79,6 +79,7 @@ struct Page<T> {
 struct Track {
     track_id: i64,
     awards: Option<i64>,
+    updated_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +88,8 @@ struct Row {
     replay_id: i64,
     replay_time: i64,
     user: Option<User>,
+    /// The version of the track it was driven on: when that one was sent.
+    track_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -100,21 +103,25 @@ async fn search<T: DeserializeOwned>(shared: &Shared, path: String) -> Result<Ve
     Ok(page.results)
 }
 
-/// The map on TMX and the best replay of each player there.
+/// The map on TMX and the best replay of each player there. The list has replays sent before the
+/// track was changed too, by those who sent none since: most of them are of another track.
 pub async fn map(shared: &Shared, uid: &str) -> Result<TmxMap> {
     ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
-    let tracks: Vec<Track> = search(shared, format!("api/tracks?fields=TrackId,Awards&uid={uid}")).await?;
+    let tracks: Vec<Track> = search(shared, format!("api/tracks?fields=TrackId,Awards,UpdatedAt&uid={uid}")).await?;
     let Some(track) = tracks.first() else { return Ok(TmxMap::default()) };
     tokio::time::sleep(PAUSE).await;
     let id = track.track_id;
-    let path = format!("api/replays?fields=ReplayId,ReplayTime,User.Name&trackId={id}&best=1&count=100");
+    let path = format!("api/replays?fields=ReplayId,ReplayTime,User.Name,TrackAt&trackId={id}&best=1&count=100");
     let rows: Vec<Row> = search(shared, path).await?;
+    let is_older = |r: &Row| r.track_at.is_some() && track.updated_at.is_some() && r.track_at != track.updated_at;
     let read = |r: Row| {
         let driver = r.user.and_then(|u| u.name).unwrap_or_else(|| "?".into());
         Some(TmxReplay { id: r.replay_id, time: u32::try_from(r.replay_time).ok()?, driver })
     };
-    let track = Some(TmxTrack { id, awards: track.awards.unwrap_or_default() });
-    Ok(TmxMap { track, replays: rows.into_iter().filter_map(read).collect() })
+    let (older, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(is_older);
+    let list = |rows: Vec<Row>| rows.into_iter().filter_map(read).collect();
+    let awards = track.awards.unwrap_or_default();
+    Ok(TmxMap { track: Some(TmxTrack { id, awards }), replays: list(rows), older: list(older) })
 }
 
 pub async fn replay(shared: &Shared, id: i64) -> Result<Vec<u8>> {

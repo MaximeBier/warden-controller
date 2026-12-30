@@ -39,14 +39,15 @@ The site where tracks are published, with their replays: `https://tmnf.exchange`
 
 | Request | Returns |
 |---|---|
-| `/api/tracks?fields=TrackId,TrackName,UId,AuthorTime,Difficulty,Tags,Awards&uid=UID` | the track with this uid. `&id=N` also works |
-| `/api/replays?trackId=N&best=1&count=100&fields=ReplayId,ReplayTime,User.Name,ReplayAt,Position` | the best replay of each user |
+| `/api/tracks?fields=TrackId,TrackName,UId,AuthorTime,Difficulty,Tags,Awards,UpdatedAt&uid=UID` | the track with this uid. `&id=N` also works |
+| `/api/replays?trackId=N&best=1&count=100&fields=ReplayId,ReplayTime,User.Name,ReplayAt,Position,TrackAt` | the best replay of each user |
 | `/trackgbx/N` | the track file. Hidden tracks too, when the number is known |
 | `/recordgbx/N` | the replay file, N is a ReplayId |
 
 - Lists come as `{"More": false, "Results": […]}`. If `More` is true, there is another page.
 - `fields` is required, and names are case sensitive (**A** for the case).
 - **A TMX user name is not a game login.** To know who drove, read the login in the replay file, [chapter 8](08-gbx.md#replays).
+- **The list also has replays of older versions of the track.** With `best=1`, one user has one replay, but it is an old one when they have none on the current version. They come after the others, whatever their time, and their `TrackAt` is not the `UpdatedAt` of the track. Most often the uid in the file is another one, but not always: a track can be updated and keep its uid, and the time is then a true one (track 2754231). Only the file tells for sure. **V** 2026-12-30, on 7 tracks that changed after their upload
 - Wait 2 s or more between requests, keep the answers. A listing takes about 2 s.
 - A downloaded file can be anything: check the header, the uid and the environment before giving it to the server.
 - The track number is stable, the uid is what the game server knows. Keep both.
