@@ -3292,7 +3292,7 @@ fn the_master_admin_starts_the_sections_of_a_track_again() {
     assert!(said(&out, "Sector records were reset."));
     assert_eq!(
         (texts(&out), tabs(&out)),
-        (vec!["No sector records since the reset.".into()], vec!["Undo reset".into()])
+        (vec!["No sector records since the reset.".into()], vec!["Undo reset".into(), "Sector messages: On".into()])
     );
     assert!(said(&g.chat("ann", "/secrecs"), "No sector records on this track!"));
 
@@ -3569,7 +3569,7 @@ fn with_a_run_on_tmx(settings: Settings, gates: &[u16], checkpoints: Vec<u32>) -
 const LEFT: &str = "You left the route of the world record.";
 
 #[test]
-fn players_are_told_once_for_each_run_that_they_left_the_route_of_the_record() {
+fn players_are_told_once_on_a_track_that_they_left_the_route_of_the_record() {
     let record: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
     let other: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
     let mut g = with_a_record_on_tmx(settings(), &record);
@@ -3600,13 +3600,15 @@ fn players_are_told_once_for_each_run_that_they_left_the_route_of_the_record() {
     assert!(asked_paths(&g.pass("ann", 4, run[4])).is_none());
     let out = g.arrives("ann", 5, run[5]);
     assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other)]))), [""; 0]);
-    // Again in the next one.
-    assert_eq!(leaves(&mut g), ["ann"]);
-    g.input(Input::Finish { login: "ann".into(), time: 0 });
+    // Not again on this track, wherever that is.
+    g.now += 60;
+    for way in [[1, 2, 4, 5], [1, 3, 2, 5]] {
+        assert_eq!(told(&leave_the_record(&mut g, "ann", &way)), [""; 0]);
+    }
 
     // It may only be known after the finish. Not for the holder of a new record.
     for (last, to) in [(86_000, vec!["bob"]), (79_000, vec![])] {
-        g.now += 60;
+        let mut g = with_a_record_on_tmx(settings(), &record);
         g.pass("bob", 0, run[0]);
         g.pass("bob", 1, run[1]);
         let out = g.pass("bob", 2, run[2]);
@@ -3617,6 +3619,98 @@ fn players_are_told_once_for_each_run_that_they_left_the_route_of_the_record() {
         let out = g.wait(31);
         assert_eq!(told(&g.input(paths_of(&out, 1, &[("ann", &other), ("bob", &other)]))), to, "{last}");
     }
+}
+
+/// Leaves the route of the record after the second checkpoint, and gives up. What is said then.
+fn leave_the_record(g: &mut Game, login: &str, way: &[u16]) -> Vec<Action> {
+    let mut all = vec![];
+    for (i, time) in [10_500, 21_000, 27_000, 57_000].into_iter().enumerate() {
+        g.now += 40;
+        let out = g.pass(login, i, time);
+        if asked_paths(&out).is_some() {
+            all.extend(g.input(paths_of(&out, 1, &[("ann", way), ("bob", way)])));
+        }
+        all.extend(out);
+    }
+    all.extend(g.input(Input::Finish { login: login.into(), time: 0 }));
+    let out = g.wait(31);
+    if asked_paths(&out).is_some() {
+        all.extend(g.input(paths_of(&out, 1, &[("ann", way), ("bob", way)])));
+    }
+    all
+}
+
+#[test]
+fn who_was_told_that_they_left_the_route_is_not_told_again_after_a_restart() {
+    let record = [1, 2, 3, 4, 5, FINISH];
+    let way = [1, 2, 4, 5];
+    let long = |n| MapInfo { checkpoints: Some(6), ..map(n) };
+    let begins = |g: &mut Game, n: u32| {
+        let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+        g.input(Input::Gates { uid: map(n).uid, gates: Ok([1, 2, 3, 4, 5, FINISH].map(gate).to_vec()) });
+        let best = remote_record("zed", 80_000, &[10_000, 20_000, 40_000, 45_000, 60_000, 80_000]);
+        let slow = ["ann", "bob"].map(|login| remote_record(login, 900_000, &[]));
+        for (remote, records) in [(Remote::Rpg, vec![]), (Remote::Dedimania, [vec![best], slow.to_vec()].concat())] {
+            let result = Ok(Some(RemoteRecords { records, stars: None, part: None }));
+            g.input(Input::RemoteRecords { remote, uid: map(n).uid, result });
+        }
+        g.now += 200;
+    };
+    let plays = |g: &mut Game, n: u32| {
+        g.input(Input::MapEnded);
+        g.input(Input::MapBegan(long(n)));
+        g.input(Input::Racing(true));
+        begins(g, n);
+    };
+    let left = |g: &mut Game, login: &str| said(&leave_the_record(g, login, &way), LEFT);
+    let mut g = with_a_record_on_tmx(settings(), &record);
+    assert!(left(&mut g, "ann"));
+    plays(&mut g, 1);
+    assert!(!left(&mut g, "ann"));
+    assert!(left(&mut g, "bob"));
+    // Nor when Warden is relaunched.
+    g.input(Input::Stopping);
+    g.relaunch(settings());
+    let players = vec![person("ann"), person("bob")];
+    g.input(Input::Started { map: long(1), maps: vec![], players, ranking: vec![] });
+    begins(&mut g, 1);
+    assert!(!left(&mut g, "ann") && !left(&mut g, "bob"));
+    // After another track, it is news.
+    plays(&mut g, 2);
+    plays(&mut g, 1);
+    assert!(left(&mut g, "ann"));
+}
+
+#[test]
+fn players_may_turn_the_messages_about_sectors_off() {
+    let record = [1, 2, 3, 4, 5, FINISH];
+    let way = [1, 2, 4, 5];
+    let mut g = with_a_record_on_tmx(settings(), &record);
+    let out = g.drive("bob", &[11_000, 22_000, 43_000, 49_000, 65_000, 88_000]);
+    g.input(paths_of(&out, 1, &[("bob", &record)]));
+    g.wait(31);
+    let out = g.chat("ann", "/secrecs");
+    let out = clicks(&mut g, "ann", out, &["Sector messages: On"]);
+    // The window shows it at once.
+    assert!(window(&out).tabs().any(|t| t.text == "Sector messages: Off" && !t.selected));
+    // Neither those of their own runs, nor of the ones they watch.
+    let out = leave_the_record(&mut g, "ann", &way);
+    assert!(!said(&out, LEFT) && !said(&out, "New secrec"));
+    let id = person("bob").id;
+    g.input(Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator: true, watching: Some(id) });
+    let to = |out: &[Action]| -> Vec<String> {
+        chat(out).into_iter().filter(|(_, text)| text.contains("New secrec")).map(|(to, _)| to.to_owned()).collect()
+    };
+    let out = g.pass("bob", 0, 10_200);
+    assert_eq!(to(&out), ["bob"]);
+    g.input(paths_of(&out, 1, &[("ann", &way), ("bob", &way)]));
+    // Kept for the next visit.
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    g.input(Input::Joined(person("ann")));
+    assert!(!said(&leave_the_record(&mut g, "ann", &way), LEFT));
+    assert!(said(&g.chat("ann", "/s messages on"), "Sector messages are on."));
+    assert!(said(&leave_the_record(&mut g, "ann", &way), LEFT));
 }
 
 const LOST: &str = "You may have missed a checkpoint: you left the route of the world record.";
@@ -3644,15 +3738,15 @@ fn discover(g: &mut Game, login: &str, way: &[u16]) -> (Vec<usize>, Vec<usize>) 
 }
 
 #[test]
-fn who_discovers_a_track_is_told_once_where_they_may_be_lost() {
+fn who_discovers_a_track_is_told_once_that_they_may_be_lost() {
     let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
     g.input(Input::Joined(person("cat")));
     // Though nothing in their times looks odd. One checkpoint alone cannot tell anything.
     assert_eq!(discover(&mut g, "cat", &[1, 2, 3, 4, 5]), (vec![2, 3, 4, 5], vec![]));
     assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![2, 3, 4], vec![4]));
-    // The same way again may be what they want. Elsewhere, it is something new.
-    assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![2, 3, 4], vec![]));
-    assert_eq!(discover(&mut g, "cat", &[1, 3, 4, 5, 2]).1, [3]);
+    // Then it may be what they want, and nobody has to be asked.
+    assert_eq!(discover(&mut g, "cat", &[1, 2, 4, 5, 3]), (vec![], vec![]));
+    assert_eq!(discover(&mut g, "cat", &[1, 3, 4, 5, 2]), (vec![], vec![]));
     // Those who finished here before are only asked about when their times are odd.
     assert_eq!(discover(&mut g, "ann", &[1, 2, 4, 5, 3]), (vec![], vec![]));
 }

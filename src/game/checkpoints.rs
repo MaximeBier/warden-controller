@@ -18,6 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 
 pub(super) const ALL_SOURCES: [Source; 4] = [SOURCES[0], SOURCES[1], SOURCES[2], Source::Tmx];
 
+pub(super) const SECTOR_MESSAGES: &str = "sector messages";
+
 /// Those with a button.
 const ROUTES: usize = 5;
 
@@ -490,6 +492,9 @@ impl Session {
             "" => self.sections_window(login, route, moderates),
             "ideal" => self.ideal_times(login, route),
             "hidden" => self.hidden_sections(login, route, moderates),
+            "messages on" | "messages off" => {
+                self.show_sector_messages(login, rest == "messages on", (route, moderates));
+            }
             "reset" | "reset yes" | "reset undo" => self.reset_sections(login, &rest),
             // Everybody may hide their own times.
             own if own.starts_with("hide ") || own.starts_with("restore ") => {
@@ -504,6 +509,18 @@ impl Session {
                 None => self.refuse(login, "Use /secrecs, /secrecs 5, /secrecs ideal or /secrecs hidden"),
             },
         }
+    }
+
+    /// "New secrec" and "You left the route", for this player alone.
+    fn show_sector_messages(&mut self, login: &str, on: bool, (route, moderates): (usize, bool)) {
+        let value = if on { "on" } else { "off" };
+        self.save(Write::Preference { login: login.into(), name: SECTOR_MESSAGES.into(), value: value.into() });
+        self.players.get_mut(login).unwrap().sector_messages = on;
+        if self.click.is_none() {
+            return self.tell(login, format!("Sector messages are {HIGHLIGHT}{value}{MESSAGE}."));
+        }
+        // The window shows the new state of its button.
+        self.sections_window(login, route, moderates);
     }
 
     /// The best times of this track start again, for the master admin. Nothing is
@@ -776,6 +793,12 @@ impl Session {
             command: format!("secrecs reset{step}"),
             selected: false,
         };
+        let on_now = self.players[login].sector_messages;
+        let messages = Tab {
+            text: format!("Sector messages: {}", if on_now { "On" } else { "Off" }),
+            command: format!("secrecs {}messages {}", on(route), if on_now { "off" } else { "on" }),
+            selected: on_now,
+        };
         let mut actions = Vec::new();
         if resets && !judged.shown.is_empty() {
             actions.push(action("Reset", ""));
@@ -783,6 +806,7 @@ impl Session {
         if resets && since > 0 {
             actions.push(action("Undo reset", " undo"));
         }
+        actions.push(messages);
         self.open(login, window.actions(actions));
     }
 }
