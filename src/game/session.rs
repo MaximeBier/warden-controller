@@ -690,7 +690,6 @@ impl Session {
         self.search_replays();
         self.end_waits();
         self.mark_who_is_here();
-        self.end_flashes();
         self.end_redraws();
         self.load_karma();
         if !self.players.is_empty() && self.now - self.facts_asked >= PLAY_TIME_PERIOD {

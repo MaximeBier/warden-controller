@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{CompareLine, Comparison, Counter, Gap, GapLook, Panel, Place, Sector, Sectors, Slot, Step, View, action},
+    ui::{CompareLine, Comparison, Counter, Gap, Panel, Sector, Sectors, Slot, View, action},
 };
 use std::borrow::Cow;
 
@@ -35,8 +35,6 @@ pub(super) enum Source {
 }
 
 /// Where a record is chosen by itself. The ranking that matters most comes first.
-/// The clock counts seconds: large letters stay between 3 and 4.
-pub(super) const FLASH: i64 = 4;
 pub(super) const SOURCES: [Source; 3] = [Source::Remote(Remote::Rpg), Source::Remote(Remote::Dedimania), Source::Local];
 
 impl Source {
@@ -318,8 +316,6 @@ impl Session {
         let raised = viewer.spectator;
         // Players do not count the finish line.
         let total = self.map.checkpoints.map(|n| n as usize - 1);
-        let look = viewer.gap_look;
-        let flashes = driver.flash.is_some_and(|until| until > self.now);
         let passed = run.len().min(total.unwrap_or(usize::MAX));
         let line = self.shown_reference(viewer, driver).map(|r| {
             let r = &*r;
@@ -338,20 +334,10 @@ impl Session {
                 None => Comparison::ToBeat(r.time),
                 Some(last) => r.gap(run, last).map_or(Comparison::Unavailable, Comparison::Gap),
             };
-            let steps =
-                run.iter().enumerate().map_while(|(i, &time)| Some(Step { time, gap: r.gap(run, i)? })).collect();
-            let r = kept.map_or(r, |(with, _)| with);
-            let (reference, name) = (r.label.clone(), text::colored(&r.nickname));
-            CompareLine { reference, name, comparison, passed, total, steps, look, raised }
+            let reference = kept.map_or(r, |(with, _)| with).label.clone();
+            CompareLine { reference, comparison, raised }
         });
-        // Only right after a checkpoint, and only when there is a gap.
-        let gone = |l: &CompareLine| !flashes || !matches!(l.comparison, Comparison::Gap(_));
-        let line = line.filter(|l| look != GapLook::Flash || !gone(l));
-        if line.is_some() && look.counts() {
-            self.hide(login, Slot::Counter);
-        } else {
-            self.show(login, View::Counter(Counter { passed, total, raised }));
-        }
+        self.show(login, View::Counter(Counter { passed, total, raised }));
         match line {
             Some(line) => self.show(login, View::Compare(line)),
             None => self.hide(login, Slot::Compare),
@@ -360,8 +346,7 @@ impl Session {
 
     /// The last sections of the run a player sees.
     pub(super) fn sectors(&self, viewer: &Player) -> Option<Sectors> {
-        // This look shows nearly the same, at the same place.
-        let driver = self.driver(viewer).filter(|_| viewer.gap_look != GapLook::Table)?;
+        let driver = self.driver(viewer)?;
         let reference = self.shown_reference(viewer, driver);
         let run = driver.progress();
         let place = viewer.place(Panel::Sectors);
@@ -377,33 +362,6 @@ impl Session {
             reference: reference.as_ref().map(|r| r.label.clone()),
             rows: rows.collect(),
         })
-    }
-
-    pub(super) fn end_flashes(&mut self) {
-        let over = |p: &&mut Player| p.flash.is_some_and(|until| until <= self.now);
-        let logins: Vec<String> = self
-            .players
-            .values_mut()
-            .filter(over)
-            .map(|p| {
-                p.flash = None;
-                p.login.clone()
-            })
-            .collect();
-        for login in logins {
-            self.show_compare(&login);
-        }
-    }
-
-    pub(super) fn choose_gap_look(&mut self, login: &str, look: GapLook) {
-        let Some(player) = self.players.get_mut(login) else { return };
-        if player.gap_look == look {
-            return;
-        }
-        player.gap_look = look;
-        self.save(Write::Preference { login: login.into(), name: "gap".into(), value: look.title().to_lowercase() });
-        // Each look has its own place.
-        self.change_place(login, Panel::Compare, |p| Place { right: 0, up: 0, moved: false, ..p });
     }
 
     // ---- command ----------------------------------------------------------
@@ -628,7 +586,6 @@ impl Session {
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
-            .actions(vec![Tab { text: "Look".into(), command: "gap".into(), selected: false }])
             .on_the_right()
             .at_row(page * HALF_PAGE)
     }

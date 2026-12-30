@@ -16,8 +16,8 @@ use warden::{
     services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
     store::{self, ActivityFilter, Store, WeeklyPlace, Write},
     ui::{
-        CompareLine, Comparison, Counter, Gap, GapLook, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View,
-        VotePanel, action,
+        CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
+        action,
     },
 };
 
@@ -1267,7 +1267,7 @@ fn a_run_is_compared_with_the_record_just_ahead() {
     for _ in 0..2 {
         let out = g.input(Input::Finish { login: "ann".into(), time: 0 });
         let line = compared(&out, "ann").unwrap();
-        assert_eq!((&*line.reference, line.comparison, line.passed), ("Dedi 2", ended, 0));
+        assert_eq!((&*line.reference, line.comparison), ("Dedi 2", ended));
         assert_eq!(counter(&out, "ann").unwrap().passed, 0);
     }
     // The next record is another one.
@@ -1341,13 +1341,6 @@ fn the_window_compares_every_checkpoint() {
     );
     assert_eq!(w.rows[0][5].text, "F");
     // Another choice, one click away, without closing the window.
-    let look = w.tabs().find(|t| t.text == "Look").unwrap().action;
-    let out = g.input(Input::Answer { login: "ann".into(), answer: look });
-    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&out, "Line") });
-    assert_eq!(window(&out).title, "Checkpoint gap", "stays, to try the others");
-    let out = g.input(Input::Answer { login: "ann".into(), answer: action::BACK });
-    let w = window(&out);
-    assert!(w.title.starts_with("Compare"), "back to the comparison: {}", w.title);
     let off = w.tabs().find(|t| t.text == "Off").unwrap().action;
     let out = g.input(Input::Answer { login: "ann".into(), answer: off });
     assert!(window(&out).tabs().any(|t| t.text == "Off" && t.selected));
@@ -2043,33 +2036,39 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
 }
 
 #[test]
-fn the_gap_has_other_looks() {
-    let mut g = Game::with(&["ann", "bob"]);
+fn the_other_looks_of_the_gap_are_gone() {
+    use warden::ui::{Edit, Place};
+    let mut g = Game::with(&["bob"]);
     g.drive("bob", &[10_000, 20_000, 30_000]);
-    g.chat("ann", "/c local 1");
-    let hides = |out: &[Action], slot| out.iter().any(|a| matches!(a, Action::Hide { slot: s, .. } if *s == slot));
-    // One that counts the checkpoints itself takes the place of the counter.
-    let out = g.chat("ann", "/w gap ribbon");
-    assert!(hides(&out, Slot::Counter));
-    assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Ribbon);
-    g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
-    // Still ahead, but this section was slower.
-    let line = compared(&g.input(Input::Checkpoint { login: "ann".into(), time: 19_500, index: 1 }), "ann").unwrap();
-    let sections: Vec<i64> = line.steps.iter().map(|s| s.gap.section).collect();
-    assert_eq!((sections, line.name.as_str(), line.passed), (vec![-1_000, 500], "$0F0bob", 2));
-    let out = g.chat("ann", "/gap table");
-    assert_eq!(compared(&out, "ann").unwrap().look, GapLook::Table);
-    assert!(counter(&g.chat("ann", "/c off"), "ann").is_some());
-    // In large letters for three seconds, the counter stays.
-    g.chat("ann", "/c local 1");
-    g.wait(5);
-    let out = g.chat("ann", "/gap flash");
-    assert!(compared(&out, "ann").is_none() && counter(&out, "ann").is_some());
-    g.drive("ann", &[9_000, 19_500]);
-    let out = g.input(Input::Checkpoint { login: "ann".into(), time: 9_000, index: 0 });
-    assert!(compared(&out, "ann").is_some());
-    assert!(!hides(&g.wait(2), Slot::Compare));
-    assert!(hides(&g.wait(2), Slot::Compare));
+    assert!(said(&g.chat("bob", "/gap"), "Unknown command"));
+    assert!(said(&g.chat("bob", "/w gap"), "Use /w"));
+    // Ann had another look, moved and larger. Its place means nothing now.
+    let keep = |g: &Game, name: &str, value: &str| {
+        g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+    };
+    keep(&g, "gap", "ribbon");
+    keep(&g, "place compared time", "-100 -300 120 100 10 1 0");
+    keep(&g, "compare", "local 1");
+    g.store.flush();
+    let place = |out: &[Action]| {
+        let compared = |a: &Action| match a {
+            Action::Show { to, place, view: View::Compare(_), .. } if to == "ann" => Some(*place),
+            _ => None,
+        };
+        out.iter().rev().find_map(compared)
+    };
+    let out = g.input(Input::Joined(person("ann")));
+    let usual = Panel::Compare.usual();
+    assert_eq!(place(&out), Some(Place { scale: 120, ..usual }));
+    assert!(counter(&out, "ann").is_some());
+    // Once moved again, it stays there.
+    g.click("ann", Edit::Open.action());
+    g.click("ann", Edit::Pick(Panel::Compare).action());
+    let moved = place(&g.click("ann", Edit::Drop(0).action())).unwrap();
+    assert!(moved.moved);
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    assert_eq!(place(&g.input(Input::Joined(person("ann")))), Some(moved));
 }
 
 #[test]
@@ -5208,7 +5207,7 @@ fn the_time_a_track_was_played_goes_on_after_a_relaunch() {
 #[test]
 fn words_a_command_does_not_know_are_errors() {
     let mut g = Game::with(&["ann", "boss"]);
-    for line in ["/w styme classic", "/gap nothing", "/karma x", "/top100 x", "/w style nothing"] {
+    for line in ["/w styme classic", "/w gap line", "/karma x", "/top100 x", "/w style nothing"] {
         assert!(said(&g.chat("ann", line), "Use /"), "{line}");
     }
     assert!(said(&g.chat("boss", "/mode nothing"), "Use /mode"));

@@ -2,7 +2,6 @@
 
 use super::{
     Remote, ServerTime,
-    compare::FLASH,
     events::Action,
     news::{News, words},
     player::Player,
@@ -46,7 +45,6 @@ impl Session {
         let Some(player) = self.players.get_mut(login) else { return };
         player.run.checkpoint(index, time);
         player.on_the_way = true;
-        player.flash = Some(self.now + FLASH);
         let checkpoints = player.run.checkpoints().to_vec();
         self.save(Write::LiveRun {
             server: self.settings.key.clone(),
@@ -175,7 +173,6 @@ impl Session {
                 let player = self.players.get_mut(login).unwrap();
                 player.arrived.clone_from(&checkpoints);
                 player.finished = true;
-                player.flash = Some(self.now + FLASH);
                 let nickname = player.nickname.clone();
                 self.show_compare(login);
                 // Before: what is saved cannot be read at once.

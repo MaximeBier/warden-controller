@@ -1,9 +1,9 @@
 //! The look players know from XAseco: same places, same styles of the game.
 
 use super::{
-    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, GapLook,
-    GlobalScore, Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft,
-    View, VotePanel, Window, action, gap, layout,
+    AdminButton, BestTimes, Cell, Clock, CompareLine, Comparison, Counter, DiscordButton, GAME_LINK, GlobalScore,
+    Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View,
+    VotePanel, Window, action, layout,
     manialink::Page,
     manialink::{Label, label, quad, top_label},
     skin::{Skin, logo},
@@ -30,8 +30,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Window(w) => window(skin, w),
         View::Door(d) => super::door::draw(skin, d),
         View::Counter(c) => counter(skin, *c),
-        View::Compare(line) if line.look == GapLook::Classic => compare(line),
-        View::Compare(line) => gap::draw(skin, line),
+        View::Compare(line) => compare(line),
         View::Map(map) => current_map(skin, map),
         View::Karma(k) => karma(skin, *k),
         View::Game { map_box, chat } => game(*map_box, *chat),
@@ -58,7 +57,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
 
 /// For spectators only: the cameras of the game start at -33.7, everything
 /// raised stays above.
-pub(super) const RAISE: f32 = 9.1;
+const RAISE: f32 = 9.1;
 
 fn centred(scale: f32, colour: &'static str) -> Label {
     Label { align: "center", scale, colour, ..Label::default() }
@@ -279,7 +278,7 @@ const HOVER: &str = "fff4";
 const HERE: (&str, &str) = ("Icons64x64_1", "LvlGreen");
 
 /// Invisible, except for the colour it has under the mouse.
-pub(super) fn click_area(page: &mut Page, at: (f32, f32), size: (f32, f32), action: i64, hover: &str) {
+fn click_area(page: &mut Page, at: (f32, f32), size: (f32, f32), action: i64, hover: &str) {
     click(page, at, size, ("action", &action), hover);
 }
 
@@ -1252,7 +1251,7 @@ fn window(skin: Dress, w: &Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{AdminButton, Cell, Editor, Gap, LiveRow, Panel, Place, RecordList, RecordRow, Screens, Step};
+    use super::super::{AdminButton, Cell, Editor, Gap, LiveRow, Panel, Place, RecordList, RecordRow, Screens};
     use super::*;
 
     /// Reads the page like the game would, to catch broken markup.
@@ -1290,18 +1289,7 @@ mod tests {
                 })
                 .into(),
         };
-        let run = |page: usize, comparison| {
-            View::Compare(CompareLine {
-                reference: "RPG 51".into(),
-                name: "$f00<a>".into(),
-                comparison,
-                passed: 2,
-                total: Some(9),
-                steps: [-10, 20].map(|section| Step { time: 5, gap: Gap { total: 9, section } }).into(),
-                look: GapLook::ALL[page * 2 + usize::from(comparison == Comparison::Unavailable)],
-                raised: true,
-            })
-        };
+        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
         super::super::find_pictures_at("http://a.b/themes");
         for page in [0, 1, 2] {
             let views = [
@@ -1370,9 +1358,9 @@ mod tests {
                 View::Records(RecordsPanel { panel: Panel::Rpg, width: 130, list: list("RPG & co") }),
                 View::Counter(Counter { passed: 0, total: None, raised: false }),
                 View::Counter(Counter { passed: 2, total: Some(9), raised: true }),
-                run(page, Comparison::Unavailable),
-                run(page, Comparison::ToBeat(1)),
-                run(page, Comparison::Gap(Gap { total: 61_000, section: -10 })),
+                run(Comparison::Unavailable),
+                run(Comparison::ToBeat(1)),
+                run(Comparison::Gap(Gap { total: 61_000, section: -10 })),
                 View::Vote(VotePanel { extends: false, yes: 1, needed: 2, left: 45, own: Some(true), may_vote: true }),
                 View::Window(Window {
                     marked: vec![0],

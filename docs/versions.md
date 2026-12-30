@@ -48,6 +48,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - La croix de Checkpoints Live le cache complètement, comme dans `/w edit`, au lieu de laisser un petit bouton. Warden le dit dans le chat : « Checkpoints Live is off: /w live. » `/cplive` le remet aussi. Pour ceux qui l'avaient déjà réduit, il est caché.
 - `/karma details` et le panneau ManiaKarma montrent à tous les joueurs qui a voté quoi, comme avant. Quand ManiaKarma compte plus de votes que la liste, elle donne le total : « 41 votes on all servers ». Un joueur dont Warden ne connaît pas le pseudo s'appelle « Unknown player », sans son login.
 - Le thème Parchment est proposé à tous les joueurs dans `/w theme`, plus seulement au MasterAdmin. Le thème de départ reste Classic.
+- `/gap` et les aspects Line, Ribbon, Edge, Table et Flash n'existent plus. L'écart s'affiche toujours au-dessus du temps, comme dans XAseco. Ceux qui avaient un autre aspect retrouvent celui-ci, à sa place habituelle. « Compared time » se cache, se déplace et s'agrandit toujours dans `/w edit`.
 - La base ne change pas.
 
 ## 0.35.0
