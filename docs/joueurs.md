@@ -34,7 +34,6 @@ Avant la 0.21, il était expulsé.
 ## Messages
 
 - `/pm <login> <message>` envoie un message privé, `/r <message>` répond au dernier. Ils ne sont écrits dans aucun journal.
-- `/ignore <login>` cache les messages d'un joueur, pour soi seul. *(0.2)*
 - `/afk` prévient tout le monde qu'on s'absente et passe en spectateur. On revient jouer quand on veut. *(0.11)*
 - `/chatlog` montre les derniers messages publics.
 - Avec `chat_prefix`, un signe précède chaque nom : anneau rouge pour un MasterAdmin, vert pour un Moderator, cyan pour un Friend, signe doré pour le gagnant de la semaine. *(0.4)*

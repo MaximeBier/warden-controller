@@ -159,7 +159,7 @@ pub struct Session {
     pub(super) running: Option<Running>,
     /// Why the map is about to change.
     pub(super) change_reason: Option<String>,
-    begun: bool,
+    pub(super) begun: bool,
     /// Filled while the panels are drawn.
     pub(super) record_buttons: RefCell<RecordButtons>,
     pub(super) map: MapInfo,
@@ -210,8 +210,6 @@ pub struct Session {
     /// When somebody last drove on the map, before it was loaded.
     pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
-    /// Whether the chat passes through Warden, once the game server was told.
-    pub(super) routed: Option<bool>,
     pub(super) week: Week,
     pub(super) payments: Payments,
     /// Those the game asks for coppers, and since when.
@@ -318,7 +316,6 @@ impl Session {
             donating: HashMap::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
-            routed: None,
             facts: None,
             facts_asked: 0,
             facts_here: None,
@@ -657,7 +654,6 @@ impl Session {
             "Warden started"
         };
         self.keep(Kind::Warden, "", &format!("{what}, {} players", self.players.len()), "");
-        self.routed = None;
         self.route_chat();
         self.load_remote();
         self.read_server();

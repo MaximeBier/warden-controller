@@ -54,6 +54,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Après une relance, ou au retour sur un circuit, RPG Records et Dedimania gardent les temps faits ici que le site ne montre pas encore. L'ancien classement ne revient plus, et un temps moins bon n'est plus annoncé comme un record.
 - Dedimania reçoit toujours le meilleur temps de la partie : après une relance, un temps moins bon pouvait prendre sa place.
+- `/ignore` n'existe plus. Sans `chat_prefix`, le chat ne passe plus jamais par Warden.
 - La base ne change pas.
 
 ## 0.43.0
