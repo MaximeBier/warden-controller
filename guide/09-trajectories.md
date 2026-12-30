@@ -25,8 +25,11 @@ One trace per login, on one clock that starts with the track. **V** 2026-12-29
 - A restart does not cut it: it appears as a jump back to the start.
 - Time as a spectator is a gap: no points, then the same trace goes on.
 - A player who left is still there, 15 minutes later in our test.
+- It stops after about 72 000 points for a player, which is 36 minutes there at one point every 30 ms. A trace ended at 71 997 points and got nothing more in the next minutes, while the player drove on. The limit itself is deduced from this one trace. **F** 2026-12-30
+- So the last point may be long ago. A run that began after it must not be compared with the trace: older runs on the same track look alike.
+- When a player leaves and comes back, their trace goes on after a gap, on the same clock. **F** 2026-12-30
 - It is lost when the track changes. **A**
-- Not tested: whether the trace is still there during the podium, and what happens when a player leaves and comes back.
+- At the end of the track, before the podium, everything is still there. **F** 2026-12-30
 
 So the runs that were never finished can be studied too. The file has no checkpoint times: cut it with the hours at which your controller received the callbacks.
 

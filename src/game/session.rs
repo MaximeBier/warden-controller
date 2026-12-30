@@ -409,7 +409,10 @@ impl Session {
             Input::Ranking(ranking) => self.confirm(ranking, false),
             Input::Facts(facts) => self.facts_read(facts),
             Input::Gates { uid, gates } => self.gates_read(&uid, gates),
-            Input::Paths { uid, paths, ended, took, places } => self.paths_read(&uid, &paths, ended, took, places),
+            Input::Paths { uid, paths, ended, took, places, full } => {
+                self.ways_end(&uid, full);
+                self.paths_read(&uid, &paths, ended, took, places);
+            }
             Input::GlobalKarma { uid, result } => self.karma_loaded(&uid, result),
             Input::RpgReplaySent { uid, login, time } => self.replay_on_site(&uid, &login, time),
             Input::VoteSent { uid } => {

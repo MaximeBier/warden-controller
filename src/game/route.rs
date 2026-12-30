@@ -21,6 +21,12 @@ const JUMP: f32 = 15.0;
 const NEAR: i64 = 200;
 /// News of a checkpoint may come late.
 const LATE: i64 = 400;
+/// How far, in milliseconds, the clock of the ways may be from where it has to be.
+const SLACK: i64 = 1_000;
+
+/// The game server stops to keep the way of a player there: 36 minutes at 30 ms. One was seen with
+/// 71 997 points.
+const FULL: usize = 71_900;
 
 /// A checkpoint of the track, or its finish line.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,9 +75,15 @@ struct Passed {
 
 type Cells = HashMap<(i32, i32), Vec<Gate>>;
 
-/// For each run, the checkpoint behind each of its times. `end` is when the
-/// ways were asked for.
-pub fn place(gates: &[Gate], ways: &[Way], end: i64, paths: &[Path]) -> Vec<Vec<u16>> {
+/// The players whose way the game server no longer goes on with, until the next track.
+pub fn full(ways: &[Way]) -> Vec<String> {
+    ways.iter().filter(|w| w.points.len() >= FULL).map(|w| w.login.clone()).collect()
+}
+
+/// For each run, the checkpoint behind each of its times, or nothing at all when
+/// too few of them fit. `end` is when the ways were there, and `full` are the
+/// players whose way ended before.
+pub fn place(gates: &[Gate], ways: &[Way], full: &[String], end: i64, paths: &[Path]) -> Vec<Vec<u16>> {
     let mut cells = Cells::new();
     for gate in gates {
         cells.entry((i32::from(gate.place[0]), i32::from(gate.place[2]))).or_default().push(*gate);
@@ -80,14 +92,18 @@ pub fn place(gates: &[Gate], ways: &[Way], end: i64, paths: &[Path]) -> Vec<Vec<
     for way in ways {
         seen.entry(&way.login).or_default().push(Seen { points: &way.points, passed: passed(&way.points, &cells) });
     }
-    let last = ways.iter().filter_map(|w| w.points.last()).map(|p| i64::from(p.0)).max().unwrap_or_default();
-    let Some(began) = began(&seen, paths, end - last) else {
+    // The finish line ends a lap, once all the others are passed.
+    let lap = gates.iter().filter(|g| g.id != FINISH).count() + 1;
+    let Some(began) = began(&seen, full, paths, end, lap) else {
         return paths.iter().map(of_nobody).collect();
     };
     let of = |path: &Path| {
         let ways = seen.get(path.login.as_str()).map_or(&[][..], Vec::as_slice);
-        let found = ways.iter().map(|way| follow(path, path.start - began, way, &cells));
-        found.min_by_key(|(cost, _)| *cost).map_or_else(|| of_nobody(path), |(_, gates)| gates)
+        let found = ways.iter().map(|way| follow(path, path.start - began, way, &cells, lap));
+        let best = found.min_by_key(|(cost, _)| *cost).map(|(_, gates)| gates);
+        // The car was somewhere, but not where the game says: the others are wrong too.
+        let fits = |gates: &Vec<u16>| gates.iter().filter(|g| **g == UNKNOWN).count() * 4 <= gates.len();
+        best.filter(fits).unwrap_or_else(|| of_nobody(path))
     };
     paths.iter().map(of).collect()
 }
@@ -174,16 +190,25 @@ fn passed(points: &[(u32, [f32; 3])], cells: &Cells) -> Vec<Passed> {
 }
 
 /// When the clock of the ways began, by the clock of Warden: what most of the
-/// checkpoints agree on. `guess` decides between equals.
-fn began(seen: &HashMap<&str, Vec<Seen>>, paths: &[Path], guess: i64) -> Option<i64> {
+/// checkpoints agree on, among the moments that are possible.
+fn began(seen: &HashMap<&str, Vec<Seen>>, full: &[String], paths: &[Path], end: i64, lap: usize) -> Option<i64> {
+    let goes_on = |login: &str| !full.iter().any(|l| l == login);
+    let ways = seen.iter().filter(|(login, _)| goes_on(login)).flat_map(|(_, ways)| ways);
+    let last = ways.filter_map(|w| w.points.last()).map(|p| i64::from(p.0)).max()?;
+    let told = |path: &Path, time: &u32| path.start + i64::from(*time);
+    // Nobody was seen after the ways were asked for, and somebody drove at the last checkpoint.
+    let driven = paths.iter().filter(|p| goes_on(&p.login) && seen.contains_key(p.login.as_str()));
+    let latest = driven.filter_map(|p| Some(told(p, p.checkpoints.last()?))).max()?;
+    let guess = end - last;
+    let possible = latest - last - SLACK..=guess + SLACK;
     let mut found = Vec::new();
     for path in paths {
         for way in seen.get(path.login.as_str()).into_iter().flatten() {
             for (at, time) in path.checkpoints.iter().enumerate() {
                 let last = path.finished && at + 1 == path.checkpoints.len();
-                let told = path.start + i64::from(*time);
-                let fits = way.passed.iter().filter(|p| p.gate == FINISH || !last);
-                found.extend(fits.map(|p| told - p.at));
+                let ends_lap = (at + 1).is_multiple_of(lap);
+                let fits = way.passed.iter().filter(|p| if p.gate == FINISH { last || ends_lap } else { !last });
+                found.extend(fits.map(|p| told(path, time) - p.at).filter(|began| possible.contains(began)));
             }
         }
     }
@@ -204,7 +229,7 @@ fn began(seen: &HashMap<&str, Vec<Seen>>, paths: &[Path], guess: i64) -> Option<
 }
 
 /// The checkpoints of a run on this way, and how badly they fit.
-fn follow(path: &Path, start: i64, way: &Seen, cells: &Cells) -> (i64, Vec<u16>) {
+fn follow(path: &Path, start: i64, way: &Seen, cells: &Cells, in_a_lap: usize) -> (i64, Vec<u16>) {
     let near = |time: i64, by: i64| {
         let first = way.passed.partition_point(|p| p.at < time - by);
         way.passed[first..].iter().take_while(move |p| p.at <= time + by)
@@ -227,7 +252,8 @@ fn follow(path: &Path, start: i64, way: &Seen, cells: &Cells) -> (i64, Vec<u16>)
                 taken.push(FINISH);
                 continue;
             }
-            let free = |gate: u16| !taken[lap..].contains(&gate);
+            let ends_lap = (i + 1).is_multiple_of(in_a_lap);
+            let free = |gate: u16| !taken[lap..].contains(&gate) && (gate != FINISH || ends_lap);
             // Checkpoints may stand on top of each other: the one just below the car.
             let worse = |p: &Passed| (p.at - time).abs() + (p.height * 4.0) as i64;
             let here = near(time, NEAR).filter(|p| free(p.gate)).min_by_key(|p| worse(p));
@@ -326,14 +352,79 @@ mod tests {
         ];
         // How long ago the last point was does not matter.
         for end in [began + 50_000, began + 900_000] {
-            let found = place(&track(), &ways, end, &paths);
+            let found = place(&track(), &ways, &[], end, &paths);
             assert_eq!(found[0], [1, 2, 3, FINISH]);
             assert_eq!(found[1], [1]);
             assert_eq!(found[2], [1, 3, 2]);
             assert_eq!(found[3], [UNKNOWN, FINISH]);
             assert_eq!(found[4], [UNKNOWN]);
         }
-        assert_eq!(place(&track(), &[], began, &paths[..1]), [[UNKNOWN, UNKNOWN, UNKNOWN, FINISH]]);
+        assert_eq!(place(&track(), &[], &[], began, &paths[..1]), [[UNKNOWN, UNKNOWN, UNKNOWN, FINISH]]);
+    }
+
+    /// The checkpoints 1 to 6 in every second block, then the finish.
+    fn longer_track() -> Vec<Gate> {
+        let ids = (1..=6).chain([FINISH]);
+        ids.zip(1..).map(|(id, n)| gate(id, n * 2, 0)).collect()
+    }
+
+    #[test]
+    fn a_run_is_not_taken_for_an_older_one() {
+        // A whole run, then one that turns back after the third checkpoint.
+        let (mut points, whole) = drive(1_000, &[0.0, 470.0]);
+        assert_eq!(whole.len(), 7);
+        let (more, times) = drive(60_000, &[0.0, 230.0]);
+        points.extend(more);
+        let (more, _) = drive(70_000, &[230.0, 140.0]);
+        points.extend(more);
+        assert_eq!(times.len(), 3);
+        let began = 5_000_000;
+        // The game counted other moments than those of the last arches.
+        let run = [times[0], times[1], times[2], times[2] + 1_600, times[2] + 3_200, times[2] + 4_800];
+        let ways = [Way { login: "ann".into(), points }];
+        let place =
+            |end, run: &[u32]| place(&longer_track(), &ways, &[], end, &[path("ann", began + 60_000, run, false)]);
+        // The older run fits all of them, but it was a minute earlier.
+        assert_eq!(place(began + 72_300, &run), [[UNKNOWN; 6]]);
+        // What fits is kept, without the finish line in the middle of the track.
+        assert_eq!(place(began + 72_300, &run[..3]), [[1, 2, 3]]);
+        assert_eq!(place(began + 72_300, &[run[0], run[1], run[2], run[3]]), [[1, 2, 3, UNKNOWN]]);
+    }
+
+    #[test]
+    fn a_way_that_ended_tells_nothing_of_later_runs() {
+        // Ann drove here so long that the game server stopped in the middle of the track.
+        let (mut points, whole) = drive(0, &[0.0, 470.0]);
+        let last = *points.last().unwrap();
+        points.splice(0..0, vec![(0, [0.0, 10.0, 16.0]); FULL]);
+        let (others, bob) = drive(100_000, &[0.0, 470.0]);
+        let mut ways = vec![Way { login: "ann".into(), points }];
+        assert_eq!(full(&ways), ["ann"]);
+        let began = 5_000_000;
+        let later = path("ann", began + 90_000, &whole, false);
+        let place = |ways: &[Way], paths: &[Path]| place(&longer_track(), ways, &full(ways), began + 112_000, paths);
+        assert!(last.0 < 90_000);
+        assert_eq!(place(&ways, std::slice::from_ref(&later)), [[UNKNOWN; 7]]);
+        // The way of another player still tells the clock, and what ann drove before.
+        ways.push(Way { login: "bob".into(), points: others });
+        let route = [1, 2, 3, 4, 5, 6, FINISH];
+        let paths = [later, path("ann", began, &whole, true), path("bob", began + 100_000, &bob, true)];
+        assert_eq!(place(&ways, &paths), [[UNKNOWN; 7], route, route]);
+    }
+
+    #[test]
+    fn nobody_finishes_in_the_middle_of_a_track() {
+        // As it was read once: the finish line behind the fourth checkpoint of a long track.
+        let (points, passed) = drive(0, &[0.0, 470.0]);
+        let ways = [Way { login: "ann".into(), points }];
+        let last = &passed[3..];
+        let run: Vec<u32> = last.iter().map(|t| t - last[0] + 1_000).collect();
+        let start = i64::from(last[0]) - 1_000;
+        assert_eq!(
+            place(&longer_track(), &ways, &[], 11_800, &[path("ann", start, &run, false)]),
+            [[4, 5, 6, UNKNOWN]]
+        );
+        assert_eq!(place(&longer_track(), &ways, &[], 11_800, &[path("ann", start, &run, true)]), [[4, 5, 6, FINISH]]);
     }
 
     #[test]
@@ -344,7 +435,7 @@ mod tests {
         tower.push(Gate { id: 9, place: [2, 2, 0], ..tower[1] });
         let (points, passed) = drive(0, &[0.0, 100.0]);
         let ways = [Way { login: "ann".into(), points }];
-        assert_eq!(place(&tower, &ways, 3_000, &[path("ann", 0, &passed, false)]), [[1]]);
+        assert_eq!(place(&tower, &ways, &[], 3_000, &[path("ann", 0, &passed, false)]), [[1]]);
     }
 
     #[test]
@@ -373,7 +464,7 @@ mod tests {
         all.extend(points.iter().map(|(t, p)| (t + 8_000, *p)));
         let times: Vec<u32> = passed.iter().copied().chain(passed.iter().map(|t| t + 8_000)).collect();
         let ways = [Way { login: "ann".into(), points: all }];
-        let found = place(&track(), &ways, 16_000, &[path("ann", 0, &times, true)]);
+        let found = place(&track(), &ways, &[], 16_000, &[path("ann", 0, &times, true)]);
         assert_eq!(found, [[1, 2, 3, FINISH, 1, 2, 3, FINISH]]);
     }
 }
