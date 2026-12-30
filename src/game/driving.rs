@@ -48,7 +48,7 @@ impl Session {
             checkpoints,
         });
         self.refresh_compare(login);
-        look |= self.seems_off_record(login) || self.seems_off_reference(login);
+        look |= self.seems_off_record(login);
         if look {
             self.look_at_paths();
         }

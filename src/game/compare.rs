@@ -9,14 +9,13 @@ use super::{
     player::Player,
     records::{Leaderboard, Record},
     replays::WAIT,
-    route::{Alike, alike},
     run::is_complete,
     session::{RemoteState, Session},
     text::{
         self,
         color::{HIGHLIGHT, MESSAGE},
     },
-    windows::{Cell, OpenWindow, Tab, cell},
+    windows::{OpenWindow, Tab, cell},
 };
 use crate::{
     store::Write,
@@ -168,20 +167,14 @@ impl Reference {
         }
     }
 
-    /// At each checkpoint of a run, as long as this one has times. Negative when the run is
-    /// ahead. `ways` are the checkpoints behind both, the run first, as far as they are known.
-    fn gaps(&self, run: &[u32], ways: [&[u16]; 2]) -> Vec<Gap> {
-        let count = run.len().min(self.checkpoints.len());
-        let section = |times: &[u32], i: usize| i64::from(times[i]) - i64::from(if i > 0 { times[i - 1] } else { 0 });
-        let gap = |(i, alike): (usize, Alike)| {
-            // Over the finish line, everybody went through all of them.
-            let total = alike.total || i + 1 == self.checkpoints.len();
-            Gap {
-                total: total.then(|| i64::from(run[i]) - i64::from(self.checkpoints[i])),
-                section: alike.section.then(|| section(run, i) - section(&self.checkpoints, i)),
-            }
+    /// At each checkpoint both have a time for, whatever the routes: the player chose this one.
+    pub(super) fn gaps(&self, run: &[u32]) -> Vec<Gap> {
+        let mut before = 0;
+        let gap = |(own, other): (&u32, &u32)| {
+            let total = i64::from(*own) - i64::from(*other);
+            Gap { total, section: total - std::mem::replace(&mut before, total) }
         };
-        alike(ways[0], ways[1], count).into_iter().enumerate().map(gap).collect()
+        run.iter().zip(&self.checkpoints).map(gap).collect()
     }
 }
 
@@ -238,13 +231,6 @@ impl Session {
             .chain(next + 1..=board.all().len())
             .map(|rank| Reference::new(source, rank, &board.all()[rank - 1], &self.map))
             .find(|r| !r.checkpoints.is_empty())
-    }
-
-    /// A run of this player against a reference, at each checkpoint both have a time for.
-    pub(super) fn gaps(&self, reference: &Reference, login: &str, run: &[u32]) -> Vec<Gap> {
-        let way = self.way_of(login, run).unwrap_or_default();
-        let other = self.way_of_run(&reference.login, &reference.checkpoints).unwrap_or_default();
-        reference.gaps(run, [&way, &other])
     }
 
     /// Whose run this player sees: their own, or the one they are watching.
@@ -343,17 +329,14 @@ impl Session {
             // At the start, the end of the run before stays there.
             let kept = driver.before.as_ref().filter(|_| run.is_empty()).and_then(|(with, run)| {
                 let with = if of_driver { with.as_ref()? } else { r };
-                Some((with, *self.gaps(with, &driver.login, run).get(run.len().checked_sub(1)?)?))
+                Some((with, *with.gaps(run).get(run.len().checked_sub(1)?)?))
             });
             let comparison = match run.len().checked_sub(1) {
                 _ if let Some((_, gap)) = kept => Comparison::Gap(gap),
                 _ if r.checkpoints.is_empty() && self.may_come(asked, target) => Comparison::Loading,
                 _ if r.checkpoints.is_empty() => Comparison::Unavailable,
                 None => Comparison::ToBeat(r.time),
-                Some(last) => {
-                    let gaps = self.gaps(r, &driver.login, run);
-                    gaps.get(last).map_or(Comparison::Unavailable, |gap| Comparison::Gap(*gap))
-                }
+                Some(last) => r.gaps(run).get(last).map_or(Comparison::Unavailable, |gap| Comparison::Gap(*gap)),
             };
             let reference = kept.map_or(r, |(with, _)| with).label.clone();
             CompareLine { reference, comparison, with_section: viewer.sector_gap, raised }
@@ -372,7 +355,7 @@ impl Session {
         let run = driver.progress();
         let place = viewer.place(Panel::Sectors);
         let finish = self.map.checkpoints.map(|n| n as usize);
-        let gaps = reference.as_ref().map_or_else(Vec::new, |r| self.gaps(r, &driver.login, run));
+        let gaps = reference.as_ref().map_or_else(Vec::new, |r| r.gaps(run));
         let rows = (0..run.len()).rev().take(place.lines as usize).map(|i| Sector {
             end: if Some(i + 1) == finish { "F".into() } else { (i + 1).to_string() },
             time: run[i],
@@ -551,8 +534,6 @@ impl Session {
     }
 
     pub(super) fn compare_window(&mut self, login: &str) {
-        // The routes are read when nobody drove here yet.
-        self.drives();
         let window = self.comparison(login);
         self.open(login, window);
     }
@@ -598,15 +579,14 @@ impl Session {
             Some(r) => format!("{WINDOW}: {} {}$z {}", r.label, text::plain(&r.nickname), text::time(r.time)),
             None => WINDOW.to_owned(),
         };
-        let gaps = reference.as_ref().map_or_else(Vec::new, |r| self.gaps(r, &driver.login, &run));
+        let gaps = reference.as_ref().map_or_else(Vec::new, |r| r.gaps(&run));
         let theirs = reference.as_ref().map_or(0, |r| r.checkpoints.len());
         let count = self.map.checkpoints.map_or(0, |n| n as usize).max(run.len()).max(theirs);
         let half = |i: usize| {
             if i >= count {
                 return vec![cell(""); 4];
             }
-            let [total, section] =
-                gaps.get(i).map_or_else(|| [cell(""), cell("")], |g| [g.total, g.section].map(gap_cell));
+            let [total, section] = gaps.get(i).map_or_else(|| [cell(""), cell("")], |g| [g.total, g.section].map(gap));
             vec![
                 cell(if i + 1 == count { "F".to_owned() } else { (i + 1).to_string() }),
                 cell(run.get(i).map_or_else(|| "--".into(), |&t| text::time(t))),
@@ -642,11 +622,6 @@ impl Session {
             }])
             .at_row(page * HALF_PAGE)
     }
-}
-
-/// `?` where the two runs are on different routes.
-pub(super) fn gap_cell(ms: Option<i64>) -> Cell {
-    ms.map_or_else(|| cell("?"), gap)
 }
 
 /// Numbers for the buttons of the records in the panels.

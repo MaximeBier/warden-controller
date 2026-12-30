@@ -331,12 +331,12 @@ pub enum Comparison {
     Gap(Gap),
 }
 
-/// In milliseconds, negative when ahead. None where the two runs are on different routes.
+/// In milliseconds, negative when ahead.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gap {
-    pub total: Option<i64>,
+    pub total: i64,
     /// Since the previous checkpoint alone.
-    pub section: Option<i64>,
+    pub section: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
