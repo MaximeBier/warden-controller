@@ -142,6 +142,19 @@ fn dressed(s: &str, letters: bool) -> String {
     out
 }
 
+/// With what `value` knows in the place of each `{word}`. `None` when it misses one.
+pub fn filled<'a>(s: &str, value: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some((before, (word, after))) = rest.split_once('{').and_then(|(b, a)| Some((b, a.split_once('}')?))) {
+        out.push_str(before);
+        out.push_str(value(word)?);
+        rest = after;
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 /// With other colours. `ink` is the one of the text without any.
 /// The colours of a name never change.
 pub fn recoloured(s: &str, ink: &str, change: impl Fn(&str) -> String) -> String {

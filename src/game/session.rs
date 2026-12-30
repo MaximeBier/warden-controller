@@ -79,6 +79,8 @@ pub struct Settings {
     /// They take turns, in the same order at the same time on every server.
     pub names: Vec<String>,
     pub name_minutes: u32,
+    /// The comment of the server, with `{key}` for the name of an open server. Empty: left alone.
+    pub comment: String,
     /// Go back to the map when the game server changes it by itself.
     pub hold_map: bool,
     /// Minutes a track lasts in Time Attack. 0 has no end.
@@ -720,6 +722,7 @@ impl Session {
         self.roll_films();
         self.change_name();
         self.tell_others();
+        self.change_comment();
         for login in std::mem::take(&mut self.release) {
             // Gone, and back at the door.
             if self.door.contains_key(&login) {

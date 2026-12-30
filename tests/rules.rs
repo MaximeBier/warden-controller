@@ -6595,6 +6595,45 @@ fn only_an_open_server_tells_who_is_there() {
 }
 
 #[test]
+fn the_comment_follows_the_name_of_another_server() {
+    let comment = "RPG maps\nShorter: $l[tmtp://#join=mini_login]{mini}$l$z".to_owned();
+    let mut g = Game::new(Settings { comment: comment.clone(), ..on_one_of_three() });
+    g.start(&["ann"]);
+    let told = |out: &[Action]| -> Vec<String> {
+        let comment = |a: &Action| match a {
+            Action::Call(c) if c.method == "SetServerComment" => Some(c.params[0].str().to_owned()),
+            _ => None,
+        };
+        out.iter().filter_map(comment).collect()
+    };
+    let named = |name: &str| {
+        let mut all = crowds(1, 0);
+        all.get_mut("mini").unwrap().name = name.into();
+        Input::Others(all)
+    };
+    assert!(told(&g.tick()).is_empty(), "the other name is not known yet");
+    g.input(named("$F00mini"));
+    assert_eq!(told(&g.tick()), ["RPG maps\nShorter: $l[tmtp://#join=mini_login]$F00mini$l$z"]);
+    // Neither a player who comes nor a server that stops is a new comment.
+    g.input(Input::Others(crowds(5, 0)));
+    g.input(named("$F00mini"));
+    assert!(told(&g.tick()).is_empty());
+    g.input(Input::Others(Crowds::new()));
+    assert!(told(&g.tick()).is_empty());
+    g.input(named("$0F0mini"));
+    assert_eq!(told(&g.tick()).len(), 1);
+    assert!(told(&g.tick()).is_empty());
+    // The game server may have started again with its own.
+    g.start(&["ann"]);
+    assert_eq!(told(&g.tick()).len(), 1);
+
+    let mut without = Game::new(on_one_of_three());
+    without.start(&["ann"]);
+    without.input(named("$F00mini"));
+    assert!(told(&without.tick()).is_empty());
+}
+
+#[test]
 fn an_ignored_player_is_not_read() {
     let full = |actions: &[Action]| -> Vec<String> {
         let word = |v: &warden::rpc::Value| match v {

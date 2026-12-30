@@ -179,6 +179,9 @@ weekly_track = true
 # Names in the game, that take turns, and the minutes of each.
 # names = ["$f70My server", "$f36My server"]
 # name_minutes = 20
+# What the list of the game says about the server. {key} is the name of an open
+# server, and changes with it. Without it, the one of the game server.
+# comment = "Shorter maps: $l[tmtp://#join=login]{key}$l$z"
 
 # The ranking of tmrpg.com for /avg and /top100, "rpg" or "mini", read once a
 # day. Ask the owner of the site first.

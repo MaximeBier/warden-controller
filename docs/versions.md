@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.42.0 | 27 | Rien |
+| 0.42.0 | 27 | `comment`, facultatif, pour la description du serveur |
 | 0.41.0 | 27 | Rien |
 | 0.40.0 | 27 | Rien |
 | 0.39.0 | 27 | `fill_replays` dans `[tmrpg]`, avec l'accord du site, et `pause_at_finish` dans `[sections]`, facultatifs |
@@ -50,6 +50,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.42.0
 
+- `comment` : la description du serveur dans la liste du jeu. Elle peut citer le nom d'un autre serveur, avec ses couleurs, et change en même temps que lui.
 - La base ne change pas.
 
 ## 0.41.0

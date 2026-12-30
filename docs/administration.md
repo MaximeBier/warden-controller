@@ -33,6 +33,7 @@ Les personnes avec un rang ont une rangée de boutons sous le chat, dix au plus.
 
 `/name` change le nom dans le jeu. Avec le réglage `names`, plusieurs noms passent à tour de rôle. *(0.25)*
 
+- `/comment` change la description. Avec le réglage `comment`, celle du fichier revient au prochain changement d'un nom qu'elle cite, ou à la relance. *(0.42)*
 - `/names 20` donne à chacun vingt minutes, sur tous les serveurs à la fois. `/names off` arrête le changement, `/names` seul dit où l'on en est. *(0.26)*
 - Rien ne l'annonce dans le chat. *(0.27)*
 - Hors du jeu, le nom reste le même : c'est `plain_name`, sur Discord, le tableau de bord et dans les statistiques. *(0.25)*

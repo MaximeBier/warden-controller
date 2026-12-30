@@ -97,6 +97,7 @@ Un bloc par serveur de jeu.
 | `other_servers` | vide | La même chose en texte, sans bouton, si `join_servers` est vide | 0.1 |
 | `names` | vide | Noms du serveur dans le jeu, à tour de rôle, dans l'ordre et en boucle. Des listes de même longueur changent ensemble sur tous les serveurs. Vide : le nom ne change pas | 0.25 |
 | `name_minutes` | `20` | Durée de chacun de ces noms, en minutes. Un choix fait avec `/names` passe avant, sur tous les serveurs *(0.26)* | 0.25 |
+| `comment` | vide | Description du serveur dans la liste du jeu. Le `key` d'un serveur ouvert entre accolades, comme `{mini}`, y devient son nom du moment, avec ses couleurs. Un lien s'écrit `$l[adresse]texte$l`, et `"""` permet plusieurs lignes. Vide : Warden n'y touche pas | 0.42 |
 | `join_message` | vide | Message envoyé dans le chat à chaque joueur qui arrive, et à lui seul. Un lien s'écrit `$l[adresse]texte$l` | 0.11 |
 | `hold_map` | `true` | Reste sur le circuit malgré la limite de quatre heures du jeu | 0.1 |
 | `time_limit` | `0` | Durée d'un circuit en minutes. `0` : pas de fin. Un choix fait en jeu avec `/timelimit` passe avant *(0.11)* | 0.10 |
