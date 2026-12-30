@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.37.0 | 24 | Rien |
+| 0.37.0 | 25 | Rien |
 | 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
 | 0.35.0 | 23 | Rien |
 | 0.34.0 | 22 | Rien |
@@ -45,11 +45,14 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.37.0
 
+- `/cptms` ne compare plus que des records de la même route. Quand un circuit a plusieurs routes connues, une colonne « Route » donne le numéro de `/secrecs`, ou « ? » quand la route n'est pas connue. Un écart se calcule avec le premier de la même route, et une course marquée « ? » n'en a pas. Avec une seule route, rien ne change.
+- Dans `/cptms`, un bouton par route utilisée, à droite des autres, avec « All Routes » choisi au départ. `/cptms route 2` ouvre directement une route.
+- Les boutons Dedi et TMX de `/cptms` ne sont plus là quand la liste de tmrpg.com est lue, car elle reprend leurs courses. `/dedicptms` et `/cptms tmx` ouvrent toujours leurs classements.
 - En course, l'écart du dernier secteur est en petit à côté de l'écart total : `+2.79 (+0.48)`.
 - « Sectors Live » devient « Gap History », seulement pour qui regarde un joueur : à chaque checkpoint, le temps, l'écart total et celui du secteur. Le temps du secteur n'y est plus. `/w gaps` le montre ou le cache, et `/w mysectors` n'existe plus.
 - La fenêtre de `/c` montre la dernière course, terminée ou non, jusqu'au premier checkpoint de la suivante. Elle n'a plus la colonne des temps du record. Ses choix sont Next, PB, RPG 1 ou Dedi 1, et Off ; « Others » ouvre les listes de `/cptms`.
-- Entre deux courses sur des routes différentes, l'écart est « ? ».
-- La base ne change pas.
+- Avec `/c` aussi, l'écart entre deux courses sur des routes différentes est « ? ».
+- Base en version 25. Pour revenir à la 0.36, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE replay_times DROP COLUMN gates`, puis `PRAGMA user_version = 24`.
 
 ## 0.36.0
 
