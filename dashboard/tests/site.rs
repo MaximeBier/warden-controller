@@ -160,18 +160,25 @@ fn the_logo_shows_before_signing_in() {
 }
 
 #[test]
-fn the_documentation_is_behind_the_password() {
+fn the_documentation_and_the_guide_are_behind_the_password() {
     let site = Site::start(|path| support::fill(&support::newest(path)));
-    let answer = site.send("GET", "/docs", &[], "");
-    assert_eq!((answer.status, answer.header("Location")), (303, Some("/")));
     let cookie = site.cookie();
-    assert!(site.page(&cookie, "/").contains("href=\"/docs\""));
-    let page = site.page(&cookie, "/docs");
-    assert!(page.contains("<article id=\"commandes\"") && page.contains("/kick"));
-    // The security policy of the site refuses a script or a style written in the page.
-    let scripts = page.matches("<script").count();
-    assert_eq!((scripts, page.matches("type=\"text/markdown\"").count(), page.contains("<style")), (2, 1, false));
-    assert!(!page.contains(" style=\""));
+    for (address, there) in [("/docs", ["id=\"commandes\"", "/kick"]), ("/guide", ["id=\"03-xmlrpc\"", "GetStatus"])] {
+        let answer = site.send("GET", address, &[], "");
+        assert_eq!((answer.status, answer.header("Location")), (303, Some("/")));
+        assert!(!answer.body.contains(there[1]));
+        assert!(site.page(&cookie, "/").contains(&format!("href=\"{address}\"")));
+        let page = site.page(&cookie, address);
+        assert!(there.iter().all(|t| page.contains(t)), "{address}");
+        // The security policy of the site refuses a script or a style written in the page.
+        let scripts = page.matches("<script").count();
+        assert_eq!((scripts, page.matches("type=\"text/markdown\"").count(), page.contains("<style")), (2, 1, false));
+        // The guide shows such a style in its examples, outside of a tag.
+        let shown = page.split("<script id=\"source\"").next().unwrap();
+        assert!(!shown.split('<').filter_map(|s| s.split('>').next()).any(|tag| tag.contains(" style=\"")));
+    }
+    assert!(site.page(&cookie, "/docs").contains("href=\"/guide\""));
+    assert!(site.page(&cookie, "/guide").contains("href=\"/docs\""));
     for file in ["/docs.css", "/docs.js"] {
         assert_eq!(site.send("GET", file, &[], "").status, 200);
     }

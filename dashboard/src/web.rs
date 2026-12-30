@@ -76,7 +76,8 @@ pub fn router(config: &Config, auth: Auth) -> Router {
         .route("/sign-in", get(|| async { Redirect::to("/") }).post(sign_in))
         .route("/sign-out", post(sign_out))
         .route("/do", post(act))
-        .route("/docs", get(documentation))
+        .route("/docs", get(|site, headers| read(site, headers, &docs::DOCS)))
+        .route("/guide", get(|site, headers| read(site, headers, &docs::GUIDE)))
         .route("/docs.css", file("text/css; charset=utf-8", docs::STYLE.as_bytes()))
         .route("/docs.js", file("text/javascript; charset=utf-8", docs::SCRIPT.as_bytes()))
         .route("/characters", get(special))
@@ -238,13 +239,13 @@ async fn home(State(site): State<Arc<Site>>, headers: HeaderMap, Query(asked): Q
     (room, [(header::ETAG, tag), (header::CONTENT_TYPE, "text/html; charset=utf-8".into())], content).into_response()
 }
 
-/// What Warden can do. It only changes with the program.
-async fn documentation(State(site): State<Arc<Site>>, headers: HeaderMap) -> Response {
+/// What Warden can do, or how the game works. They only change with the program.
+async fn read(State(site): State<Arc<Site>>, headers: HeaderMap, book: &'static docs::Book) -> Response {
     let token = token(&headers);
     if token.is_empty() || !site.auth.signed_in(token, now()) {
         return Redirect::to("/").into_response();
     }
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], docs::page()).into_response()
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], book.page()).into_response()
 }
 
 /// The special characters ticked in the game.

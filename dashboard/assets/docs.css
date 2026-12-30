@@ -51,12 +51,16 @@ article { scroll-margin-top: 80px; }
 article :is(p, ul, ol) { max-width: 44em; }
 article h2 { margin: 0 0 14px; font-size: 36px; line-height: 1.1; font-weight: 700; text-wrap: balance; }
 article h3 { margin: 38px 0 10px; font-size: 23px; line-height: 1.2; font-weight: 700; }
-article h3 a { text-decoration: none; }
-article h3 a:hover { text-decoration: underline; }
+article h4 { margin: 26px 0 8px; font-size: 19px; line-height: 1.25; font-weight: 700; }
+article :is(h3, h4) a { text-decoration: none; }
+article :is(h3, h4) a:hover { text-decoration: underline; }
 article p { margin: 0 0 12px; }
 article :is(ul, ol) { margin: 0 0 14px; padding-left: 22px; }
 article li { margin: 4px 0; }
 code { padding: 1px 5px; background: var(--code); font: 0.88em/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+pre { margin: 0 0 16px; padding: 12px 14px; background: var(--code); overflow-x: auto; }
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+blockquote { margin: 0 0 14px; padding-left: 14px; border-left: 2px solid var(--quiet); }
 .version { padding: 1px 6px; border: 1px solid var(--line); color: var(--quiet); font-size: 14px; white-space: nowrap; }
 .version.later { background: var(--new); border-color: var(--new); color: #1b1c1e; font-weight: 600; }
 table { width: 100%; margin: 12px 0 22px; border-collapse: collapse; font-size: 16px; }
@@ -88,6 +92,9 @@ mark { background: var(--new); color: #1b1c1e; }
   #contents a { padding: 8px 0; }
   article h2 { font-size: 31px; }
 }
+/* Long names, and the even longer addresses of the guide. */
+@media (max-width: 1000px) { td:first-child code { white-space: normal; } }
+@media (max-width: 1300px) { [lang="en"] td:first-child code { white-space: normal; } }
 /* A phone shows the lines of a table one under the other. */
 @media (max-width: 640px) {
   thead { display: none; }
@@ -96,5 +103,7 @@ mark { background: var(--new); color: #1b1c1e; }
   td, #readme table:first-of-type td:first-child, td:first-child, td:is([data-of="Depuis"], [data-of="Rang"], [data-of="Valeur de départ"]) { display: block; width: auto; padding: 2px 0; border: 0; white-space: normal; }
   td:empty { display: none; }
   .of-2 td:first-child, td:first-child { font-weight: 600; }
+  /* The tables of the guide mean nothing without the names of their columns. */
+  [lang="en"] table:not(.of-2) td:not(:first-child, [data-of=""])::before { content: attr(data-of) ": "; color: var(--quiet); }
   td:is([data-of="Autres noms"], [data-of="Rang"], [data-of="Depuis"], [data-of="Valeur de départ"], [data-of="Base"], [data-of="Au départ"])::before { content: attr(data-of) " : "; color: var(--quiet); }
 }
