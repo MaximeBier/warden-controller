@@ -44,7 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
-- Nouveau panneau « Server switch », sous les boutons : les autres serveurs publics avec leur nombre de joueurs. Un clic y emmène, après une question si une course est en cours. La croix le ferme, `/w switch` le remet.
+- Nouveau panneau « Server switch », sous les boutons : les autres serveurs publics, avec leur nom aux couleurs du moment et leur nombre de joueurs. Un clic y emmène, après une question si une course est en cours. La croix le ferme, `/w switch` le remet.
 - La croix de Checkpoints Live le cache complètement, comme dans `/w edit`, au lieu de laisser un petit bouton. Warden le dit dans le chat : « Checkpoints Live is off: /w live. » `/cplive` le remet aussi. Pour ceux qui l'avaient déjà réduit, il est caché.
 - `/karma details` et le panneau ManiaKarma montrent à tous les joueurs qui a voté quoi, comme avant. Quand ManiaKarma compte plus de votes que la liste, elle donne le total : « 41 votes on all servers ». Un joueur dont Warden ne connaît pas le pseudo s'appelle « Unknown player », sans son login.
 - La base ne change pas.
