@@ -4,7 +4,7 @@ on:
   push:
     # main only gets versions that were built already.
     branches: ["v*"]
-    paths: ["src/**", "tests/**", "docs/**", "Cargo.*", ".github/workflows/build.yml"]
+    paths: ["src/**", "tests/**", "docs/**", "Cargo.*", ".github/tests.sh", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   build:
+    env:
+      # Only useful to somebody who debugs, and slow to write.
+      CARGO_PROFILE_DEV_DEBUG: 0
     # An older system, so that the program also runs on it.
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -27,9 +30,11 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --release --locked
-      - run: cargo build --release --locked
+          key: build-${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock') }}
+          # The number of Warden changes this file with each version, and nothing else.
+          restore-keys: build-${{ runner.os }}-22.04-
+      # A failed test gives no program: the next steps are left out.
+      - run: .github/tests.sh cargo build --release --locked
       - run: cd target/release && sha256sum warden | tee warden.sha256
       - uses: actions/upload-artifact@v4
         with:
