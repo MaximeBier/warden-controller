@@ -201,6 +201,9 @@ weekly_track = true
 # send = false
 # With it, a new first record leaves at once. When false, it waits for the end of the track.
 # send_during_map = true
+# With it too, tell who comes and leaves: the last server of each player is public there.
+# Without this line, an open server does and one of members does not.
+# tell_players = true
 
 # Share the map ratings with other servers. This registers the server there and
 # sends its name, the maps, and the login of each voter with the vote.

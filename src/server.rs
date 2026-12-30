@@ -6,8 +6,8 @@ use crate::{
     dashboard::Desks,
     discord::Discord,
     game::{
-        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, NOT_SAVED, Order, PAYMENT, PlayerInfo, REFUSED, Remote,
-        RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
+        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, NOT_SAVED, Order, PAYMENT, PlayerInfo, Presence,
+        REFUSED, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::{Origin, Reply},
         mode::Mode,
         replay_queue::ReplayClock,
@@ -197,6 +197,7 @@ pub async fn run(
         dedimania: server.dedimania.is_some(),
         send_rpg: server.sends_rpg(&shared.config.tmrpg),
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
+        tell_dedimania: server.tells_players(),
         tmx_replays: shared.config.tmx_replays,
         rpg_replays: shared.config.tmrpg.read && shared.config.tmrpg.replays,
         fill_replays: shared.config.tmrpg.fill_replays,
@@ -212,6 +213,7 @@ pub async fn run(
     };
     let (current_race, race_seen) = watch::channel(Race::default());
     let (inputs, mut answers) = mpsc::unbounded_channel();
+    let (presence, told) = mpsc::unbounded_channel();
     let karma = server.karma.clone().map(|config| Arc::new(karma::Link::new(config)));
     let mut runner = Runner {
         step_started: watch_steps(server.key.clone()),
@@ -224,11 +226,13 @@ pub async fn run(
         karma: karma.clone(),
         restart,
         current_race,
+        presence,
         tracks: None,
         minute: Minute::default(),
         requests: 0,
         replies: HashMap::new(),
     };
+    let teller = tokio::spawn(tell_dedimania(shared.clone(), server.clone(), told));
     let sender = tokio::spawn(deliver(shared, server.clone(), race_seen, karma, inputs));
 
     let not_live = |store: &Store| store.write(Write::NotLive { server: server.key.clone(), at: now() });
@@ -258,6 +262,7 @@ pub async fn run(
         pause = (pause * 2).min(Duration::from_secs(30));
     }
     sender.abort();
+    teller.abort();
     // Otherwise the chat stays silent until Warden is back.
     if runner.session.chat_is_routed()
         && let Err(e) = free_chat(&server).await
@@ -320,6 +325,8 @@ struct Runner {
     karma: Option<Arc<karma::Link>>,
     restart: mpsc::Sender<()>,
     current_race: watch::Sender<Race>,
+    /// For Dedimania.
+    presence: mpsc::UnboundedSender<Presence>,
     /// Tracks folder of the game server, when it is on this machine.
     tracks: Option<PathBuf>,
     minute: Minute,
@@ -631,6 +638,7 @@ impl Runner {
                 calls.push(display(login, page));
             }
             Action::Call(call) => calls.push(call),
+            Action::TellDedimania(news) => news.into_iter().for_each(|p| drop(self.presence.send(p))),
             Action::ReadMap => {
                 let client = client.clone();
                 self.answer(async move {
@@ -1367,6 +1375,24 @@ async fn wait_for_file(path: &Path) -> bool {
         last = size;
     }
     false
+}
+
+/// Tells Dedimania who came and who left, one request at a time to keep the order. Those of the
+/// same moment go together. One that is lost is not worth another try.
+async fn tell_dedimania(shared: Arc<Shared>, server: config::Server, mut told: mpsc::UnboundedReceiver<Presence>) {
+    let Some(account) = &server.dedimania else { return };
+    while let Some(first) = told.recv().await {
+        sleep(Duration::from_secs(2)).await;
+        let mut news = vec![first];
+        while let Ok(next) = told.try_recv() {
+            news.push(next);
+        }
+        if let Err(Failure::Retry(e) | Failure::Refused(e) | Failure::Final(e)) =
+            dedimania::tell(&shared.http, account, &news).await
+        {
+            tracing::warn!("Dedimania was not told who is here: {e}");
+        }
+    }
 }
 
 /// Sends what waits in the outbox, one at a time and oldest first.

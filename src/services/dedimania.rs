@@ -1,10 +1,10 @@
 //! Dedimania, the shared record database. Off unless configured: a new
 //! controller needs the consent of Dedimania first.
 
-use super::Failure;
+use super::{Failure, nations};
 use crate::{
     config::Dedimania,
-    game::{MapInfo, PlayerInfo, RemoteRecords, records::Record},
+    game::{MapInfo, PlayerInfo, Presence, RemoteRecords, records::Record},
     rpc::{Call, Value, client::split_multicall, xml},
 };
 use flate2::{Compression, read::GzDecoder, read::ZlibDecoder, write::GzEncoder};
@@ -292,6 +292,31 @@ pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<boo
         None => tracing::warn!("time of {login} ({time} ms) sent to Dedimania, but not among its records"),
     }
     Ok(place.is_some())
+}
+
+fn presence(presence: &Presence) -> Call {
+    match presence {
+        Presence::Arrived(p) => {
+            let params = vec![
+                GAME.into(),
+                p.login.as_str().into(),
+                p.nickname.as_str().into(),
+                nations::code(&p.zone).into(),
+                "".into(),
+                (p.ladder as i32).into(),
+                p.spectator.into(),
+                false.into(),
+            ];
+            Call::new("dedimania.PlayerArrive", params)
+        }
+        Presence::Left(login) => Call::new("dedimania.PlayerLeave", vec![GAME.into(), login.as_str().into()]),
+    }
+}
+
+/// Tells Dedimania who came and who left, in this order. It keeps the last server of each player.
+pub async fn tell(http: &Client, config: &Dedimania, news: &[Presence]) -> Result<(), Failure> {
+    let answers = request_all(http, config, news.iter().map(presence).collect()).await?;
+    answers.into_iter().collect::<Result<Vec<_>, _>>().map(|_| ())
 }
 
 /// Tells Dedimania, every few minutes, that the server is alive.

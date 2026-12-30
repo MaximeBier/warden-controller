@@ -9,7 +9,7 @@ use super::{
     compare::RecordButtons,
     dashboard::{Asked, Awaited, Origin},
     door::Waiting,
-    events::{Action, Input},
+    events::{Action, Input, Presence},
     hud::{Extra, Hud},
     karma::{self, STEPS, SharedKarma},
     limit::{Limit, chosen_limit},
@@ -111,6 +111,8 @@ pub struct Settings {
     /// Times that are not sent take no place in the records of the service.
     pub send_rpg: bool,
     pub send_dedimania: bool,
+    /// Dedimania hears who comes and leaves.
+    pub tell_dedimania: bool,
     /// Look on TMX for the checkpoints of RPG records.
     pub tmx_replays: bool,
     /// Replays of tmrpg.com may be read for their checkpoints.
@@ -602,6 +604,9 @@ impl Session {
         // Warden left before it could set them free.
         self.leaving.clear();
         self.release.extend(players.iter().filter(|p| p.locked).map(|p| p.login.clone()));
+        // Those who were there before the connection was lost are known already.
+        let new = players.iter().filter(|p| !before.contains_key(&p.login));
+        self.tell_dedimania(new.cloned().map(Presence::Arrived).collect());
         for info in players {
             let mut player = self.new_player(info);
             player.watching_unknown = player.spectator && player.watching.is_none();

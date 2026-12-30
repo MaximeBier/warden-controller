@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.45.0 | 27 | `send_during_map` dans `[servers.dedimania]`, facultatif |
+| 0.45.0 | 27 | `send_during_map` et `tell_players` dans `[servers.dedimania]`, facultatifs |
 | 0.44.0 | 27 | Rien |
 | 0.43.0 | 27 | Rien |
 | 0.42.0 | 27 | `weekly_prizes`, pour payer les gagnants de la semaine, et `comment`, pour la description du serveur, facultatifs |
@@ -55,6 +55,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Dedimania reçoit aussi les temps quand le circuit recommence, par `/restart` ou `/replay`. Avant, ils attendaient qu'un autre circuit commence.
 - Un nouveau premier de Dedimania est envoyé dès qu'il est roulé, sans attendre la fin du circuit. Voir [Dedimania](services.md#dedimania).
+- Dedimania sait qui joue sur un serveur ouvert, pour montrer le dernier serveur de chaque joueur. Un serveur de membres n'annonce personne, sauf avec `tell_players`.
 
 ## 0.44.0
 

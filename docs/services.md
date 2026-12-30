@@ -32,6 +32,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 - Il faut un compte de serveur pour lire les records.
 - Les temps partent à la fin du circuit, et aussi quand il recommence, par `/restart` ou `/replay` *(0.45 ; avant, ils attendaient un autre circuit)*. D'ici là, Warden les montre déjà dans la liste, même après une relance, et un temps moins bon ne remplace jamais celui qui attend. *(0.44)*
 - Un nouveau premier de Dedimania part dès qu'il est roulé, sans attendre la fin du circuit. *(0.45)* Il y en a un au plus toutes les 5 minutes : si le record est battu plusieurs fois, seul le meilleur part. Quand Dedimania ne le prend pas, il est gardé et repart à la fin du circuit. `send_during_map = false` arrête cet envoi.
+- Avec `send`, Warden annonce l'arrivée et le départ de chaque joueur : son login, son pseudo, son pays et son classement. C'est ce qui remplit le dernier serveur joué, que tout le monde peut voir sur Dedimania et MetaStats. *(0.45)* Un serveur de membres n'annonce personne, sauf avec `tell_players = true`. Les joueurs qui attendent un membre ne sont jamais annoncés.
 - `send` doit rester éteint tant que Dedimania n'a pas accepté Warden, qui est un nouveau contrôleur.
 - Les courses de moins de 6 secondes, les circuits de moins de 8 secondes et les comptes sans connexion Internet ne sont pas envoyés.
 

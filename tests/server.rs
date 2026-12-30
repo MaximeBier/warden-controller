@@ -550,6 +550,58 @@ async fn dedimania_gets_the_times_when_the_track_is_restarted() {
     warden.stop().await;
 }
 
+/// Who is said to come and leave, on a server with these settings.
+async fn presence(access: &str, more: &str) -> Vec<String> {
+    use std::io::Read;
+    use warden::rpc::xml;
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| dedimania(request, &[])).await;
+    let settings = format!(
+        "{access}[servers.dedimania]\nurl = \"{site}/Dedimania\"\nlogin = \"s\"\npassword = \"p\"\nnation = \"FRA\"\nsend = true\n{more}"
+    );
+    let warden = Running::start(&config(dir.path(), &site, &[&game], &settings), "");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "boss").await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    game.emit("PlayerDisconnect", vec!["boss".into()]);
+    game.expect("ChatSendServerMessage", "left after").await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    warden.stop().await;
+
+    let mut told = Vec::new();
+    for (_, body) in requests.lock().unwrap().iter().filter(|(r, _)| r == "POST /Dedimania") {
+        let mut text = Vec::new();
+        flate2::read::GzDecoder::new(&body[..]).read_to_end(&mut text).unwrap();
+        let Ok(xml::Message::Call(call)) = xml::decode(&text) else { panic!("not a call") };
+        for c in call.params[0].items() {
+            let p = |i: usize| c.get("params").at(i).str().to_owned();
+            match c.get("methodName").str() {
+                "dedimania.PlayerArrive" => told.push(format!("arrive {} {} {} {}", p(0), p(1), p(2), p(3))),
+                "dedimania.PlayerLeave" => told.push(format!("leave {} {}", p(0), p(1))),
+                _ => {}
+            }
+        }
+    }
+    told
+}
+
+#[tokio::test]
+async fn dedimania_hears_who_plays_on_an_open_server() {
+    let (members, allowed) = ("access = \"members\"\n", "tell_players = true\n");
+    let both = ["arrive TMF boss $0f0boss FRA", "leave TMF boss"];
+    let (open, off, closed, told) = tokio::join!(
+        presence("", ""),
+        presence("", "tell_players = false\n"),
+        presence(members, ""),
+        presence(members, allowed)
+    );
+    assert_eq!(open, both);
+    assert!(off.is_empty() && closed.is_empty(), "{off:?} {closed:?}");
+    assert_eq!(told, both);
+}
+
 /// Drives a new first record, then plays another track. Gives the times sent during the race and in
 /// all, and what still waits.
 async fn first_record(taken: bool, more: &str) -> (usize, usize, i64) {
@@ -620,7 +672,8 @@ fn modes(requests: &support::Requests) -> Vec<Vec<(String, i64)>> {
         call.params[0].items().iter().filter_map(mode).collect()
     };
     let requests = requests.lock().unwrap();
-    requests.iter().filter(|(r, _)| r == "POST /Dedimania").map(|(_, body)| read(body)).collect()
+    let all = requests.iter().filter(|(r, _)| r == "POST /Dedimania").map(|(_, body)| read(body));
+    all.filter(|calls| !calls.is_empty()).collect()
 }
 
 #[tokio::test]

@@ -28,7 +28,7 @@ XML-RPC over HTTP POST, `text/xml`, compressed with gzip in both directions, lon
 |---|---|
 | A track begins | `CurrentChallenge(uid, name, environment, author, game, mode, serverInfo, maxRecords, players)`: announces it and returns the records |
 | Every 4 minutes without another call | `UpdateServerPlayers(game, mode, serverInfo, players)`: stay listed as online |
-| A player joins | `PlayerArrive(game, login, nickname, nation, team, ladder, isSpec, isOff)`: optional. Its answer says the player's own `MaxRank`, and whether they are banned |
+| A player joins | `PlayerArrive(game, login, nickname, nation, team, ladder, isSpec, isOff)`: optional. Without it, nobody was listed among the players of a server that sent all the rest, on the public pages (**V** 2026-12-30). Its answer says the player's own `MaxRank`, and whether they are banned |
 | A player leaves | `PlayerLeave(game, login)`: optional |
 | A track ends | `ChallengeRaceTimes(uid, name, environment, author, game, mode, checkpoints, maxRecords, times)`: sends the best times and returns the new list |
 

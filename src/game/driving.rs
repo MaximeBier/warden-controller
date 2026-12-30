@@ -25,6 +25,11 @@ pub(super) const LOCAL_TOP: usize = 100;
 const DEDIMANIA_MIN_TIME: u32 = 6_000;
 const DEDIMANIA_MIN_AUTHOR: u32 = 8_000;
 
+/// The login of a player on the local network ends with an address.
+pub(super) fn is_on_lan(login: &str) -> bool {
+    login.contains('/') || login.rsplit('_').nth(1).is_some_and(|ip| ip.contains('.'))
+}
+
 impl Session {
     pub(super) fn checkpoint(&mut self, login: &str, time: u32, index: usize) {
         self.active(login);
@@ -332,12 +337,10 @@ impl Session {
     }
 
     fn fits_dedimania(&self, record: &Record) -> bool {
-        // The login of a player on the local network ends with an address.
-        let lan = record.login.contains('/') || record.login.rsplit('_').nth(1).is_some_and(|ip| ip.contains('.'));
         self.map.author_time.is_none_or(|t| t >= DEDIMANIA_MIN_AUTHOR)
             && record.time >= DEDIMANIA_MIN_TIME
             && is_complete(&record.checkpoints, record.time, self.map.checkpoints)
-            && !lan
+            && !is_on_lan(&record.login)
     }
 
     fn deliver(&mut self, remote: Remote, record: &Record, first: bool) {
