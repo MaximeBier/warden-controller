@@ -35,15 +35,34 @@ pub(super) struct Others {
     /// What was last told about this one.
     told: Option<Crowd>,
     crowds: Crowds,
+    /// The last comment given to the game server.
+    comment: Option<String>,
     /// As the players see them, and since when.
     shown: Vec<OtherServer>,
     shown_at: i64,
 }
 
 impl Session {
-    /// Nobody else knows this server once its connection was lost.
+    /// Nobody else knows this server once its connection was lost, and the game
+    /// server may have started again with the comment of its own file.
     pub(super) fn forget_told(&mut self) {
         self.others.told = None;
+        self.others.comment = None;
+    }
+
+    /// One written by an admin stays until the next change. Once a second at
+    /// most: the other servers change their names at the same second.
+    pub(super) fn change_comment(&mut self) {
+        if self.settings.comment.is_empty() {
+            return;
+        }
+        // While a server does not answer, the last comment stays.
+        let name = |key: &str| self.others.crowds.get(key).map(|c| c.name.as_str()).filter(|n| !n.is_empty());
+        let Some(comment) = text::filled(&self.settings.comment, name) else { return };
+        if self.others.comment.as_ref() != Some(&comment) {
+            self.call("SetServerComment", vec![comment.as_str().into()]);
+            self.others.comment = Some(comment);
+        }
     }
 
     /// Tells the others who is here, once a second at most.

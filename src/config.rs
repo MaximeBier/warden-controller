@@ -1,6 +1,6 @@
 //! The configuration file, see `warden.example.toml`.
 
-use crate::game::sections::Limits;
+use crate::game::{sections::Limits, text};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer};
 use std::path::{Path, PathBuf};
@@ -218,6 +218,10 @@ pub struct Server {
     /// Minutes of each of them.
     #[serde(default = "default_name_minutes")]
     pub name_minutes: u32,
+    /// What the list of the game says about the server. `{key}` is the name that
+    /// an open server has now. Empty: Warden leaves it alone.
+    #[serde(default)]
+    pub comment: String,
     /// Of 0.26, without any effect now.
     #[serde(default, rename = "tell_names")]
     _tell_names: bool,
@@ -418,6 +422,12 @@ impl Config {
         let short = config.servers.iter().flat_map(|s| &s.names).all(|n| n.len() <= MOST_NAME);
         ensure!(short, "the game cuts a name of a server after {MOST_NAME} bytes, its codes included");
         ensure!(keys.iter().all(|k| !k.is_empty()), "a server has an empty key");
+        let open: Vec<_> = config.open_servers().into_iter().map(|(key, _)| key).collect();
+        for server in &config.servers {
+            let known = |key: &str| open.iter().find(|o| *o == key).map(String::as_str);
+            let filled = text::filled(&server.comment, known).is_some();
+            ensure!(filled, "comment of {} has {{a key}} that no open server has", server.key);
+        }
         let mut old: Vec<_> = config.servers.iter().filter_map(|s| s.old_key.as_deref()).collect();
         ensure!(old.iter().all(|k| !k.is_empty() && !keys.contains(k)), "an old_key is still the key of a server");
         old.sort_unstable();
@@ -464,6 +474,17 @@ mod tests {
         assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }").is_ok());
         assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1499 }").is_err());
         assert!(with("weekly_prizes = { coppers = [1000] }").is_err());
+    }
+
+    #[test]
+    fn a_comment_only_names_open_servers() {
+        let with = |comment: &str| {
+            let server = |key: &str, more: &str| format!("[[servers]]\nkey = \"{key}\"\npassword = \"x\"\n{more}\n");
+            let (a, b) = (server("a", &format!("comment = \"{comment}\"")), server("b", "access = \"members\""));
+            Config::parse(&format!("database = \"w.db\"\nmaster_admins = []\n{a}{b}"))
+        };
+        assert!(with("maps of {a}, {").is_ok());
+        assert!(with("{b}").is_err() && with("{c}").is_err());
     }
 
     #[test]
