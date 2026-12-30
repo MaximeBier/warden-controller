@@ -3307,7 +3307,7 @@ fn a_section_where_known_routes_part_is_told_once_the_way_is_read() {
     let out = if asked_paths(&out).is_some() { out } else { g.tick() };
     let answer = paths_of(&out, 1, &[("ann", &second), ("bob", &first)]);
     let Input::Paths { uid, paths, ended, places, .. } = answer else { panic!() };
-    g.input(Input::Paths { uid, paths, ended, took: 641, places });
+    g.input(Input::Paths { uid, paths, ended, took: 641, places, full: vec![] });
     g.now += 60;
     g.pass("ann", 0, 10_100);
     assert!(!said(&g.pass("ann", 1, 19_200), "New secrec"));
@@ -3331,7 +3331,7 @@ fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
         g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 39_000, &[9_000, 14_000, 39_000])]));
         let out = g.drive("ann", &[10_000, 30_000, 40_000]);
         let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &first)]) else { panic!() };
-        g.input(Input::Paths { uid, paths, ended, took, places });
+        g.input(Input::Paths { uid, paths, ended, took, places, full: vec![] });
         g.now += 60;
         g.pass("ann", 0, 10_100);
         let out = g.pass("ann", 1, 15_100);
@@ -3341,6 +3341,32 @@ fn a_doubtful_section_is_not_told_when_the_way_takes_too_long_to_read() {
         g.input(Input::Finish { login: "ann".into(), time: 0 });
         assert!(said(&g.pass("ann", 0, 9_900), "New secrec in sector 1: 9.90 (-0.10)."), "{took}");
     }
+}
+
+#[test]
+fn a_player_whose_way_is_no_longer_kept_is_not_asked_about() {
+    let first: [u16; 3] = [1, 2, FINISH];
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(three_gates(1));
+    g.input(loaded(Remote::Dedimania, vec![remote_record("p1", 39_000, &[9_000, 14_000, 39_000])]));
+    let out = g.drive("ann", &[10_000, 30_000, 40_000]);
+    let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &first)]) else { panic!() };
+    g.input(Input::Paths { uid, paths, ended, took: 50, places, full: vec!["ann".into()] });
+    g.now += 60;
+    // Nothing would tell where ann is. A time that may be another section is not told.
+    g.pass("ann", 0, 10_100);
+    let out = g.pass("ann", 1, 15_100);
+    assert!(asked_paths(&out).is_none() && !said(&out, "New secrec"));
+    assert!(asked_paths(&g.arrives("ann", 2, 45_000)).is_none());
+    // Those who came later are still seen, without the runs of ann.
+    g.pass("bob", 0, 10_100);
+    let (paths, _) = asked_paths(&g.pass("bob", 1, 15_000)).unwrap();
+    assert_eq!(paths.iter().map(|p| &*p.login).collect::<Vec<_>>(), ["bob"]);
+    // Until the next track.
+    g.input(Input::MapEnded);
+    g.arrive(2);
+    g.input(three_gates(2));
+    assert!(asked_paths(&g.drive("ann", &[10_000, 20_000, 30_000])).is_some());
 }
 
 /// A track of five checkpoints, whose record is on TMX with its route.
@@ -3541,7 +3567,7 @@ fn paths_of(out: &[Action], n: u32, ways: &[(&str, &[u16])]) -> Input {
         way[..p.checkpoints.len()].to_vec()
     };
     let places = Ok(paths.iter().map(way).collect());
-    Input::Paths { uid: map(n).uid, paths, ended, took: 50, places }
+    Input::Paths { uid: map(n).uid, paths, ended, took: 50, places, full: vec![] }
 }
 
 #[test]
@@ -3825,7 +3851,7 @@ fn a_game_server_that_does_not_answer_is_left_alone() {
         let out = g.drive("ann", &[10_000, 20_000, 30_000]);
         let Some((paths, ended)) = asked_paths(&out) else { continue };
         asked += 1;
-        g.input(Input::Paths { uid: "uid1".into(), paths, ended, took: 5, places: Err("no".into()) });
+        g.input(Input::Paths { uid: "uid1".into(), paths, ended, took: 5, places: Err("no".into()), full: vec![] });
     }
     assert_eq!(asked, 3);
     // The file of this track cannot be read, or says something else than the game.

@@ -572,12 +572,15 @@ impl Runner {
             Action::ReadPaths { uid, gates, paths, ended } => {
                 let (client, tracks) = (client.clone(), self.tracks.clone());
                 self.answer(async move {
-                    let (took, places) = match tracks {
+                    let (took, read) = match tracks {
                         Some(tracks) => read_paths(&client, &tracks, gates, paths.clone()).await,
                         None => (0, Err(anyhow!("the game server is on another machine"))),
                     };
-                    let places = places.map_err(|e| format!("{e:#}"));
-                    Some(Input::Paths { uid, paths, ended, took, places })
+                    let (places, full) = match read {
+                        Ok((places, full)) => (Ok(places), full),
+                        Err(e) => (Err(format!("{e:#}")), vec![]),
+                    };
+                    Some(Input::Paths { uid, paths, ended, took, places, full })
                 });
             }
             Action::ReadFacts(limits) => {
@@ -1123,21 +1126,21 @@ async fn remove_replays(sent: &tmrpg::Delivery) {
     }
 }
 
-/// Waits until the file is there and no longer grows.
-/// How long the game server needed, in milliseconds, and the checkpoints of each run.
+/// How long the game server needed, in milliseconds, then the checkpoints of
+/// each run, and the players whose way it no longer keeps.
 async fn read_paths(
     client: &Client,
     tracks: &Path,
     gates: Arc<Vec<Gate>>,
     paths: Vec<route::Path>,
-) -> (u32, Result<Vec<Vec<u16>>>) {
+) -> (u32, Result<(Vec<Vec<u16>>, Vec<String>)>) {
     // The car has to be through the checkpoint.
     sleep(Duration::from_millis(300)).await;
-    let end = milliseconds();
-    let name = format!("{REPLAYS}-{end}.Replay.Gbx");
+    let name = format!("{REPLAYS}-{}.Replay.Gbx", milliseconds());
     let start = Instant::now();
     let reply = client.call("SaveCurrentReplay", vec![name.as_str().into()]).await;
     let took = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let end = milliseconds();
     let replays = tracks.join("Replays");
     let read = move || {
         reply?;
@@ -1147,7 +1150,12 @@ async fn read_paths(
             tracing::info!("{} stays there: {e}", path.display());
         }
         let ways = gbx::ways(&file?)?;
-        Ok(route::place(&gates, &ways, end, &paths))
+        for route::Way { login, points } in &ways {
+            let (from, to) = (points.first().map_or(0, |p| p.0), points.last().map_or(0, |p| p.0));
+            tracing::info!("the way of {login} has {} points, from {from} to {to} ms", points.len());
+        }
+        let full = route::full(&ways);
+        Ok((route::place(&gates, &ways, &full, end, &paths), full))
     };
     let places = tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.into()));
     (took, places)

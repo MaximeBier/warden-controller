@@ -112,6 +112,8 @@ pub enum Input {
         /// How long the game server needed, in milliseconds.
         took: u32,
         places: Result<Vec<Vec<u16>>, String>,
+        /// Players whose way the game server no longer keeps on this track.
+        full: Vec<String>,
     },
     GlobalKarma {
         uid: String,

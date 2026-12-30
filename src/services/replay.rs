@@ -121,8 +121,10 @@ pub fn order(file: &[u8], run: &Replay, gates: &[Gate]) -> Vec<u16> {
     }
     let Some(way) = ways.first() else { return vec![] };
     let path = Path { login: way.login.clone(), start: 0, checkpoints: run.checkpoints.clone(), finished: true };
-    let order = route::place(gates, &ways, 0, &[path]).pop().unwrap_or_default();
-    // The car was somewhere, but not where the game says.
+    // The clock of this way begins with the run.
+    let end = way.points.last().map_or(0, |p| i64::from(p.0));
+    let order = route::place(gates, &ways, &[], end, &[path]).pop().unwrap_or_default();
+    // Most are not known: the car was not where the game says.
     if order.iter().filter(|g| **g == UNKNOWN).count() * 4 > order.len() { vec![] } else { order }
 }
 
