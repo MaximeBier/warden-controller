@@ -128,7 +128,7 @@ impl Place {
         let area = anchor.area(first);
         let (start, end) = match first.is_list() && !anchor.moved {
             true => (tenths(first.area().1) - lower, LISTS_END),
-            false => (tenths(area.1), tenths(-TOP)),
+            false => (tenths(first.area().1) + anchor.up, tenths(-TOP)),
         };
         let (mut top, mut beside, mut widest) = (start, 0.0, 0.0_f32);
         let mut stack = Vec::new();
@@ -185,6 +185,16 @@ mod tests {
         // On the right, they end at the same side.
         let wide = Rpg.usual().resized(Rpg, crate::ui::Size::Width, 3);
         assert_eq!(places(&[shown(Local), (Rpg, Place { right: 0, ..wide }, Some(10))])[1].0, -45);
+    }
+
+    #[test]
+    fn a_panel_stays_exactly_where_it_was_put() {
+        for panel in Panel::ALL {
+            for up in -960..=960 {
+                let place = Place { right: 7, up, moved: true, ..panel.usual() };
+                assert_eq!(Place::stacked(&[(panel, place, Some(3))], 48), [(panel, place)]);
+            }
+        }
     }
 
     #[test]
