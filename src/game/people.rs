@@ -9,7 +9,6 @@ use super::{
     compare::{SECTOR_GAP, Target},
     events::Action,
     hud::Extra,
-    ignore,
     news::{News, words},
     player::{Player, groups, places},
     rank::{Rank, Right},
@@ -117,7 +116,6 @@ impl Session {
             sector_messages: preferences.get(SECTOR_MESSAGES).is_none_or(|v| v == "on"),
             reference: None,
             awaits_times: None,
-            ignored: ignore::read(preferences.get("ignored")),
             answers_to: None,
             window: None,
             windows_before: Vec::new(),
@@ -181,7 +179,6 @@ impl Session {
         self.players.insert(login.clone(), player);
         self.settle(&login);
         self.tell_open_prizes(&login);
-        self.route_chat();
         self.show_panels(&login);
         self.fetch_pictures(&login);
         self.load_remote();
@@ -217,7 +214,6 @@ impl Session {
         let Some(player) = self.players.remove(login) else { return };
         self.people_changed.get_or_insert(self.now);
         self.leaving.remove(login);
-        self.route_chat();
         let stay = text::duration(self.now - player.joined_at);
         self.say(format!("{HIGHLIGHT}{}$z$s{MESSAGE} left after {HIGHLIGHT}{stay}{MESSAGE}.", player.name()));
         self.keep(Kind::Player, login, &format!("Left after {stay}"), "");

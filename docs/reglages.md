@@ -129,3 +129,10 @@ Un bloc par serveur de jeu.
 |---|---|---|
 | `url` | Adresse du service ManiaKarma | 0.1 |
 | `nation` | Pays, en trois lettres | 0.1 |
+
+## Du côté du jeu
+
+Ces réglages ne sont pas dans `warden.toml` : ils appartiennent au serveur de jeu.
+
+- `chat_time`, dans la liste des circuits (`match_settings`), est la durée de l'écran de fin, en millisecondes. Le jeu y ajoute 9 secondes : avec `10000`, l'écran reste 19 secondes, avec `3000`, 12 secondes. Mesuré le 30 décembre 2026.
+- `VehicleNetQuality` : le garder à 0, voir [Installation](installation.md#installer).
