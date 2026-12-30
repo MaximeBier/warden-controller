@@ -15,7 +15,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | `/dedirecs` | | Records de Dedimania | 0.1 |
 | `/tmxrecs` | | Records de TMX | 0.1 |
 | `/compare` | `/c`, `/ztrack` | Compare la course avec un record. Sans rien, ouvre la fenêtre de choix. Voir [la liste des choix](records.md#comparer-sa-course) | 0.1 |
-| `/cptms` | | Temps à chaque checkpoint. Suivi de `rpg`, `dedi`, `local` ou `tmx`, puis d'un rang | 0.1 |
+| `/cptms` | | Temps à chaque checkpoint. Suivi de `rpg`, `dedi`, `local` ou `tmx`, puis d'un rang. `/cptms route 2` : une seule route *(0.37)* | 0.1 |
 | `/sectms` | | Temps de chaque section | 0.1 |
 | `/rpgcptms` | | Temps aux checkpoints des records RPG | 0.1 |
 | `/rpgsectms` | | Temps de section des records RPG | 0.1 |

@@ -284,6 +284,8 @@ pub enum Write {
         login: String,
         time: u32,
         checkpoints: Vec<u32>,
+        /// The checkpoints of the track behind these times. Empty when they are not known.
+        gates: Vec<u16>,
         at: i64,
     },
     /// The best run of a map took its checkpoints in this order. None: its replay did not tell.
@@ -683,10 +685,10 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::Preference { login, name, value } => {
             db.execute("INSERT OR REPLACE INTO preferences VALUES (?1, ?2, ?3)", params![login, name, value])?;
         }
-        Write::ReplayTimes { uid, login, time, checkpoints, at } => {
+        Write::ReplayTimes { uid, login, time, checkpoints, gates, at } => {
             db.execute(
-                "INSERT OR REPLACE INTO replay_times VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![map_id(db, uid)?, login, time, pack(checkpoints), at],
+                "INSERT OR REPLACE INTO replay_times VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![map_id(db, uid)?, login, time, pack(checkpoints), at, pack_gates(gates)],
             )?;
         }
         Write::RecordRoute { uid, time, gates, at } => {

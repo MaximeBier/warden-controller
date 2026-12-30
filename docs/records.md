@@ -56,13 +56,24 @@ Quand ils n'existent nulle part, Warden le dit.
 
 ## Tous les temps intermédiaires
 
-`/cptms` montre les records en lignes et les checkpoints en colonnes. Des boutons changent de classement (Local, RPG, Dedi, TMX) et de vue :
+`/cptms` montre les records en lignes et les checkpoints en colonnes. Des boutons changent de classement (RPG et Local) et de vue :
 
 - **Times** : le temps à chaque checkpoint ;
 - **Sections** : le temps entre deux checkpoints ;
 - **Gaps** : l'écart avec le premier.
 
+Quand le circuit a plusieurs routes connues, une colonne « Route » s'ajoute. Avec une seule route, rien ne change. *(0.37)*
+
+- Des boutons montrent toutes les routes (« All Routes », au départ) ou une seule. Sur une seule route, chaque record garde sa place dans le classement, et la couleur du meilleur temps ne compte que cette route.
+- Il y a un bouton pour chaque route prise dans le classement affiché, huit au plus, ou cinq quand Dedi et TMX ont leur bouton. Quand la place manque, ils ne portent que le numéro. `/cptms local route 9` montre les autres.
+- Les numéros sont ceux de `/secrecs` : la route 1 est celle du record du monde. Les routes que `/secrecs` n'a pas viennent ensuite, la plus rapide d'abord : personne ne les a finies sur le serveur, ou pas depuis un « Reset ».
+- « ? » : la route de cette course n'est pas connue. Warden la connaît par le parcours qu'il a lu sur le serveur, ou par le replay de TMX ou de tmrpg.com. Un record Dedimania ou RPG n'a sa route que si la même course, avec les mêmes temps, est connue par là. Les replays lus avant la 0.37 ne sont pas relus : seule la route du record est connue.
+- Une course roulée ici peut rester « ? » jusqu'à la fin du circuit, quand Warden lit les derniers parcours.
+- **Gaps** ne compare que des courses de la même route : le premier de chaque route montre ses temps, les suivants leur écart avec lui. Une course « ? » n'a pas d'écart, et n'est que dans « All Routes ».
+
 Un clic sur un nom ouvre cette course seule, avec l'écart par rapport à la sienne et un bouton pour s'y comparer. `/cptms rpg 3` y va directement.
+
+Les boutons Dedi et TMX ne sont là que si le circuit n'a pas de records sur tmrpg.com, ou si sa liste n'est pas lue : elle reprend les courses des deux autres. `/dedicptms` et `/cptms tmx` ouvrent toujours leurs classements. *(0.37)*
 
 ## Meilleur temps de chaque section
 

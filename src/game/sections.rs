@@ -7,7 +7,7 @@
 //! Nothing is ever deleted: what counts is worked out again each time, and
 //! moderators have the last word.
 
-use super::route::{START, UNKNOWN, begins_with, place_at};
+use super::route::{FINISH, START, UNKNOWN, begins_with, place_at};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Sections closer to the good runs than this are never suspicious.
@@ -266,6 +266,18 @@ impl Drives {
     /// The route whose fastest run of all times took this long.
     pub fn route_in(&self, time: u32) -> Option<&[u16]> {
         self.all_routes.iter().find(|r| r.time == Some(time)).map(|r| &r.gates[..])
+    }
+
+    /// The checkpoints behind the times of a finished run of this player, when its whole way was read.
+    pub fn way(&self, who: usize, checkpoints: &[u32]) -> Option<Vec<u16>> {
+        let mut last = START;
+        let gate = |(i, time): (usize, u32)| {
+            // Each section begins where the one before ended, or they come from several runs.
+            let (from, to) = *self.places.get(&(who, i, time))?;
+            (from == std::mem::replace(&mut last, to)).then_some(to)
+        };
+        let way: Option<Vec<u16>> = split(checkpoints).into_iter().enumerate().map(gate).collect();
+        way.filter(|way| way.last() == Some(&FINISH))
     }
 
     /// Also those nobody drove since the date.
