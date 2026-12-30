@@ -574,6 +574,7 @@ impl Session {
                 player.joined_at = old.joined_at;
                 player.panels_hidden = old.panels_hidden;
                 player.extras = old.extras.clone();
+                player.sector_gap = old.sector_gap;
                 player.driven = old.driven;
                 player.last_active = old.last_active;
             }

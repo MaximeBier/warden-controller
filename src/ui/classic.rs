@@ -145,9 +145,9 @@ fn compare(line: &CompareLine) -> String {
             ],
         );
     }
-    // The last section alone, beside the total. They are the same at the first checkpoint.
+    // The last section alone, beside the total.
     if let Comparison::Gap(Gap { total, section: Some(section) }) = line.comparison
-        && total != Some(section)
+        && line.with_section
     {
         let letters = total.map_or(1, |ms| text::gap(ms).len());
         page.add(
@@ -1314,7 +1314,9 @@ mod tests {
                 })
                 .into(),
         };
-        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
+        let run = |comparison| {
+            View::Compare(CompareLine { reference: "RPG 51".into(), comparison, with_section: true, raised: true })
+        };
         super::super::find_pictures_at("http://a.b/themes");
         for page in [0, 1, 2] {
             let views = [
@@ -1426,6 +1428,18 @@ mod tests {
                 views.iter().for_each(|v| check(&theme.draw(v)));
             }
         }
+    }
+
+    #[test]
+    fn the_gap_of_the_last_section_is_drawn_when_asked_for() {
+        let line = |total, section, with_section| {
+            let comparison = Comparison::Gap(Gap { total: Some(total), section: Some(section) });
+            compare(&CompareLine { reference: "RPG 1".into(), comparison, with_section, raised: false })
+        };
+        assert!(!line(2_190, 40, false).contains("(+0.04)"));
+        assert!(line(2_190, 40, true).contains("(+0.04)"));
+        // Also at the first checkpoint, where both are the same.
+        assert!(line(310, 310, true).contains("(+0.31)"));
     }
 
     #[test]
