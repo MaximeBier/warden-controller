@@ -466,8 +466,6 @@ pub struct Group {
     pub tabs: Vec<Tab>,
     /// One of them is chosen. Otherwise each does something of its own.
     pub choice: bool,
-    /// At the end of the line, away from the others.
-    pub right: bool,
 }
 
 impl Window {

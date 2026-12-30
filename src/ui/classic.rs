@@ -895,9 +895,6 @@ fn bar(page: &mut Page, groups: &[Group], width: f32, y: f32) {
     let shrink = ((width - 0.03 - between) / groups.iter().map(wide).sum::<f32>()).min(1.0);
     let mut x: f32 = 0.015;
     for group in groups {
-        if group.right {
-            x = x.max(width - 0.015 - wide(group) * shrink);
-        }
         for tab in &group.tabs {
             let tab_width = tab_width(tab) * shrink;
             let look = if tab.selected { CHOSEN } else { ("Bgs1InRace", "NavButton") };
@@ -1351,9 +1348,7 @@ mod tests {
                         .iter()
                         .map(|line| {
                             let tab = super::super::Tab { text: "<Off>".into(), action: 10_002, selected: true };
-                            line.iter()
-                                .map(|&choice| Group { tabs: vec![tab.clone(), tab.clone()], choice, right: !choice })
-                                .collect()
+                            line.iter().map(|&choice| Group { tabs: vec![tab.clone(), tab.clone()], choice }).collect()
                         })
                         .collect(),
                     rows: vec![

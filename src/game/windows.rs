@@ -83,7 +83,6 @@ pub(super) struct Tab {
 struct Group {
     tabs: Vec<Tab>,
     choice: bool,
-    right: bool,
 }
 
 /// Arrows above some columns, with their commands.
@@ -183,7 +182,7 @@ impl OpenWindow {
 
     fn group(mut self, line: usize, tabs: Vec<Tab>, choice: bool) -> Self {
         if !tabs.is_empty() {
-            self.bars[line].push(Group { tabs, choice, right: false });
+            self.bars[line].push(Group { tabs, choice });
         }
         self
     }
@@ -196,14 +195,6 @@ impl OpenWindow {
     /// Adds buttons that do something else than choosing.
     pub fn actions(self, tabs: Vec<Tab>) -> Self {
         self.group(0, tabs, false)
-    }
-
-    /// Moves the last ones of the first line to its end.
-    pub fn on_the_right(mut self) -> Self {
-        if let Some(group) = self.bars[0].last_mut() {
-            group.right = true;
-        }
-        self
     }
 
     /// Adds buttons on a line of their own, below the others.
@@ -277,8 +268,7 @@ impl OpenWindow {
         let mut bars: Vec<Vec<ui::Group>> = Vec::new();
         for line in self.bars.iter().filter(|line| !line.is_empty()) {
             let mut tab = |t: &Tab| ui::Tab { text: t.text.clone(), action: number(&t.command), selected: t.selected };
-            let group =
-                |g: &Group| ui::Group { tabs: g.tabs.iter().map(&mut tab).collect(), choice: g.choice, right: g.right };
+            let group = |g: &Group| ui::Group { tabs: g.tabs.iter().map(&mut tab).collect(), choice: g.choice };
             bars.push(line.iter().map(group).collect());
         }
         let pager = self.pager.as_ref().map(|p| ui::Pager {
