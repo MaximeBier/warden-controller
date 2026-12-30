@@ -98,7 +98,7 @@ Certains circuits laissent le choix de l'ordre des checkpoints. Chaque ordre qui
 - Seul l'ordre compte. Deux chemins différents entre deux mêmes checkpoints donnent la même section, et les raccourcis comptent.
 - Seule une course finie crée une route. Une course non finie donne quand même ses temps de section.
 - Quand un joueur finit sur une route que `/secrecs` n'avait pas, il le lit dans le chat, avec les spectateurs qui le regardent : « New route found: Route 2 in /secrecs. » Quand elle devient la route 1, le message le dit : « New route found, the fastest: Route 1 in /secrecs. » Rien pour la route du record, qui est déjà dans la liste, ni pour la première route du circuit quand celle du record n'est pas connue. Le message attend que Warden ait lu le parcours, parfois à la fin du circuit. *(0.35)* Un « Reset » n'oublie pas les routes, qui ne sont donc pas annoncées de nouveau. *(0.38)*
-- Warden vérifie au moment où un temps peut devenir le meilleur. Il laisse au moins 30 secondes entre deux vérifications : les temps faits entre-temps sont vérifiés ensemble. Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit. Une relance de Warden n'oublie ni les courses finies qui restent à vérifier, ni le temps que prend une vérification sur ce serveur. *(0.39)*
+- Warden vérifie au moment où un temps peut devenir le meilleur. Il laisse au moins 30 secondes entre deux vérifications : les temps faits entre-temps sont vérifiés ensemble. Plus une vérification arrête le jeu, plus la suivante attend : 100 millisecondes d'arrêt donnent au moins 100 secondes sans vérification après une arrivée, et 200 pendant une course. *(0.39)* Si cela arrêtait le jeu trop longtemps, il attend la fin du circuit. Une relance de Warden n'oublie ni les courses finies qui restent à vérifier, ni le temps que prend une vérification sur ce serveur. *(0.39)*
 - Un temps que Warden n'a pas pu vérifier, ou d'avant la 0.29, ne compte que là où toutes les routes possibles sont encore pareilles. Ailleurs, `/secrecs` ne le montre pas, mais il n'est pas effacé. Avec une seule route, il compte partout. *(0.38)*
 
 Chacun peut cacher ses propres temps : bouton « Hide » dans `/s 5`, puis « Hidden » et « Restore » pour les rendre. *(0.32)*
@@ -122,7 +122,7 @@ Warden écrit aussi au joueur quand il prend une autre route que le meilleur tem
 
 Un joueur qui n'a jamais fini le circuit et n'a aucun temps connu, RPG ou Dedimania, lit un autre message : « You may have missed a checkpoint: you left the route of the world record. » *(0.39)*
 
-- Warden lit son parcours après un checkpoint, dès le deuxième, même si ses temps semblent normaux. Il y a toujours au moins 30 secondes entre deux lectures, pour tout le serveur, et la limite `pause` reste.
+- Warden lit son parcours après un checkpoint, dès le deuxième, même si ses temps semblent normaux. L'attente entre deux lectures est la même que pour `/secrecs`, pour tout le serveur, et la limite `pause` reste.
 - Rien s'il suit une route que quelqu'un a déjà finie, sur le serveur ou dans un replay que Warden a lu : il n'est pas perdu. Il est prévenu s'il quitte aussi celle-là. Une fois prévenu, son parcours n'est plus lu pour cela.
 - Lui aussi ne le lit qu'une fois par circuit.
 
@@ -132,7 +132,7 @@ Avec plusieurs routes, un temps ne se compare qu'à ceux de la route où est le 
 
 - Le message ne nomme pas la route : c'est toujours celle où le joueur roule. *(0.38)*
 - Les messages d'une course viennent dans l'ordre des sections. Quand Warden doit d'abord lire le parcours pour l'une d'elles, les suivantes attendent avec elle. *(0.36)*
-- Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard. Il lit aussi son parcours quand son temps est beaucoup trop rapide, *(0.35)* mais pas quand le record du monde est aussi rapide dans cette section. *(0.36)*
+- Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard, ou quelques minutes quand les lectures sont longues *(0.39)*. Il lit aussi son parcours quand son temps est beaucoup trop rapide, *(0.35)* mais pas quand le record du monde est aussi rapide dans cette section. *(0.36)*
 - Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes possibles. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit. *(0.36)*
 - Quand la route du record du monde est connue, Warden compare aussi la course avec lui. Si un temps ne ressemble pas au sien, compte tenu du rythme du joueur, celui-ci est peut-être sur une route que personne ne connaît : le message attend alors que Warden ait lu où il est passé. *(0.37)*
 - La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps ressemble à celui de l'autre section, ou quand il y a trop de parcours à lire. *(0.37)*

@@ -50,7 +50,7 @@ impl Session {
         self.refresh_compare(login);
         look |= self.seems_off_record(login);
         if look {
-            self.look_at_paths();
+            self.look_at_paths(false);
         }
     }
 

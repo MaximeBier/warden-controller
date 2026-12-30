@@ -56,6 +56,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Quand TMX refuse une demande, Warden ne lui demande plus que ce qu'un joueur attend, pendant un jour au moins.
 - Une relance de Warden au milieu d'un circuit n'oublie plus les courses finies dont il doit encore lire le parcours : leur route s'affiche ensuite dans `/secrecs` et `/cptms`.
 - Warden retient d'un circuit à l'autre, et quand il est relancé, combien de temps une lecture arrête le jeu. Il ne fait plus de longue pause pendant une course juste après une relance.
+- Plus une lecture des parcours arrête le jeu, plus Warden attend avant la suivante : jamais plus d'un millième du temps en tout, et une arrivée passe avant une course en cours. Sur un long circuit à plusieurs routes, il s'arrêtait un dixième de seconde toutes les 30 secondes. En échange, « New secrec » peut y venir quelques minutes plus tard.
 - Le jeu ne garde que 36 minutes de conduite par joueur. Warden en tient compte : sur un long circuit, il ne renonce plus pour rien à lire les parcours, donc les routes, à la fin.
 - « You left the route of the world record. » ne revient plus à chaque course : chacun ne le lit qu'une fois par circuit, même après un `/restart` ou une relance de Warden.
 - Chacun peut couper pour soi les messages de secteurs, « New secrec » et « You left the route » : bouton « Sector messages » dans `/secrecs`, ou `/s messages off`. Le choix est gardé, et vaut sur tous les serveurs.
