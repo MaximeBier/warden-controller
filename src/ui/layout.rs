@@ -480,6 +480,9 @@ pub enum Edit {
     ClearChat,
     /// Adds or removes the chat.
     ToggleChat,
+    /// In the list: shown, hidden while they drive, then not there at all.
+    Cycle(Panel),
+    CycleChat,
     Reset,
     Back,
     ResetAll,
@@ -489,7 +492,7 @@ pub enum Edit {
 }
 
 impl Edit {
-    const BUTTONS: [Self; 25] = [
+    const BUTTONS: [Self; 26] = [
         nudge(-1, 0, false),
         nudge(0, 1, false),
         nudge(0, -1, false),
@@ -515,6 +518,7 @@ impl Edit {
         Self::ClearAll,
         Self::ClearChat,
         Self::ToggleChat,
+        Self::CycleChat,
     ];
 
     pub fn action(self) -> i64 {
@@ -522,6 +526,7 @@ impl Edit {
         match self {
             Self::Drop(square) => first + 100 + square,
             Self::Attach(panel) => first + 400 + panel.index(),
+            Self::Cycle(panel) => first + 425 + panel.index(),
             Self::Pick(panel) => first + 50 + panel.index(),
             Self::Toggle(panel) => first + 75 + panel.index(),
             _ => first + Self::BUTTONS.iter().position(|b| *b == self).unwrap_or(0) as i64,
@@ -535,6 +540,7 @@ impl Edit {
             50..75 => Panel::ALL.get(n - 50).map(|p| Self::Pick(*p)),
             75..100 => Panel::ALL.get(n - 75).map(|p| Self::Toggle(*p)),
             400..425 => Panel::ALL.get(n - 400).map(|p| Self::Attach(*p)),
+            425..450 => Panel::ALL.get(n - 425).map(|p| Self::Cycle(*p)),
             _ => Some(n as i64 - 100).filter(|s| *s < COLUMNS * LINES).map(Self::Drop),
         }
     }
@@ -751,18 +757,15 @@ impl Editor {
         const TOP: f32 = -6.4;
         let panels = self.panels.iter().filter(|(panel, _)| panel.may_hide());
         let mut lines: Vec<_> = panels
-            .map(|(panel, place)| (panel.title(), Edit::Toggle(*panel), place.hidden, self.clearing.takes(*panel)))
+            .map(|(panel, place)| (panel.title(), Edit::Cycle(*panel), place.hidden, self.clearing.takes(*panel)))
             .collect();
-        lines.push((CHAT, Edit::ToggleChat, self.chat_hidden, self.clearing.chat));
+        lines.push((CHAT, Edit::CycleChat, self.chat_hidden, self.clearing.chat));
         let driving = TOP - 0.2 - lines.len().div_ceil(COLUMNS) as f32 * LINE;
         let bottom = driving - 4.0;
         Self::open_box(page, 5.4 - bottom, "Click a panel, then anywhere on the screen to place it.");
         let look = Label { colour: "cccf", ..Label::default() };
-        let mut hint = "Click a name to add or remove it.".to_owned();
-        if lines.iter().any(|(_, _, hidden, clears)| !hidden && *clears) {
-            hint += " $fd0Yellow$g: hidden while you drive.";
-        }
-        label(page, (1.6, -5.0, BOX + 0.2), WIDTH - 3.0, &hint, look);
+        let hint = "Click a name: $0c0shown$g, $fd0hidden while you drive$g, $f33off$g.";
+        label(page, (1.6, -5.0, BOX + 0.2), WIDTH - 3.0, hint, look);
         for (i, (name, edit, hidden, clears)) in lines.into_iter().enumerate() {
             let width = (WIDTH - 2.0) / COLUMNS as f32;
             let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, TOP - (i / COLUMNS) as f32 * LINE);
@@ -956,6 +959,7 @@ mod tests {
             .into_iter()
             .chain(Panel::ALL.map(Edit::Pick))
             .chain(Panel::ALL.map(Edit::Toggle))
+            .chain(Panel::ALL.map(Edit::Cycle))
             .chain(Panel::ALL.map(Edit::Attach))
             .chain(drops)
         {

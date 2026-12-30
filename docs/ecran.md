@@ -60,7 +60,7 @@ Des panneaux liés se suivent de haut en bas : quand l'un est plus court ou disp
 - « Reset » remet un panneau à sa place habituelle, avec ceux qu'il suit d'habitude s'ils y sont encore.
 - Une liste déplacée avant la 0.37 reste seule, où elle était.
 
-« Reset » remet le panneau choisi. « Reset all » les remet tous, après avoir montré la liste de ceux qui changent. *(0.10)* Une liste permet d'ajouter ou d'enlever chaque panneau. Celui des votes ne peut pas être caché.
+« Reset » remet le panneau choisi. « Reset all » les remet tous, après avoir montré la liste de ceux qui changent. *(0.10)* Une liste permet d'ajouter ou d'enlever chaque panneau, ou de le [cacher en roulant](#cacher-en-roulant-041). Celui des votes ne peut pas être caché.
 
 `F7` cache tout, puis remet tout.
 
@@ -71,7 +71,7 @@ Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'a
 - **Tous les panneaux** : la ligne « Hide panels while driving » de `/w`, le bouton « All panels » de la fenêtre centrale de `/w edit`, ou `/w driving`. Tous partent, Checkpoint et Compared time compris.
 - **Un seul panneau** : dans `/w edit`, chaque panneau choisi a sa ligne « While you drive ». « As all panels » suit le réglage de tous, « Shown » le garde toujours, « Hidden » le cache toujours en roulant. Le choix d'un panneau gagne sur celui de tous : on peut tout cacher sauf le compteur. `/w` compte ces exceptions : « On, except 1 ».
 - **Le chat** a son réglage à part, car il est dessiné par le jeu : « Hide chat while driving » dans `/w`, « Chat » dans la fenêtre centrale de `/w edit`, ou `/w chat`. Des messages peuvent être manqués pendant la course, et Warden le rappelle quand on l'allume.
-- Dans la liste de `/w edit`, un carré jaune marque ce qui se cache en roulant.
+- **Dans la liste** de `/w edit`, un clic sur un nom passe d'un état au suivant : affiché (carré vert), caché en roulant (jaune), désactivé (rouge), puis de nouveau affiché. Le chat aussi *(0.44 ; avant, un clic ne faisait qu'ajouter ou enlever)*. Le carré montre ce qui se passe vraiment, réglage de tous compris. Gap History, qui n'est là qu'en spectateur, n'a pas d'état jaune. Un choix fait ainsi gagne sur celui de tous ; s'il dit la même chose, le panneau continue de suivre celui de tous.
 - Ils partent au premier checkpoint franchi, jamais au départ, même si le joueur y reste longtemps *(0.44 ; avant, 4 à 5 secondes après un restart)*. Sans checkpoint sur le circuit, rien ne se cache.
 - Ils reviennent à l'arrivée, au restart, en spectateur, à la fin du circuit et dans `/w edit`.
 - `F7` en roulant les montre jusqu'au prochain départ. Un second appui cache tout, comme d'habitude.

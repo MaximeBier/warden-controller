@@ -1425,6 +1425,56 @@ fn each_panel_may_leave_the_screen_by_itself() {
 }
 
 #[test]
+fn a_click_in_the_list_goes_through_three_states() {
+    use warden::ui::Edit;
+    let mut g = Game::with(&["ann"]);
+    g.now += 10;
+    // Whether it is there, and whether it leaves for the race.
+    let state = |out: &[Action], panel: Panel| {
+        let editor = out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Editor(editor), .. } => Some(editor.clone()),
+            _ => None,
+        });
+        let editor = editor.unwrap();
+        let hidden = editor.panels.iter().find(|(p, _)| *p == panel).unwrap().1.hidden;
+        (!hidden, !hidden && editor.clearing.takes(panel), editor.clearing.own.contains_key(&panel))
+    };
+    let (shown, race, off) = ((true, false), (true, true), (false, false));
+    g.chat("ann", "/w edit");
+    let click = |g: &mut Game, panel: Panel| {
+        let (there, clears, own) = state(&g.click("ann", Edit::Cycle(panel).action()), panel);
+        ((there, clears), own)
+    };
+    // One with a place, and one of those that are on or off.
+    for panel in [Panel::Map, Panel::Live] {
+        assert_eq!(click(&mut g, panel), (race, true));
+        assert_eq!(click(&mut g, panel).0, off);
+        assert_eq!(click(&mut g, panel), (shown, false), "as all the others again");
+    }
+    // One that is off at first, and one that players never see while they drive.
+    assert_eq!([(); 3].map(|()| click(&mut g, Panel::Tiles).0), [shown, race, off]);
+    assert_eq!([(); 2].map(|()| click(&mut g, Panel::Sectors).0), [off, shown]);
+    // The choice of one wins over the one for all.
+    g.click("ann", Edit::ClearAll.action());
+    assert_eq!(click(&mut g, Panel::Map).0, off, "it was hidden with all of them");
+    assert_eq!(click(&mut g, Panel::Map), (shown, true));
+    assert_eq!(click(&mut g, Panel::Map), (race, false));
+    // The vote is always there.
+    let vote = g.click("ann", Edit::Cycle(Panel::Vote).action());
+    assert_eq!(state(&vote, Panel::Vote), (true, false, false));
+    // The chat does the same.
+    let mut chat = || {
+        g.click("ann", Edit::CycleChat.action()).iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Editor(editor), .. } => Some((editor.chat_hidden, editor.clearing.chat)),
+            _ => None,
+        })
+    };
+    assert_eq!(chat(), Some((false, true)));
+    assert!(chat().unwrap().0);
+    assert_eq!(chat(), Some((false, false)));
+}
+
+#[test]
 fn the_chat_leaves_the_screen_when_asked_for() {
     use warden::ui::Edit;
     let mut g = Game::with(&["ann"]);
