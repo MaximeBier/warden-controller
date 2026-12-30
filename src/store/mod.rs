@@ -148,11 +148,16 @@ impl Store {
     }
 
     pub fn reader(&self) -> Result<Reader> {
-        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let db = Connection::open_with_flags(&self.path, flags)?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        Ok(Reader::new(db))
+        read(&self.path)
     }
+}
+
+/// Opens the database for reading only: its version stays as it is.
+pub fn read(path: &Path) -> Result<Reader> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let db = Connection::open_with_flags(path, flags)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    Ok(Reader::new(db))
 }
 
 /// Groups waiting writes in one transaction. A failing write is logged and

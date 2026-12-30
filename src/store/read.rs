@@ -555,18 +555,18 @@ impl Reader {
         )
     }
 
-    /// Seconds all players drove on a track since then, rather too many than too
+    /// Seconds each player drove on a track since then, rather too many than too
     /// few, and when that was last saved.
-    pub fn driven_since(&self, server: &str, uid: &str, since: i64) -> (i64, Option<i64>) {
-        self.one(
-            "SELECT sum(min(v.driving, v.left_at - max(v.joined_at, ?3), t.seconds)), max(v.left_at)
-             FROM visits v JOIN servers s ON s.id = v.server_id LEFT JOIN maps m ON m.uid = ?2
+    pub fn driven_since(&self, server: &str, uid: &str, since: i64) -> Vec<(String, i64, i64)> {
+        self.list(
+            "SELECT p.login, sum(min(v.driving, v.left_at - max(v.joined_at, ?3), coalesce(t.seconds, 0))), max(v.left_at)
+             FROM visits v JOIN servers s ON s.id = v.server_id JOIN players p ON p.id = v.player_id
+             LEFT JOIN maps m ON m.uid = ?2
              LEFT JOIN play_time t ON t.map_id = m.id AND t.player_id = v.player_id AND t.mode = 1
-             WHERE s.key = ?1 AND v.left_at > ?3",
+             WHERE s.key = ?1 AND v.left_at > ?3 GROUP BY v.player_id",
             params![server, uid, since],
-            |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or_default(), r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
-        .unwrap_or_default()
     }
 
     /// Everybody who spent time here.
@@ -850,6 +850,19 @@ impl Reader {
             |r| Ok((Spent { driving: r.get(0)?, watching: r.get(1)? }, r.get(2)?)),
         )
         .unwrap_or_default()
+    }
+
+    /// The last finished runs on a map, oldest first: who, when it ended, and its checkpoints.
+    pub fn last_runs(&self, uid: &str, count: usize) -> Vec<(String, i64, Vec<u32>)> {
+        let mut runs = self.list(
+            "SELECT p.login, r.finished_at, r.checkpoints FROM runs r JOIN players p ON p.id = r.player_id
+             WHERE r.map_id = (SELECT id FROM maps WHERE uid = ?1) AND r.checkpoints <> x''
+             ORDER BY r.finished_at DESC, r.id DESC LIMIT ?2",
+            params![uid, count as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, unpack(&r.get::<_, Vec<u8>>(2)?))),
+        );
+        runs.reverse();
+        runs
     }
 
     /// Everything known about the sections of a map.

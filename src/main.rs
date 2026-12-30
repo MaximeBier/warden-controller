@@ -16,7 +16,7 @@ use warden::{
     game::{News, activity::Kind},
     log::{Logger, take_problems},
     server::{self, Shared},
-    services,
+    services::{self, saved},
     store::{self, Store, Write, import},
 };
 
@@ -29,7 +29,9 @@ Commands:
   free-chat         Give the chat back to the game servers, after Warden ended in any way
   import FILE       Import an XAseco or PyXaseco database (MySQL dump), or what is new in it. Stop Warden first
   blacklist FILE    Import a shared TrackMania blacklist
-  stars FILE        Import the stars of the maps, one \"uid;stars\" per line";
+  stars FILE        Import the stars of the maps, one \"uid;stars\" per line
+  routes REPLAY TRACK [save]
+                    Show the routes of the runs in a replay made by SaveCurrentReplay. With save, keep them";
 
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -98,6 +100,22 @@ fn main() -> Result<()> {
             let mut db = store::open(&config.database)?;
             let (lines, maps) = import::import_stars(&mut db, &String::from_utf8_lossy(&text))?;
             println!("{lines} lines read, stars given to {maps} maps of this server.");
+            Ok(())
+        }
+        ["routes", replay, track, ref save @ ..] if matches!(save, [] | ["save"]) => {
+            let read = |file: &str| std::fs::read(file).with_context(|| format!("cannot read {file}"));
+            let reader = store::read(&config.database)?;
+            let (uid, found) = saved::find(&reader, &read(replay)?, &read(track)?)?;
+            println!("{} finished runs found on {uid}", found.len());
+            for line in saved::describe(&found, &reader.drives(&uid).routes) {
+                println!("  {line}");
+            }
+            if save.is_empty() {
+                println!("Nothing is saved. Add \"save\" to keep these routes.");
+            } else {
+                saved::save(&mut store::open(&config.database)?, &uid, &found)?;
+                println!("Saved. A server on this track shows them within five minutes.");
+            }
             Ok(())
         }
         _ => bail!("unknown command\n\n{USAGE}"),
