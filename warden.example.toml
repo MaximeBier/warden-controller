@@ -64,8 +64,9 @@ files = 10
 
 # With `routes`, Warden asks the game server where the cars were, to tell which
 # checkpoints are behind each time of /secrecs. The game server stands still for
-# a moment meanwhile: when this would take more than `pause` milliseconds, Warden
-# waits for the end of the track, where it may take `pause_at_end`.
+# a moment meanwhile: when this would take more than `pause` milliseconds, or
+# `pause_at_finish` when somebody just finished, Warden waits for the end of the
+# track, where it may take `pause_at_end`.
 # Moderators hide the other times of /secrecs, or bring them back. The rest is
 # for times whose checkpoints are not known. With `automatic`, those faster than `hide` percent of the best time
 # are hidden at once, never deleted. This needs the best times of `runs` players
@@ -76,7 +77,8 @@ hide = 85
 runs = 5
 agree = 5
 routes = true
-pause = 150
+pause = 300
+pause_at_finish = 500
 pause_at_end = 1000
 # Players are told, alone, when their time in a section is below this percentage
 # of the best one known, here or in the world records. `warn_first` is for a

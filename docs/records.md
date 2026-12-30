@@ -133,7 +133,7 @@ Avec plusieurs routes, un temps ne se compare qu'à ceux de la route où est le 
 - Le message ne nomme pas la route : c'est toujours celle où le joueur roule. *(0.38)*
 - Les messages d'une course viennent dans l'ordre des sections. Quand Warden doit d'abord lire le parcours pour l'une d'elles, les suivantes attendent avec elle. *(0.36)*
 - Là où les routes se séparent, Warden lit d'abord où le joueur est passé : le message arrive jusqu'à 30 secondes plus tard, ou quelques minutes quand les lectures sont longues *(0.39)*. Il lit aussi son parcours quand son temps est beaucoup trop rapide, *(0.35)* mais pas quand le record du monde est aussi rapide dans cette section. *(0.36)*
-- Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes possibles. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit. *(0.36)*
+- Quand il y a trop de parcours à lire pendant la course (`pause`), le message ne vient que si le temps bat celui de toutes les routes possibles. *(0.35)* C'est pareil pour un joueur resté plus de 36 minutes environ sur le circuit, *(0.36)* mais seulement sur un serveur où `VehicleNetQuality` est à 1. *(0.39)*
 - Quand la route du record du monde est connue, Warden compare aussi la course avec lui. Si un temps ne ressemble pas au sien, compte tenu du rythme du joueur, celui-ci est peut-être sur une route que personne ne connaît : le message attend alors que Warden ait lu où il est passé. *(0.37)*
 - La section où un joueur prend une route que personne ne connaît peut encore être annoncée à tort, si son temps ressemble à celui de l'autre section, ou quand il y a trop de parcours à lire. *(0.37)*
 

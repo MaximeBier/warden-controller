@@ -16,7 +16,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Dedi Records | Records de Dedimania | Caché |
 | TMX Records | Records de TMX | Caché |
 | CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote. Sa croix le cache, comme dans `/w edit`, et `/w live` ou `/cplive` le remet *(0.36)* | Montré |
-| Gap History | En spectateur, les neuf derniers checkpoints de la course regardée, pour laisser libre la ligne où l'on écrit dans le chat (dix jusqu'à la 0.39) : le temps, l'écart total avec le record choisi dans `/c`, puis l'écart sur le secteur. Sa croix le cache, `/w gaps` le remet. S'appelait Sectors Live et montrait le temps des secteurs *(0.37)* | Montré en spectateur, jamais en jouant |
+| Gap History | En spectateur, les neuf derniers checkpoints de la course regardée, pour laisser libre la ligne où l'on écrit dans le chat (dix jusqu'à la 0.38) : le temps, l'écart total avec le record choisi dans `/c`, puis l'écart sur le secteur. Sa croix le cache, `/w gaps` le remet. S'appelait Sectors Live et montrait le temps des secteurs *(0.37)* | Montré en spectateur, jamais en jouant |
 | Server switch | Les autres serveurs publics de Warden, avec le nombre de joueurs connectés, spectateurs compris. Un clic y emmène *(0.36)* | Montré s'il y a un autre serveur public |
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi. « Sector gap », dans `/c`, met à côté l'écart sur le dernier secteur *(0.38)* | Montré |

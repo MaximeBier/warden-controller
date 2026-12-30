@@ -228,7 +228,7 @@ pub fn ways(file: &[u8]) -> Result<Vec<Way>> {
         if body[found..].starts_with(&WAY_OF_GAME.to_le_bytes()) {
             from.u32()?;
         }
-        let Ok(points) = read_way(&mut from) else {
+        let Ok(way) = read_way(&mut from) else {
             at = found + 1;
             continue;
         };
@@ -238,7 +238,7 @@ pub fn ways(file: &[u8]) -> Result<Vec<Way>> {
         let login = find(&body[..until], GHOST_LOGIN, at)
             .and_then(|i| Bytes(&body[i + 4..until]).string().ok())
             .context("a way without a player")?;
-        ways.push(Way { login, points });
+        ways.push(Way { login, ..way });
     }
     Ok(ways)
 }
@@ -256,7 +256,8 @@ fn next_way(body: &[u8], from: usize) -> Option<usize> {
     }
 }
 
-fn read_way(from: &mut Bytes) -> Result<Vec<(u32, [f32; 3])>> {
+/// Without its login.
+fn read_way(from: &mut Bytes) -> Result<Way> {
     let size = from.u32()? as usize;
     ensure!(size <= MAX_BODY, "too large");
     let packed = from.u32()? as usize;
@@ -292,14 +293,15 @@ fn read_way(from: &mut Bytes) -> Result<Vec<(u32, [f32; 3])>> {
         (0..count as u32).map(|i| i.saturating_mul(period)).collect()
     };
     let short = places.get(1).is_some_and(|p| *p == 17);
-    times
+    let points = times
         .into_iter()
         .zip(places)
         .map(|(time, place)| {
             let mut state = Bytes(states.get(place..).context("the way is cut")?);
             Ok((time, if short { near(&mut state)? } else { far(&mut state)? }))
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok(Way { login: String::new(), points, detailed: !short })
 }
 
 fn far(from: &mut Bytes) -> Result<[f32; 3]> {
@@ -339,7 +341,11 @@ mod tests {
     fn ways_of_two_players() {
         let points = vec![(0, [100.0, 20.0, 300.0]), (30, [101.0, 20.0, 300.0]), (90, [102.0, 20.0, 300.0])];
         let ways = ways(&ways_file(&[way_of("ann", &points, 61), way_of("bob", &points, 17)])).unwrap();
-        let expected = ["ann", "bob"].map(|login| Way { login: login.into(), points: points.clone() });
+        let expected = [("ann", true), ("bob", false)].map(|(login, detailed)| Way {
+            login: login.into(),
+            points: points.clone(),
+            detailed,
+        });
         assert_eq!(ways, expected);
     }
 

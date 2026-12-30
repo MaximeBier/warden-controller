@@ -25,8 +25,9 @@ One trace per login, on one clock that starts with the track. **V** 2026-12-29
 - A restart does not cut it: it appears as a jump back to the start.
 - Time as a spectator is a gap: no points, then the same trace goes on.
 - A player who left is still there, 15 minutes later in our test.
-- It stops at 71 997 points for a player, which is 36 minutes there at one point every 30 ms, and gets nothing more while the player drives on. What came before stays. Four traces ended at this exact number. **F** 2026-12-30
-- So the last point may be long ago. A run that began after it must not be compared with the trace: older runs on the same track look alike.
+- In the detailed format (61 bytes, see below), it stops at 71 997 points for a player, which is 36 minutes there at one point every 30 ms, and gets nothing more while the player drives on. What came before stays. Four traces ended at this exact number. **F** 2026-12-30
+- The short format (17 bytes) goes on after that: two traces of 72 868 and 78 185 points, 43 minutes of driving, were whole up to the moment of the call. Whether it stops later is not known. **F** 2026-12-30
+- So in the detailed format the last point may be long ago. A run that began after it must not be compared with the trace: older runs on the same track look alike.
 - When a player leaves and comes back, their trace goes on after a gap, on the same clock. **F** 2026-12-30
 - It is lost when the track changes. **A**
 - At the end of the track, before the podium, everything is still there. **F** 2026-12-30
@@ -43,6 +44,7 @@ So the runs that were never finished can be studied too. The file has no checkpo
 | 4 min | 1 | 0.31 MB | 60 ms |
 | 33 min | 4 | 1.34 MB | 138 ms |
 | 48 min, detailed format | 5 | 9.4 MB, 234 385 points | 1 804 ms (2026-12-30) |
+| 43 min of driving for each of the first two, short format | several | 151 053 points for these two | 297 ms (2026-12-30) |
 
 During the one of 138 ms, another program's `GetStatus` waited 109 ms instead of 0.6 ms, and a checkpoint 145 ms late, but its race time was exact. Count about 4.7 MB per hour and per driver in the detailed format. Never call it at regular intervals during a race. The end of a track is the good moment, if the trace is still there.
 

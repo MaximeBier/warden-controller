@@ -33,6 +33,8 @@ pub struct Limits {
     /// How long the game server may stand still, in milliseconds, to tell where
     /// the cars were. Beyond, Warden asks when the track ends.
     pub pause: u32,
+    /// The same when somebody finished, as that tells the whole route.
+    pub pause_at_finish: u32,
     /// The same at the end of a track, where nobody drives. Beyond, nobody asks.
     pub pause_at_end: u32,
     /// Players are told of a time below this percentage of the best one in the
@@ -50,7 +52,8 @@ impl Default for Limits {
             runs: 5,
             agree: 5,
             routes: true,
-            pause: 150,
+            pause: 300,
+            pause_at_finish: 500,
             pause_at_end: 1_000,
             warn: 85,
             warn_first: 97,

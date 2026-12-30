@@ -3767,7 +3767,7 @@ fn a_track_to_discover_is_read_every_30_seconds_at_most_and_never_without_warnin
 fn the_longer_an_answer_stops_the_game_the_later_the_next_one_is_asked_for() {
     let route = [1, 2, 3, 4, 5, FINISH];
     // How long the answer took, and the seconds until the next one: when somebody finished, or not.
-    for (took, finished, others) in [(15, 30, 30), (50, 50, 100), (120, 120, 240)] {
+    for (took, finished, others) in [(15, 30, 30), (80, 30, 48), (150, 45, 90), (300, 90, 180)] {
         for (finishes, rest) in [(true, finished), (false, others)] {
             let mut g = with_a_record_on_tmx(settings(), &route);
             g.input(Input::Joined(person("cat")));
@@ -3796,9 +3796,29 @@ fn the_longer_an_answer_stops_the_game_the_later_the_next_one_is_asked_for() {
 }
 
 #[test]
+fn a_finish_may_stop_the_game_longer_than_a_run_that_goes_on() {
+    let route = [1, 2, 3, 4, 5, FINISH];
+    for (took, at_finish) in [(400, true), (600, false)] {
+        let mut g = with_a_record_on_tmx(settings(), &route);
+        g.input(Input::Joined(person("cat")));
+        g.pass("cat", 0, 10_000);
+        let out = g.pass("cat", 1, 20_000);
+        let mut answer = paths_of(&out, 1, &[("ann", &route), ("cat", &[1, 2, 4, 5])]);
+        if let Input::Paths { took: ms, .. } = &mut answer {
+            *ms = took;
+        }
+        g.input(answer);
+        g.pass("cat", 2, 40_000);
+        assert!(asked_paths(&g.wait(300)).is_none(), "{took}");
+        let out = g.drive("ann", &[11_000, 21_000, 41_000, 46_000, 61_000, 81_000]);
+        assert_eq!(asked_paths(&out).is_some(), at_finish, "{took}");
+    }
+}
+
+#[test]
 fn nobody_asks_where_players_are_when_that_takes_too_long() {
     let mut patient = settings();
-    patient.section_limits.pause = 0;
+    (patient.section_limits.pause, patient.section_limits.pause_at_finish) = (0, 0);
     let mut g = with_a_record_on_tmx(patient, &[1, 2, 3, 4, 5, FINISH]);
     for (i, time) in [10_500, 21_000, 27_000, 57_000].into_iter().enumerate() {
         assert!(asked_paths(&g.pass("ann", i, time)).is_none());
@@ -4945,7 +4965,7 @@ fn a_slow_new_route_is_told_at_the_end_of_the_track() {
 #[test]
 fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
     let mut patient = settings();
-    patient.section_limits.pause = 0;
+    (patient.section_limits.pause, patient.section_limits.pause_at_finish) = (0, 0);
     let mut g = Game::with(&["ann"]);
     g.relaunch(patient);
     g.start(&["ann"]);
@@ -4958,7 +4978,8 @@ fn the_ways_are_read_at_the_end_of_the_track_when_it_takes_long() {
     let out = g.input(Input::MapEnded);
     // Even there, it has a limit.
     let mut hasty = settings();
-    (hasty.section_limits.pause, hasty.section_limits.pause_at_end) = (0, 0);
+    let limits = &mut hasty.section_limits;
+    (limits.pause, limits.pause_at_finish, limits.pause_at_end) = (0, 0, 0);
     let mut other = Game::with(&[]);
     other.relaunch(hasty);
     other.start(&["ann"]);
@@ -5014,13 +5035,18 @@ fn what_was_driven_before_a_relaunch_counts() {
     let mut g = relaunched(8_400, &["ann", "bob", "cid", "dan"], &["ann"]);
     assert!(asked_paths(&g.drive("ann", &run)).is_none());
 
-    // More than 4 hours: the game server only keeps 36 minutes of each player. That may still be too
-    // long for the end as well.
-    for (cost, asks) in [("0.0200", true), ("0.2360", false)] {
-        let all = ["ann", "bob", "cid", "dan"];
-        let mut g = relaunched_after(cost, 15_000, &all, &all);
-        assert!(asked_paths(&g.drive("ann", &run)).is_none(), "{cost}");
-        assert_eq!(asked_paths(&g.input(Input::MapEnded)).is_some(), asks, "{cost}");
+    // Hours later, it may be too long for the end as well. Where the positions are detailed, the
+    // game server only keeps 36 minutes of each player.
+    let all = ["ann", "bob", "cid", "dan"];
+    for (cost, seconds, count, asks) in [
+        ("0.0200", 10_000, 4, true),
+        ("0.0200", 15_000, 4, false),
+        ("0.1500", 15_000, 2, true),
+        ("0.2360", 15_000, 4, false),
+    ] {
+        let mut g = relaunched_after(cost, seconds, &all[..count], &all[..count]);
+        assert!(asked_paths(&g.drive("ann", &run)).is_none(), "{cost} {seconds}");
+        assert_eq!(asked_paths(&g.input(Input::MapEnded)).is_some(), asks, "{cost} {seconds}");
     }
 
     // Not much was driven yet: nothing to wait for.
@@ -5040,7 +5066,7 @@ fn what_was_driven_before_a_relaunch_counts() {
 fn runs_whose_way_was_not_read_wait_for_it_when_warden_is_relaunched() {
     let relaunch = |g: &mut Game, took: u32| {
         let mut g_settings = settings();
-        g_settings.section_limits.pause = took;
+        g_settings.section_limits.pause_at_finish = took;
         g.input(Input::Stopping);
         g.relaunch(g_settings);
         g.now += 5;
@@ -5099,7 +5125,7 @@ fn runs_whose_way_was_not_read_wait_for_it_when_warden_is_relaunched() {
 #[test]
 fn what_an_answer_took_is_remembered_on_the_next_track() {
     // Seconds driven on each track, and how long the answer takes there.
-    for (took, asks) in [(60, true), (227, false)] {
+    for (took, asks) in [(60, true), (550, false)] {
         let mut g = Game::with(&["ann"]);
         g.input(Input::Racing(true));
         g.input(three_gates(1));
