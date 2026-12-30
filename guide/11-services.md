@@ -47,7 +47,7 @@ The site where tracks are published, with their replays: `https://tmnf.exchange`
 - Lists come as `{"More": false, "Results": […]}`. If `More` is true, there is another page.
 - `fields` is required, and names are case sensitive (**A** for the case).
 - **A TMX user name is not a game login.** To know who drove, read the login in the replay file, [chapter 8](08-gbx.md#replays).
-- **The list also has replays of older versions of the track.** With `best=1`, one user has one replay, but it is an old one when they have none on the current version. They come after the others, whatever their time, and the uid in the file is another one. Keep a replay only when its `TrackAt` is the `UpdatedAt` of the track. **V** 2026-12-30, on 4 tracks of 15
+- **The list also has replays of older versions of the track.** With `best=1`, one user has one replay, but it is an old one when they have none on the current version. They come after the others, whatever their time, and the uid in the file is another one. Keep a replay only when its `TrackAt` is the `UpdatedAt` of the track. **V** 2026-12-30, on 4 of 15 tracks that changed after their upload
 - Wait 2 s or more between requests, keep the answers. A listing takes about 2 s.
 - A downloaded file can be anything: check the header, the uid and the environment before giving it to the server.
 - The track number is stable, the uid is what the game server knows. Keep both.
