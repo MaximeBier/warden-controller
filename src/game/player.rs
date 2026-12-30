@@ -95,8 +95,6 @@ pub(super) struct Player {
     pub reference: Option<Reference>,
     /// Told what they compare with once its checkpoints are there, at this time at the latest.
     pub awaits_times: Option<i64>,
-    /// Those whose messages this player does not want to read.
-    pub ignored: Vec<String>,
     /// Who sent the last private message.
     pub answers_to: Option<String>,
     pub window: Option<OpenWindow>,

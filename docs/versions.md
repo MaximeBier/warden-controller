@@ -53,6 +53,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.44.0
 
 - `/pay` montre les frais comme un maximum : le premier vrai paiement n'en a eu aucun. Les frais réels des prix de la semaine sont notés dans le journal de Warden.
+- `/ignore` n'existe plus. Sans `chat_prefix`, le chat ne passe plus jamais par Warden.
 - La base ne change pas.
 
 ## 0.43.0
