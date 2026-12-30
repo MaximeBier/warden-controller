@@ -272,7 +272,9 @@ fn one_server(server: &Server, choice: &Choice) -> Markup {
                 State::Online => {
                     @if let Some(track) = &server.track {
                         p.track {
-                            (name(&track.name))
+                            @if let Some(page) = &track.page {
+                                a.link href=(page) target="_blank" rel="noopener noreferrer" { (name(&track.name)) }
+                            } @else { (name(&track.name)) }
                             span.quiet { " by " (nick::plain(&track.author)) ", for " (duration(server.track_for)) }
                             @if let Some(left) = server.time_left { span.left { (duration(left + 59)) " left" } }
                         }

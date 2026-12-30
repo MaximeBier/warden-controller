@@ -2959,6 +2959,36 @@ fn the_title_of_the_records_leads_to_the_page_of_the_map() {
 }
 
 #[test]
+fn the_dashboard_gets_the_page_of_the_map() {
+    let kept = |g: &Game| g.store.reader().unwrap().setting("test", "track page").unwrap_or_default();
+    let rpg = |uid: &str, part| {
+        let found = RemoteRecords { records: vec![], stars: None, part: Some(part) };
+        Input::RemoteRecords { remote: Remote::Rpg, uid: uid.into(), result: Ok(Some(found)) }
+    };
+    let on_rpg = || Settings { ranking: Some(Ranking::Rpg), ..settings() };
+    let mut g = Game::new(on_rpg());
+    let maps = vec![map(1), map(2)];
+    let started = |players| Input::Started { map: map(1), maps: maps.clone(), players, ranking: vec![] };
+    g.input(started(vec![person("ann")]));
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    assert_eq!(kept(&g), "", "nobody said yet that it is on the site");
+    g.input(rpg("uid1", Ranking::Mini));
+    assert_eq!(kept(&g), "uid1 http://tmrpg.com/maps?game=tmnf-mini&map=5");
+    // Relaunched with nobody there: the site is not asked, and its answer stays.
+    g.session = Session::new(on_rpg(), g.store.reader().unwrap());
+    g.input(started(vec![]));
+    assert_eq!(kept(&g), "uid1 http://tmrpg.com/maps?game=tmnf-mini&map=5");
+    // Another map has no page before it is known, and never the one of the last.
+    g.arrive(2);
+    assert_eq!(kept(&g), "");
+    // Back with nobody there: it is known to be on the site.
+    g.arrive(1);
+    assert_eq!(kept(&g), "uid1 http://tmrpg.com/maps?game=tmnf&map=5");
+    g.input(Input::RemoteRecords { remote: Remote::Rpg, uid: "uid1".into(), result: Ok(None) });
+    assert_eq!(kept(&g), "");
+}
+
+#[test]
 fn the_time_of_a_record_opens_all_its_checkpoints() {
     let mut g = Game::with(&["ann"]);
     g.input(loaded(

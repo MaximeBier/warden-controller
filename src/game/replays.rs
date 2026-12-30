@@ -563,6 +563,7 @@ impl Session {
                 self.save(Write::Tmx { uid: uid.into(), track, replays: list.clone(), at: self.now });
                 self.replays.best_is_old = false;
                 self.replays.track = track;
+                self.keep_track_page();
                 self.replays.board = Some(self.replays.records(&list));
                 self.replays.list = Some(list);
                 self.replays.best = best;

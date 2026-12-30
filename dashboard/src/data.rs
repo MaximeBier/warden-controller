@@ -76,6 +76,8 @@ pub struct Track {
     pub name: String,
     pub author: String,
     pub checkpoints: Option<i64>,
+    /// On tmrpg.com, when Warden knows it.
+    pub page: Option<String>,
 }
 
 #[derive(Debug)]
@@ -331,10 +333,12 @@ fn read_live(db: &Connection, id: i64, server: &mut Server) -> Result<()> {
     if !uid.is_empty() {
         server.track_for = r.get(3)?;
         server.time_left = time_left(db, id, &uid)?;
+        let page = track_page(db, id, &uid)?;
         server.track = Some(Track {
             name: r.get::<_, Option<String>>(7)?.filter(|n| !n.is_empty()).unwrap_or(uid),
             author: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
             checkpoints: r.get(9)?,
+            page,
         });
     }
     let mut sql = db.prepare(
@@ -355,6 +359,20 @@ fn read_live(db: &Connection, id: i64, server: &mut Server) -> Result<()> {
     })?;
     server.players = players.collect::<rusqlite::Result<_>>()?;
     Ok(())
+}
+
+/// Warden keeps the page of a track with the track it is for.
+fn track_page(db: &Connection, id: i64, uid: &str) -> Result<Option<String>> {
+    if !has(db, "settings")? {
+        return Ok(None);
+    }
+    let sql = "SELECT value FROM settings WHERE server_id = ?1 AND name = 'track page'";
+    let kept = db.query_row(sql, [id], |r| r.get::<_, String>(0)).optional()?;
+    let page = kept.and_then(|value| {
+        let (of, page) = value.split_once(' ')?;
+        (of == uid && page.starts_with("http://tmrpg.com/")).then(|| page.to_owned())
+    });
+    Ok(page)
 }
 
 /// Warden keeps the end of a track with the track it is for.

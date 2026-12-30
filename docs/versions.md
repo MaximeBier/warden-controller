@@ -49,6 +49,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.40.0
 
 - `/nextmap` : le circuit qui vient ensuite, le premier de la file ou le suivant de la liste du serveur.
+- Tableau de bord : le nom du circuit en cours de chaque serveur ouvre sa page sur tmrpg.com, dans un nouvel onglet. Sans lien quand le circuit n'y est pas.
 - La base ne change pas.
 
 ## 0.39.0

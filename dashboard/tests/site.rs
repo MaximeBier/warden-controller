@@ -266,6 +266,24 @@ fn the_page_shows_what_happens() {
 }
 
 #[test]
+fn the_track_leads_to_its_page() {
+    let site = Site::start(|path| support::fill(&support::newest(path)));
+    let servers = site.page(&site.cookie(), "/");
+    // Only on the first server: what the second one has is about another track.
+    let link = "href=\"http://tmrpg.com/maps?game=tmnf&amp;map=101\" target=\"_blank\"";
+    assert_eq!(servers.matches(link).count(), 1);
+    assert_eq!(servers.matches("tmrpg.com").count(), 1);
+    assert!(servers.contains("The Long Ladder"));
+
+    let site = Site::start(|path| {
+        let db = support::newest(path);
+        support::fill(&db);
+        db.execute("UPDATE settings SET value = 'm1 javascript:alert(1)' WHERE name = 'track page'", []).unwrap();
+    });
+    assert!(!site.page(&site.cookie(), "/").contains("javascript:"));
+}
+
+#[test]
 fn names_and_messages_stay_text() {
     let site = Site::start(|path| {
         let db = support::newest(path);
