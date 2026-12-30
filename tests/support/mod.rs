@@ -235,7 +235,12 @@ impl FakeServer {
                 self.cut();
                 return Err("closed".into());
             }
-            "Pay" | "SendBill" => 7.into(),
+            "Pay" => {
+                // One copper of fees.
+                s.coppers -= i32::try_from(call.params[1].int()).unwrap() + 1;
+                7.into()
+            }
+            "SendBill" => 7.into(),
             "GetBillState" => members(vec![("State", 4.into()), ("StateName", s.bill.into())]),
             "GetNetworkStats" => members(vec![("Uptime", s.uptime.into())]),
             "GetServerOptions" => members(vec![

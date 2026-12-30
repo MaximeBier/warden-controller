@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.43.0**.
+En service sur les serveurs Warden : **0.44.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.44.0 | 27 | Rien |
 | 0.43.0 | 27 | Rien |
 | 0.42.0 | 27 | `weekly_prizes`, pour payer les gagnants de la semaine, et `comment`, pour la description du serveur, facultatifs |
 | 0.41.0 | 27 | Rien |
@@ -49,9 +50,15 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
-## 0.43.0
+## 0.44.0
 
 - `/ignore` n'existe plus. Sans `chat_prefix`, le chat ne passe plus jamais par Warden.
+- La base ne change pas.
+
+## 0.43.0
+
+- `/pay <login> <coppers>` : un MasterAdmin envoie des coppers du compte du serveur, dans le jeu seulement. Une fenêtre montre d'abord les frais et le solde, et prévient s'il ne reste plus assez pour les prix de la semaine. Un paiement ne part qu'une fois, et ses frais réels sont dits à la fin. Voir [Payer un joueur](semaine.md#payer-un-joueur).
+- `/prizes` : un bouton « Pay » paie un prix de la même façon.
 - La base ne change pas.
 
 ## 0.42.0

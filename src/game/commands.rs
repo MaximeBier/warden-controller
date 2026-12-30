@@ -337,6 +337,14 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             )
             .asks(&[choose("Track", Pick::Tracks)]),
             admin(&["prizes"], "", "Displays weekly prizes to pay by hand", Right::ServerSettings, Session::prizes),
+            admin(
+                &["pay"],
+                "<login> <coppers>",
+                "Sends coppers of the server to a player",
+                Right::ServerSettings,
+                Session::pay,
+            )
+            .asks(&[PLAYER, choose("Coppers", AMOUNTS).or_write("5")]),
             admin(&["delsec"], "<sector>", "Hides the best time of a sector", Right::Moderate, Session::delete_section)
                 .asks(&[write("Sector", "5")]),
             admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record)

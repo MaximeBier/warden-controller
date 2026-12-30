@@ -15,6 +15,7 @@ use super::{
     limit::{Limit, chosen_limit},
     others::Others,
     paths::Paths,
+    pay::Payments,
     player::{OnScreen, Player},
     rank::Rank,
     records::Leaderboard,
@@ -208,6 +209,7 @@ pub struct Session {
     pub(super) last_driven: Option<i64>,
     pub(super) chat_history: VecDeque<ChatLine>,
     pub(super) week: Week,
+    pub(super) payments: Payments,
     /// Those the game asks for coppers, and since when.
     pub(super) donating: HashMap<String, i64>,
     /// The next one, when it was chosen since the start.
@@ -269,6 +271,7 @@ impl Session {
             (settings.time_limit, settings.extension) = chosen;
         }
         let week = Week::read(&store, &settings.key);
+        let payments = Payments::read(&store, &settings.key);
         let visitors = store.visitors();
         let queue = store.queue(&settings.key).into_iter().map(|(uid, login)| Queued { uid, login }).collect();
         Self {
@@ -306,6 +309,7 @@ impl Session {
             touched: HashSet::new(),
             film_pages: None,
             week,
+            payments,
             donating: HashMap::new(),
             week_choice: None,
             mode_changes: HashMap::new(),
@@ -351,9 +355,14 @@ impl Session {
             Input::Started { map, maps, players, ranking } => {
                 self.started(map, maps, players, ranking);
                 self.look_at_lost_prizes();
+                self.look_at_lost_payment();
                 self.watch_bills();
             }
-            Input::Coppers(coppers) => self.coppers(coppers),
+            Input::Coppers(coppers) => {
+                self.coppers_to_pay(&coppers);
+                self.coppers(coppers);
+            }
+            Input::Payment { payment, result, after } => self.payment_ended(&payment, result, after),
             Input::Prize { prize, result } => self.prize_paid(&prize, result),
             Input::Donation { bill, login, coppers, result } => self.donated(bill, &login, coppers, result),
             Input::Server(details) => self.server_details(details),

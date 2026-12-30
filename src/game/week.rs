@@ -73,7 +73,7 @@ enum Paying {
 }
 
 /// What Nadeo takes, as XAseco counts it.
-fn with_fees(coppers: u32) -> i64 {
+pub(super) fn with_fees(coppers: u32) -> i64 {
     i64::from(coppers) + 2 + (i64::from(coppers) * 5 + 99) / 100
 }
 
@@ -280,6 +280,10 @@ impl Session {
         if self.settings.weekly_prizes.coppers.is_empty() || self.week.paying.is_some() || self.now < self.week.pay_at {
             return;
         }
+        // The coppers of the server are for one payment at a time.
+        if self.payments.is_busy() {
+            return;
+        }
         // What was just saved may not be there yet.
         let due = self.store.due_prize(&self.settings.key);
         if let Some(prize) = due.filter(|p| !self.week.tried.contains(&(p.week, p.place))) {
@@ -303,6 +307,32 @@ impl Session {
 
     pub(super) fn has_prizes(&self) -> bool {
         !self.settings.weekly_prizes.coppers.is_empty() || !self.week.open.is_empty()
+    }
+
+    /// Whether a prize is leaving by itself.
+    pub(super) fn pays_a_prize(&self) -> bool {
+        self.week.paying.is_some()
+    }
+
+    pub(super) fn open_prize(&self, week: i64, place: usize) -> Option<&OpenPrize> {
+        self.week.open.iter().find(|o| (o.prize.week, o.prize.place) == (week, place))
+    }
+
+    /// It was paid by hand, or with `/pay`.
+    pub(super) fn close_prize(&mut self, week: i64, place: usize) -> Option<Prize> {
+        let found = self.week.open.iter().position(|o| (o.prize.week, o.prize.place) == (week, place))?;
+        let server = self.settings.key.clone();
+        self.save(Write::PrizeState { server, week, place, state: "paid", why: String::new() });
+        Some(self.week.open.remove(found).prize)
+    }
+
+    /// `/pay` sent it, without a clear answer.
+    pub(super) fn doubt_prize(&mut self, week: i64, place: usize, why: &str) {
+        let same = |o: &&mut OpenPrize| (o.prize.week, o.prize.place) == (week, place);
+        let Some(open) = self.week.open.iter_mut().find(same) else { return };
+        (open.unclear, open.why) = (true, why.to_owned());
+        let server = self.settings.key.clone();
+        self.save(Write::PrizeState { server, week, place, state: "sent", why: why.to_owned() });
     }
 
     /// For a master admin who comes.
@@ -404,18 +434,21 @@ impl Session {
         self.week.open.push(OpenPrize { prize, unclear, why: why.to_owned() });
     }
 
-    /// `/prizes`, and its button: `/prizes paid <week> <place>`.
+    /// `/prizes`, and its buttons: `/prizes paid <week> <place>`, or `pay`.
     pub(super) fn prizes(&mut self, login: &str, arguments: &str) {
         let (step, which) = split(arguments);
-        if step == "paid" {
+        if ["paid", "pay"].contains(&step) {
             let (week, place) = split(which);
-            let same = |o: &OpenPrize| o.prize.week.to_string() == week && o.prize.place.to_string() == place;
-            let Some(found) = self.week.open.iter().position(same) else {
+            let which = week.parse().ok().zip(place.parse().ok());
+            let Some(Prize { week, place, login: winner, coppers }) =
+                which.and_then(|(week, place)| self.open_prize(week, place)).map(|o| o.prize.clone())
+            else {
                 return self.refuse(login, "This prize is not to pay!");
             };
-            let Prize { week, place, login: winner, coppers } = self.week.open.remove(found).prize;
-            let server = self.settings.key.clone();
-            self.save(Write::PrizeState { server, week, place, state: "paid", why: String::new() });
+            if step == "pay" {
+                return self.pay_prize(login, Prize { week, place, login: winner, coppers });
+            }
+            self.close_prize(week, place);
             self.keep(Kind::Warden, &winner, &format!("Prize of {coppers} coppers paid by hand"), "");
             let name = self.name_of(&winner);
             self.tell(login, format!("Weekly prize paid: {HIGHLIGHT}{coppers}{MESSAGE} coppers to {HIGHLIGHT}{name}"));
@@ -428,22 +461,23 @@ impl Session {
         }
         let mut rows: Vec<Row> = Vec::new();
         for OpenPrize { prize, unclear, why } in &self.week.open {
-            let paid = format!("admin prizes paid {} {}", prize.week, prize.place);
+            let choice = |step: &str| format!("admin prizes {step} {} {}", prize.week, prize.place);
             rows.push(vec![
                 cell(date(prize.week)),
                 cell(format!("{}.", prize.place)),
                 Self::player_cell(&self.name_of(&prize.login), &prize.login),
                 cell(format!("{} C", prize.coppers)),
-                button("Paid", paid),
+                button("Pay", choice("pay")),
+                button("Paid", choice("paid")),
             ]);
             let why = if *unclear { format!("Perhaps paid, {why}") } else { format!("Not paid, {why}") };
             rows.extend(super::chatlog::wrap(&why, WIDTH).into_iter().map(|line| vec![cell(format!("$ccc{line}"))]));
         }
-        let window = OpenWindow::new("Weekly prizes to pay", ICON, &[0.2, 0.08, 0.42, 0.16, 0.14], rows);
+        let window = OpenWindow::new("Weekly prizes to pay", ICON, &[0.18, 0.07, 0.36, 0.15, 0.12, 0.12], rows);
         self.open(login, window.wide().heading(&["Week of", "", "Player", "Prize"]));
     }
 
-    fn tell_masters(&mut self, message: String) {
+    pub(super) fn tell_masters(&mut self, message: String) {
         let masters: Vec<_> =
             self.players.values().filter(|p| p.rank == Rank::MasterAdmin).map(|p| p.login.clone()).collect();
         masters.iter().for_each(|m| self.tell(m, &message));
