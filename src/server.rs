@@ -948,10 +948,14 @@ impl Runner {
         };
         let name = format!("{REPLAYS}/{}", replay_name(&uid, &login, time));
         let file = tracks.join("Replays").join(&name);
+        let start = Instant::now();
         let reply = client.send(&Call::new("SaveBestGhostsReplay", vec![login.as_str().into(), name.into()]));
         let (store, key) = (self.shared.store.clone(), self.server.key.clone());
         tokio::spawn(async move {
-            match reply.await {
+            let reply = reply.await;
+            // The game server may do nothing else meanwhile, as when it saves the ways of the cars.
+            tracing::info!("{key}: the replay of a run of {time} ms was asked in {} ms", start.elapsed().as_millis());
+            match reply {
                 Ok(Ok(_)) if wait_for_file(&file).await => {
                     let subject = format!("{uid}/{login}");
                     let payload = tmrpg::Delivery { file, uid, login, time };
