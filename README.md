@@ -90,7 +90,7 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 3. The new program is tried on a copy of the database, then installed after a copy of the real one.
 4. Once it is in service, `main` moves forward to it. Nothing is ever pushed there by force.
 
-To go back, put the program of the version before in place. When the number of the database changed, `docs/versions.md` says how to bring it back.
+To go back, put the program of the version before in place. When the number of the database changed, `src/store/back-N.sql` brings it back by one, and a test makes sure of it.
 
 ## Discord
 
