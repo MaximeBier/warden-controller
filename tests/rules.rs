@@ -1487,7 +1487,7 @@ fn on(id: i64, time: u32) -> TmxReplay {
 }
 
 fn on_tmx(replays: Vec<TmxReplay>) -> TmxMap {
-    TmxMap { track: Some(TmxTrack { id: 5, awards: 12 }), replays }
+    TmxMap { track: Some(TmxTrack { id: 5, awards: 12 }), replays, older: vec![] }
 }
 
 /// What Warden asks TMX.
@@ -4178,6 +4178,21 @@ fn the_replays_of_those_who_are_here_are_read_first() {
 }
 
 #[test]
+fn an_older_replay_of_tmx_counts_when_its_time_is_known_on_this_track() {
+    let mut g = Game::with(&["ann"]);
+    g.input(loaded(Remote::Dedimania, vec![]));
+    assert!(asked_tmx(&g.wait(5)).is_empty(), "the records of tmrpg.com come first");
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[])]));
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
+    let list = TmxMap { older: vec![on(8, 28_000), on(9, 26_000)], ..on_tmx(vec![on(7, 29_000)]) };
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(list) });
+    g.store.flush();
+    let reader = g.store.reader().unwrap();
+    let ids: Vec<i64> = reader.tmx_replays("uid1").iter().map(|r| r.id).collect();
+    assert_eq!((ids, reader.tmx("uid1").unwrap().1), (vec![8, 7], Some(28_000)));
+}
+
+#[test]
 fn a_run_that_is_on_both_sites_is_read_once() {
     let begins = |settings, records: Vec<Record>, list: Vec<TmxReplay>| {
         let mut g = Game::new(settings);
@@ -6252,7 +6267,7 @@ fn only_records_with_a_replay_have_the_button() {
     let replay = |id, time, driver: &str| TmxReplay { id, time, driver: driver.into() };
     let replays = vec![replay(1, 28_000, "Someone"), replay(2, 31_000, "W"), replay(3, 50_000, "z")];
     let track = Some(TmxTrack { id: 5, awards: 0 });
-    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, replays }) });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(TmxMap { track, replays, older: vec![] }) });
     assert_eq!(buttons(&mut g), [true, false, true, false]);
     // Sent by Warden, and still known when the map comes back.
     let out = g.input(Input::RpgReplaySent { uid: "uid1".into(), login: "z".into(), time: 40_000 });

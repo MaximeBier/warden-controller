@@ -9,7 +9,7 @@ Warden montre quatre classements pour chaque circuit.
 | Local | Les temps faits sur les serveurs de Warden. Tous sont gardés, les 100 premiers sont annoncés à tout le monde |
 | RPG | Les records de tmrpg.com, avec les étoiles du circuit |
 | Dedimania | Les 30 premiers de Dedimania |
-| TMX | Les meilleurs replays publiés sur TMX, sans ceux d'une ancienne version du circuit *(0.40)* |
+| TMX | Les meilleurs replays publiés sur TMX, sans ceux d'avant la dernière mise à jour du circuit *(0.39)*. Un temps d'avant reste quand il est connu sur ce circuit par tmrpg.com, Dedimania ou le serveur. Les autres sont écartés, même quand la mise à jour n'a pas changé le circuit : TMX aussi les classe à part |
 
 Chaque temps local est gardé avec tous ses temps intermédiaires. Un clic sur un record compare sa course avec lui. Un clic sur le titre d'un panneau ouvre le classement complet. Pour les records locaux, la fenêtre les montre tous, et non plus les 100 premiers. *(0.11)*
 
@@ -48,7 +48,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 - Cliquer sur un record fait la même chose. Un second clic arrête.
 - En spectateur, l'écart affiché est celui du pilote suivi, avec le record que l'on a choisi soi-même. *(0.10)*
 - « Next » en spectateur donne le record juste devant celui du pilote suivi, ou le dernier s'il n'en a pas, même s'il se compare à un autre. *(0.27)*
-- Le panneau Gap History montre les dix derniers écarts du pilote suivi, voir [Écran et thèmes](ecran.md#panneaux). *(0.37)*
+- Le panneau Gap History montre les neuf derniers écarts du pilote suivi, voir [Écran et thèmes](ecran.md#panneaux). *(0.37)*
 
 Le classement de tmrpg.com ne donne pas les temps intermédiaires. Warden les cherche ailleurs :
 

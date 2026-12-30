@@ -128,7 +128,7 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 
 The box with the **previous and best times** (x 48.9 to 64, y 39.2 to 32.9) cannot be hidden by any of them. Build around it. **V** 2026-12-27
 
-Zones the game uses during a race, in modern units: rank at top left (y 27 to 33), chat at bottom left up to x -10, time at bottom centre, speed at bottom right, cameras for spectators under y -33.7. **V** 2026-12-27, on one screen shape.
+Zones the game uses during a race, in modern units: rank at top left (y 27 to 33), chat at bottom left up to x -10, with the line the player is writing on top of it (y -24.5 to -26.5, **V** 2026-12-30, on the same screen shape), time at bottom centre, speed at bottom right, cameras for spectators under y -33.7. **V** 2026-12-27, on one screen shape.
 
 ## Styles that work
 

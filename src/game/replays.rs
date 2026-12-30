@@ -67,6 +67,8 @@ pub struct TmxTrack {
 pub struct TmxMap {
     pub track: Option<TmxTrack>,
     pub replays: Vec<TmxReplay>,
+    /// Those sent before the track was last changed: perhaps driven on another one.
+    pub older: Vec<TmxReplay>,
 }
 
 /// A run read from a replay, on the right map and with the right time.
@@ -388,8 +390,10 @@ impl Session {
 
     /// Called every second. Asks TMX one thing, if there is one to ask.
     pub(super) fn search_replays(&mut self) {
-        // Dedimania comes first: it answers for many records at once.
-        if self.replays.busy || self.players.is_empty() || self.is_loading(Remote::Dedimania) {
+        // Dedimania comes first: it answers for many records at once. The records of tmrpg.com tell
+        // what to look for.
+        let is_loading = self.is_loading(Remote::Rpg) || self.is_loading(Remote::Dedimania);
+        if self.replays.busy || self.players.is_empty() || is_loading {
             return;
         }
         // Not between two maps: the answer to an old map must not come last.
@@ -553,7 +557,8 @@ impl Session {
         }
         if uid == self.map.uid {
             self.replays.busy = false;
-            if let Ok(TmxMap { track, replays: list }) = result {
+            if let Ok(TmxMap { track, replays: mut list, older }) = result {
+                list.extend(older.into_iter().filter(|r| self.is_time_of_this_track(r.time)));
                 let best = list.iter().map(|r| r.time).min();
                 self.save(Write::Tmx { uid: uid.into(), track, replays: list.clone(), at: self.now });
                 self.replays.best_is_old = false;
@@ -566,6 +571,13 @@ impl Session {
             self.refresh_tables();
             self.tell_waiting();
         }
+    }
+
+    /// Whether somebody has this very time on this track. The other sites know the version of a track,
+    /// so an older replay in this time was driven on this one.
+    fn is_time_of_this_track(&self, time: u32) -> bool {
+        let boards = [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)];
+        boards.into_iter().flatten().any(|b| b.all().iter().any(|r| r.time == time))
     }
 
     /// Keeps the runs that are records on tmrpg.com too.

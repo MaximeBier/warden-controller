@@ -103,8 +103,8 @@ async fn search<T: DeserializeOwned>(shared: &Shared, path: String) -> Result<Ve
     Ok(page.results)
 }
 
-/// The map on TMX and the best replay of each player there. The list has replays of older versions
-/// of the track too, by those who have none on this one: they are no records of it.
+/// The map on TMX and the best replay of each player there. The list has replays sent before the
+/// track was changed too, by those who sent none since: most of them are of another track.
 pub async fn map(shared: &Shared, uid: &str) -> Result<TmxMap> {
     ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
     let tracks: Vec<Track> = search(shared, format!("api/tracks?fields=TrackId,Awards,UpdatedAt&uid={uid}")).await?;
@@ -113,13 +113,15 @@ pub async fn map(shared: &Shared, uid: &str) -> Result<TmxMap> {
     let id = track.track_id;
     let path = format!("api/replays?fields=ReplayId,ReplayTime,User.Name,TrackAt&trackId={id}&best=1&count=100");
     let rows: Vec<Row> = search(shared, path).await?;
-    let is_old = |r: &Row| r.track_at.is_some() && track.updated_at.is_some() && r.track_at != track.updated_at;
+    let is_older = |r: &Row| r.track_at.is_some() && track.updated_at.is_some() && r.track_at != track.updated_at;
     let read = |r: Row| {
         let driver = r.user.and_then(|u| u.name).unwrap_or_else(|| "?".into());
         Some(TmxReplay { id: r.replay_id, time: u32::try_from(r.replay_time).ok()?, driver })
     };
-    let replays = rows.into_iter().filter(|r| !is_old(r)).filter_map(read).collect();
-    Ok(TmxMap { track: Some(TmxTrack { id, awards: track.awards.unwrap_or_default() }), replays })
+    let (older, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(is_older);
+    let list = |rows: Vec<Row>| rows.into_iter().filter_map(read).collect();
+    let awards = track.awards.unwrap_or_default();
+    Ok(TmxMap { track: Some(TmxTrack { id, awards }), replays: list(rows), older: list(older) })
 }
 
 pub async fn replay(shared: &Shared, id: i64) -> Result<Vec<u8>> {

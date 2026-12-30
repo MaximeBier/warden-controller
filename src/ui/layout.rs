@@ -192,7 +192,12 @@ impl Panel {
 
     /// Before the player changes anything.
     pub fn usual(self) -> Place {
-        let lines = if self == Self::Live { 12 } else { 10 };
+        let lines = match self {
+            Self::Live => 12,
+            // One more would hide what the player writes in the chat.
+            Self::Sectors => 9,
+            _ => 10,
+        };
         Place { hidden: matches!(self, Self::Dedi | Self::Tmx), lines, ..Place::default() }
     }
 
@@ -214,7 +219,7 @@ impl Panel {
             Self::Admin => (-62.0, -45.6, 24.0, 2.5),
             Self::TimeLeft => (48.9, 21.6, 15.1, 5.0),
             // Below Checkpoints Live when it is full, above the cameras of the game.
-            Self::Sectors => (-64.4, -4.4, 21.0, 22.2),
+            Self::Sectors => (-64.4, -4.4, 21.0, 19.8),
             // Below the buttons, with the tiles under it. A line for each server.
             Self::Servers => (-64.2, 45.3, 22.0, 2.1),
         }
@@ -224,7 +229,7 @@ impl Panel {
     pub(super) fn height(self, rows: usize) -> f32 {
         match self {
             Self::Live => 2.0 + 1.8 * rows as f32,
-            Self::Sectors => 4.2 + 1.8 * rows as f32,
+            Self::Sectors => 3.6 + 1.8 * rows as f32,
             Self::Servers => 2.2 * rows as f32 - 0.1,
             _ if self.is_list() => list_height(rows),
             _ => self.area().3,
@@ -738,6 +743,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn what_the_player_writes_in_the_chat_stays_visible() {
+        // Seen in the game: the letters begin at -24.4.
+        let (_, y, _, height) = Panel::Sectors.usual().area(Panel::Sectors);
+        assert!(y - height > -24.4 && y - height < -24.0);
     }
 
     #[test]
