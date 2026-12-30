@@ -76,6 +76,8 @@ impl Session {
             panels: panels.map(place).collect(),
             picked,
             groups: player.groups.clone(),
+            clearing: player.clearing.clone(),
+            chat_hidden: player.chat_hidden,
             servers: player.on_screen.get(&Slot::Servers).map_or(1, |shown| shown.view.lines()),
         }
     }
@@ -132,9 +134,14 @@ impl Session {
             (Edit::Resize(what, steps), Some(panel)) => {
                 self.change_place(login, panel, |p| p.resized(panel, what, steps));
             }
+            (Edit::Clear(own), Some(panel)) if panel.may_clear() => self.clear_panel(login, panel, own),
+            (Edit::ClearAll, _) => self.toggle_clearing(login),
+            (Edit::ClearChat, _) => self.toggle_chat_clearing(login),
+            (Edit::ToggleChat, _) => self.toggle_chat(login),
             // It was picked, so it is there, even if it usually is not.
             (Edit::Reset, Some(panel)) => {
                 self.bring_back(login, panel);
+                self.clear_panel(login, panel, None);
             }
             _ => {}
         }
@@ -216,17 +223,22 @@ impl Session {
         let extra = |panel: Panel| panel.extra().is_some_and(changed);
         let usual = Groups::default();
         let linked = |panel: Panel| player.groups.above(panel) != usual.above(panel);
-        Panel::ALL.into_iter().filter(|&p| place(p) || extra(p) || linked(p)).collect()
+        Panel::ALL
+            .into_iter()
+            .filter(|&p| place(p) || extra(p) || linked(p) || player.clearing.own.contains_key(&p))
+            .collect()
     }
 
     fn ask_reset(&mut self, login: &str) {
         let changed = self.changed_panels(login);
+        let chat = self.players.get(login).filter(|p| p.chat_hidden).map(|_| "Chat");
+        let changed: Vec<_> = changed.into_iter().map(Panel::title).chain(chat).collect();
         if changed.is_empty() {
             self.start_arranging(login);
             return self.refuse(login, "No panel was changed!");
         }
         let mut rows: Vec<Row> = vec![vec![cell("Reset these panels:")]];
-        rows.extend(changed.chunks(2).map(|two| two.iter().map(|p| cell(p.title())).collect()));
+        rows.extend(changed.chunks(2).map(|two| two.iter().map(|title| cell(*title)).collect()));
         rows.extend([vec![], vec![button("Reset them", "warden reset"), button("Cancel", "warden edit")]]);
         let window = OpenWindow::new("Reset all?", ("Icons64x64_1", "TrackInfo"), &[0.5, 0.5], rows);
         self.open(login, window.passing());
@@ -238,7 +250,14 @@ impl Session {
         let changed: Vec<_> = Extra::ALL.into_iter().filter(changed).collect();
         player.groups = Groups::default();
         let places = std::mem::take(&mut player.places);
+        let own = std::mem::take(&mut player.clearing.own);
         self.keep_groups(login);
+        if !own.is_empty() {
+            self.keep_clearing(login);
+        }
+        if self.players[login].chat_hidden {
+            self.toggle_chat(login);
+        }
         for panel in places.into_keys() {
             self.keep_place(login, panel);
         }

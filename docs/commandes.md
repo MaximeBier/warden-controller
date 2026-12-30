@@ -93,6 +93,8 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 |---|---|---|
 | `edit` | Déplacer, agrandir, cacher ou ajouter des panneaux | 0.2 |
 | `theme` | Liste des thèmes, ou un thème tout de suite : `/w theme smoke`. `style` marche aussi | 0.21 |
+| `driving` | Cache tous les panneaux en roulant, ou les laisse. Voir [Écran et thèmes](ecran.md) | 0.41 |
+| `chat` | Cache le chat en roulant, ou le laisse | 0.41 |
 | `live` | Panneau Checkpoints Live | 0.1 |
 | `gaps` | Panneau Gap History, en spectateur. `sectors`, son nom d'avant, marche aussi | 0.37 |
 | `switch` | Panneau Server switch, qui mène aux autres serveurs | 0.36 |

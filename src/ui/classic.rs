@@ -1398,6 +1398,8 @@ mod tests {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),
                     picked: (page == 1).then_some(Panel::Local),
                     groups: Default::default(),
+                    clearing: Default::default(),
+                    chat_hidden: page == 2,
                     servers: page,
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),

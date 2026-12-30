@@ -4,6 +4,7 @@ use super::{
     PlayerInfo,
     activity::Kind,
     checkpoints::SECTOR_MESSAGES,
+    clear::{self, Moving},
     commands::ban_text,
     compare::{SECTOR_GAP, Target},
     events::Action,
@@ -84,6 +85,10 @@ impl Session {
             all_stats: false,
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
             knows_commands: preferences.contains_key(welcome::KNOWS),
+            clearing: clear::read(&preferences),
+            moving: Moving::No,
+            chat_hidden: preferences.get(clear::CHAT).is_some_and(|v| v == "hidden"),
+            chat_there: true,
             panels_hidden: preferences.get("panels").is_some_and(|v| v == "hidden"),
             login: info.login,
             nickname: info.nickname,
@@ -230,6 +235,7 @@ impl Session {
             self.players.get_mut(login).unwrap().wait_for_start();
         }
         let player = self.players.get_mut(login).unwrap();
+        let stopped = player.spectator != spectator;
         let view_changed = (player.spectator, player.watching) != (spectator, watching);
         player.watching = watching;
         player.watching_unknown = false;
@@ -250,6 +256,9 @@ impl Session {
         }
         if view_changed {
             self.refresh_compare(login);
+        }
+        if stopped {
+            self.moves(login, Moving::No);
         }
     }
 

@@ -2,6 +2,7 @@
 
 use super::{
     Remote,
+    clear::Moving,
     compare::Source,
     events::Action,
     player::Player,
@@ -24,7 +25,9 @@ impl Session {
     /// What the game itself draws.
     pub(super) fn show_game(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        self.show(login, View::Game { map_box: player.panels_hidden, chat: !player.film.is_some_and(|f| f.rolls()) });
+        let (map_box, chat) = (player.panels_hidden, player.wants_chat());
+        self.players.get_mut(login).unwrap().chat_there = chat;
+        self.show(login, View::Game { map_box, chat });
     }
 
     pub(super) fn show_panels(&mut self, login: &str) {
@@ -90,8 +93,16 @@ impl Session {
         if self.players.get(login).is_some_and(|p| p.film.is_some()) {
             return self.stop_film(login);
         }
+        let hidden = self.players.get(login).is_some_and(|p| p.panels_hidden);
+        if !hidden && self.show_cleared(login) {
+            return;
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         player.panels_hidden = !player.panels_hidden;
+        // All of them come back, even while they drive.
+        if !player.panels_hidden && player.moving == Moving::Yes {
+            player.moving = Moving::Shown;
+        }
         let value = if player.panels_hidden { "hidden" } else { "shown" };
         self.save(Write::Preference { login: login.into(), name: "panels".into(), value: value.into() });
         self.show_panels(login);
@@ -140,7 +151,7 @@ impl Session {
         }
     }
 
-    /// For the scoreboard. The panels that stay do not take its room.
+    /// For the scoreboard or the race. The panels that stay do not take its room.
     pub(super) fn set_aside(&mut self, login: &str, slot: Slot) {
         if let Some(shown) = self.players.get_mut(login).and_then(|p| p.on_screen.get_mut(&slot)) {
             shown.aside = true;

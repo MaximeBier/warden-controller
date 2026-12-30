@@ -275,7 +275,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(
                 &["warden", "w"],
-                "[edit|style|live|tiles|server|shortcuts|reminders]",
+                "[edit|style|driving|chat|live|tiles|server|shortcuts|reminders]",
                 "Changes your Warden settings",
                 Session::warden,
             ),
@@ -528,7 +528,20 @@ impl Session {
             "warden" => match first {
                 "theme" | "style" => rest.is_empty() || Self::theme_named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),
-                _ => extra(first) || is(&["relaunch", "names", "f7", "edit", "reset", "shortcuts", "reminders"]),
+                _ => {
+                    extra(first)
+                        || is(&[
+                            "relaunch",
+                            "names",
+                            "f7",
+                            "edit",
+                            "driving",
+                            "chat",
+                            "reset",
+                            "shortcuts",
+                            "reminders",
+                        ])
+                }
             },
             _ => true,
         };
@@ -1144,6 +1157,14 @@ impl Session {
             // The button that does the same as the key.
             "f7" => self.toggle_panels(login),
             "edit" => self.start_arranging(login),
+            "driving" => {
+                self.toggle_clearing(login);
+                self.refresh_warden_window(login);
+            }
+            "chat" => {
+                self.toggle_chat_clearing(login);
+                self.refresh_warden_window(login);
+            }
             "reset" => self.reset_panels(login),
             "shortcuts" => self.shortcuts_window(login),
             "reminders" => {
@@ -1257,6 +1278,8 @@ impl Session {
             vec![],
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
             vec![button("Move and resize panels", "warden edit"), cell("")],
+            vec![button("Hide panels while driving", "warden driving"), cell(player.clearing_state())],
+            vec![button("Hide chat while driving", "warden chat"), cell(player.chat_state())],
             vec![button("Theme", "warden theme"), cell(text::capitalised(&player.theme))],
         ];
         for extra in Extra::ALL.into_iter().filter(|e| *e != Extra::Servers || self.has_others()) {

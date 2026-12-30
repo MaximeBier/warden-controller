@@ -64,9 +64,29 @@ Des panneaux liés se suivent de haut en bas : quand l'un est plus court ou disp
 
 `F7` cache tout, puis remet tout.
 
+### Cacher en roulant *(0.41)*
+
+Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'arrêt. Personne n'est concerné sans l'avoir demandé.
+
+- **Tous les panneaux** : la ligne « Hide panels while driving » de `/w`, le bouton « All panels » de la fenêtre centrale de `/w edit`, ou `/w driving`. Tous partent, Checkpoint et Compared time compris.
+- **Un seul panneau** : dans `/w edit`, chaque panneau choisi a sa ligne « While you drive ». « As all panels » suit le réglage de tous, « Shown » le garde toujours, « Hidden » le cache toujours en roulant. Le choix d'un panneau gagne sur celui de tous : on peut tout cacher sauf le compteur. `/w` compte ces exceptions : « On, except 1 ».
+- **Le chat** a son réglage à part, car il est dessiné par le jeu : « Hide chat while driving » dans `/w`, « Chat » dans la fenêtre centrale de `/w edit`, ou `/w chat`.
+- Dans la liste de `/w edit`, un carré jaune marque ce qui se cache en roulant.
+- Après un restart, ils partent au bout de 4 à 5 secondes, à peu près quand la voiture sort du bloc de départ. Le jeu n'annonce pas cette sortie : un joueur qui reste sur la ligne les voit partir aussi.
+- En arrivant sur le serveur ou sur un nouveau circuit, ou en revenant des spectateurs, ils restent jusqu'au premier checkpoint.
+- Ils reviennent à l'arrivée, au restart, en spectateur, à la fin du circuit et dans `/w edit`.
+- `F7` en roulant les montre jusqu'au prochain départ. Un second appui cache tout, comme d'habitude.
+- Les autres panneaux ne bougent pas. Vote reste toujours, et Gap History n'est là qu'en spectateur.
+- « Reset all » oublie les choix des panneaux un par un, pas celui de tous ni celui du chat.
+- La bulle « Prev / Best », le temps et la vitesse sont dessinés par le jeu et restent.
+
+### Cacher le chat *(0.41)*
+
+Dans `/w edit`, une petite croix au-dessus du « + » du jeu, en bas à gauche, cache le chat pour de bon. « Show the chat », au même endroit, le remet, comme « Chat » dans la liste et « Reset all ». Le bouton « Edit HUD » en haut de l'écran ouvre `/w edit` sans écrire.
+
 ## La fenêtre `/w`
 
-Elle réunit ces choix : cacher les panneaux, les déplacer, thème, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue et le lien du Discord *(0.26)*.
+Elle réunit ces choix : cacher les panneaux, les déplacer, les cacher en roulant *(0.41)*, thème, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue et le lien du Discord *(0.26)*.
 
 ## Thèmes
 

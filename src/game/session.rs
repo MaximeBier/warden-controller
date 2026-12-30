@@ -5,6 +5,7 @@ use super::{
     activity::{Kind, Running},
     buttons::BarButton,
     chatlog::ChatLine,
+    clear::Moving,
     compare::RecordButtons,
     dashboard::{Asked, Awaited, Origin},
     door::Waiting,
@@ -525,9 +526,14 @@ impl Session {
             }
             let theme = player.theme.clone();
             if Panel::of(slot).is_some() {
-                let shown = OnScreen { view: view.clone(), aside: false };
+                // Ready for when they stop.
+                let aside = Panel::of(slot).is_some_and(|panel| player.clears(panel));
+                let shown = OnScreen { view: view.clone(), aside };
                 let before = player.on_screen.insert(slot, shown);
                 player.unsettled |= before.is_none_or(|before| before.view.lines() != view.lines());
+                if aside {
+                    return self.act(Action::Hide { to: login.to_owned(), slot });
+                }
             }
             self.act(Action::Show { to: login.to_owned(), theme, place, view });
         }
@@ -594,6 +600,8 @@ impl Session {
                 player.joined_at = old.joined_at;
                 player.panels_hidden = old.panels_hidden;
                 player.extras = old.extras.clone();
+                player.clearing = old.clearing.clone();
+                player.chat_hidden = old.chat_hidden;
                 player.sector_gap = old.sector_gap;
                 player.sector_messages = old.sector_messages;
                 player.driven = old.driven;
@@ -611,6 +619,7 @@ impl Session {
             };
             player.run = Run::resumed(checkpoints.unwrap_or_default());
             player.on_the_way = !player.run.checkpoints().is_empty();
+            player.moving = if player.on_the_way { Moving::Yes } else { Moving::No };
             // They are at the start already.
             player.placed_at = Some(self.now);
             let login = player.login.clone();
@@ -725,6 +734,7 @@ impl Session {
         self.end_waits();
         self.mark_who_is_here();
         self.end_redraws();
+        self.end_starts();
         self.load_karma();
         if !self.players.is_empty() && self.now - self.facts_asked >= PLAY_TIME_PERIOD {
             self.read_facts();

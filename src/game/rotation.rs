@@ -3,6 +3,7 @@
 use super::{
     MapInfo, Remote, RemoteRecords,
     activity::Kind,
+    clear::Moving,
     events::Action,
     mode::Mode,
     records::Leaderboard,
@@ -12,7 +13,7 @@ use super::{
 use crate::{
     rpc::{Call, Value},
     store::Write,
-    ui::{Panel, Slot},
+    ui::Panel,
 };
 use std::collections::HashSet;
 
@@ -254,12 +255,10 @@ impl Session {
             self.players.get_mut(&login).unwrap().wait_for_start();
             self.close_window(&login);
             // The scoreboard comes now.
-            for slot in [Slot::Times, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
-                self.set_aside(&login, slot);
+            for slot in Panel::ALL.into_iter().flat_map(Panel::slots).filter(|slot| slot.is_under_scores()) {
+                self.set_aside(&login, *slot);
             }
-            for panel in Panel::LISTS {
-                self.set_aside(&login, panel.slots()[0]);
-            }
+            self.moves(&login, Moving::No);
         }
         self.end_vote();
     }

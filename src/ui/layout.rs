@@ -8,7 +8,7 @@ use super::{
     groups::Groups,
     manialink::{Label, Page, label, quad, top_label},
 };
-use std::fmt::Display;
+use std::{collections::BTreeMap, fmt::Display};
 
 /// Panels that can be moved, each with the pages it is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -176,6 +176,12 @@ impl Panel {
     /// Those of the middle move by themselves, for spectators.
     pub fn may_link(self) -> bool {
         !matches!(self, Self::Vote | Self::Admin | Self::Counter | Self::Compare)
+    }
+
+    /// Whether a player may do without it while they drive. Gap History is only
+    /// there for those who watch.
+    pub fn may_clear(self) -> bool {
+        self.may_hide() && self != Self::Sectors
     }
 
     pub fn is_list(self) -> bool {
@@ -398,6 +404,46 @@ fn square_corner(square: i64) -> (f32, f32) {
     (-SIDE + (square % COLUMNS) as f32 * w, TOP - (square / COLUMNS) as f32 * h)
 }
 
+const CHAT: &str = "Chat";
+
+/// What leaves the screen while a player drives.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Clearing {
+    /// All of them, but for those below.
+    pub all: bool,
+    /// The chat of the game, which is no panel.
+    pub chat: bool,
+    /// Those with a choice of their own, whatever is chosen for all.
+    pub own: BTreeMap<Panel, bool>,
+}
+
+impl Clearing {
+    pub fn takes(&self, panel: Panel) -> bool {
+        panel.may_clear() && self.own.get(&panel).copied().unwrap_or(self.all)
+    }
+
+    /// How many do not do as the others.
+    pub fn exceptions(&self) -> usize {
+        self.own.values().filter(|own| **own != self.all).count()
+    }
+
+    pub fn save(&self) -> String {
+        let word = |on: bool| if on { "on" } else { "off" };
+        let own = self.own.iter().map(|(panel, on)| format!(",{}={}", panel.title(), word(*on)));
+        [word(self.all).to_owned(), format!(",{CHAT}={}", word(self.chat))].into_iter().chain(own).collect()
+    }
+
+    pub fn read(saved: &str) -> Self {
+        let own = |entry: &str| {
+            let (name, on) = entry.split_once('=')?;
+            Some((Panel::ALL.into_iter().find(|p| p.may_clear() && p.title() == name)?, on == "on"))
+        };
+        let entries = || saved.split(',');
+        let chat = entries().any(|entry| entry.split_once('=') == Some((CHAT, "on")));
+        Self { all: entries().next() == Some("on"), chat, own: entries().filter_map(own).collect() }
+    }
+}
+
 /// The screen where a player arranges their panels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Editor {
@@ -405,6 +451,8 @@ pub struct Editor {
     pub panels: Vec<(Panel, Place)>,
     pub picked: Option<Panel>,
     pub groups: Groups,
+    pub clearing: Clearing,
+    pub chat_hidden: bool,
     /// How many lines the server switch has.
     pub servers: usize,
 }
@@ -424,6 +472,13 @@ pub enum Edit {
     Resize(Size, i32),
     /// Adds or removes it.
     Toggle(Panel),
+    /// Whether it leaves the screen while they drive, or does as the others.
+    Clear(Option<bool>),
+    /// The same for all panels, then for the chat.
+    ClearAll,
+    ClearChat,
+    /// Adds or removes the chat.
+    ToggleChat,
     Reset,
     Back,
     ResetAll,
@@ -433,7 +488,7 @@ pub enum Edit {
 }
 
 impl Edit {
-    const BUTTONS: [Self; 19] = [
+    const BUTTONS: [Self; 25] = [
         nudge(-1, 0, false),
         nudge(0, 1, false),
         nudge(0, -1, false),
@@ -453,6 +508,12 @@ impl Edit {
         Self::ResetAll,
         Self::Done,
         Self::Open,
+        Self::Clear(None),
+        Self::Clear(Some(false)),
+        Self::Clear(Some(true)),
+        Self::ClearAll,
+        Self::ClearChat,
+        Self::ToggleChat,
     ];
 
     pub fn action(self) -> i64 {
@@ -534,10 +595,16 @@ pub fn grid() -> String {
     page.finish()
 }
 
+fn state(clears: bool) -> &'static str {
+    if clears { "hidden" } else { "shown" }
+}
+
 /// Below is what the game draws: nothing follows a panel that ends there.
 const LOWEST: f32 = -36.0;
 /// Drawn by the game itself: the previous and the best time.
 const BEST: Area = (48.9, 39.17, 15.1, 6.3);
+/// Right above the button of the game that enlarges the chat.
+const CHAT_CORNER: (f32, f32) = (-SIDE, -33.5);
 
 fn overlap(a: Area, b: Area) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 > b.1 - b.3 && b.1 > a.1 - a.3
@@ -633,10 +700,23 @@ impl Editor {
             }
             None => {
                 self.mark_groups(&mut page);
+                self.mark_chat(&mut page);
                 self.list_box(&mut page);
             }
         }
         page.finish()
+    }
+
+    /// The chat is drawn by the game: only a cross on it, or what brings it back.
+    fn mark_chat(&self, page: &mut Page) {
+        let (x, y) = CHAT_CORNER;
+        let (width, colours, text) = match self.chat_hidden {
+            true => (12.0, ["0a0e", "0f0f"], "$sShow the chat"),
+            false => (2.0, ["600d", "f00f"], "$ox"),
+        };
+        target(page, (x, y, FRONT + 2.0), (width, 2.0), Edit::ToggleChat.action(), colours);
+        let look = Label { align: "center", ..Label::default() };
+        label(page, (x + width / 2.0, y - 1.0, FRONT + 2.1), width - 0.2, text, look);
     }
 
     /// In the middle, where no panel is.
@@ -665,20 +745,51 @@ impl Editor {
         const COLUMNS: usize = 3;
         const LINE: f32 = 3.0;
         const TOP: f32 = -6.4;
-        let panels: Vec<_> = self.panels.iter().filter(|(panel, _)| panel.may_hide()).collect();
-        let bottom = TOP - 0.2 - panels.len().div_ceil(COLUMNS) as f32 * LINE;
+        let panels = self.panels.iter().filter(|(panel, _)| panel.may_hide());
+        let mut lines: Vec<_> = panels
+            .map(|(panel, place)| (panel.title(), Edit::Toggle(*panel), place.hidden, self.clearing.takes(*panel)))
+            .collect();
+        lines.push((CHAT, Edit::ToggleChat, self.chat_hidden, self.clearing.chat));
+        let driving = TOP - 0.2 - lines.len().div_ceil(COLUMNS) as f32 * LINE;
+        let bottom = driving - 4.0;
         Self::open_box(page, 5.4 - bottom, "Click a panel, then anywhere on the screen to place it.");
         let look = Label { colour: "cccf", ..Label::default() };
-        label(page, (1.6, -5.0, BOX + 0.2), WIDTH - 3.0, "Click a name to add or remove it.", look);
-        for (i, (panel, place)) in panels.into_iter().enumerate() {
+        let mut hint = "Click a name to add or remove it.".to_owned();
+        if lines.iter().any(|(_, _, hidden, clears)| !hidden && *clears) {
+            hint += " $fd0Yellow$g: hidden while you drive.";
+        }
+        label(page, (1.6, -5.0, BOX + 0.2), WIDTH - 3.0, &hint, look);
+        for (i, (name, edit, hidden, clears)) in lines.into_iter().enumerate() {
             let width = (WIDTH - 2.0) / COLUMNS as f32;
             let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, TOP - (i / COLUMNS) as f32 * LINE);
-            let action = Some(Edit::Toggle(*panel).action());
+            let action = Some(edit.action());
             quad(page, (x, y, BOX + 0.1), (width - 0.3, LINE - 0.1), ("Bgs1InRace", "NavButton"), action);
-            let (light, colour) = if place.hidden { ("a00f", "999f") } else { ("0c0f", "ffff") };
+            let (light, colour) = match hidden {
+                true => ("a00f", "999f"),
+                false if clears => ("fd0f", "ffff"),
+                false => ("0c0f", "ffff"),
+            };
             fill(page, (x + 1.1, y - 1.0, BOX + 0.2), (0.9, 0.9), light);
             let look = Label { colour, ..Label::default() };
-            label(page, (x + 3.0, y - LINE / 2.0, BOX + 0.2), width - 3.8, panel.title(), look);
+            label(page, (x + 3.0, y - LINE / 2.0, BOX + 0.2), width - 3.8, name, look);
+        }
+        label(
+            page,
+            (1.6, driving - 1.8, BOX + 0.2),
+            11.0,
+            "While you drive",
+            Label { colour: "cccf", ..Label::default() },
+        );
+        for (x, width, name, clears, edit) in [
+            (13.0, 16.5, "All panels", self.clearing.all, Edit::ClearAll),
+            (29.8, 13.2, CHAT, self.clearing.chat, Edit::ClearChat),
+        ] {
+            Self::button(
+                page,
+                (x, driving, width),
+                &format!("{name}: {}{}", if clears { "$fd0" } else { "" }, state(clears)),
+                edit,
+            );
         }
         Self::button(page, (1.0, bottom, 13.0), "Reset all", Edit::ResetAll);
         Self::done(page, (WIDTH - 21.3, bottom, 20.0), Edit::Done);
@@ -687,9 +798,11 @@ impl Editor {
 
     fn change_box(&self, page: &mut Page, panel: Panel, place: Place) {
         const MIDDLE: Label = Label { align: "center", scale: 1.0, size: 1, colour: "ffff", action: None };
-        Self::open_box(page, 17.6, &format!("$fd0{}", panel.title()));
+        // One more line, for those that may leave the screen.
+        let more = if panel.may_clear() { 4.0 } else { 0.0 };
+        Self::open_box(page, 17.6 + more, &format!("$fd0{}", panel.title()));
         // Between the buttons, a click changes nothing: it must not reach the grid.
-        target(page, (0.0, 0.0, BOX + 0.05), (WIDTH, 17.6), Edit::Pick(panel).action(), ["0000", "0000"]);
+        target(page, (0.0, 0.0, BOX + 0.05), (WIDTH, 17.6 + more), Edit::Pick(panel).action(), ["0000", "0000"]);
         let text = match (self.moving(panel).len(), self.groups.above(panel).is_some_and(|p| self.area_of(p).is_some()))
         {
             (2.., _) => "$sClick anywhere on the screen to move the group there.",
@@ -723,11 +836,25 @@ impl Editor {
             label(page, (x + 8.3, -12.0, BOX + 0.2), 4.0, &value, MIDDLE);
             Self::button(page, (x + 10.3, -10.2, 2.6), "$o+", Edit::Resize(size, 1));
         }
-        if panel.may_hide() {
-            Self::button(page, (1.0, -13.5, 10.0), "Remove", Edit::Toggle(panel));
+        if panel.may_clear() {
+            label(page, (1.4, -15.3, BOX + 0.2), 12.0, "While you drive", small());
+            let own = self.clearing.own.get(&panel).copied();
+            let as_all = format!("As all panels: {}", state(self.clearing.all));
+            for (x, width, text, choice) in [
+                (12.6, 13.0, as_all.as_str(), None),
+                (26.0, 8.3, "Shown", Some(false)),
+                (WIDTH - 9.3, 8.3, "Hidden", Some(true)),
+            ] {
+                let mark = if choice == own { "$fd0" } else { "" };
+                Self::button(page, (x, -13.5, width), &format!("{mark}{text}"), Edit::Clear(choice));
+            }
         }
-        Self::button(page, (17.0, -13.5, 10.0), "Reset", Edit::Reset);
-        Self::done(page, (WIDTH - 15.0, -13.5, 14.0), Edit::Back);
+        let last = -13.5 - more;
+        if panel.may_hide() {
+            Self::button(page, (1.0, last, 10.0), "Remove", Edit::Toggle(panel));
+        }
+        Self::button(page, (17.0, last, 10.0), "Reset", Edit::Reset);
+        Self::done(page, (WIDTH - 15.0, last, 14.0), Edit::Back);
         page.close("frame");
     }
 }
@@ -797,6 +924,8 @@ mod tests {
             panels: Panel::ALL.map(|p| (p, Place { hidden: hidden.contains(&p), ..p.usual() })).into(),
             picked: None,
             groups: Groups::default(),
+            clearing: Clearing::default(),
+            chat_hidden: false,
             servers: 2,
         };
         let off =

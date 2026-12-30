@@ -1252,6 +1252,243 @@ fn panels_can_be_hidden_for_good() {
     assert!(!out.iter().any(|a| matches!(a, Action::Show { view: View::Records(_), .. })));
 }
 
+/// What a player has on the screen after all this, among `slots`.
+fn seen(before: &mut Vec<Slot>, actions: &[Action], login: &str) -> Vec<Slot> {
+    for action in actions {
+        match action {
+            Action::Show { to, view, .. } if to == login => {
+                before.retain(|s| *s != view.slot());
+                before.push(view.slot());
+            }
+            Action::Hide { to, slot } if to == login => before.retain(|s| s != slot),
+            _ => {}
+        }
+    }
+    before.clone()
+}
+
+/// Ann with her panels hidden while she drives, and what she sees.
+fn clearing() -> (Game, Vec<Slot>) {
+    let mut g = Game::new(settings());
+    let long = MapInfo { checkpoints: Some(3), ..map(1) };
+    let players = vec![person("ann"), person("bob")];
+    let started = g.input(Input::Started { map: long.clone(), maps: vec![long, map(2)], players, ranking: vec![] });
+    g.now += 10;
+    let mut screen = Vec::new();
+    seen(&mut screen, &started, "ann");
+    let out = g.chat("ann", "/w driving");
+    assert!(said(&out, "hidden while you drive"), "{:?}", chat(&out));
+    seen(&mut screen, &out, "ann");
+    assert!(screen.contains(&Slot::Live) && screen.contains(&Slot::Map), "she does not drive yet");
+    (g, screen)
+}
+
+impl Game {
+    fn finish(&mut self, login: &str, time: u32) -> Vec<Action> {
+        self.input(Input::Finish { login: login.into(), time })
+    }
+}
+
+const CLEARED: [Slot; 5] = [Slot::Live, Slot::Map, Slot::Karma, Slot::Records, Slot::Menu];
+
+#[test]
+fn panels_leave_the_screen_a_few_seconds_after_a_restart() {
+    let (mut g, mut screen) = clearing();
+    seen(&mut screen, &g.finish("ann", 0), "ann");
+    for _ in 0..3 {
+        let screen = seen(&mut screen, &g.tick(), "ann");
+        assert!(CLEARED.iter().all(|s| screen.contains(s)), "the seconds of the start");
+    }
+    // Another restart counts again from there.
+    seen(&mut screen, &g.finish("ann", 0), "ann");
+    for _ in 0..3 {
+        assert!(seen(&mut screen, &g.tick(), "ann").contains(&Slot::Live));
+    }
+    let out = g.tick();
+    assert!(!out.iter().any(|a| matches!(a, Action::Hide { to, .. } if to == "bob")), "only for her");
+    let gone = seen(&mut screen, &out, "ann");
+    assert!(CLEARED.iter().all(|s| !gone.contains(s)), "{gone:?}");
+    assert!(![Slot::Counter, Slot::Compare].iter().any(|s| gone.contains(s)), "all means all: {gone:?}");
+    assert!(gone.contains(&Slot::Keys), "F5 to F7 still work");
+    // What changes meanwhile does not bring them back, and is there afterwards.
+    let out = g.pass("bob", 0, 10_000);
+    assert!(!seen(&mut screen, &out, "ann").contains(&Slot::Live));
+    seen(&mut screen, &g.tick(), "ann");
+    let out = g.finish("ann", 0);
+    let live = out.iter().find_map(|a| match a {
+        Action::Show { to, view: View::Live(live), .. } if to == "ann" => Some(live.clone()),
+        _ => None,
+    });
+    assert_eq!(live.unwrap().rows[0].passed, 1);
+    let back = seen(&mut screen, &out, "ann");
+    assert!(CLEARED.iter().all(|s| back.contains(s)), "{back:?}");
+}
+
+#[test]
+fn panels_come_back_when_the_player_stops() {
+    use warden::ui::Edit;
+    let (mut g, mut screen) = clearing();
+    let there = |screen: &[Slot]| CLEARED.iter().filter(|s| screen.contains(s)).count();
+    // The first checkpoint is enough, even without a restart.
+    assert_eq!(there(&seen(&mut screen, &g.pass("ann", 0, 10_000), "ann")), 0);
+    seen(&mut screen, &g.pass("ann", 1, 20_000), "ann");
+    // The line itself does not count as driving on.
+    seen(&mut screen, &g.pass("ann", 2, 30_000), "ann");
+    assert_eq!(there(&seen(&mut screen, &g.finish("ann", 30_000), "ann")), CLEARED.len());
+    seen(&mut screen, &g.pass("ann", 0, 10_000), "ann");
+    let watch = |spectator| Input::Changed { login: "ann".into(), nickname: "ann".into(), spectator, watching: None };
+    assert_eq!(there(&seen(&mut screen, &g.input(watch(true)), "ann")), CLEARED.len(), "spectators see all");
+    // Back on the track, the game puts them at the start: they may not be ready.
+    seen(&mut screen, &g.input(watch(false)), "ann");
+    seen(&mut screen, &g.finish("ann", 0), "ann");
+    assert_eq!(there(&seen(&mut screen, &g.wait(30), "ann")), CLEARED.len());
+    // While the panels are arranged, all of them are there.
+    assert_eq!(there(&seen(&mut screen, &g.pass("ann", 0, 10_000), "ann")), 0);
+    assert_eq!(there(&seen(&mut screen, &g.chat("ann", "/w edit"), "ann")), CLEARED.len());
+    assert_eq!(there(&seen(&mut screen, &g.click("ann", Edit::Done.action()), "ann")), 0);
+    // The scoreboard still has its room, and the others are back.
+    let ended = seen(&mut screen, &g.input(Input::MapEnded), "ann");
+    assert!(ended.contains(&Slot::Live) && ended.contains(&Slot::Menu) && !ended.contains(&Slot::Records), "{ended:?}");
+    assert_eq!(there(&seen(&mut screen, &g.arrive(2), "ann")), CLEARED.len());
+}
+
+#[test]
+fn f7_shows_the_panels_until_the_next_start() {
+    let (mut g, mut screen) = clearing();
+    let f7 = |g: &mut Game| g.click("ann", action::TOGGLE_PANELS);
+    seen(&mut screen, &g.pass("ann", 0, 10_000), "ann");
+    assert!(seen(&mut screen, &f7(&mut g), "ann").contains(&Slot::Live));
+    assert!(seen(&mut screen, &g.pass("ann", 1, 20_000), "ann").contains(&Slot::Live), "for the whole run");
+    // Then it does what it always did.
+    assert!(!seen(&mut screen, &f7(&mut g), "ann").contains(&Slot::Live));
+    assert!(seen(&mut screen, &f7(&mut g), "ann").contains(&Slot::Live));
+    seen(&mut screen, &g.finish("ann", 0), "ann");
+    assert!(!seen(&mut screen, &g.wait(6), "ann").contains(&Slot::Live), "the next run");
+    // Asked for by its name, it is there too.
+    assert!(seen(&mut screen, &g.chat("ann", "/cplive"), "ann").contains(&Slot::Live));
+    // All were hidden before: F7 brings them back at once.
+    seen(&mut screen, &g.finish("ann", 0), "ann");
+    seen(&mut screen, &f7(&mut g), "ann");
+    seen(&mut screen, &g.wait(6), "ann");
+    assert!(seen(&mut screen, &f7(&mut g), "ann").contains(&Slot::Live));
+}
+
+#[test]
+fn each_panel_may_leave_the_screen_by_itself() {
+    use warden::ui::Edit;
+    let mut g = Game::with(&["ann"]);
+    g.now += 10;
+    let state = |out: &[Action], state: &str| {
+        let row = texts(out).into_iter().find(|r| r.contains("Hide panels while driving")).unwrap();
+        assert!(row.ends_with(state), "{row}");
+    };
+    let choose = |g: &mut Game, panel: Panel, own: Option<bool>| {
+        g.chat("ann", "/w edit");
+        g.click("ann", Edit::Pick(panel).action());
+        g.click("ann", Edit::Clear(own).action());
+        g.click("ann", Edit::Done.action())
+    };
+    let drive = |g: &mut Game| {
+        let mut screen = vec![];
+        seen(&mut screen, &g.chat("ann", "/w theme classic"), "ann");
+        let gone = seen(&mut screen, &g.pass("ann", 0, 10_000), "ann");
+        g.finish("ann", 0);
+        [Slot::Counter, Slot::Live, Slot::Map].map(|slot| gone.contains(&slot))
+    };
+    state(&g.chat("ann", "/w"), "Off");
+    assert_eq!(drive(&mut g), [true, true, true]);
+    // One alone, then all but one: its own choice always wins.
+    choose(&mut g, Panel::Live, Some(true));
+    state(&g.chat("ann", "/w"), "Off$g, except 1");
+    assert_eq!(drive(&mut g), [true, false, true]);
+    choose(&mut g, Panel::Counter, Some(false));
+    let window = g.chat("ann", "/w");
+    state(&g.click("ann", button(&window, "Hide panels while driving")), "On$g, except 1");
+    assert_eq!(drive(&mut g), [true, false, false]);
+    // It is kept for the next visit.
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    g.input(Input::Joined(person("ann")));
+    state(&g.chat("ann", "/w"), "On$g, except 1");
+    assert_eq!(drive(&mut g), [true, false, false]);
+    // Without a choice of its own, it does as the others.
+    choose(&mut g, Panel::Counter, None);
+    state(&g.chat("ann", "/w"), "On");
+    assert_eq!(drive(&mut g), [false, false, false]);
+    // A reset forgets the choices of the panels, not the one for all.
+    choose(&mut g, Panel::Counter, Some(false));
+    g.chat("ann", "/w reset");
+    g.click("ann", Edit::Done.action());
+    state(&g.chat("ann", "/w"), "On");
+    // The keys of a vote need its panel, and nobody drives while they watch.
+    for panel in [Panel::Vote, Panel::Sectors] {
+        choose(&mut g, panel, Some(false));
+    }
+    state(&g.chat("ann", "/w"), "On");
+}
+
+#[test]
+fn the_chat_leaves_the_screen_when_asked_for() {
+    use warden::ui::Edit;
+    let mut g = Game::with(&["ann"]);
+    g.now += 10;
+    let chat = |out: &[Action]| {
+        out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Game { chat, .. }, .. } => Some(*chat),
+            _ => None,
+        })
+    };
+    // Not with the panels.
+    g.chat("ann", "/w driving");
+    assert_eq!(chat(&g.pass("ann", 0, 10_000)), None);
+    g.finish("ann", 0);
+    assert!(said(&g.chat("ann", "/w chat"), "chat is"));
+    assert_eq!(chat(&g.wait(6)), Some(false));
+    assert_eq!(chat(&g.pass("ann", 0, 10_000)), None, "told once");
+    // F7, a stop and `/w edit` bring it back.
+    assert_eq!(chat(&g.click("ann", action::TOGGLE_PANELS)), Some(true));
+    g.finish("ann", 0);
+    assert_eq!(chat(&g.wait(6)), Some(false));
+    assert_eq!(chat(&g.finish("ann", 0)), Some(true));
+    assert_eq!(chat(&g.wait(6)), Some(false));
+    assert_eq!(chat(&g.chat("ann", "/w edit")), Some(true));
+    // The cross takes it away for good, and the same place gives it back.
+    let button = |out: &[Action]| {
+        let editor = out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Editor(editor), .. } => Some(editor.draw()),
+            _ => None,
+        });
+        editor.unwrap().contains("Show the chat")
+    };
+    let out = g.click("ann", Edit::ToggleChat.action());
+    assert_eq!((chat(&out), button(&out)), (Some(false), true));
+    g.click("ann", Edit::Done.action());
+    assert_eq!(chat(&g.finish("ann", 0)), None, "even at the start");
+    g.store.flush();
+    g.input(Input::Left { login: "ann".into() });
+    assert_eq!(chat(&g.input(Input::Joined(person("ann")))), Some(false));
+    assert!(texts(&g.chat("ann", "/w")).iter().any(|row| row.contains("Always hidden")));
+    let out = g.chat("ann", "/w edit");
+    assert_eq!((chat(&out), button(&out)), (Some(false), true));
+    let out = g.click("ann", Edit::ToggleChat.action());
+    assert_eq!((chat(&out), button(&out)), (Some(true), false));
+    // A reset gives it back too. The choice for the race stays.
+    g.click("ann", Edit::ToggleChat.action());
+    assert!(texts(&g.click("ann", Edit::ResetAll.action())).iter().any(|row| row.contains("Chat")));
+    assert_eq!(chat(&g.chat("ann", "/w reset")), Some(true));
+    g.click("ann", Edit::Done.action());
+    assert_eq!(chat(&g.pass("ann", 0, 10_000)), Some(false));
+    // Both choices are in the window in the middle too.
+    g.finish("ann", 0);
+    g.chat("ann", "/w edit");
+    g.click("ann", Edit::ClearChat.action());
+    g.click("ann", Edit::ClearAll.action());
+    g.click("ann", Edit::Done.action());
+    let out = g.pass("ann", 0, 10_000);
+    assert_eq!(chat(&out), None);
+    assert!(!out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Map, .. })));
+}
+
 /// The last comparison sent to a player.
 fn compared(actions: &[Action], login: &str) -> Option<CompareLine> {
     actions.iter().rev().find_map(|a| match a {

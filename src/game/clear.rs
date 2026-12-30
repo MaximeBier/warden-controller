@@ -1,0 +1,197 @@
+//! What a player wants off the screen while they drive: panels, and the chat.
+//!
+//! The game never says that a car leaves the start: it is worked out from the
+//! time of the restart. Nothing else is asked for.
+
+use super::{
+    player::Player,
+    session::Session,
+    text::color::{HIGHLIGHT, MESSAGE},
+};
+use crate::{
+    store::Write,
+    ui::{Clearing, Panel, Slot},
+};
+use std::collections::HashMap;
+
+/// The preference with the choice for all, then those of single panels.
+const PREFERENCE: &str = "clear while driving";
+/// Whether the chat of the game is there at all.
+pub(super) const CHAT: &str = "chat";
+/// Milliseconds from a restart until the panels go: the 3 seconds of the
+/// start, then about what a car needs to leave its block. They go at the next
+/// tick, so up to a second later.
+const LEAVES: i64 = 4_000;
+
+/// What this player does on the track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Moving {
+    /// At the start or over the finish line, or not on the track.
+    #[default]
+    No,
+    /// Just restarted, and gone at this time, in milliseconds.
+    From(i64),
+    Yes,
+    /// The same, but they asked for their panels until the next start.
+    Shown,
+}
+
+pub(super) fn read(preferences: &HashMap<String, String>) -> Clearing {
+    Clearing::read(preferences.get(PREFERENCE).map(String::as_str).unwrap_or_default())
+}
+
+impl Player {
+    /// Whether this panel stays away for now, because they drive.
+    pub(super) fn clears(&self, panel: Panel) -> bool {
+        self.clears_now() && self.clearing.takes(panel)
+    }
+
+    fn clears_now(&self) -> bool {
+        self.moving == Moving::Yes && !self.spectator && self.editing.is_none()
+    }
+
+    /// Whether the game shows its chat to them now.
+    pub(super) fn wants_chat(&self) -> bool {
+        let away = self.chat_hidden || self.clears_now() && self.clearing.chat;
+        !away && !self.film.is_some_and(|film| film.rolls())
+    }
+
+    pub(super) fn chat_state(&self) -> &'static str {
+        match self.clearing.chat {
+            _ if self.chat_hidden => "$f00Always hidden",
+            true => "$0f0On",
+            false => "Off",
+        }
+    }
+
+    pub(super) fn clearing_state(&self) -> String {
+        let state = if self.clearing.all { "$0f0On" } else { "Off" };
+        match self.clearing.exceptions() {
+            0 => state.to_owned(),
+            n => format!("{state}$g, except {n}"),
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn moves(&mut self, login: &str, moving: Moving) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.moving = moving;
+        self.clear_screen(login);
+    }
+
+    pub(super) fn restarts(&mut self, login: &str) {
+        self.moves(login, Moving::From(self.clock() + LEAVES));
+    }
+
+    /// Once they went through a checkpoint, whatever Warden saw before.
+    pub(super) fn is_on_the_way(&mut self, login: &str) {
+        if self.players.get(login).is_some_and(|p| p.moving != Moving::Shown) {
+            self.moves(login, Moving::Yes);
+        }
+    }
+
+    pub(super) fn end_starts(&mut self) {
+        let now = self.now * 1000;
+        let gone = |p: &&Player| matches!(p.moving, Moving::From(at) if at <= now);
+        let gone: Vec<String> = self.players.values().filter(gone).map(|p| p.login.clone()).collect();
+        for login in gone {
+            self.moves(&login, Moving::Yes);
+        }
+    }
+
+    /// Takes away what is in the way of the player now, and brings back the rest.
+    /// Those that go keep their room, so that no other panel moves.
+    fn clear_screen(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let (mut go, mut come) = (Vec::new(), Vec::new());
+        for panel in Panel::ALL {
+            for &slot in panel.slots() {
+                match player.on_screen.get(&slot) {
+                    Some(shown) if !shown.aside && player.clears(panel) => go.push(slot),
+                    // The scoreboard has some of them.
+                    Some(shown) if shown.aside && !player.clears(panel) && !(self.ending && slot.is_under_scores()) => {
+                        come.push(shown.view.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        go.into_iter().for_each(|slot| self.set_aside(login, slot));
+        come.into_iter().for_each(|view| self.show(login, view));
+        if self.players.get(login).is_some_and(|p| p.chat_there != p.wants_chat()) {
+            self.show_game(login);
+        }
+    }
+
+    /// F7 while they drive: everything until the next start.
+    pub(super) fn show_cleared(&mut self, login: &str) -> bool {
+        let Some(player) = self.players.get(login) else { return false };
+        let away = player.on_screen.keys().filter_map(|slot| Panel::of(*slot)).any(|panel| player.clears(panel))
+            || player.clears_now() && player.clearing.chat && !player.chat_hidden;
+        if away {
+            self.moves(login, Moving::Shown);
+        }
+        away
+    }
+
+    /// `/w driving`: all of them, but for those with a choice of their own.
+    pub(super) fn toggle_clearing(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.clearing.all = !player.clearing.all;
+        let what = if player.clearing.all { "hidden" } else { "shown" };
+        self.keep_clearing(login);
+        if self.click.is_none() {
+            self.tell(login, format!("Panels are {HIGHLIGHT}{what}{MESSAGE} while you drive."));
+        }
+    }
+
+    /// `/w chat`. It is drawn by the game, which may show nothing of what a
+    /// player writes meanwhile: never with the panels, only when asked for.
+    pub(super) fn toggle_chat_clearing(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.clearing.chat = !player.clearing.chat;
+        let what = if player.clearing.chat { "hidden" } else { "shown" };
+        self.keep_clearing(login);
+        if self.click.is_none() {
+            self.tell(login, format!("The chat is {HIGHLIGHT}{what}{MESSAGE} while you drive."));
+        }
+    }
+
+    /// The cross on the chat in `/w edit`, and what brings it back there.
+    pub(super) fn toggle_chat(&mut self, login: &str) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.chat_hidden = !player.chat_hidden;
+        let value = if player.chat_hidden { "hidden" } else { "shown" };
+        self.save(Write::Preference { login: login.into(), name: CHAT.into(), value: value.into() });
+        self.show_game(login);
+    }
+
+    /// In `/w edit`, for one panel. With nothing of its own, it does as the others.
+    pub(super) fn clear_panel(&mut self, login: &str, panel: Panel, own: Option<bool>) {
+        let Some(player) = self.players.get_mut(login) else { return };
+        let before = match own {
+            Some(own) => player.clearing.own.insert(panel, own),
+            None => player.clearing.own.remove(&panel),
+        };
+        if before != own {
+            self.keep_clearing(login);
+        }
+    }
+
+    pub(super) fn keep_clearing(&mut self, login: &str) {
+        let value = self.players[login].clearing.save();
+        self.save(Write::Preference { login: login.into(), name: PREFERENCE.into(), value });
+        self.clear_screen(login);
+    }
+}
+
+impl Slot {
+    /// The scoreboard at the end of a track takes its place.
+    pub(super) fn is_under_scores(self) -> bool {
+        match Panel::of(self) {
+            Some(Panel::Times | Panel::Secrecs | Panel::Map | Panel::Karma | Panel::Counter | Panel::Compare) => true,
+            panel => panel.is_some_and(Panel::is_list),
+        }
+    }
+}
