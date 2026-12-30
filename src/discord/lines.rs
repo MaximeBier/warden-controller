@@ -11,12 +11,27 @@ use crate::{
 /// Discord takes 2000 characters in one message.
 pub const LONGEST: usize = 1900;
 
-/// Shows these words as they are.
+/// An emoji written as `:red_car:` at the start of these words, without its
+/// last sign. Discord draws it, but not with a `\` inside. A `_` with a letter
+/// after it never ends what another one began, so it changes no look.
+fn emoji(words: &str) -> Option<&str> {
+    let name = words.strip_prefix(':')?.split_once(':')?.0;
+    let part = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric());
+    name.split('_').all(part).then(|| &words[..=name.len()])
+}
+
+/// Shows these words as they are, but for the emojis.
 pub fn safe(words: &str) -> String {
     let mut out = String::with_capacity(words.len() + 8);
     let words = letters::on_their_letters(words);
-    let mut rest = words.chars().peekable();
-    while let Some(c) = rest.next() {
+    let mut rest = &words[..];
+    while let Some(c) = rest.chars().next() {
+        if let Some(emoji) = emoji(rest) {
+            out.push_str(emoji);
+            rest = &rest[emoji.len()..];
+            continue;
+        }
+        rest = &rest[c.len_utf8()..];
         match c {
             // They break the line, or write it backwards.
             c if letters::is_hidden(c) => {}
@@ -24,7 +39,7 @@ pub fn safe(words: &str) -> String {
             // Nobody is called, even by a client that shows it as a call.
             '@' => out.extend(['@', '\u{200b}']),
             // The addresses players write do not become links.
-            ':' if rest.peek() == Some(&'/') => out.extend(['\\', ':']),
+            ':' if rest.starts_with('/') => out.extend(['\\', ':']),
             c => out.push(c),
         }
     }
@@ -60,8 +75,8 @@ fn cut(line: String) -> String {
     let mut left = LONGEST - 1;
     let short: String =
         line.chars().take_while(|c| left.checked_sub(c.len_utf16()).map(|n| left = n).is_some()).collect();
-    // Half of an escape would change what follows.
-    short.trim_end_matches('\\').to_owned() + "…"
+    // Half of an escape, or of an emoji, would change what follows.
+    short.trim_end_matches(['\\', '_']).to_owned() + "…"
 }
 
 /// `server` is the name to show in the logs.
@@ -115,6 +130,26 @@ mod tests {
         );
         assert_eq!(chat("a\u{202e}b", "x\u{2028}y\nz\\"), "**ab**: xyz\\\\");
         assert_eq!(chat("  ", "1:02:03 :)"), "?: 1:02:03 :)");
+    }
+
+    #[test]
+    fn emojis_written_as_words_stay_whole() {
+        assert_eq!(chat(":cat::red_car:", ""), "**:cat::red_car:**: ");
+        for whole in [":man_in_lotus_position:", ":flag_fr: :100:", "a:kiss:b", ":cat:red_car:", "1:20:e_mail:"] {
+            assert_eq!(safe(whole), whole);
+        }
+        // Nothing else gets through: no look, no call, no link, no emoji of a server.
+        for (words, shown) in [
+            ("snake_case _a_", "snake\\_case \\_a\\_"),
+            (":_a_: :a__b__c: :a_:", ":\\_a\\_: :a\\_\\_b\\_\\_c: :a\\_:"),
+            (":a_b*c*:", ":a\\_b\\*c\\*:"),
+            (":a_é: :a b_c:", ":a\\_é: :a b\\_c:"),
+            ("<:a_b:12>", "\\<:a_b:12\\>"),
+            (":a_b:@everyone", ":a_b:@\u{200b}everyone"),
+            (":http://a_b:", ":http\\://a\\_b:"),
+        ] {
+            assert_eq!(safe(words), shown);
+        }
     }
 
     #[test]

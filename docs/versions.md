@@ -59,6 +59,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Un bouton « Best CPs » au-dessus de « Secrecs ». Il se déplace, s'agrandit et se cache seul dans Edit HUD. Des listes de records agrandies qui descendraient sous lui passent dans une colonne à côté.
 - Warden est un logiciel libre, sous licence GPL-3 ou plus récente.
 - Base 28 : la date de sortie des circuits. Elle arrive avec la prochaine lecture de TMX, quand le circuit est joué, sans demande de plus.
+- Discord : un emoji écrit `:red_car:` dans un pseudo ou le chat s'affiche, même quand son nom contient un `_`.
 
 ## 0.44.0
 
