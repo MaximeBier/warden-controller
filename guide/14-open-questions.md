@@ -21,6 +21,7 @@ Remove a line when the answer is written, with its evidence, in the right chapte
 | 13 | Do `$l[https://…]` links open? | one in the chat, one in a label | [7](07-text.md#links) |
 | 14 | What does `#join=` do when the server is **full**? Does the player come in as a spectator, or go back to the menu? | a server with one place, two players | [6](06-manialinks.md#links) |
 | 15 | Do the pages of a server stay on **every** way to the next one: a link, the favourites, the list of servers? Does one `<manialinks>` with 25 empty `<manialink>` clear them all? What about `<custom_ui>`? | leave a clock on the screen, change server each way | [6](06-manialinks.md#pages-and-slots) |
+| 16 | Does `SetChatTime(0)` take the whole **podium** away, or do 9 s stay? | change the track, nobody presses ready | [5](05-tracks-modes.md#life-of-a-track) |
 
 ## To check with documents or people
 

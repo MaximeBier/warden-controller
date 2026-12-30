@@ -9,7 +9,19 @@ StatusChanged 4         the race runs              status 4
 PlayerFinish 0          each car is placed on the start line
 ```
 
-**V** 2026-12-27. Coming back to a running race after a change takes about 13 s with a normal podium. **V** 2026-12-29. `SetChatTime(ms)` sets the podium, 0 removes it. ([methods])
+**V** 2026-12-27.
+
+How long a change takes, on three servers with players: **V** 2026-12-30
+
+| Step | Time |
+|---|---|
+| `NextChallenge` to the end of the race | under 0.05 s |
+| Podium | **`ChatTime` + 9 s**: 19.0 to 19.1 s with 10000, 12.1 to 12.2 s with 3000 |
+| Loading on the server | 1.0 to 1.6 s |
+| Synchronization, until status 4 | 13 to 29 s, probably the loading on the side of the players |
+
+- `SetChatTime(ms)` acts at once, without a restart. The match settings have it too, as `<chat_time>`. By the help of the method, 0 means no podium. ([methods]) Whether the 9 s go too was not tried.
+- Some podiums end early, after 0.6 to 4.2 s, right after the state of a player changed. The likely reason is that everybody there pressed ready (`IsPodiumReady`, [chapter 4](04-callbacks-players.md)). Not proven.
 
 ### Change in progress
 
