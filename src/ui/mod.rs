@@ -314,6 +314,8 @@ pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
     pub comparison: Comparison,
+    /// With the gap of the last section too, for who asked for it.
+    pub with_section: bool,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }

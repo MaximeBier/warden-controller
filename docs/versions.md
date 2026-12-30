@@ -46,6 +46,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.38.0
 
+- L'écart du dernier secteur, à côté de l'écart total en course, est éteint pour tout le monde. Un bouton « Sector gap » dans `/c` l'allume, ou `/c sector on`. Il est alors là dès le premier checkpoint. Le choix est gardé, et vaut sur tous les serveurs.
 - Le bouton « Secrecs » reprend la taille d'écriture de Best times, comme avant la 0.37. Les places et les tailles choisies dans `/w edit` ne changent pas.
 - Un circuit retiré ne revient plus dans la liste de Warden jusqu'à la relance, et aucun autre n'y manque : la liste est lue une fois le retrait fini, et relue si elle change pendant la lecture.
 - En passant d'un serveur à un autre, plus aucun panneau de l'ancien ne reste figé à l'écran, comme le temps restant sur un serveur sans limite de temps.

@@ -25,6 +25,8 @@ use crate::{
 use std::borrow::Cow;
 
 pub(super) const WINDOW: &str = "Compare";
+/// The preference of those who see the gap of the last sector beside the total one.
+pub(super) const SECTOR_GAP: &str = "sector gap";
 /// Checkpoints on one page of the window, in two halves.
 pub(super) const HALF_PAGE: usize = 13;
 
@@ -354,7 +356,7 @@ impl Session {
                 }
             };
             let reference = kept.map_or(r, |(with, _)| with).label.clone();
-            CompareLine { reference, comparison, raised }
+            CompareLine { reference, comparison, with_section: viewer.sector_gap, raised }
         });
         self.show(login, View::Counter(Counter { passed, total, raised }));
         match line {
@@ -393,6 +395,9 @@ impl Session {
         }
         if let Some((source, who)) = arguments.strip_prefix("with ").and_then(|a| a.split_once(' ')) {
             return self.compare_with(login, source, who);
+        }
+        if let "sector on" | "sector off" = arguments {
+            return self.show_sector_gap(login, arguments == "sector on");
         }
         let Some(target) = Target::parse(arguments) else {
             return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, tmx 1, me, next or off");
@@ -463,6 +468,18 @@ impl Session {
                 self.tell(login, format!("Getting {HIGHLIGHT}{}$z$s{MESSAGE} checkpoint times...", r.label));
             }
             _ => self.tell_reference(login),
+        }
+    }
+
+    /// The gap of the last sector, beside the total one while driving.
+    fn show_sector_gap(&mut self, login: &str, on: bool) {
+        let value = if on { "on" } else { "off" };
+        self.save(Write::Preference { login: login.into(), name: SECTOR_GAP.into(), value: value.into() });
+        self.players.get_mut(login).unwrap().sector_gap = on;
+        // The window shows the new state of its button.
+        self.show_line(login);
+        if self.click.is_none() {
+            self.tell(login, format!("Sector gap is {HIGHLIGHT}{value}{MESSAGE}."));
         }
     }
 
@@ -611,12 +628,18 @@ impl Session {
         let page = driver.progress().len().saturating_sub(1) / (2 * HALF_PAGE);
         let heading = ["CP", whose, "Gap", "Sect."].repeat(2);
         let columns = [0.07, 0.17, 0.15, 0.16].repeat(2);
+        let on = viewer.sector_gap;
         OpenWindow::new(title, ("BgRaceScore2", "ScoreReplay"), &columns, rows)
             .wide()
             .rows_per_page(HALF_PAGE)
             .heading(&heading)
             .tabs(tabs)
             .actions(vec![Tab { text: "Others".into(), command: "cptms".into(), selected: false }])
+            .actions(vec![Tab {
+                text: format!("Sector gap: {}", if on { "On" } else { "Off" }),
+                command: format!("compare sector {}", if on { "off" } else { "on" }),
+                selected: on,
+            }])
             .at_row(page * HALF_PAGE)
     }
 }
