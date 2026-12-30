@@ -4048,6 +4048,39 @@ fn tmrpg_is_left_alone_when_it_has_none_of_the_replays() {
 }
 
 #[test]
+fn the_replays_of_those_who_are_here_are_read_first() {
+    let mut g = Game::new(Settings { rpg_replays: true, fill_replays: true, ..settings() });
+    g.start(&["ann", "bob"]);
+    g.input(three_gates(1));
+    g.chat("ann", "/c off");
+    g.chat("bob", "/c off");
+    let record = |login, time: u32| remote_record(login, time, &[8_000, 18_000, time]);
+    let records = [("x", 28_000), ("y", 29_000), ("z", 30_000), ("ann", 31_000), ("bob", 32_000)];
+    g.input(loaded(Remote::Rpg, records.map(|(login, time)| record(login, time)).into()));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    // Ann has another name on TMX, and Bob is only on tmrpg.com.
+    let list = vec![on(7, 27_000), on(8, 28_000), on(9, 31_000)];
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list)) });
+    let (mut tmx, mut rpg) = (Vec::new(), Vec::new());
+    for _ in 0..1_000 {
+        let out = g.wait(1);
+        rpg.extend(rpg_replays_asked(&out));
+        for login in rpg_replays_asked(&out) {
+            let time = records.iter().find(|r| r.0 == login).unwrap().1;
+            g.input(Input::RpgReplay { uid: "uid1".into(), login, time, result: Ok(None) });
+        }
+        for login in replays_asked(&out) {
+            let time = [27_000, 28_000, 31_000][login[1..].parse::<usize>().unwrap() - 7];
+            g.input(replay_of(&login, &[8_000, 18_000, time], &[1, 2, FINISH]));
+            tmx.push(login);
+        }
+    }
+    assert_eq!(tmx, ["#7", "#9", "#8"], "the record, then Ann");
+    assert_eq!(rpg, ["bob", "y", "z"]);
+}
+
+#[test]
 fn the_servers_take_turns_to_read_replays() {
     let first = Settings { ..settings() };
     let second = Settings { key: "other".into(), ..first.clone() };
