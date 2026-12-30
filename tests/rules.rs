@@ -3804,12 +3804,11 @@ fn records_are_only_compared_with_those_on_the_same_route() {
     let rows = texts(&out);
     assert!(rows[0].contains("2.|") && rows[0].ends_with("|$0f31:30.00"), "{rows:?}");
     assert!(rows[1..].iter().all(|r| r.is_empty() || *r == rows[0]), "{rows:?}");
-    // The other views and records stay on this route, also where nobody took it.
+    // The other views stay on this route, and it may be empty elsewhere.
     let answer = button(&out, "Gaps");
     let out = g.input(Input::Answer { login: "ann".into(), answer });
     assert_eq!(route_tabs(&out), "All Routes Route 1 [Route 2]");
-    let answer = button(&out, "TMX");
-    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    let out = g.chat("ann", "/cptms tmx route 2");
     assert_eq!(
         (route_tabs(&out).as_str(), &*texts(&out)[0]),
         ("All Routes Route 1 [Route 2]", "No records on this route.")
@@ -3823,6 +3822,57 @@ fn records_are_only_compared_with_those_on_the_same_route() {
     g.input(paths_of(&out, 1, &[("ann", &record)]));
     let gaps = routes_in(&g.chat("ann", "/cptms local gaps"));
     assert_eq!(gaps[1], "ann 1: +0.10 +0.20 +0.30 +0.40 +0.50 +1.00");
+}
+
+#[test]
+fn the_table_leaves_out_what_the_rpg_records_have_already() {
+    let mut g = Game::with(&["ann"]);
+    let tabs = |out: &[Action]| {
+        let tabs = window(out).tabs().map(|t| t.text.clone()).take_while(|t| t != "Times");
+        tabs.collect::<Vec<_>>().join(" ")
+    };
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    g.input(loaded(Remote::Dedimania, vec![remote_record("x", 28_000, &[8_000, 18_000, 28_000])]));
+    assert_eq!(tabs(&g.chat("ann", "/cptms")), "RPG Dedi Local TMX", "not read yet");
+    g.input(loaded(Remote::Rpg, vec![]));
+    assert_eq!(tabs(&g.chat("ann", "/cptms")), "RPG Dedi Local TMX", "nothing there");
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 28_000, &[])]));
+    assert_eq!(tabs(&g.chat("ann", "/cptms")), "RPG Local");
+    // The same run is there with its checkpoints, and who asks for the others still gets them.
+    assert!(texts(&g.chat("ann", "/rpgcptms"))[0].contains("8.00"));
+    assert_eq!(tabs(&g.chat("ann", "/dedicptms")), "RPG Dedi Local");
+}
+
+#[test]
+fn many_routes_only_have_their_number_above_the_table() {
+    let mut g = with_a_record_on_tmx(settings(), &[1, 2, 3, 4, 5, FINISH]);
+    // Seven routes: the one of the record, and those of the replays.
+    let mut records = vec![remote_record("p0", 80_000, &[10_000, 20_000, 40_000, 45_000, 60_000, 80_000])];
+    for n in 1..7u16 {
+        let time = 80_000 + u32::from(n) * 1_000;
+        let checkpoints: Vec<u32> = (1..=5).map(|i| i * 10_000 + u32::from(n)).chain([time]).collect();
+        let mut gates = [1, 2, 3, 4, 5, FINISH];
+        let (a, b) = [(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (1, 3)][usize::from(n) - 1];
+        gates.swap(a, b);
+        records.push(remote_record(&format!("p{n}"), time, &checkpoints));
+        let (uid, login) = ("uid1".into(), format!("#{}", 20 + n));
+        g.store.write(Write::ReplayTimes { uid, login, time, checkpoints, gates: gates.to_vec(), at: g.now });
+    }
+    g.store.flush();
+    g.arrive(2);
+    g.input(Input::MapBegan(MapInfo { checkpoints: Some(6), ..map(1) }));
+    g.input(loaded(Remote::Dedimania, records));
+    let tabs = |out: &[Action]| {
+        let name = |t: &warden::ui::Tab| if t.selected { format!("[{}]", t.text) } else { t.text.clone() };
+        window(out).tabs().map(name).skip_while(|t| !t.contains("All Routes")).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(tabs(&g.chat("ann", "/cptms dedi")), "[All Routes] 1 2 3 4 5");
+    assert_eq!(tabs(&g.chat("ann", "/cptms dedi route 3")), "All Routes 1 2 [3] 4 5");
+    // One without a button gets it once it is asked for.
+    let out = g.chat("ann", "/cptms dedi route 7");
+    assert_eq!(tabs(&out), "All Routes 1 2 3 4 [7]");
+    assert!(texts(&out)[0].contains("p6"));
+    assert!(said(&g.chat("ann", "/cptms dedi route 8"), "No such route on this track!"));
 }
 
 #[test]

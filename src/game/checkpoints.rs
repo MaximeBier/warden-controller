@@ -43,8 +43,6 @@ pub(super) enum Shown {
 const SHOWN: [(Shown, &str, &str); 3] =
     [(Shown::Times, "times", "Times"), (Shown::Sections, "sections", "Sectors"), (Shown::Gaps, "gaps", "Gaps")];
 const TABLE_ROWS: usize = 14;
-/// Those with a button above the table, on a line of their own.
-const TABLE_ROUTES: usize = 8;
 
 /// All records with all their checkpoints: `/cptms rpg sections 11 route 2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -226,34 +224,40 @@ impl Session {
         let own_row = own.map(|place| row(listed[place]));
 
         let tab = |text: String, table: Table, selected| Tab { text, command: table.command(), selected };
-        let sources = ALL_SOURCES
+        // tmrpg.com has the runs of Dedimania and TMX as well: their own commands still open them.
+        let on_site = self.board(Remote::Rpg).is_some_and(|b| !b.all().is_empty());
+        let sources: Vec<Tab> = ALL_SOURCES
             .into_iter()
             .filter(|s| match s {
                 Source::Local => true,
                 Source::Tmx => self.settings.tmx_replays,
                 Source::Remote(remote) => self.remote.contains_key(remote),
             })
+            .filter(|&s| s == table.source || !on_site || matches!(s, Source::Local | Source::Remote(Remote::Rpg)))
             .map(|source| tab(source.label().into(), Table { source, ..table }, source == table.source))
             .collect();
         let views =
             SHOWN.map(|(shown, _, text)| tab(text.into(), Table { shown, from, ..table }, shown == table.shown));
+        // What fits on the line of the other buttons: so many routes, and so many with their whole name.
+        let (most, named) = if sources.len() > 2 { (5, 2) } else { (8, 3) };
         let ways = routes.as_ref().map_or_else(Vec::new, |routes| {
             // The chosen one always has its button.
             let mut used: Vec<usize> = routes.used().into_iter().collect();
             if let Some(route) = table.route {
                 used.retain(|r| *r != route);
-                used.truncate(TABLE_ROUTES - 1);
+                used.truncate(most - 1);
                 used.push(route);
                 used.sort_unstable();
             }
-            used.truncate(TABLE_ROUTES);
+            used.truncate(most);
             // Nobody knows the route of any of these.
             if used.is_empty() {
                 return vec![];
             }
             let all = tab("All Routes".into(), Table { route: None, from, ..table }, table.route.is_none());
+            let word = if used.len() > named { "" } else { "Route " };
             let one = |r: usize| {
-                tab(format!("Route {}", r + 1), Table { route: Some(r), from, ..table }, table.route == Some(r))
+                tab(format!("{word}{}", r + 1), Table { route: Some(r), from, ..table }, table.route == Some(r))
             };
             std::iter::once(all).chain(used.into_iter().map(one)).collect()
         });
@@ -293,7 +297,7 @@ impl Session {
             .heading(&heading)
             .tabs(sources)
             .tabs(views.to_vec())
-            .tabs_below(ways)
+            .tabs(ways)
             .pager(pager)
             .last_row(own_row)
             .at_row(place);
