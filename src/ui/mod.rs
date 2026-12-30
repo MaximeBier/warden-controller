@@ -435,7 +435,7 @@ pub struct OtherServer {
 
 /// The address that sends a player to the server with this login.
 pub fn join_link(login: &str) -> String {
-    format!("{GAME_LINK}#join={login}")
+    format!("tmtp://#join={login}")
 }
 
 /// The last checkpoints of a run against those of a record.
@@ -523,14 +523,11 @@ pub struct DiscordButton {
     pub picture: Option<String>,
 }
 
-/// The start of addresses which the game follows itself.
-pub const GAME_LINK: &str = "tmtp://";
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub text: String,
     pub action: Option<i64>,
-    /// Opens a web page instead, or a server with [`GAME_LINK`].
+    /// Opens a web page instead.
     pub url: Option<String>,
     /// Drawn in the middle.
     pub icon: Option<Icon>,

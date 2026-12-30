@@ -4990,25 +4990,6 @@ fn the_lists_on_the_screen_show_who_is_here() {
 }
 
 #[test]
-fn a_master_admin_tries_the_link_to_the_favourites() {
-    let mut g = Game::with(&["ann", "boss"]);
-    let link = |out: &[Action]| {
-        let found = |c: &warden::ui::Cell| c.url.as_deref() == Some("tmtp://#addfavourite=server_1");
-        window(out).rows.iter().flatten().any(found)
-    };
-    assert!(!link(&g.chat("boss", "/w")), "the login of the server is not known");
-    g.input(Input::Server(ServerDetails { login: "server_1".into(), ..Default::default() }));
-    for command in ["/w", "/welcome"] {
-        assert!(link(&g.chat("boss", command)), "{command}");
-        assert!(!link(&g.chat("ann", command)), "{command}");
-    }
-    g.relaunch(Settings { favourite_link: true, ..settings() });
-    g.start(&["ann"]);
-    g.input(Input::Server(ServerDetails { login: "server_1".into(), ..Default::default() }));
-    assert!(link(&g.chat("ann", "/w")));
-}
-
-#[test]
 fn a_spectator_compares_the_driver_with_the_record_they_chose() {
     let mut g = Game::with(&["ann", "bob"]);
     g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000]), record("y", &[10_000, 20_000, 30_000])]);

@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.37.0 | 25 | Rien |
+| 0.37.0 | 25 | Rien. `favourite_link` peut être retiré |
 | 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
 | 0.35.0 | 23 | Rien |
 | 0.34.0 | 22 | Rien |
@@ -53,6 +53,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - La fenêtre de `/c` montre la dernière course, terminée ou non, jusqu'au premier checkpoint de la suivante. Elle n'a plus la colonne des temps du record. Ses choix sont Next, PB, RPG 1 ou Dedi 1, et Off ; « Others » ouvre les listes de `/cptms`.
 - Avec `/c` aussi, l'écart entre deux courses sur des routes différentes est « ? ».
 - « New secrec » ne se trompe presque plus sur une route que personne ne connaît, surtout après un « Reset ». Quand la course ne ressemble plus à celle du record du monde, le message attend que Warden ait lu où le joueur est passé. Le jeu ne s'arrête pas plus souvent pour cela.
+- « Add to favourites » n'est plus dans `/welcome` ni `/w` : ce lien faisait quitter le serveur. Le menu Échap du jeu ajoute le serveur aux favoris sans cela. `favourite_link` n'a plus d'effet et peut être retiré.
 - Base en version 25. Pour revenir à la 0.36, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE replay_times DROP COLUMN gates`, puis `PRAGMA user_version = 24`.
 
 ## 0.36.0

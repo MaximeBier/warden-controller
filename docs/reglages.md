@@ -6,6 +6,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 - Un nom inconnu empêche le démarrage. C'est voulu : une faute de frappe se voit tout de suite.
 - Un réglage arrivé avec une version empêche les versions d'avant de démarrer. Le retirer avant de revenir en arrière.
 - `tell_names`, de la 0.26, n'a plus d'effet. Il peut être retiré. *(0.27)*
+- `favourite_link`, de la 0.29, n'a plus d'effet. Il peut être retiré. *(0.37)*
 - Le fichier est lu au démarrage. Seul `level` peut changer sans relance.
 
 ## En tête du fichier
@@ -20,7 +21,6 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
 | `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
 | `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden, et pour l'en-tête de `/w` et `/welcome` *(0.32)* | 0.16 |
-| `favourite_link` | `false` | Montre à tous, dans `/welcome` et `/w`, le lien qui ajoute le serveur aux favoris. Sinon, seul le MasterAdmin le voit. Le jeu quitte le serveur quand on clique dessus : à laisser éteint | 0.29 |
 | `theme_pictures` | absent | Adresse publique des images du thème parchment, en `http` | 0.4 |
 
 ## `[dashboard]`
