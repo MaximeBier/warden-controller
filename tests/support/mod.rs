@@ -37,6 +37,8 @@ pub struct State {
     pub bill: &'static str,
     /// Seconds since the game server started.
     pub uptime: i32,
+    /// Tracks removed one by one, each after a part of the list was read.
+    pub leaving: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -74,6 +76,7 @@ impl FakeServer {
             ways: vec![],
             bill: "Payed",
             uptime: 1_000,
+            leaving: vec![],
         };
         let server = Self { address, state: Arc::new(Mutex::new(state)), callbacks: broadcast::channel(1000).0 };
         let accept = server.clone();
@@ -104,6 +107,7 @@ impl FakeServer {
             }
             Ok::<_, std::io::Error>(())
         });
+        let (late, mut answers) = tokio::sync::mpsc::channel(100);
         let packet = |handle: u32, xml: String| {
             let mut p = (xml.len() as u32).to_le_bytes().to_vec();
             p.extend(handle.to_le_bytes());
@@ -114,12 +118,23 @@ impl FakeServer {
             tokio::select! {
                 Some((handle, body)) = requests.recv() => {
                     let Ok(xml::Message::Call(call)) = xml::decode(&body) else { panic!("unreadable request") };
-                    let xml = match self.answer(&call) {
+                    let encode = |answer: Result<Value, String>| match answer {
                         Ok(v) => xml::encode_response(&v),
                         Err(e) => xml::encode_fault(-1000, &e),
                     };
-                    write.write_all(&packet(handle, xml)).await?;
+                    // A track takes a moment to leave, and the other calls do not wait for it.
+                    let removes = |c: &Value| c.get("methodName").str() == "RemoveChallenge";
+                    if call.params.first().is_some_and(|calls| calls.items().iter().any(removes)) {
+                        let (server, late) = (self.clone(), late.clone());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                            let _ = late.send((handle, encode(server.answer(&call)))).await;
+                        });
+                        continue;
+                    }
+                    write.write_all(&packet(handle, encode(self.answer(&call)))).await?;
                 }
+                Some((handle, xml)) = answers.recv() => write.write_all(&packet(handle, xml)).await?,
                 Ok(callback) = callbacks.recv() => match callback {
                     Some(call) => write.write_all(&packet(1, xml::encode_call(&call))).await?,
                     // Cut the connection.
@@ -164,7 +179,22 @@ impl FakeServer {
             "GetStatus" => members(vec![("Code", 4.into()), ("Name", "Running - Play".into())]),
             "GetTracksDirectory" => s.tracks.to_str().unwrap().into(),
             "GetCurrentChallengeInfo" => s.maps[s.current].clone(),
-            "GetChallengeList" => Value::Array(s.maps.iter().skip(call.params[1].int() as usize).cloned().collect()),
+            "GetChallengeList" => {
+                let (count, start) = (call.params[0].int() as usize, call.params[1].int() as usize);
+                if start >= s.maps.len() {
+                    return Err("Start index out of bound.".into());
+                }
+                let part = s.maps.iter().skip(start).take(count).cloned().collect();
+                if let Some(file) = s.leaving.pop() {
+                    s.maps.retain(|m| m.get("FileName").str() != file);
+                }
+                Value::Array(part)
+            }
+            "RemoveChallenge" => {
+                let at = find(&s, text(0)).ok_or("Challenge not found.")?;
+                s.maps.remove(at);
+                true.into()
+            }
             "GetCurrentRanking" => Value::Array(s.ranking.clone()),
             "GetPlayerList" => Value::Array(
                 s.players

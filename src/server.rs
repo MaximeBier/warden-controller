@@ -37,6 +37,9 @@ use tokio::{
 
 /// Calls grouped in one request to the game server.
 const BATCH: usize = 20;
+/// Tracks asked at once, and how often a list that changes meanwhile is read.
+const MAPS_READ: i32 = 500;
+const MAP_LIST_TRIES: usize = 5;
 const DEDIMANIA_UPDATE: Duration = Duration::from_secs(240);
 /// Folder of Warden inside the replays of the game server.
 const REPLAYS: &str = "Warden";
@@ -471,8 +474,12 @@ impl Runner {
         let (start, tick, what) = (Instant::now(), matches!(input, Input::Tick), input.describe());
         let mut calls = Vec::new();
         self.step_started.store(now() as u64, Ordering::Relaxed);
+        let mut read_maps = false;
         for action in self.session.handle(now(), input) {
-            self.carry_out(client, action, &mut calls);
+            match action {
+                Action::ReadMapList => read_maps = true,
+                action => self.carry_out(client, action, &mut calls),
+            }
         }
         self.step_started.store(0, Ordering::Relaxed);
         let (step, count) = (start.elapsed(), calls.len());
@@ -484,9 +491,26 @@ impl Runner {
         } else if !tick || count > 0 {
             tracing::debug!("{what}: {count} calls in {:.1} ms", step.as_secs_f64() * 1000.0);
         }
+        let mut sent = Vec::new();
         while !calls.is_empty() {
             let rest = calls.split_off(calls.len().min(BATCH));
-            send(client, std::mem::replace(&mut calls, rest));
+            sent.push(send(client, std::mem::replace(&mut calls, rest)));
+        }
+        if read_maps {
+            let client = client.clone();
+            self.answer(async move {
+                // A track being removed would still be in the list.
+                for answered in sent {
+                    let _ = answered.await;
+                }
+                match map_list(&client).await {
+                    Ok(maps) => Some(Input::MapList(maps)),
+                    Err(e) => {
+                        tracing::warn!("the list of tracks was not read: {e:#}");
+                        None
+                    }
+                }
+            });
         }
     }
 
@@ -534,10 +558,8 @@ impl Runner {
                     None
                 });
             }
-            Action::ReadMapList => {
-                let client = client.clone();
-                self.answer(async move { map_list(&client).await.ok().map(Input::MapList) });
-            }
+            // See `apply`: it waits for the calls made with it.
+            Action::ReadMapList => {}
             Action::ReadMaps { files } => {
                 let client = client.clone();
                 self.answer(async move {
@@ -847,8 +869,9 @@ fn display(login: String, page: String) -> Call {
     Call::new("SendDisplayManialinkPageToLogin", vec![login.into(), page.into(), 0.into(), false.into()])
 }
 
-/// Sends calls in one request. Only errors are looked at, later.
-fn send(client: &Client, calls: Vec<Call>) {
+/// Sends calls in one request. Only errors are looked at, later: the task ends
+/// once the game server has answered.
+fn send(client: &Client, calls: Vec<Call>) -> tokio::task::JoinHandle<()> {
     // Which player and which panel, so that an error of the game tells what to look at.
     let name = |c: &Call| {
         let id = |page: &str| page.split('"').nth(1).unwrap_or("?").to_owned();
@@ -875,19 +898,37 @@ fn send(client: &Client, calls: Vec<Call>) {
             Ok(Err(e)) => tracing::warn!("{}: {e}", names.join(", ")),
             Err(_) => {}
         }
-    });
+    })
 }
 
+/// The list comes in parts, and may change between two of them. Each part
+/// starts with the last track of the one before: when it is another track, the
+/// list has moved and is read again.
 async fn map_list(client: &Client) -> Result<Vec<MapInfo>> {
-    let mut maps = Vec::new();
-    loop {
-        let start = maps.len() as i32;
-        let part = client.call("GetChallengeList", vec![500.into(), start.into()]).await?;
-        maps.extend(part.items().iter().map(MapInfo::from_value));
-        if part.items().len() < 500 {
-            return Ok(maps);
+    for _ in 0..MAP_LIST_TRIES {
+        let mut maps: Vec<MapInfo> = Vec::new();
+        loop {
+            let start = maps.len().saturating_sub(1);
+            let part = match client.call("GetChallengeList", vec![MAPS_READ.into(), (start as i32).into()]).await {
+                Ok(part) => part,
+                // The list may have become shorter than that.
+                Err(RpcError::Fault { .. }) if start > 0 => break,
+                Err(e) => return Err(e.into()),
+            };
+            let part: Vec<MapInfo> = part.items().iter().map(MapInfo::from_value).collect();
+            let count = part.len();
+            let last = maps.pop();
+            if last.is_some_and(|last| part.first().is_none_or(|first| first.uid != last.uid)) {
+                break;
+            }
+            maps.extend(part);
+            if count < MAPS_READ as usize {
+                return Ok(maps);
+            }
         }
+        tracing::info!("the list of tracks changed while it was read: reading it again");
     }
+    anyhow::bail!("it kept changing")
 }
 
 async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {

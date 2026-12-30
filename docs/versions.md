@@ -46,6 +46,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.38.0
 
+- Un circuit retiré ne revient plus dans la liste de Warden jusqu'à la relance, et aucun autre n'y manque : la liste est lue une fois le retrait fini, et relue si elle change pendant la lecture.
 - La base ne change pas.
 
 ## 0.37.0
