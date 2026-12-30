@@ -28,7 +28,8 @@ chat_days = 30
 # A square picture for the button of Warden, instead of an icon of the game.
 # logo = "http://example.org/logo.png"
 # Show everybody the link that adds the server to their favourites, in /welcome
-# and /w. Without this, only master admins see it.
+# and /w. Without this, only master admins see it. The game leaves the server
+# when it is clicked: better left off.
 # favourite_link = true
 
 # Lets the dashboard run commands in the name of a master admin, such as

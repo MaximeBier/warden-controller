@@ -3,8 +3,8 @@
 use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
-        Action, BillResult, Input, MapInfo, News, PlayerInfo, REFUSED, Remote, RemoteRecords, ServerDetails,
-        ServerTime, Session, Settings, TmxResult,
+        Action, BillResult, Crowd, Crowds, Input, MapInfo, News, PlayerInfo, REFUSED, Remote, RemoteRecords,
+        ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
         records::Record,
@@ -1741,7 +1741,7 @@ fn players_rate_a_map_they_have_finished() {
     );
     assert!(said(&g.chat("bob", "/karma"), "Karma of Map 1 is 30"));
     assert_eq!(window(&g.chat("bob", "/karma totals")).rows.len(), 6);
-    assert_eq!(texts(&g.chat("bob", "/karma details")), ["old|bad|-", "$0F0ann|poor|--"]);
+    assert_eq!(texts(&g.chat("bob", "/karma details")), ["Unknown player|bad|-", "$0F0ann|poor|--"]);
     assert_eq!(texts(&g.chat("bob", "/karma details 2")), ["No votes yet."]);
     assert!(chat(&g.chat("ann", "+++ nice")).is_empty(), "a sentence is not a vote");
     // Without the setting, anybody can vote.
@@ -1753,6 +1753,41 @@ fn players_rate_a_map_they_have_finished() {
     g.arrive(2);
     let out = g.arrive(1);
     assert_eq!(karma(&out, "ann").unwrap().own, Some(-2), "kept in the database");
+}
+
+#[test]
+fn everybody_sees_who_voted_what() {
+    let mut g = Game::new(Settings { share_karma: true, ..settings() });
+    g.store.write(Write::Map(map(1)));
+    for i in 0..16 {
+        let login = format!("login{i}");
+        let nickname = format!("Voter {i:02}");
+        g.store.write(Write::Player { login: login.clone(), nickname, zone: String::new(), at: START });
+        g.store.write(Write::Rating { uid: "uid1".into(), login, value: 2 });
+    }
+    g.store.write(Write::Rating { uid: "uid1".into(), login: "neverseen".into(), value: 3 });
+    g.store.flush();
+    g.start(&["ann"]);
+    g.chat("ann", "/-");
+    // Ann has no rank. The panel and the command open the same list.
+    let out = g.input(Input::Answer { login: "ann".into(), answer: action::KARMA });
+    let first = texts(&out);
+    assert_eq!(first, texts(&g.chat("ann", "/karma details")));
+    assert_eq!((first.len(), &*first[0], &*first[1]), (15, "Unknown player|fantastic|+++", "Voter 00|beautiful|++"));
+    assert_eq!(window(&out).heading[0], "Player");
+    let next = texts(&g.input(Input::Answer { login: "ann".into(), answer: action::NEXT_PAGE }));
+    assert_eq!(next.last().unwrap(), "$0F0ann|$0f3bad|$0f3-", "their own in green");
+    let shown = [first, next].concat();
+    assert_eq!(shown.len(), 18);
+    assert!(shown.iter().all(|line| !line.contains("login") && !line.contains("neverseen")), "{shown:?}");
+
+    // The service counts votes of other servers, without saying whose they are.
+    let global = |votes| GlobalKarma { karma: 81, votes, ..Default::default() };
+    g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global(41)) });
+    assert_eq!(window(&g.chat("ann", "/karma details")).heading[0], "Player (41 votes on all servers)");
+    assert_eq!(window(&g.chat("ann", "/karma details 2")).heading[0], "Player", "only known for the current track");
+    g.input(Input::GlobalKarma { uid: "uid1".into(), result: Ok(global(18)) });
+    assert_eq!(window(&g.chat("ann", "/karma details")).heading[0], "Player", "all of them are in the list");
 }
 
 #[test]
@@ -1887,9 +1922,14 @@ fn everybody_sees_where_the_others_are() {
 
     // Closed for good, for this player only.
     let click = |g: &mut Game, answer| g.input(Input::Answer { login: "ann".into(), answer });
-    assert!(!live(&click(&mut g, action::LIVE), "ann").unwrap().open);
-    assert!(!live(&pass(&mut g, "bob", 2, 30_000), "ann").unwrap().open);
-    assert!(live(&click(&mut g, action::LIVE), "ann").unwrap().open);
+    let out = click(&mut g, action::LIVE);
+    assert!(out.contains(&Action::Hide { to: "ann".into(), slot: Slot::Live }) && live(&out, "ann").is_none());
+    assert!(said(&out, "Checkpoints Live is off: /w live."));
+    let out = pass(&mut g, "bob", 2, 30_000);
+    assert!(live(&out, "ann").is_none() && live(&out, "cat").is_some());
+    let late = click(&mut g, action::LIVE);
+    assert!(live(&late, "ann").is_none() && !said(&late, "is off"), "a late click does nothing");
+    assert!(live(&g.chat("ann", "/w live"), "ann").is_some());
     // Only a spectator can choose whom to watch.
     let watch = action::WATCH.start() + person("bob").id;
     assert!(calls(&click(&mut g, watch)).is_empty());
@@ -2577,15 +2617,12 @@ fn settings_do_what_they_say_and_open_nothing() {
 #[test]
 fn cplive_shows_checkpoints_live_whatever_hid_it() {
     let mut g = Game::with(&["ann"]);
-    let open = |out: &[Action]| {
-        let live = |a: &Action| matches!(a, Action::Show { view: View::Live(l), .. } if l.open);
-        out.iter().any(live)
-    };
+    let open = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
     let gone = Action::Hide { to: "ann".into(), slot: Slot::Live };
     let off = g.chat("ann", "/cplive");
     assert!(off.contains(&gone) && !open(&off));
     assert!(open(&g.chat("ann", "/cplive")));
-    // Closed with its arrow, only a small button was left.
+    // Closed with its cross.
     assert!(!open(&g.input(Input::Answer { login: "ann".into(), answer: action::LIVE })));
     assert!(open(&g.chat("ann", "/cplive")));
     // Hidden with all the others.
@@ -2597,9 +2634,27 @@ fn cplive_shows_checkpoints_live_whatever_hid_it() {
     g.chat("ann", "/w f7");
     assert!(open(&g.chat("ann", "/cplive")));
     // The choice is kept.
-    g.chat("ann", "/cplive");
+    g.input(Input::Answer { login: "ann".into(), answer: action::LIVE });
     g.input(Input::Left { login: "ann".into() });
     assert!(!open(&g.input(Input::Joined(person("ann")))));
+}
+
+#[test]
+fn checkpoints_live_reduced_before_0_36_is_off_until_asked_for() {
+    let mut g = Game::with(&[]);
+    let open = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Show { view: View::Live(_), .. }));
+    for (name, value) in [("panel live", "on"), ("live", "closed")] {
+        g.store.write(Write::Preference { login: "ann".into(), name: name.into(), value: value.into() });
+    }
+    g.store.flush();
+    let back = |g: &mut Game| {
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    assert!(!open(&back(&mut g)));
+    assert!(!open(&back(&mut g)));
+    assert!(open(&g.chat("ann", "/w live")));
+    assert!(open(&back(&mut g)), "only once");
 }
 
 #[test]
@@ -4562,6 +4617,103 @@ fn spectators_see_the_last_sectors_of_the_run() {
     assert!(said(&out, "Sectors Live is off: /w sectors."));
     assert!(shown(&g.pass("ann", 2, 31_000), "ann").flatten().is_some());
     assert!(shown(&g.chat("bob", "/w sectors"), "bob").flatten().is_some());
+}
+
+fn on_one_of_three() -> Settings {
+    let open_servers = vec![("test".into(), None), ("mini".into(), None)];
+    Settings { open_servers, plain_name: "Big one".into(), ..settings() }
+}
+
+/// The open server beside this one, and a private one that must never show.
+fn crowds(drivers: usize, spectators: usize) -> Crowds {
+    let crowd =
+        |name: &str| Crowd { login: format!("{name}_login"), name: name.into(), drivers, spectators, places: 20 };
+    ["mini", "private", "test"].map(|key| (key.to_owned(), crowd(key))).into()
+}
+
+/// The panel this player got last, `None` inside when it was taken away.
+fn switch(out: &[Action], who: &str) -> Option<Option<warden::ui::Servers>> {
+    out.iter().rev().find_map(|a| match a {
+        Action::Show { to, view: View::Servers(s), .. } if to == who => Some(Some(s.clone())),
+        Action::Hide { to, slot: Slot::Servers } if to == who => Some(None),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_other_server_is_a_click_away() {
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann", "bob"]);
+    let shown = switch(&g.input(Input::Others(crowds(2, 1))), "ann").flatten().unwrap();
+    let rows: Vec<_> = shown.rows.iter().map(|r| (r.name.as_str(), r.login.as_str(), r.players, r.full)).collect();
+    assert_eq!(rows, [("mini", "mini_login", 3, false)], "spectators count, private servers never show");
+    let draw = |s: &warden::ui::Servers| warden::ui::theme("classic").draw(&View::Servers(s.clone()));
+    assert!(draw(&shown).contains("manialink=\"tmtp://#join=mini_login\""));
+
+    // Many arrivals are one change.
+    assert_eq!(switch(&g.input(Input::Others(crowds(3, 1))), "ann"), None);
+    assert_eq!(switch(&g.input(Input::Others(crowds(4, 1))), "ann"), None);
+    let out: Vec<Action> = (0..5).flat_map(|_| g.tick()).collect();
+    assert_eq!(switch(&out, "ann").flatten().unwrap().rows[0].players, 5);
+    assert_eq!(out.iter().filter(|a| matches!(a, Action::Show { view: View::Servers(_), .. })).count(), 2);
+
+    // Nobody is led to a full server, nor to one that does not answer.
+    g.now += 5;
+    let full = switch(&g.input(Input::Others(crowds(20, 0))), "ann").flatten().unwrap();
+    assert!(full.rows[0].full && !draw(&full).contains("tmtp"));
+    g.now += 5;
+    assert_eq!(switch(&g.input(Input::Others(Crowds::new())), "ann"), Some(None));
+}
+
+#[test]
+fn a_run_is_not_lost_by_a_click_on_the_other_server() {
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann", "bob"]);
+    assert!(!switch(&g.input(Input::Others(crowds(1, 0))), "ann").flatten().unwrap().asks);
+    let out = g.pass("ann", 0, 10_000);
+    let asks = switch(&out, "ann").flatten().unwrap();
+    assert!(asks.asks && switch(&out, "bob").is_none());
+    assert!(!warden::ui::theme("classic").draw(&View::Servers(asks)).contains("tmtp"));
+    assert_eq!(switch(&g.pass("ann", 1, 20_000), "ann"), None, "not at each checkpoint");
+    let out = g.click("ann", action::JOIN.start);
+    let link = window(&out).rows.iter().flatten().find_map(|c| c.url.clone());
+    assert_eq!(link.as_deref(), Some("tmtp://#join=mini_login"));
+    assert!(!switch(&g.input(Input::Finish { login: "ann".into(), time: 0 }), "ann").flatten().unwrap().asks);
+}
+
+#[test]
+fn the_server_switch_stays_closed() {
+    let mut g = Game::new(on_one_of_three());
+    g.start(&["ann"]);
+    g.input(Input::Others(crowds(1, 0)));
+    let out = g.click("ann", action::SERVERS);
+    assert_eq!(switch(&out, "ann"), Some(None));
+    assert!(said(&out, "Server switch is off: /w switch."));
+    g.relaunch(on_one_of_three());
+    g.start(&["ann"]);
+    assert!(switch(&g.input(Input::Others(crowds(2, 0))), "ann").flatten().is_none());
+    assert!(switch(&g.chat("ann", "/w switch"), "ann").flatten().is_some());
+
+    // Without another server, there is nothing to choose.
+    let rows = |out: &[Action]| window(out).rows.iter().flatten().any(|c| c.text == "Server switch");
+    assert!(rows(&g.chat("ann", "/w")));
+    assert!(!rows(&Game::with(&["ann"]).chat("ann", "/w")));
+}
+
+#[test]
+fn only_an_open_server_tells_who_is_there() {
+    let told = |settings: Settings| {
+        let mut g = Game::new(settings);
+        g.start(&["ann", "bob"]);
+        g.input(changed("bob", true));
+        g.input(Input::Server(ServerDetails { login: "big".into(), max_players: 20, ..Default::default() }));
+        let mut out = g.tick();
+        out.extend(g.tick());
+        out.into_iter().filter_map(|a| if let Action::TellOthers(c) = a { Some(c) } else { None }).collect::<Vec<_>>()
+    };
+    let crowd = Crowd { login: "big".into(), name: "Big one".into(), drivers: 1, spectators: 1, places: 20 };
+    assert_eq!(told(on_one_of_three()), [crowd], "once");
+    assert_eq!(told(Settings { key: "private".into(), members_only: true, ..on_one_of_three() }), []);
 }
 
 #[test]

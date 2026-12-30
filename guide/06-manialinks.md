@@ -100,7 +100,9 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 
 - `url="http://…"` opens the browser. It worked from a window with `http://` only, not `https://`. **V** 2026-12-29
 - `manialink="tmtp://#join=LOGIN"` sends the player to another server. It worked on a label, not on a styled button itself. **V** 2026-12-29
-- `manialink="tmtp://#addfavourite=LOGIN"` adds a server to the favourites. In use since 2026-12-29: **V**
+- `manialink="tmtp://#addfavourite=LOGIN"` adds a server to the favourites, but **the game leaves the server** and goes back to its menu. **V** 2026-12-30. Do not offer it during a race without saying so.
+- XAseco plugins and Trakman open the ManiaLink `addfavorite?action=add&server=…&name=…&zone=…` instead ([trakman]). It is a page of a third party, in the browser of the game, that asks for a confirmation. It also receives the login of the player. **V** 2026-12-30
+- A ManiaCode with `<add_favourite><login>LOGIN</login></add_favourite>` may do it without leaving: see the [open questions](14-open-questions.md).
 - Inside text, see [chapter 7](07-text.md#links).
 
 ## The game's own interface

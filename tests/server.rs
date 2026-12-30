@@ -279,6 +279,38 @@ async fn servers_do_not_mix() {
 }
 
 #[tokio::test]
+async fn open_servers_lead_to_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || FakeServer::start(dir.path().to_owned());
+    let (a, b, private) = (start().await, start().await, start().await);
+    let (site, _) = web(no_site).await;
+    let mut text = config(dir.path(), &site, &[&a, &b, &private], "");
+    for (i, name) in ["Big", "Mini", "Secret"].into_iter().enumerate() {
+        let key = format!("key = \"s{i}\"\n");
+        text = text.replace(&key, &format!("{key}plain_name = \"{name}\"\n"));
+    }
+    text += "access = \"members\"\n";
+    let warden = Running::start(&text, "");
+    for s in [&a, &b, &private] {
+        until("start", || s.count("GetCurrentRanking", "") > 0).await;
+    }
+    let panel = "SendDisplayManialinkPageToLogin";
+    a.join("ann");
+    private.join("boss");
+    a.expect(panel, r#"text="Mini""#).await;
+    private.expect(panel, r#"text="Mini""#).await;
+    private.expect(panel, r#"text="Big""#).await;
+    b.join("bob");
+    a.expect(panel, "1 player").await;
+    for s in [&a, &b] {
+        assert_eq!(s.count(panel, "Secret"), 0);
+    }
+    b.expect(panel, r#"text="Big""#).await;
+    assert_eq!(b.count(panel, r#"text="Mini""#), 0, "not to itself");
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn a_map_is_added_from_tmx() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;

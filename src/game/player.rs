@@ -45,8 +45,6 @@ pub(super) struct Player {
     pub stack: Vec<(Panel, Place)>,
     /// Arranging the panels, and the one that was clicked.
     pub editing: Option<Option<Panel>>,
-    /// The list of checkpoints is reduced to its title.
-    pub live_closed: bool,
     /// Panels that are off until the player asks for them.
     pub extras: BTreeSet<Extra>,
     pub joined_at: i64,
@@ -58,6 +56,8 @@ pub(super) struct Player {
     pub(super) driven_until: i64,
     /// Went through a checkpoint in this run.
     pub(super) on_the_way: bool,
+    /// The panel of the other servers asks before it takes them away.
+    pub(super) asked_before_leaving: bool,
     /// When the game put them at the start, which is no sign of life. Until
     /// then, nothing: on a new track, or back from the spectators.
     pub(super) placed_at: Option<i64>,
