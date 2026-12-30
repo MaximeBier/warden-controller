@@ -14,6 +14,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 - `/compare` (`/c`): the run against any record, at each checkpoint. By default, the record just ahead of the player's own. The checkpoints of an RPG record come from its replay on tmrpg.com or TMX, or from the same run on Dedimania.
 - `/cptms`: all records with their checkpoints in one table, as times, sectors or gaps.
 - `/secrecs` (`/s`): the best time of each sector, unfinished runs included, for each route of the track. A player hides their own times, a moderator those of anybody, and nothing is deleted.
+- `/best-cps` (`/bcp`): how soon each player reached each checkpoint, unfinished runs included, for each route of the track.
 - `/stats`: more than 40 statistics about you, the players, the tracks and the server.
 
 **Tracks**

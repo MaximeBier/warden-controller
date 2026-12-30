@@ -22,6 +22,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | `/dedicptms` | | Temps aux checkpoints des records Dedimania | 0.1 |
 | `/dedisectms` | | Temps de section des records Dedimania | 0.1 |
 | `/secrecs` | `/s`, `/mysecrecs` | Meilleur temps de chaque section, courses non finies comprises. `/s 5` : tous les joueurs sur la section 5. `/s ideal` : classement des temps idéaux *(0.10)*. `/s route 2` : une autre route *(0.29)*. `/s hidden` : ses temps cachés *(0.32)*. `/s messages off` ou `on` : ne plus lire les messages de secteurs, ou les relire *(0.39)* | 0.1 |
+| `/best-cps` | `/bcp` | Meilleur temps à chaque checkpoint depuis le départ, courses non finies comprises. `/bcp 5` : tous les joueurs au checkpoint 5. `/bcp route 2` : une autre route. `/bcp hidden` : ses temps cachés. Voir [les explications](records.md#meilleur-passage-à-chaque-checkpoint-045) | 0.45 |
 
 ## Circuits
 

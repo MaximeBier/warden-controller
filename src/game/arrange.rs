@@ -314,16 +314,15 @@ impl Session {
     }
 
     fn keep_place(&mut self, login: &str, panel: Panel) {
-        // Those that were one panel are kept together: `places` works out the
-        // place of one from the other when only one was saved.
-        let other = match panel {
-            Panel::Counter => Some(Panel::Compare),
-            Panel::Compare => Some(Panel::Counter),
-            Panel::Times => Some(Panel::Secrecs),
-            Panel::Secrecs => Some(Panel::Times),
-            _ => None,
+        // Those that were one panel, or came later beside another one, are kept
+        // together: `places` works out the place of one from the other when only
+        // one was saved.
+        let together: &[Panel] = match panel {
+            Panel::Counter | Panel::Compare => &[Panel::Counter, Panel::Compare],
+            Panel::Times | Panel::Secrecs | Panel::BestCps => &[Panel::Times, Panel::Secrecs, Panel::BestCps],
+            _ => &[panel],
         };
-        for panel in other.into_iter().chain([panel]) {
+        for &panel in together {
             let place = self.players[login].place(panel);
             self.save(Write::Preference { login: login.into(), name: panel.preference(), value: place.save() });
         }

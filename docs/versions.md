@@ -55,6 +55,9 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - `/pay` ne dit plus les frais tout de suite, car le jeu les prend quelques minutes après. Warden relit le solde et les dit une fois qu'il les a vus. Le deuxième prix de la semaine compte les frais du premier.
 - `/map` : la date de sortie du circuit, celle de son premier envoi sur TMX. Voir [La fiche du circuit](circuits.md#la-fiche-du-circuit).
+- `/best-cps` ou `/bcp` : le meilleur temps auquel chaque joueur est arrivé à chaque checkpoint, courses non finies comprises, pour chaque route. Les courses déjà faites y sont. Rien dans le chat. Voir [Meilleur passage](records.md#meilleur-passage-à-chaque-checkpoint-045).
+- Un bouton « Best CPs » au-dessus de « Secrecs ». Il se déplace, s'agrandit et se cache seul dans Edit HUD. Des listes de records agrandies qui descendraient sous lui passent dans une colonne à côté.
+- Warden est un logiciel libre, sous licence GPL-3 ou plus récente.
 - Base 28 : la date de sortie des circuits. Elle arrive avec la prochaine lecture de TMX, quand le circuit est joué, sans demande de plus.
 
 ## 0.44.0

@@ -189,6 +189,13 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 Session::sections,
             )
             .asks(&[write("Sector", "5").or("All sectors")]),
+            player(
+                &["best-cps", "bcp"],
+                "[checkpoint|hidden]",
+                "Displays the best time at each checkpoint",
+                Session::best_cps,
+            )
+            .asks(&[write("Checkpoint", "5").or("All checkpoints")]),
         ],
     },
     Group {

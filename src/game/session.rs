@@ -782,6 +782,7 @@ impl Session {
             action::WARDEN => self.command(login, "warden"),
             action::MAP => self.command(login, "map"),
             action::SECTIONS => self.command(login, "secrecs"),
+            action::BEST_CPS => self.command(login, "best-cps"),
             action::KARMA => self.karma_window(login, "details"),
             n if action::KARMA_VOTES.contains(&n) => {
                 self.rate(login, STEPS[(n - action::KARMA_VOTES.start()) as usize].0)

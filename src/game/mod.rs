@@ -3,6 +3,7 @@
 pub mod activity;
 mod arrange;
 mod averages;
+mod best_cps;
 mod buttons;
 mod character_families;
 mod characters;

@@ -6,6 +6,8 @@
 //! routes they may belong to are still alike, and not when they are much faster than in all good
 //! runs. Nothing is ever deleted: what counts is worked out again each time, and moderators have
 //! the last word.
+//!
+//! The same runs tell how soon each player reached each checkpoint.
 
 use super::route::{FINISH, START, UNKNOWN, begins_with};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
@@ -170,6 +172,16 @@ pub enum Hidden {
     ByOwner,
 }
 
+impl Hidden {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ByHand => "Removed",
+            Self::ByOwner => "Hidden",
+            Self::TooFast => "Too fast",
+        }
+    }
+}
+
 /// Somebody's word on a time, against the automatic rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
@@ -193,6 +205,28 @@ pub struct Judged {
     pub shown: Vec<Time>,
     /// Those that would be better than what is shown of the same player.
     pub hidden: Vec<(Time, Hidden)>,
+}
+
+/// A run at a checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Passage {
+    /// From 0.
+    pub checkpoint: usize,
+    /// Since the start line.
+    pub time: u32,
+    pub who: usize,
+    /// Since the checkpoint before: [`Choice`]s are about sections.
+    pub section: u32,
+    at: i64,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Passages {
+    /// The earliest of each player, by checkpoint, then by time.
+    pub shown: Vec<Passage>,
+    /// Where a run stops to count, when it would be ahead of what is shown of the same player there
+    /// or further on.
+    pub hidden: Vec<(Passage, Hidden)>,
 }
 
 fn split(checkpoints: &[u32]) -> Vec<u32> {
@@ -388,6 +422,32 @@ impl Drives {
         self.routes.iter().enumerate().any(|(r, route)| route.time.is_some() && self.place(r, place.section) == place)
     }
 
+    /// Why this time of a section does not count, if so. `sure`: its way was read.
+    fn why_hidden(
+        &self,
+        (who, section, time): (usize, usize, u32),
+        sure: bool,
+        expected: Option<&[Option<u32>]>,
+        limits: &Limits,
+    ) -> Option<Hidden> {
+        match self.choices.get(&(who, section, time)) {
+            Some(Choice { kept: true, .. }) => None,
+            Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
+            Some(_) => Some(Hidden::ByHand),
+            None => {
+                let expected = expected.and_then(|e| *e.get(section)?);
+                (!sure && expected.is_some_and(|e| is_below(time, e, limits.hide))).then_some(Hidden::TooFast)
+            }
+        }
+    }
+
+    /// Those since the date, with the runs going on.
+    fn counting<'a>(&'a self, count: Option<usize>, now: &'a [Driven]) -> impl Iterator<Item = &'a Driven> {
+        self.runs.iter().chain(now).filter(move |r| {
+            (self.since == 0 || r.began() >= self.since) && count.is_none_or(|n| r.checkpoints.len() <= n)
+        })
+    }
+
     /// All times that count since the date.
     /// `count` is the number of sections of the map, when it is known, and `now`
     /// the runs going on.
@@ -395,14 +455,7 @@ impl Drives {
         let mut times = Times::new();
         let mut add = |place: Option<Place>, who: usize, time: u32, at: i64, sure: bool| {
             let Some(place) = place else { return };
-            let expected = expected.and_then(|e| *e.get(place.section)?);
-            let too_fast = !sure && expected.is_some_and(|e| is_below(time, e, limits.hide));
-            let why = match self.choices.get(&(who, place.section, time)) {
-                Some(Choice { kept: true, .. }) => None,
-                Some(Choice { own: true, .. }) => Some(Hidden::ByOwner),
-                Some(_) => Some(Hidden::ByHand),
-                None => too_fast.then_some(Hidden::TooFast),
-            };
+            let why = self.why_hidden((who, place.section, time), sure, expected, limits);
             // The same time may come from several runs: a good one is enough.
             match times.entry((place, who, time)) {
                 Entry::Vacant(e) => drop(e.insert((at, 1, why))),
@@ -412,11 +465,7 @@ impl Drives {
                 }
             }
         };
-        let only = |places: Vec<Place>| if let [place] = places[..] { Some(place) } else { None };
-        let counts = |r: &&Driven| {
-            (self.since == 0 || r.began() >= self.since) && count.is_none_or(|n| r.checkpoints.len() <= n)
-        };
-        for run in self.runs.iter().chain(now).filter(counts) {
+        for run in self.counting(count, now) {
             let sections = split(&run.checkpoints);
             let way = self.way_read(run.who, &sections);
             let known = way.iter().take_while(|gate| **gate != UNKNOWN).count();
@@ -484,6 +533,120 @@ impl Drives {
         shown.sort_by_key(|t| (t.section, t.time, t.at, t.who));
         Judged { shown, hidden }
     }
+
+    /// How soon each player reached the checkpoints of each route, with the same arguments as
+    /// `times`. A run counts from the start line to the first section that is hidden. Nothing is
+    /// added up from several runs.
+    fn passages(
+        &self,
+        count: Option<usize>,
+        expected: Option<&[Option<u32>]>,
+        limits: &Limits,
+        now: &[Driven],
+    ) -> (HashMap<(Place, usize), Passage>, Vec<Stopped>) {
+        let mut best: HashMap<(Place, usize), Passage> = HashMap::new();
+        let mut stopped = Vec::new();
+        let mut add = |place: Place, new: Passage| {
+            let known = best.entry((place, new.who)).or_insert(new);
+            if (new.time, new.at) < (known.time, known.at) {
+                *known = new;
+            }
+        };
+        for run in self.counting(count, now) {
+            let sections = split(&run.checkpoints);
+            let way = self.way_read(run.who, &sections);
+            let known = way.iter().take_while(|gate| **gate != UNKNOWN).count();
+            let mut stop: Option<Stopped> = None;
+            for (i, (places, section)) in self.places_on(&way, sections.len()).zip(sections).enumerate() {
+                let here = Passage { checkpoint: i, time: run.checkpoints[i], who: run.who, section, at: run.at };
+                if stop.is_none() {
+                    let why = self.why_hidden((run.who, i, section), i < known, expected, limits);
+                    stop = why.map(|why| Stopped { at: here, why, lost: Vec::new() });
+                }
+                let Some(place) = only(places) else { continue };
+                match &mut stop {
+                    Some(stop) => stop.lost.push((place, here.time)),
+                    None => add(place, here),
+                }
+            }
+            stopped.extend(stop);
+        }
+        // Without their run, only those of the first section are a time since the start line.
+        for &(_, time, who) in self.alone.iter().filter(|a| self.since == 0 && a.0 == 0) {
+            let gate = self.places.get(&(who, 0, time)).map(|(_, to)| *to);
+            let here = Passage { checkpoint: 0, time, who, section: time, at: 0 };
+            let Some(place) = only(self.places_left(gate.as_slice(), 0)) else { continue };
+            match self.why_hidden((who, 0, time), gate.is_some_and(|gate| gate != UNKNOWN), expected, limits) {
+                Some(why) => stopped.push(Stopped { at: here, why, lost: vec![(place, time)] }),
+                None => add(place, here),
+            }
+        }
+        (best, stopped)
+    }
+
+    /// The earliest of each player at the checkpoints of a route, with the same arguments as `times`.
+    pub fn judge_passages(
+        &self,
+        route: usize,
+        count: Option<usize>,
+        expected: Option<&[Option<u32>]>,
+        limits: &Limits,
+        now: &[Driven],
+    ) -> Passages {
+        let (best, stopped) = self.passages(count, expected, limits, now);
+        let here = |place: &Place| self.place(route, place.section) == *place;
+        let ahead = |who: usize, (place, time): &(Place, u32)| {
+            here(place) && best.get(&(*place, who)).is_none_or(|b| time < &b.time)
+        };
+        let mut hidden: Vec<(Passage, Hidden)> = Vec::new();
+        for Stopped { at, why, lost } in stopped {
+            // Several runs may have the same section time: one word is about all of them.
+            let same =
+                |(p, _): &(Passage, Hidden)| (p.who, p.checkpoint, p.section) == (at.who, at.checkpoint, at.section);
+            if !lost.iter().any(|lost| ahead(at.who, lost)) {
+                continue;
+            }
+            match hidden.iter_mut().find(|h| same(h)) {
+                Some(known) if at.time < known.0.time => *known = (at, why),
+                Some(_) => {}
+                None => hidden.push((at, why)),
+            }
+        }
+        hidden.sort_by_key(|(p, _)| (p.checkpoint, p.time, p.who));
+        let mut shown: Vec<Passage> = best.iter().filter(|((place, _), _)| here(place)).map(|(_, p)| *p).collect();
+        shown.sort_by_key(|p| (p.checkpoint, p.time, p.at, p.who));
+        Passages { shown, hidden }
+    }
+
+    /// Whether one of these runs may be the earliest of its player somewhere, once its way is read.
+    pub fn may_pass_earlier(&self, count: Option<usize>, limits: &Limits, runs: &[Driven]) -> bool {
+        // On a single route, all of them count already.
+        if self.routes.len() < 2 || runs.is_empty() {
+            return false;
+        }
+        let (best, _) = self.passages(count, None, limits, &[]);
+        runs.iter().any(|run| {
+            let way = self.way_read(run.who, &split(&run.checkpoints));
+            let places = self.places_on(&way, run.checkpoints.len());
+            places.zip(&run.checkpoints).filter(|(places, _)| places.len() > 1).any(|(places, time)| {
+                places.iter().any(|place| best.get(&(*place, run.who)).is_none_or(|b| *time < b.time))
+            })
+        })
+    }
+}
+
+/// A run whose times stop to count.
+struct Stopped {
+    /// Where, and why.
+    at: Passage,
+    why: Hidden,
+    /// What it had from there on.
+    lost: Vec<(Place, u32)>,
+}
+
+/// Where a time counts, once all routes it may belong to are alike.
+fn only(places: Vec<Place>) -> Option<Place> {
+    if let [place] = places[..] { Some(place) } else { None }
 }
 
 #[cfg(test)]
@@ -576,5 +739,65 @@ mod tests {
         assert_eq!(judged.hidden[0].1, Hidden::ByHand);
         d.forget("p1");
         assert_eq!(list(&d.judge(0, Some(4), expected.as_deref(), &limits, &[])).0, [(0, 10_100), (1, 2_900)]);
+    }
+
+    fn passages(d: &Drives, route: usize, expected: Option<&[Option<u32>]>) -> (Pairs, Pairs) {
+        let passages = d.judge_passages(route, Some(4), expected, &Limits::default(), &[]);
+        (
+            passages.shown.iter().map(|p| (p.checkpoint, p.time)).collect(),
+            passages.hidden.iter().map(|(p, _)| (p.checkpoint, p.time)).collect(),
+        )
+    }
+
+    #[test]
+    fn a_passage_comes_from_one_run() {
+        let mut d = drives(&[&[10_000, 25_000], &[11_000, 24_000]]);
+        d.runs.iter_mut().for_each(|r| r.who = 0);
+        // The best sections together would be there in 23.00: nobody drove that.
+        assert_eq!(passages(&d, 0, None).0, [(0, 10_000), (1, 24_000)]);
+        // Only the first section is also a time since the start.
+        d.alone = vec![(0, 9_000, 1), (1, 5_000, 1)];
+        assert_eq!(passages(&d, 0, None).0, [(0, 9_000), (0, 10_000), (1, 24_000)]);
+        d.count_from(100);
+        assert_eq!(passages(&d, 0, None).0, []);
+    }
+
+    #[test]
+    fn nothing_counts_from_a_hidden_section_on() {
+        let expected = expected(&good(), &Limits::default());
+        let mut d = drives(&[&[10_100, 13_000, 33_000], &[10_300, 21_000]]);
+        d.runs[1].who = 0;
+        // Far too fast in the second section: the third one is right, but not its time since the start.
+        let judged = passages(&d, 0, expected.as_deref());
+        assert_eq!(judged, (vec![(0, 10_100), (1, 21_000)], vec![(1, 13_000)]));
+        d.choices.insert((0, 1, 2_900), Choice { kept: true, own: false });
+        let judged = passages(&d, 0, expected.as_deref());
+        assert_eq!(judged, (vec![(0, 10_100), (1, 13_000), (2, 33_000)], vec![]));
+        // Hidden, but nobody misses it.
+        d.choices.insert((0, 1, 10_700), Choice { kept: false, own: true });
+        assert_eq!(passages(&d, 0, expected.as_deref()), judged);
+    }
+
+    #[test]
+    fn a_passage_counts_on_the_route_of_its_run() {
+        let mut d = drives(&[&[10_000, 20_000, 30_000, 40_000], &[9_000, 21_000, 29_000]]);
+        d.know_route(&[1, 2, 3, FINISH], 40_000);
+        d.know_route(&[1, 3, 2, FINISH], 45_000);
+        let read = |d: &mut Drives, who: usize, gates: &[u16]| {
+            let sections = sections_between(&d.runs[who].checkpoints, gates);
+            d.places.extend(sections.into_iter().map(|(i, time, from, to)| ((who, i, time), (from, to))));
+        };
+        read(&mut d, 0, &[1, 2, 3, FINISH]);
+        let first = vec![(0, 9_000), (0, 10_000), (1, 20_000), (2, 30_000), (3, 40_000)];
+        // Not read yet: it only counts before the routes part.
+        assert_eq!(passages(&d, 0, None).0, first);
+        assert_eq!(passages(&d, 1, None).0, first[..2]);
+        let (limits, unread, known) = (Limits::default(), d.runs[1].clone(), d.runs[0].clone());
+        assert!(d.may_pass_earlier(Some(4), &limits, std::slice::from_ref(&unread)));
+        assert!(!d.may_pass_earlier(Some(4), &limits, &[known]));
+        read(&mut d, 1, &[1, 3, 2]);
+        assert!(!d.may_pass_earlier(Some(4), &limits, &[unread]));
+        assert_eq!(passages(&d, 0, None).0, first);
+        assert_eq!(passages(&d, 1, None).0, [(0, 9_000), (0, 10_000), (1, 21_000), (2, 29_000)]);
     }
 }

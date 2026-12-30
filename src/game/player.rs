@@ -129,6 +129,12 @@ pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, P
         places.insert(Panel::Secrecs, together);
         places.insert(Panel::Times, together.without_secrecs());
     }
+    // Until 0.44, there was nothing above the secrecs.
+    if let Some(&secrecs) = places.get(&Panel::Secrecs)
+        && !places.contains_key(&Panel::BestCps)
+    {
+        places.insert(Panel::BestCps, secrecs.beside_secrecs());
+    }
     if other_look && let Some(place) = places.get_mut(&Panel::Compare) {
         *place = Place { right: 0, up: 0, moved: false, ..*place };
     }

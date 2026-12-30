@@ -38,7 +38,9 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Admin(buttons) => admin(skin, buttons),
         View::Records(r) => records(skin, r),
         View::Times(r) => best_times(skin, r),
-        View::Secrecs => secrecs(skin),
+        View::BestCps => small_bar(skin, Slot::BestCps, -26.3, "Best CPs", action::BEST_CPS),
+        // The one of PyXaseco, at the same height: above the best times.
+        View::Secrecs => small_bar(skin, Slot::Secrecs, -28.75, "Secrecs", action::SECTIONS),
         View::Vote(v) => vote(skin, v),
         View::Keys => keys(),
         View::Tiles(t) => tiles(skin, t),
@@ -208,11 +210,11 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
     page.finish()
 }
 
-/// The small bar of PyXaseco, at the same height: above the best times.
-fn secrecs(skin: Dress) -> String {
-    let mut page = Page::dressed(Slot::Secrecs, skin);
-    page.open("frame", &[("posn", &"53.5 -28.75 0")]);
-    quad(&mut page, (0.0, 0.0, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
+/// A small bar that opens a window.
+fn small_bar(skin: Dress, slot: Slot, y: f32, name: &str, action: i64) -> String {
+    let mut page = Page::dressed(slot, skin);
+    page.open("frame", &[("posn", &format!("53.5 {y} 0"))]);
+    quad(&mut page, (0.0, 0.0, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action));
     page.add("format", &[("textsize", &1), ("textcolor", &"ffff")]);
     page.add(
         "label",
@@ -221,7 +223,7 @@ fn secrecs(skin: Dress) -> String {
             ("sizen", &"9 2"),
             ("halign", &"center"),
             ("valign", &"center"),
-            ("text", &if skin.is_some() { "Secrecs" } else { "$i$sSecrecs" }),
+            ("text", &if skin.is_some() { name.to_owned() } else { format!("$i$s{name}") }),
         ],
     );
     page.close("frame");
@@ -1421,6 +1423,7 @@ mod tests {
                     servers: page,
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),
+                View::BestCps,
                 View::Secrecs,
                 View::Records(RecordsPanel { panel: Panel::Rpg, width: 130, list: list("RPG & co") }),
                 View::Counter(Counter { passed: 0, total: None, raised: false }),
