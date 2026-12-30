@@ -893,6 +893,21 @@ async fn a_refusal_of_the_site_stops_the_reading() {
 }
 
 #[tokio::test]
+async fn a_refusal_of_tmx_stops_the_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|_, _| (429, vec![])).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), &site);
+    let reader = warden.store.reader().unwrap();
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    until("refused", || reader.tmx_rest() > 0).await;
+    let asked = requests.lock().unwrap().iter().filter(|(r, _)| r.starts_with("GET /api/tracks?")).count();
+    assert_eq!(asked, 1);
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn replays_wait_together_when_the_site_refuses() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;

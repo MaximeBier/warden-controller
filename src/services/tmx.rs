@@ -1,11 +1,16 @@
 //! TMX, the site where maps are published.
 
-use crate::game::{
-    MapInfo,
-    replays::{TmxMap, TmxReplay, TmxTrack},
+use super::refusal;
+use crate::{
+    game::{
+        MapInfo,
+        replays::{TmxMap, TmxReplay, TmxTrack},
+    },
+    server::{Shared, now},
+    store::Write,
 };
 use anyhow::{Context, Result, ensure};
-use reqwest::{Client, StatusCode};
+use reqwest::StatusCode;
 use serde::{Deserialize, de::DeserializeOwned};
 use std::time::Duration;
 
@@ -38,8 +43,13 @@ pub fn explain(error: &anyhow::Error) -> String {
 /// Between two requests of the same search.
 pub const PAUSE: Duration = Duration::from_secs(2);
 
-async fn get(http: &Client, address: String) -> Result<Vec<u8>> {
-    let mut response = http.get(address).send().await?;
+/// The answer to a part of an address. After a refusal, nothing is read without somebody asking.
+async fn get(shared: &Shared, path: String) -> Result<Vec<u8>> {
+    let mut response = shared.http.get(format!("{}/{path}", shared.tmx_url)).send().await?;
+    if let Some(rest) = refusal(&response) {
+        tracing::warn!("TMX refused with {}: only what players ask for during {rest} s", response.status());
+        shared.store.write(Write::TmxRest { until: now() + rest });
+    }
     if response.status() == StatusCode::NOT_FOUND {
         return Err(Refused("No such track on TMX!").into());
     }
@@ -53,8 +63,8 @@ async fn get(http: &Client, address: String) -> Result<Vec<u8>> {
 }
 
 /// Downloads a map file. Hidden maps work too, as long as their number is known.
-pub async fn download(http: &Client, site: &str, id: i64) -> Result<(MapInfo, Vec<u8>)> {
-    let bytes = get(http, format!("{site}/trackgbx/{id}")).await?;
+pub async fn download(shared: &Shared, id: i64) -> Result<(MapInfo, Vec<u8>)> {
+    let bytes = get(shared, format!("trackgbx/{id}")).await?;
     Ok((read_header(&bytes)?, bytes))
 }
 
@@ -85,20 +95,20 @@ struct User {
     name: Option<String>,
 }
 
-async fn search<T: DeserializeOwned>(http: &Client, address: String) -> Result<Vec<T>> {
-    let page: Page<T> = serde_json::from_slice(&get(http, address).await?).context("unreadable answer of TMX")?;
+async fn search<T: DeserializeOwned>(shared: &Shared, path: String) -> Result<Vec<T>> {
+    let page: Page<T> = serde_json::from_slice(&get(shared, path).await?).context("unreadable answer of TMX")?;
     Ok(page.results)
 }
 
 /// The map on TMX and the best replay of each player there.
-pub async fn map(http: &Client, site: &str, uid: &str) -> Result<TmxMap> {
+pub async fn map(shared: &Shared, uid: &str) -> Result<TmxMap> {
     ensure!(uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "unusual map UID");
-    let tracks: Vec<Track> = search(http, format!("{site}/api/tracks?fields=TrackId,Awards&uid={uid}")).await?;
+    let tracks: Vec<Track> = search(shared, format!("api/tracks?fields=TrackId,Awards&uid={uid}")).await?;
     let Some(track) = tracks.first() else { return Ok(TmxMap::default()) };
     tokio::time::sleep(PAUSE).await;
     let id = track.track_id;
-    let address = format!("{site}/api/replays?fields=ReplayId,ReplayTime,User.Name&trackId={id}&best=1&count=100");
-    let rows: Vec<Row> = search(http, address).await?;
+    let path = format!("api/replays?fields=ReplayId,ReplayTime,User.Name&trackId={id}&best=1&count=100");
+    let rows: Vec<Row> = search(shared, path).await?;
     let read = |r: Row| {
         let driver = r.user.and_then(|u| u.name).unwrap_or_else(|| "?".into());
         Some(TmxReplay { id: r.replay_id, time: u32::try_from(r.replay_time).ok()?, driver })
@@ -107,8 +117,8 @@ pub async fn map(http: &Client, site: &str, uid: &str) -> Result<TmxMap> {
     Ok(TmxMap { track, replays: rows.into_iter().filter_map(read).collect() })
 }
 
-pub async fn replay(http: &Client, site: &str, id: i64) -> Result<Vec<u8>> {
-    get(http, format!("{site}/recordgbx/{id}")).await
+pub async fn replay(shared: &Shared, id: i64) -> Result<Vec<u8>> {
+    get(shared, format!("recordgbx/{id}")).await
 }
 
 /// Reads the description that every map file carries in clear text.

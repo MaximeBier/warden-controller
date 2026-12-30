@@ -1,6 +1,6 @@
 //! tmrpg.com: records of RPG maps, and replays of new personal bests.
 
-use super::{Failure, replay};
+use super::{Failure, refusal, replay};
 use crate::{
     config::Ranking,
     game::{RemoteRecords, records::Record, replays::SiteRun, route::Gate},
@@ -11,9 +11,6 @@ use anyhow::{Context, Result, ensure};
 use reqwest::{Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
-use time::{OffsetDateTime, format_description::well_known::Rfc2822};
-
-const DAY: i64 = 24 * 3600;
 
 /// A replay waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,20 +44,11 @@ pub async fn get(shared: &Shared, address: String) -> reqwest::Result<Response> 
 /// When the site refuses, Warden reads nothing from it in the background for a
 /// day, or for as long as the site says.
 fn heed(shared: &Shared, response: Response) -> Response {
-    if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS) {
-        let after = response.headers().get("retry-after").and_then(|h| h.to_str().ok());
-        let rest = rest(after, now());
+    if let Some(rest) = refusal(&response) {
         tracing::warn!("tmrpg.com refused with {}: no more reading in the background for {rest} s", response.status());
         shared.store.write(Write::SiteRest { until: now() + rest });
     }
     response
-}
-
-/// `Retry-After` is in seconds or a date.
-fn rest(after: Option<&str>, now: i64) -> i64 {
-    let date = |s: &str| Some(OffsetDateTime::parse(s, &Rfc2822).ok()?.unix_timestamp() - now);
-    let asked = after.and_then(|s| s.trim().parse().ok().or_else(|| date(s.trim())));
-    asked.unwrap_or(0).clamp(DAY, 30 * DAY)
 }
 
 /// Records of a map. A map the site does not know gives `None`.
@@ -228,14 +216,6 @@ pub async fn send(shared: &Shared, delivery: &Delivery) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_refusal_lasts_a_day_or_longer() {
-        assert_eq!([None, Some("60"), Some("soon")].map(|s| rest(s, 0)), [DAY; 3]);
-        assert_eq!(rest(Some("172800"), 0), 2 * DAY);
-        assert_eq!(rest(Some("Sun, 04 Jan 1970 00:00:00 GMT"), 0), 3 * DAY);
-        assert_eq!(rest(Some("99999999999"), 0), 30 * DAY);
-    }
 
     #[test]
     fn answers_are_read() {

@@ -6,6 +6,7 @@ use crate::{
         MapInfo,
         activity::Kind,
         rank::Rank,
+        replay_queue::ReplaySite,
         replays::{TmxReplay, TmxTrack},
     },
     services::ranking::Ranked,
@@ -76,6 +77,24 @@ pub enum Write {
     },
     /// Nothing is read from tmrpg.com in the background until then.
     SiteRest {
+        until: i64,
+    },
+    /// Written before the site answers.
+    ReplayAsked {
+        site: ReplaySite,
+        uid: String,
+        login: String,
+        time: u32,
+        at: i64,
+    },
+    ReplayAnswered {
+        site: ReplaySite,
+        uid: String,
+        login: String,
+        time: u32,
+    },
+    /// Nothing is read from TMX without somebody asking until then.
+    TmxRest {
         until: i64,
     },
     ActivityAsked {
@@ -419,6 +438,24 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::SiteRest { until } => {
             db.execute(
                 "INSERT OR REPLACE INTO site_rest VALUES (1, max(?1, ifnull((SELECT until FROM site_rest), 0)))",
+                [until],
+            )?;
+        }
+        Write::ReplayAsked { site, uid, login, time, at } => {
+            db.execute(
+                "INSERT OR REPLACE INTO replays_asked VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                params![map_id(db, uid)?, site.name(), login, time, at],
+            )?;
+        }
+        Write::ReplayAnswered { site, uid, login, time } => {
+            db.execute(
+                "UPDATE replays_asked SET answered = 1 WHERE map_id = ?1 AND site = ?2 AND login = ?3 AND time = ?4",
+                params![map_id(db, uid)?, site.name(), login, time],
+            )?;
+        }
+        Write::TmxRest { until } => {
+            db.execute(
+                "INSERT OR REPLACE INTO tmx_rest VALUES (1, max(?1, ifnull((SELECT until FROM tmx_rest), 0)))",
                 [until],
             )?;
         }

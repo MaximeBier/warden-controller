@@ -4,6 +4,7 @@ use crate::{
     game::{
         rank::Rank,
         records::Record,
+        replay_queue::ReplaySite,
         replays::{TmxReplay, TmxTrack},
         sections::{Choice, Driven, Drives},
     },
@@ -420,11 +421,12 @@ impl Reader {
     }
 
     /// Checkpoints found on TMX or in Rounds at Dedimania, by login and time. They are
-    /// empty when TMX did not have them, which counts only after `since`.
+    /// empty when TMX did not have them, which counts only after `since`. What a replay of TMX
+    /// does not tell will never be there.
     pub fn replay_times(&self, uid: &str, since: i64) -> Vec<((String, u32), Vec<u32>)> {
         self.list(
             "SELECT r.login, r.time, r.checkpoints FROM replay_times r JOIN maps m ON m.id = r.map_id
-             WHERE m.uid = ?1 AND (r.checkpoints <> x'' OR r.checked_at > ?2)",
+             WHERE m.uid = ?1 AND (r.checkpoints <> x'' OR r.login LIKE '#%' OR r.checked_at > ?2)",
             params![uid, since],
             |r| Ok(((r.get(0)?, r.get(1)?), unpack(&r.get::<_, Vec<u8>>(2)?))),
         )
@@ -764,6 +766,27 @@ impl Reader {
     /// Until when tmrpg.com is left alone in the background, after a refusal.
     pub fn site_rest(&self) -> i64 {
         self.one("SELECT until FROM site_rest", [], |r| r.get(0)).unwrap_or(0)
+    }
+
+    /// Until when TMX is only asked for what somebody wants, after a refusal.
+    pub fn tmx_rest(&self) -> i64 {
+        self.one("SELECT until FROM tmx_rest", [], |r| r.get(0)).unwrap_or(0)
+    }
+
+    /// The replays of this map that a site told about, and those asked for since then, with
+    /// whether it answered.
+    pub fn replays_asked(&self, uid: &str, since: i64) -> Vec<((ReplaySite, String, u32), bool)> {
+        let sql = "SELECT a.site, a.login, a.time, a.answered FROM replays_asked a JOIN maps m ON m.id = a.map_id
+                   WHERE m.uid = ?1 AND (a.answered OR a.at > ?2)";
+        let read = |r: &Row| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+        let asked = self.list(sql, params![uid, since], read).into_iter();
+        asked.filter_map(|(site, login, time, told)| Some(((ReplaySite::named(&site)?, login, time), told))).collect()
+    }
+
+    /// How many replays were asked for since then on all servers, and when the last one was.
+    pub fn replays_asked_since(&self, site: ReplaySite, since: i64) -> (usize, i64) {
+        let sql = "SELECT count(*), ifnull(max(at), 0) FROM replays_asked WHERE site = ?1 AND at > ?2";
+        self.one(sql, params![site.name(), since], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_default()
     }
 
     pub fn activity_asked(&self, game: Ranking) -> i64 {
