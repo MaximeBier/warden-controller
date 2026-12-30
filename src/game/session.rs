@@ -18,7 +18,7 @@ use super::{
     pay::Payments,
     player::{OnScreen, Player},
     rank::Rank,
-    records::Leaderboard,
+    records::{Leaderboard, Record},
     replay_queue::{ReplayClock, SlowReads},
     replays::ReplaySearch,
     run::Run,
@@ -168,6 +168,8 @@ pub struct Session {
     pub(super) map_since: i64,
     pub(super) local: Leaderboard,
     pub(super) remote: HashMap<Remote, RemoteState>,
+    /// What was sent to them on this map, which may not be saved yet.
+    pub(super) sent: Vec<(Remote, Record)>,
     /// Votes about this map, from -3 to 3.
     pub(super) ratings: HashMap<String, i64>,
     pub(super) shared_karma: SharedKarma,
@@ -295,6 +297,7 @@ impl Session {
             map_since: 0,
             local: Leaderboard::default(),
             remote: HashMap::new(),
+            sent: Vec::new(),
             ratings: HashMap::new(),
             shared_karma: SharedKarma::default(),
             replays: ReplaySearch::default(),

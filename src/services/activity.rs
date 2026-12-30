@@ -5,7 +5,7 @@
 use super::tmrpg;
 use crate::{
     config::Ranking,
-    game::{records::Leaderboard, text},
+    game::{Remote, records::Leaderboard, text},
     log::timed,
     server::{Shared, now},
     store::{RanksRead, Write},
@@ -92,7 +92,9 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
                 if let Some(stars @ 1..) = found.stars {
                     shared.store.write(Write::MapStars { uid: uid.clone(), stars });
                 }
-                let logins: Vec<_> = Leaderboard::new(found.records).all().iter().map(|r| r.login.clone()).collect();
+                let mut board = Leaderboard::new(found.records);
+                board.catch_up(store.sent_times(Remote::Rpg.key(), &uid, now() - tmrpg::SLOWEST_UPDATE));
+                let logins: Vec<_> = board.all().iter().map(|r| r.login.clone()).collect();
                 tracing::debug!("RPG ranks of {uid} read again: {} players", logins.len());
                 shared.store.write(Write::RpgRanks { uid, logins });
             }
