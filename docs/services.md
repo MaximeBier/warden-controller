@@ -13,6 +13,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 ## tmrpg.com
 
 - Les records sont lus à chaque circuit. Les étoiles aussi.
+- Le site met du temps à montrer un nouveau record. Warden ajoute à sa liste les temps faits ici qui attendent d'être envoyés, ou envoyés depuis moins de sept jours, même après une relance. *(0.44)* Un temps que le site refuse n'y est pas.
 - Avec `fill_ranks`, les rangs de tous les circuits sont lus à l'avance, un circuit par minute et par serveur, une seule fois pour tous. *(0.8)* Sans lui, ils sont connus une fois le circuit joué ici.
 - Avec `replays = true` *(0.17)*, se comparer à un record lit son replay sur `replays.tmrpg.com`, une seule fois, même si le site ne l'a pas *(0.39)*. Rien n'est téléchargé d'avance, sauf avec `fill_replays`.
 - Avec `ranking` *(0.17)*, le classement RPG ou Mini RPG est lu une fois par jour. Après un échec, l'ancien reste jusqu'au lendemain.
@@ -29,6 +30,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 ## Dedimania
 
 - Il faut un compte de serveur pour lire les records.
+- Les temps partent à la fin du circuit. D'ici là, Warden les montre déjà dans la liste, même après une relance, et un temps moins bon ne remplace jamais celui qui attend. *(0.44)*
 - `send` doit rester éteint tant que Dedimania n'a pas accepté Warden, qui est un nouveau contrôleur.
 - Les courses de moins de 6 secondes, les circuits de moins de 8 secondes et les comptes sans connexion Internet ne sont pas envoyés.
 

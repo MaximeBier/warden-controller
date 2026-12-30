@@ -12,6 +12,10 @@ use reqwest::{Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 
+/// The site shows a new time some time after it got the replay, how long is not known. After this
+/// many seconds without it, the site did not want it.
+pub const SLOWEST_UPDATE: i64 = 7 * 24 * 3600;
+
 /// A replay waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Delivery {

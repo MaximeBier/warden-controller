@@ -59,6 +59,13 @@ impl Leaderboard {
         Some(Improvement { rank: index + 1, previous })
     }
 
+    /// Adds the times a service will only show later.
+    pub fn catch_up(&mut self, sent: Vec<Record>) {
+        for record in sent {
+            self.submit(record);
+        }
+    }
+
     /// Adds the checkpoints of a record that had none.
     pub fn complete(&mut self, login: &str, checkpoints: Vec<u32>) {
         if let Some(record) = self.records.iter_mut().find(|r| r.login == login) {
