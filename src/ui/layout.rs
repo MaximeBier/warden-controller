@@ -6,7 +6,8 @@
 use super::{
     Slot, action,
     groups::Groups,
-    manialink::{Label, Page, label, quad, top_label},
+    manialink::{Label, Page, cross, label, quad, top_label},
+    skin::Skin,
 };
 use std::{collections::BTreeMap, fmt::Display};
 
@@ -664,7 +665,7 @@ impl Editor {
         }
     }
 
-    pub fn draw(&self) -> String {
+    pub(super) fn draw(&self, skin: Option<&'static Skin>) -> String {
         let mut page = Page::new(Slot::Editor);
         let moving = self.picked.map(|p| self.moving(p)).unwrap_or_default();
         for (panel, area) in self.shown() {
@@ -700,7 +701,7 @@ impl Editor {
             }
             None => {
                 self.mark_groups(&mut page);
-                self.mark_chat(&mut page);
+                self.mark_chat(&mut page, skin);
                 self.list_box(&mut page);
             }
         }
@@ -708,15 +709,18 @@ impl Editor {
     }
 
     /// The chat is drawn by the game: only a cross on it, or what brings it back.
-    fn mark_chat(&self, page: &mut Page) {
-        let (x, y) = CHAT_CORNER;
-        let (width, colours, text) = match self.chat_hidden {
-            true => (12.0, ["0a0e", "0f0f"], "$sShow the chat"),
-            false => (2.0, ["600d", "f00f"], "$ox"),
-        };
-        target(page, (x, y, FRONT + 2.0), (width, 2.0), Edit::ToggleChat.action(), colours);
+    fn mark_chat(&self, page: &mut Page, skin: Option<&'static Skin>) {
+        const WIDTH: f32 = 12.0;
+        let ((x, y), action) = (CHAT_CORNER, Edit::ToggleChat.action());
+        if !self.chat_hidden {
+            // As on the other panels, in all themes.
+            page.dress(skin);
+            cross(page, (x + 0.1, y - 0.1, FRONT + 2.0), action);
+            return page.dress(None);
+        }
+        target(page, (x, y, FRONT + 2.0), (WIDTH, 2.0), action, ["0a0e", "0f0f"]);
         let look = Label { align: "center", ..Label::default() };
-        label(page, (x + width / 2.0, y - 1.0, FRONT + 2.1), width - 0.2, text, look);
+        label(page, (x + WIDTH / 2.0, y - 1.0, FRONT + 2.1), WIDTH - 0.2, "$sShow the chat", look);
     }
 
     /// In the middle, where no panel is.

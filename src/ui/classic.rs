@@ -5,7 +5,7 @@ use super::{
     Group, KarmaPanel, Live, MapPanel, Pager, RecordList, RecordsPanel, Slot, Tab, Theme, Tiles, TimeLeft, View,
     VotePanel, Window, action, layout,
     manialink::Page,
-    manialink::{Label, label, quad, top_label},
+    manialink::{Label, cross, label, quad, top_label},
     skin::{Skin, logo},
 };
 use crate::game::{karma::STEPS, text};
@@ -47,7 +47,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Live(l) => live(skin, l),
         View::Sectors(s) => sectors(skin, s),
         View::Servers(s) => servers(skin, s),
-        View::Editor(e) => e.draw(),
+        View::Editor(e) => e.draw(skin),
         View::TimeLeft(t) => time_left(skin, t),
         View::Film(f) => super::film::draw(f),
         View::Grid => layout::grid(),
@@ -709,7 +709,7 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     let reference = sectors.reference.as_ref().map(|r| format!("$abcvs $9b1{r}")).unwrap_or_default();
     let title = format!("{}$z {reference}", sectors.driver);
     write(&mut page, 9.2, -0.9, 0.45, "left", (wide - 11.4) / 0.45, &title);
-    quad(&mut page, (wide - 2.0, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SECTORS));
+    cross(&mut page, (wide - 2.0, -0.1, 0.2), action::SECTORS);
     let ends = [3.0, 0.4 * wide + 0.3, 0.68 * wide, wide - 1.0];
     for (x, name) in ends.into_iter().zip(["CP", "Time", "Gap", "Sect."]) {
         write(&mut page, x, -2.9, 0.36, "right", 12.0, &format!("$abc{name}"));
@@ -753,7 +753,7 @@ fn servers(skin: Dress, servers: &super::Servers) -> String {
         let target: (&'static str, &dyn Display) = if servers.asks { ("action", &asks) } else { ("manialink", &link) };
         click(&mut page, (0.0, y), (WIDE - 2.3, LINE), target, hover(skin));
     }
-    quad(&mut page, (WIDE - 2.1, -0.15, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::SERVERS));
+    cross(&mut page, (WIDE - 2.1, -0.15, 0.2), action::SERVERS);
     page.close("frame");
     page.finish()
 }
@@ -768,7 +768,7 @@ fn live(skin: Dress, live: &Live) -> String {
     if let Some(total) = live.total {
         write(&mut page, 10.5, -0.9, 0.45, "left", 18.0, &format!("$abcTrack CPs: $9b1{total}"));
     }
-    quad(&mut page, (wide - 2.0, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::LIVE));
+    cross(&mut page, (wide - 2.0, -0.1, 0.2), action::LIVE);
     for (i, row) in live.rows.iter().enumerate() {
         let y = -2.9 - 1.8 * i as f32;
         if live.clickable && !row.spectator {
