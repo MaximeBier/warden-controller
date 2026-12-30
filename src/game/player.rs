@@ -22,6 +22,7 @@ pub(super) struct Player {
     pub nickname: String,
     pub zone: String,
     pub ladder: i64,
+    pub united: bool,
     pub spectator: bool,
     pub rank: Rank,
     pub theme: String,

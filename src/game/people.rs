@@ -82,6 +82,7 @@ impl Session {
             nickname: info.nickname,
             zone: info.zone,
             ladder: info.ladder,
+            united: info.united,
             spectator: info.spectator,
             joined_at: self.now,
             last_active: self.now,

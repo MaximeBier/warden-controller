@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.36.0 | 23 | Rien |
+| 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
 | 0.35.0 | 23 | Rien |
 | 0.34.0 | 22 | Rien |
 | 0.33.0 | 22 | Rien |
@@ -44,7 +44,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
-- La base ne change pas.
+- `/donate` compte un don même si le joueur accepte pendant une relance de Warden, et une seule fois. Une question sans réponse n'empêche plus d'en poser une autre après cinq minutes.
+- `/donate` répond à un compte Nations : « This requires a TM United Forever account! » Quand le joueur refuse dans le jeu, il lit « Transaction refused! »
+- `/help` ne montre `/donate` et `/topdons` que sur un serveur qui accepte les dons.
+- Base en version 24. Pour revenir à la 0.35, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE bills`, puis `PRAGMA user_version = 23`.
 
 ## 0.35.0
 

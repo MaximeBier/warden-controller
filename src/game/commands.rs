@@ -510,6 +510,9 @@ impl Session {
                 }
                 Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "week" => self.refuse(login, NO_WEEK),
+                None if matches!(name, "donate" | "topdons") => {
+                    self.refuse(login, "Donations are disabled on this server!");
+                }
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
                 None if find(ADMIN_COMMANDS, name).is_some() => self.admin_command(login, line),
                 None => self.refuse(login, "Unknown command!"),
