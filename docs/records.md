@@ -25,7 +25,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 
 ## Comparer sa course
 
-`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche. Le dernier écart reste affiché au départ, jusqu'au premier checkpoint de la course suivante. *(0.12)*
+`/compare`, `/c` ou `/ztrack`. À chaque checkpoint, l'écart avec le record choisi s'affiche dans un petit cadre au-dessus du temps, comme dans XAseco. Le dernier écart reste affiché au départ, jusqu'au premier checkpoint de la course suivante. *(0.12)*
 
 | Écrire | Compare avec |
 |---|---|
@@ -53,21 +53,6 @@ Le classement de tmrpg.com ne donne pas les temps intermédiaires. Warden les ch
 - un replay de TMX dans le même temps, même si le joueur y a un autre compte.
 
 Quand ils n'existent nulle part, Warden le dit.
-
-## Façons de montrer l'écart
-
-`/gap`, `/w gap`, ou le bouton « Look » pendant l'édition de l'écran. *(0.4)*
-
-| Nom | Aspect |
-|---|---|
-| Classic | Un petit cadre au-dessus du temps, comme dans XAseco. C'est l'aspect de départ |
-| Line | Une ligne fine juste au-dessus du temps |
-| Ribbon | Un ruban en haut de l'écran, avec un morceau par checkpoint |
-| Edge | Les mêmes morceaux tout au bord de l'écran, avec une étiquette qui avance |
-| Table | Les cinq derniers checkpoints dans un tableau |
-| Flash | L'écart en grand, pendant quatre secondes environ |
-
-La fenêtre reste ouverte après un choix, pour comparer les aspects. *(0.10)*
 
 ## Tous les temps intermédiaires
 

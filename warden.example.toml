@@ -158,7 +158,8 @@ weekly_track = true
 # weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }
 
 # Players may give coppers to the account of the game server with /donate. It
-# has to be a United account, with a few coppers for the first fees.
+# has to be a United account, with a few coppers for the first fees: a player
+# sends them to its login with the messages of the game.
 # donations = true
 
 # A symbol before each name in the chat, for the rank and the winner of the

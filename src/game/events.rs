@@ -15,10 +15,13 @@ use super::{
 use crate::{
     rpc::Call,
     services::{karma::GlobalKarma, tmrpg::Upload},
-    store::{Facts, Prize, Write},
+    store::{Bill, Facts, Prize, Write},
     ui::{Place, Slot, View},
 };
 use std::sync::Arc;
+
+/// Why a bill failed, when the player said no.
+pub const REFUSED: &str = "refused";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BillResult {
@@ -81,8 +84,10 @@ pub enum Input {
         prize: Prize,
         result: BillResult,
     },
-    /// Answer to [`Action::AskCoppers`].
+    /// Answer to [`Action::AskCoppers`] and [`Action::WatchBill`]. Without a
+    /// number, the player was not even asked.
     Donation {
+        bill: Option<i64>,
         login: String,
         coppers: u32,
         result: BillResult,
@@ -195,7 +200,7 @@ impl Input {
             Input::MapBegan(map) => format!("map {} ({}) began", map.uid, text::plain(&map.name)),
             Input::Coppers(r) => format!("coppers of the server: {}", outcome(r.is_ok())),
             Input::Prize { prize, result } => format!("prize of {} coppers: {result:?}", prize.coppers),
-            Input::Donation { login, coppers, result } => format!("{coppers} coppers from {login}: {result:?}"),
+            Input::Donation { login, coppers, result, .. } => format!("{coppers} coppers from {login}: {result:?}"),
             Input::MapEnded => "map ended".into(),
             Input::Racing(on) => format!("racing: {on}"),
             Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
@@ -290,6 +295,8 @@ pub enum Action {
         coppers: u32,
         label: String,
     },
+    /// Waits for the end of a question asked before Warden came.
+    WatchBill(Bill),
     ReadMap,
     ReadMapList,
     /// Reads the details of these files, without hurry.

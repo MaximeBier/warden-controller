@@ -8,7 +8,7 @@ use super::{
     text,
     windows::OpenWindow,
 };
-use crate::ui::{GapLook, Panel, Place};
+use crate::ui::{Panel, Place};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Without a checkpoint in the run and without any sign of life for this long,
@@ -22,13 +22,10 @@ pub(super) struct Player {
     pub nickname: String,
     pub zone: String,
     pub ladder: i64,
+    pub united: bool,
     pub spectator: bool,
     pub rank: Rank,
     pub theme: String,
-    /// How they see the run against another one.
-    pub gap_look: GapLook,
-    /// Until when the gap at the last checkpoint is shown in large letters.
-    pub flash: Option<i64>,
     /// When to send everything again, for pictures that came late.
     pub(super) redraws: Vec<i64>,
     /// Without the reminder that a command has a shorter name.
@@ -91,9 +88,10 @@ pub(super) struct Player {
 pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, Place> {
     let place = |p: Panel| Some((p, Place::parse(preferences.get(&p.preference())?)?));
     let mut places: BTreeMap<Panel, Place> = Panel::ALL.into_iter().filter_map(place).collect();
+    // Until 0.36, the gap had other looks, each at its own place.
+    let other_look = preferences.get("gap").is_some_and(|look| look != "classic");
     // Both were one panel at first.
     if let Some(&together) = places.get(&Panel::Counter) {
-        let other_look = preferences.get("gap").is_some_and(|look| look != "classic");
         let alone = !places.contains_key(&Panel::Compare);
         if alone {
             places.insert(Panel::Compare, together);
@@ -103,13 +101,16 @@ pub(super) fn places(preferences: &HashMap<String, String>) -> BTreeMap<Panel, P
             }
         }
     }
+    if other_look && let Some(place) = places.get_mut(&Panel::Compare) {
+        *place = Place { right: 0, up: 0, moved: false, ..*place };
+    }
     places
 }
 
 impl Player {
     /// As the player chose it.
     pub fn place(&self, panel: Panel) -> Place {
-        Place { look: self.gap_look, ..self.places.get(&panel).copied().unwrap_or(panel.usual()) }
+        self.places.get(&panel).copied().unwrap_or(panel.usual())
     }
 
     /// Where it is on the screen now.
@@ -131,7 +132,6 @@ impl Player {
         self.run = Run::default();
         self.before = None;
         self.arrived.clear();
-        self.flash = None;
         self.finished = false;
     }
 

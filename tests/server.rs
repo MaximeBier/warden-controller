@@ -20,8 +20,8 @@ use warden::{
     config::Config,
     game::{MapInfo, replays::TmxTrack},
     rpc::Value,
-    server::{self, Shared},
-    store::{Store, WeeklyPlace, Write},
+    server::{self, Shared, now},
+    store::{Bill, Store, WeeklyPlace, Write},
 };
 
 struct Running {
@@ -669,6 +669,45 @@ async fn a_player_gives_coppers() {
     game.expect("ChatSendServerMessage", "Received a donation of 150 coppers from ann").await;
     warden.store.flush();
     assert_eq!(warden.store.reader().unwrap().donators(10), [("ann".to_owned(), 150)]);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn a_donation_survives_a_relaunch() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let config = config(dir.path(), &site, &[&game], "donations = true\n");
+    let donators = |s: &Store| s.reader().unwrap().donators(10);
+    game.set_bill("Issued", 1_000);
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("ann");
+    game.expect("ChatSendServerMessage", "ann").await;
+    game.chat("ann", "/donate 150");
+    until("the question", || game.count("GetBillState", "") > 0).await;
+    warden.stop().await;
+
+    // The player says yes while Warden is away.
+    game.set_bill("Payed", 1_000);
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    game.expect("ChatSendServerMessage", "Received a donation of 150 coppers from ann").await;
+    warden.store.flush();
+    assert_eq!(donators(&warden.store), [("ann".to_owned(), 150)]);
+    assert_eq!(game.count("SendBill", ""), 1, "nobody is asked again");
+
+    // After a restart of the game server, the same number is the bill of somebody else.
+    let bill = Bill { id: 7, login: "ann".into(), coppers: 90, at: now() - 60 };
+    warden.store.write(Write::Bill { server: "s0".into(), bill });
+    warden.store.flush();
+    game.set_bill("Payed", 30);
+    warden.stop().await;
+    let warden = Running::start(&config, "http://127.0.0.1:1");
+    until("the question", || game.count("GetNetworkStats", "") > 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    warden.store.flush();
+    assert_eq!(donators(&warden.store), [("ann".to_owned(), 150)]);
+    assert_eq!(game.count("Pay", ""), 0, "no copper ever leaves the account of the server");
     warden.stop().await;
 }
 

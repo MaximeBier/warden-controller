@@ -8,7 +8,7 @@ Conventions : *(0.7)* est la version où une fonction est arrivée ; sans numér
 
 - [Accueil](README.md): présentation et dix commandes utiles
 - [Commandes](commandes.md): toutes les commandes, leurs autres noms, leur effet, leur rang, leur version
-- [Records et comparaison](records.md): classements, /compare, /gap, /cptms, /secrecs
+- [Records et comparaison](records.md): classements, /compare, /cptms, /secrecs
 - [Circuits et votes](circuits.md): changement de circuit, limite de temps, votes, file, /list, /map
 - [Circuit de la semaine](semaine.md): /week, choix, prix
 - [Écran et thèmes](ecran.md): panneaux, /w edit, thèmes, touches

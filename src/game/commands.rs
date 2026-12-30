@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{self, DiscordButton, GAME_LINK, GapLook, LOGO},
+    ui::{self, DiscordButton, GAME_LINK, LOGO},
 };
 
 pub(super) struct Command {
@@ -156,12 +156,6 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .asks(&[choose("Rank", TARGETS).or("Show all checkpoints").or_write("5")]),
             player(
-                &["gap"],
-                "[classic|line|ribbon|edge|table|flash]",
-                "Changes how the gap is shown at checkpoints",
-                |s, l, a| s.warden(l, &format!("gap {a}")),
-            ),
-            player(
                 &["cptms"],
                 "[rpg|dedi|local|tmx] [rank]",
                 "Displays all checkpoint times of the records",
@@ -280,7 +274,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
         commands: &[
             player(
                 &["warden", "w"],
-                "[edit|style|gap|live|tiles|server|shortcuts|reminders]",
+                "[edit|style|live|tiles|server|shortcuts|reminders]",
                 "Changes your Warden settings",
                 Session::warden,
             ),
@@ -505,11 +499,14 @@ impl Session {
             "close" => self.close_window(login),
             "admin" | "ad" => self.admin_command(login, arguments),
             _ => match find(PLAYER_COMMANDS, name).filter(|(_, c)| self.is_here(c)) {
-                Some((_, command)) if self.is_misused(login, command, arguments) => {
+                Some((_, command)) if Self::is_misused(command, arguments) => {
                     self.refuse(login, format!("Use /{name} {}", command.arguments));
                 }
                 Some((_, command)) => (command.run)(self, login, arguments),
                 None if name == "week" => self.refuse(login, NO_WEEK),
+                None if matches!(name, "donate" | "topdons") => {
+                    self.refuse(login, "Donations are disabled on this server!");
+                }
                 None if name == "cps" => self.tell(login, format!("Use {HIGHLIGHT}/compare{MESSAGE}.")),
                 None if find(ADMIN_COMMANDS, name).is_some() => self.admin_command(login, line),
                 None => self.refuse(login, "Unknown command!"),
@@ -518,19 +515,17 @@ impl Session {
     }
 
     /// Words these commands do not know. The others say so themselves.
-    fn is_misused(&self, login: &str, command: &Command, arguments: &str) -> bool {
+    fn is_misused(command: &Command, arguments: &str) -> bool {
         let (first, rest) = split(arguments);
         let is = |words: &[&str]| words.iter().any(|w| w.eq_ignore_ascii_case(first));
         let extra = |word: &str| Extra::ALL.iter().any(|e| e.word() == word);
         let known = match command.names[0] {
             _ if first.is_empty() => true,
-            "gap" => GapLook::named(arguments).is_some(),
             "karma" => is(&["details", "totals"]),
             "week" => is(&["winners", "leaderboard"]),
             "top100" | "topsums" | "toprecs" => is(&["local", "rpg"]),
             "warden" => match first {
-                "theme" | "style" => rest.is_empty() || self.theme_named(login, rest).is_some(),
-                "gap" => rest.is_empty() || GapLook::named(rest).is_some(),
+                "theme" | "style" => rest.is_empty() || Self::theme_named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),
                 _ => extra(first) || is(&["relaunch", "names", "f7", "edit", "reset", "shortcuts", "reminders"]),
             },
@@ -539,8 +534,8 @@ impl Session {
         !known
     }
 
-    fn theme_named(&self, login: &str, name: &str) -> Option<&'static dyn ui::Theme> {
-        ui::themes(self.can(login, Right::ServerSettings)).find(|t| t.name().eq_ignore_ascii_case(name))
+    fn theme_named(name: &str) -> Option<&'static dyn ui::Theme> {
+        ui::themes().find(|t| t.name().eq_ignore_ascii_case(name))
     }
 
     /// Never the text of a private message, nor what may be one with a wrong name.
@@ -1162,7 +1157,7 @@ impl Session {
                 }
             }
             "theme" | "style" => {
-                let Some(theme) = self.theme_named(login, value) else {
+                let Some(theme) = Self::theme_named(value) else {
                     return self.theme_window(login);
                 };
                 self.save(Write::Preference { login: login.into(), name: "theme".into(), value: theme.name().into() });
@@ -1176,16 +1171,6 @@ impl Session {
                     self.theme_window(login);
                 }
             }
-            "gap" => match GapLook::named(value) {
-                Some(look) => {
-                    self.choose_gap_look(login, look);
-                    // It stays there, to try the others.
-                    if self.click.is_some() {
-                        self.gap_window(login);
-                    }
-                }
-                None => self.gap_window(login),
-            },
             _ => match Extra::ALL.into_iter().find(|e| e.word() == if what == "panels" { value } else { what }) {
                 Some(extra) => {
                     self.toggle_extra(login, extra);
@@ -1221,20 +1206,9 @@ impl Session {
         self.open(login, window.heading(&["Command", "Shortcut"]));
     }
 
-    fn gap_window(&mut self, login: &str) {
-        let now = self.players[login].gap_look;
-        let row = |look: GapLook| {
-            let mark = if look == now { "$ff0" } else { "" };
-            let command = format!("warden gap {}", look.title().to_lowercase());
-            vec![button(format!("{mark}{}", look.title()), command)]
-        };
-        let rows = GapLook::ALL.map(row).into();
-        self.open(login, OpenWindow::new("Checkpoint gap", ("Icons128x128_1", "Options"), &[1.0], rows));
-    }
-
     fn theme_window(&mut self, login: &str) {
         // They are there when the player chooses that look.
-        if ui::themes(self.can(login, Right::ServerSettings)).any(|t| t.has_pictures()) {
+        if ui::themes().any(|t| t.has_pictures()) {
             self.show(login, ui::View::Pictures);
         }
         let now = &self.players[login].theme;
@@ -1243,7 +1217,7 @@ impl Session {
             let command = format!("warden theme {}", theme.name());
             vec![button(format!("{mark}{}", text::capitalised(theme.name())), command)]
         };
-        let rows = ui::themes(self.can(login, Right::ServerSettings)).map(row).collect();
+        let rows = ui::themes().map(row).collect();
         self.open(login, OpenWindow::new("Theme", ("Icons128x128_1", "Options"), &[1.0], rows));
     }
 
@@ -1290,7 +1264,6 @@ impl Session {
             vec![button("Show/hide panels (F7)", "warden f7"), cell("")],
             vec![button("Move and resize panels", "warden edit"), cell("")],
             vec![button("Theme", "warden theme"), cell(text::capitalised(&player.theme))],
-            vec![button("Checkpoint gap", "warden gap"), cell(player.gap_look.title())],
         ];
         for extra in Extra::ALL.into_iter().filter(|e| *e != Extra::Servers || self.has_others()) {
             let state = if player.extras.contains(&extra) { "$0f0On" } else { "Off" };

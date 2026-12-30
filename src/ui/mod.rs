@@ -8,7 +8,6 @@ mod classic;
 mod compact;
 mod door;
 mod film;
-mod gap;
 mod layout;
 mod manialink;
 mod skin;
@@ -16,7 +15,6 @@ mod skin;
 use std::collections::HashMap;
 
 pub use classic::LOGO;
-pub use gap::GapLook;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};
 
@@ -266,15 +264,7 @@ pub struct Counter {
 pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
-    /// Whose time it is.
-    pub name: String,
     pub comparison: Comparison,
-    /// Like the counter.
-    pub passed: usize,
-    pub total: Option<usize>,
-    /// Each checkpoint so far, the finish line included.
-    pub steps: Vec<Step>,
-    pub look: GapLook,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }
@@ -288,12 +278,6 @@ pub enum Comparison {
     /// Not started yet: the final time of the reference.
     ToBeat(u32),
     Gap(Gap),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Step {
-    pub time: u32,
-    pub gap: Gap,
 }
 
 /// In milliseconds, negative when ahead.
@@ -511,8 +495,6 @@ pub struct Group {
     pub tabs: Vec<Tab>,
     /// One of them is chosen. Otherwise each does something of its own.
     pub choice: bool,
-    /// At the end of the line, away from the others.
-    pub right: bool,
 }
 
 impl Window {
@@ -568,10 +550,9 @@ pub trait Theme: Sync {
 static THEMES: [&dyn Theme; 6] =
     [&classic::Classic, &skin::SMOKE, &skin::VEIL, &skin::MIDNIGHT, &skin::PARCHMENT, &compact::Compact];
 
-/// Themes a player can choose. The first one is the default. Those with pictures
-/// were not seen in the game yet: only master admins may try them.
-pub fn themes(all: bool) -> impl Iterator<Item = &'static dyn Theme> {
-    THEMES[..if all { 5 } else { 4 }].iter().copied().filter(|t| t.is_ready())
+/// Themes a player can choose. The first one is the default, the last one is not offered.
+pub fn themes() -> impl Iterator<Item = &'static dyn Theme> {
+    THEMES[..5].iter().copied().filter(|t| t.is_ready())
 }
 
 pub fn theme(name: &str) -> &'static dyn Theme {
