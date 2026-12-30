@@ -49,7 +49,7 @@ Chaque joueur donne une note au circuit, de `---` à `+++`, dans le chat ou avec
 
 ## Dons
 
-Avec `donations = true`, `/donate 100` donne 100 coppers au compte du serveur. *(0.5)* Le jeu demande confirmation au joueur. Le minimum est de 10. À partir de 100, un merci public est envoyé. `/topdons` montre les 100 plus grands donateurs, tous serveurs réunis.
+Avec `donations = true`, `/donate 100` donne 100 coppers au compte du serveur. *(0.5)* Le jeu demande confirmation au joueur. Le minimum est de 10. Le jeu garde une taxe : sur 20 coppers donnés, le serveur en reçoit 18. `/topdons` compte ce que le joueur a donné. À partir de 100, un merci public est envoyé. `/topdons` montre les 100 plus grands donateurs, tous serveurs réunis.
 
 - Il faut un compte United : un compte Nations n'a pas de coppers. *(0.36)*
 - Un don compte seulement quand le jeu dit qu'il est payé, et une seule fois, même si Warden est relancé entre-temps. *(0.36)* Si le serveur de jeu lui-même redémarre avant la réponse, Warden ne peut plus savoir : le don n'est pas compté, et le journal le dit.

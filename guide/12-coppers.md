@@ -2,7 +2,7 @@
 
 Coppers are the game's play money. Only **United** accounts have them; a Nations account can neither give nor receive. `OnlineRights` tells which is which, see [chapter 4](04-callbacks-players.md#player-state). ([methods], [xaseco])
 
-> None of this was tried by us with real payments. It comes from the documentation and from XAseco.
+> We tried a bill refused, a bill paid, and a gift by message, once each. We never tried `Pay`: what is said of it comes from the documentation and from XAseco.
 
 | Method | Effect |
 |---|---|
@@ -15,7 +15,10 @@ The callback `BillUpdated(BillId, State, StateName, TransactionId)` follows each
 
 - Compare **StateName**, the numbers are not documented.
 - Creating a transaction may cost coppers to the server, even to ask for a donation. ([methods]) XAseco tells to send the first ones to the login of the server with the messages of the game, from a United account: otherwise the first donation fails. ([xaseco])
-- Whether a refused bill costs something too is not known.
+- A bill of 20 coppers that the player **refused** cost nothing to the server. **V** 2026-12-30
+- A bill of 20 coppers that the player **paid** gave 18 to the server: the fee comes out of what it receives. We did not see what the player was charged. **V** 2026-12-30
+- Both ended with `Refused` and `Payed`, read with `GetBillState` two seconds after `SendBill`: the server had 101 coppers then. Whether an account without any can send a bill is not known. **V** 2026-12-30
+- With the messages of the game, the sender pays the fee on top: 107 coppers for a gift of 100, and the server received 100. **V** 2026-12-30
 - A server can have a United account and no coppers at all: a new one has none. **V** 2026-12-30
 - XAseco counts the cost of a payment as 2 + 5 % of the amount, and refuses to pay if the balance would not cover it. ([xaseco])
 - The player sees a window of the game with the label, and accepts or refuses. **A**
