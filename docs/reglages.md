@@ -122,6 +122,7 @@ Un bloc par serveur de jeu.
 | `password` | | Son mot de passe. Dedimania le reçoit sans chiffrement | 0.1 |
 | `nation` | | Pays, en trois lettres | 0.1 |
 | `send` | `false` | Envoie les temps. Attendre l'accord de Dedimania | 0.1 |
+| `send_during_map` | `true` | Avec `send`, envoie un nouveau premier dès qu'il est roulé. Sinon, tout part à la fin du circuit | 0.45 |
 
 ## `[servers.karma]`
 

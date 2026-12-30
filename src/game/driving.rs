@@ -250,6 +250,7 @@ impl Session {
                 continue;
             }
             let mut moved = None;
+            let mut first = false;
             let gain = match self.remote.get_mut(&remote) {
                 Some(RemoteState::Ready { board, .. }) => match board.submit(record.clone()) {
                     Some(gain) if remote == Remote::Dedimania && gain.rank > dedimania::MAX_RANK as usize => {
@@ -257,6 +258,7 @@ impl Session {
                         false
                     }
                     Some(gain) => {
+                        first = gain.rank == 1;
                         ranks.push(format!("{RANK}{}.{RECORD} {}", gain.rank, remote.name()));
                         announce_all = true;
                         if let Some(game) = self.settings.ranking.filter(|_| remote == Remote::Rpg) {
@@ -288,7 +290,7 @@ impl Session {
                 self.save(moved);
             }
             if gain {
-                self.deliver(remote, &record);
+                self.deliver(remote, &record, first);
             }
         }
         if best.is_none_or(|b| record.time < b) {
@@ -338,7 +340,7 @@ impl Session {
             && !lan
     }
 
-    fn deliver(&mut self, remote: Remote, record: &Record) {
+    fn deliver(&mut self, remote: Remote, record: &Record, first: bool) {
         self.sent.push((remote, record.clone()));
         match remote {
             Remote::Rpg => self.act(Action::SendReplay {
@@ -347,7 +349,7 @@ impl Session {
                 time: record.time,
             }),
             Remote::Dedimania => {
-                let payload = dedimania::Delivery::new(&self.map, record);
+                let payload = dedimania::Delivery::new(&self.map, record, first);
                 self.save(Write::Deliver {
                     server: self.settings.key.clone(),
                     service: remote.key().into(),

@@ -199,6 +199,8 @@ weekly_track = true
 # nation = "FRA"
 # Send times too. Leave this off until Dedimania has accepted Warden.
 # send = false
+# With it, a new first record leaves at once. When false, it waits for the end of the track.
+# send_during_map = true
 
 # Share the map ratings with other servers. This registers the server there and
 # sends its name, the maps, and the login of each voter with the vote.

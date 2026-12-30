@@ -323,8 +323,8 @@ pub struct Dedimania {
     /// Send times too, not only read records. Needs the consent of Dedimania.
     #[serde(default)]
     pub send: bool,
-    /// Send times without waiting for the end of the map. Needs the consent of Dedimania.
-    #[serde(default)]
+    /// Send a new first record without waiting for the end of the map.
+    #[serde(default = "yes")]
     pub send_during_map: bool,
 }
 

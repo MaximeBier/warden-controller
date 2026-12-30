@@ -26,12 +26,15 @@ pub struct Delivery {
     environment: String,
     author: String,
     login: String,
-    time: u32,
+    pub time: u32,
     checkpoints: Vec<u32>,
+    /// A new first record when it was driven.
+    #[serde(default)]
+    pub first: bool,
 }
 
 impl Delivery {
-    pub fn new(map: &MapInfo, record: &Record) -> Self {
+    pub fn new(map: &MapInfo, record: &Record, first: bool) -> Self {
         Self {
             uid: map.uid.clone(),
             name: map.name.clone(),
@@ -40,6 +43,7 @@ impl Delivery {
             login: record.login.clone(),
             time: record.time,
             checkpoints: record.checkpoints.clone(),
+            first,
         }
     }
 }
@@ -259,7 +263,8 @@ fn read_records(list: &Value) -> Vec<Record> {
         .collect()
 }
 
-pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<(), Failure> {
+/// Whether the time is among the records of Dedimania now.
+pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<bool, Failure> {
     let checkpoints = d.checkpoints.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let time = members(vec![
         ("Login", d.login.as_str().into()),
@@ -281,11 +286,12 @@ pub async fn send(http: &Client, config: &Dedimania, d: &Delivery) -> Result<(),
     // The answer holds the records once the time is in.
     let records = read_records(answer.get("Records"));
     let (login, time) = (&d.login, d.time);
-    match records.iter().position(|r| r.login == *login && r.time == time) {
+    let place = records.iter().position(|r| r.login == *login && r.time == time);
+    match place {
         Some(i) => tracing::info!("time of {login} ({time} ms) sent to Dedimania: rank {}", i + 1),
         None => tracing::warn!("time of {login} ({time} ms) sent to Dedimania, but not among its records"),
     }
-    Ok(())
+    Ok(place.is_some())
 }
 
 /// Tells Dedimania, every few minutes, that the server is alive.

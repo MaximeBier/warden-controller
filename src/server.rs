@@ -18,7 +18,7 @@ use crate::{
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
     services::{self, Failure, MAX_REFUSALS, dedimania, gbx, karma, replay, retry_delay, tmrpg, tmx},
-    store::{Bill, Reader, Store, Write},
+    store::{Bill, OutboxItem, Reader, Store, Write},
     ui::{Screens, Slot},
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -42,6 +42,8 @@ const BATCH: usize = 20;
 const MAPS_READ: i32 = 500;
 const MAP_LIST_TRIES: usize = 5;
 const DEDIMANIA_UPDATE: Duration = Duration::from_secs(240);
+/// Seconds between two first records sent in the middle of a race. Meanwhile the best one waits.
+const EARLY_PAUSE: i64 = 5 * 60;
 /// Folder of Warden inside the replays of the game server.
 const REPLAYS: &str = "Warden";
 
@@ -57,7 +59,7 @@ fn to_next_second() -> Duration {
 }
 
 /// The race going on. The same track played again is another race.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct Race {
     uid: String,
     /// 0 when Warden did not see it begin.
@@ -77,6 +79,50 @@ impl Race {
     /// Whether the race in which this time was driven has ended.
     fn is_over_for(&self, uid: &str, driven_at: i64) -> bool {
         self.uid != uid || driven_at <= self.began
+    }
+}
+
+/// New first records of Dedimania, sent in the middle of the race.
+#[derive(Debug, Default)]
+struct Early {
+    not_before: i64,
+    /// Track and time of the last one that was taken: a slower one is not the record any more.
+    sent: Option<(String, u32)>,
+    /// Dedimania did not take one during this race: the others wait for its end.
+    refused_in: Option<Race>,
+}
+
+impl Early {
+    /// The best one that may leave now. All these times were driven in this race.
+    fn choose(&self, waiting: &[(dedimania::Delivery, OutboxItem)], race: &Race, now: i64) -> Option<usize> {
+        if now < self.not_before || self.refused_in.as_ref() == Some(race) {
+            return None;
+        }
+        let beaten = |d: &dedimania::Delivery| self.sent.as_ref().is_some_and(|(uid, t)| *uid == d.uid && *t <= d.time);
+        let times = waiting.iter().enumerate().filter(|(_, (d, _))| d.first && !beaten(d));
+        times.min_by_key(|(_, (d, _))| d.time).map(|(i, _)| i)
+    }
+
+    /// What was not taken stays in the outbox, and is never given up before the end of the race.
+    fn ended(
+        &mut self,
+        delivery: &dedimania::Delivery,
+        race: Race,
+        now: i64,
+        result: Result<bool, Failure>,
+    ) -> Result<bool, Failure> {
+        self.not_before = now + EARLY_PAUSE;
+        let refusal = match result {
+            Ok(true) => {
+                self.sent = Some((delivery.uid.clone(), delivery.time));
+                return Ok(true);
+            }
+            Ok(false) => "not among the records".to_owned(),
+            Err(Failure::Refused(e) | Failure::Final(e)) => e,
+            Err(e @ Failure::Retry(_)) => return Err(e),
+        };
+        self.refused_in = Some(race);
+        Err(Failure::Retry(format!("{refusal}, sent again at the end of the race")))
     }
 }
 
@@ -1332,6 +1378,7 @@ async fn deliver(
     inputs: mpsc::UnboundedSender<Input>,
 ) {
     let Ok(outbox) = shared.store.reader() else { return };
+    let mut early = Early::default();
     loop {
         sleep(Duration::from_secs(3)).await;
         if server.sends_rpg(&shared.config.tmrpg) && outbox.site_rest() <= now() {
@@ -1369,17 +1416,21 @@ async fn deliver(
         }
         if let Some(account) = server.dedimania.as_ref().filter(|d| d.send) {
             let race = current_race.borrow().clone();
-            let next = outbox
+            let mut waiting: Vec<(dedimania::Delivery, OutboxItem)> = outbox
                 .deliveries(&server.key, Remote::Dedimania.key(), now())
                 .into_iter()
                 .filter_map(|item| Some((serde_json::from_str(&item.payload).ok()?, item)))
-                .find(|(d, item): &(dedimania::Delivery, _)| {
-                    account.send_during_map || race.is_over_for(&d.uid, item.created_at)
-                });
-            if let Some((delivery, item)) = next {
-                let result =
+                .collect();
+            let over = waiting.iter().position(|(d, item)| race.is_over_for(&d.uid, item.created_at));
+            let first = || early.choose(&waiting, &race, now()).filter(|_| account.send_during_map);
+            if let Some(i) = over.or_else(first) {
+                let (delivery, item) = waiting.swap_remove(i);
+                let mut result =
                     timed("sending to Dedimania".into(), dedimania::send(&shared.http, account, &delivery)).await;
-                finish_delivery(&shared, item.id, item.attempts, result);
+                if over.is_none() {
+                    result = early.ended(&delivery, race, now(), result);
+                }
+                finish_delivery(&shared, item.id, item.attempts, result.map(|_| ()));
             }
         }
     }
@@ -1399,4 +1450,62 @@ fn finish_delivery(shared: &Shared, id: i64, attempts: u32, result: Result<(), F
     tracing::warn!("delivery {id} failed{}: {error}", if give_up { ", given up" } else { "" });
     shared.store.write(Write::DeliveryFailed { id, error, not_before: now() + retry_delay(attempts), give_up });
     shared.store.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::records::Record;
+
+    fn waiting(login: &str, time: u32, first: bool) -> (dedimania::Delivery, OutboxItem) {
+        let map = MapInfo { uid: "uid1".into(), ..MapInfo::default() };
+        let record = Record { login: login.into(), nickname: login.into(), time, set_at: 0, checkpoints: vec![time] };
+        let item = OutboxItem { id: 1, payload: String::new(), attempts: 0, created_at: 0 };
+        (dedimania::Delivery::new(&map, &record, first), item)
+    }
+
+    #[test]
+    fn a_first_record_leaves_during_the_race() {
+        let race = Race { uid: "uid1".into(), began: 100 };
+        let mut early = Early::default();
+        assert_eq!(early.choose(&[waiting("ann", 30_000, false)], &race, 200), None, "not the first");
+        let mut list = vec![waiting("ann", 30_000, true), waiting("bob", 29_000, true), waiting("cid", 28_000, false)];
+        assert_eq!(early.choose(&list, &race, 200), Some(1), "the best of the first ones");
+        assert!(matches!(early.ended(&list.remove(1).0, race.clone(), 200, Ok(true)), Ok(true)));
+
+        // Beaten several times in a row: one request for all, and none for those already beaten.
+        assert_eq!(early.choose(&list, &race, 200 + EARLY_PAUSE), None, "not the record any more");
+        list.extend([waiting("ann", 27_500, true), waiting("dan", 27_000, true)]);
+        assert_eq!(early.choose(&list, &race, 199 + EARLY_PAUSE), None);
+        assert_eq!(early.choose(&list, &race, 200 + EARLY_PAUSE), Some(3));
+    }
+
+    #[test]
+    fn a_first_record_that_is_not_taken_waits_for_the_end() {
+        let race = Race { uid: "uid1".into(), began: 100 };
+        let list = [waiting("ann", 30_000, true)];
+        for refusal in [Ok(false), Err(Failure::Refused("no".into())), Err(Failure::Final("no".into()))] {
+            let mut early = Early::default();
+            let kept = early.ended(&list[0].0, race.clone(), 200, refusal);
+            assert!(matches!(kept, Err(Failure::Retry(_))), "never given up");
+            assert_eq!(early.choose(&list, &race, 10_000), None, "not asked again in this race");
+            let next = Race { began: 9_000, ..race.clone() };
+            assert_eq!(early.choose(&list, &next, 10_000), Some(0));
+        }
+        // The site is down: tried again in the same race.
+        let mut early = Early::default();
+        let down = early.ended(&list[0].0, race.clone(), 200, Err(Failure::Retry("down".into())));
+        assert!(matches!(down, Err(Failure::Retry(_))));
+        assert_eq!(early.choose(&list, &race, 200 + EARLY_PAUSE), Some(0));
+    }
+
+    #[test]
+    fn a_race_ends_when_another_track_or_the_same_one_begins() {
+        let mut race = Race::default();
+        assert!(race.found("uid1"));
+        assert!(!race.is_over_for("uid1", 50), "Warden came during the race");
+        race = Race { uid: "uid1".into(), began: 100 };
+        assert!(!race.found("uid1"), "the connection came back");
+        assert!(race.is_over_for("uid1", 100) && !race.is_over_for("uid1", 101) && race.is_over_for("uid2", 101));
+    }
 }
