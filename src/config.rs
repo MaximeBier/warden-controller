@@ -125,7 +125,7 @@ pub struct Tmrpg {
     /// Ask the owner of the site first.
     pub replays: bool,
     /// With `replays`, also read those of the other records of the track somebody plays, one every
-    /// five minutes for all servers together. Ask the owner of the site first.
+    /// five minutes and 30 a day at most, for all servers together. Ask the owner of the site first.
     pub fill_replays: bool,
     pub replays_url: String,
     /// Hosts a replay may be uploaded to. The site chooses the address, so a

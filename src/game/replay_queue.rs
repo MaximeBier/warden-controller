@@ -11,8 +11,6 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 /// Seconds between two of them on the same site.
 pub(super) const SLOW_PAUSE: i64 = 5 * 60;
-/// At most, on each site.
-const EACH_DAY: usize = 100;
 const DAY: i64 = 24 * 3600;
 
 /// Where replays are.
@@ -23,6 +21,14 @@ pub enum ReplaySite {
 }
 
 impl ReplaySite {
+    /// How many are read in a day, at most. tmrpg.com has its ranks read every day as well.
+    fn each_day(self) -> usize {
+        match self {
+            Self::Tmx => 100,
+            Self::Tmrpg => 30,
+        }
+    }
+
     /// In the database.
     pub fn name(self) -> &'static str {
         match self {
@@ -99,7 +105,7 @@ impl Session {
             return Err(rest);
         }
         let (count, last) = self.store.replays_asked_since(site, self.now - DAY);
-        if count >= EACH_DAY {
+        if count >= site.each_day() {
             return Err(self.now + 2 * SLOW_PAUSE);
         }
         self.settings.replay_clock.claim(site, self.now, last)

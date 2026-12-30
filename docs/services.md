@@ -45,7 +45,7 @@ Quand TMX refuse une demande (403 ou 429), Warden ne lui demande plus que ce qu'
 Un replay dit où le joueur est passé, donc la route de son record pour `/cptms`, et ses temps intermédiaires. Warden lit ceux du circuit en cours peu à peu, tant que quelqu'un est sur le serveur. *(0.39)*
 
 - Sur TMX, avec `tmx_replays`. Sur tmrpg.com, seulement avec `replays` et `fill_replays` : il faut l'accord du site.
-- Un replay toutes les cinq minutes au plus sur chaque site, pour tous les serveurs ensemble, et 100 par jour.
+- Un replay toutes les cinq minutes au plus sur chaque site, pour tous les serveurs ensemble, et au plus 100 par jour sur TMX et 30 sur tmrpg.com. Ceux que les comparaisons des joueurs demandent à tmrpg.com comptent dans les 30, mais ne sont jamais refusés.
 - Les meilleurs records d'abord. Ceux qui sont sur TMX sont lus là, jamais sur tmrpg.com.
 - Un replay n'est jamais demandé deux fois, même s'il n'existe pas ou après une relance. Sans réponse du site, Warden essaie encore le lendemain, au plus tôt.
 - Les replays de TMX lus avant la 0.37, quand Warden ne gardait pas la route, sont relus une fois.

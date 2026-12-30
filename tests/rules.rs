@@ -3928,6 +3928,12 @@ fn the_replays_of_tmrpg_are_read_little_by_little_when_the_site_agrees() {
     g.store.write(Write::SiteRest { until: g.now + 7_200 });
     assert!(again(&mut g).is_empty(), "after a refusal");
     g.now += 7_200;
+    for id in 0..30 {
+        let (site, uid, login) = (ReplaySite::Tmrpg, "uid2".into(), format!("p{id}"));
+        g.store.write(Write::ReplayAsked { site, uid, login, time: 9_000, at: g.now });
+    }
+    assert!(again(&mut g).is_empty(), "enough for today");
+    g.now += 24 * 3_600;
     assert_eq!(again(&mut g), ["d"]);
 }
 

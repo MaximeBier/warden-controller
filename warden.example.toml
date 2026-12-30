@@ -101,7 +101,8 @@ send = false
 # it. Ask the owner of the site first.
 # replays = true
 # Also read those of the other records of the track somebody plays, one every
-# five minutes at most for all servers together. Ask the owner of the site first.
+# five minutes and 30 a day at most, for all servers together. Ask the owner of
+# the site first.
 # fill_replays = true
 
 [[servers]]
