@@ -35,6 +35,7 @@ impl Theme for Compact {
             | View::Live(_)
             | View::Sectors(_)
             | View::Servers(_)
+            | View::Week(_)
             | View::Editor(_)
             | View::Grid
             | View::Image(_)

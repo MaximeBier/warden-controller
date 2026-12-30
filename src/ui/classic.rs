@@ -49,6 +49,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Live(l) => live(skin, l),
         View::Sectors(s) => sectors(skin, s),
         View::Servers(s) => servers(skin, s),
+        View::Week(w) => week(skin, w),
         View::Editor(e) => e.draw(),
         View::TimeLeft(t) => time_left(skin, t),
         View::Film(f) => super::film::draw(f),
@@ -733,14 +734,16 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
 }
 
 /// A line for each server, in the look of the buttons above them. One cross for all.
+/// Of the server switch, and of the track of the week below it.
+const WIDE: f32 = 22.0;
+const ROW: f32 = 2.1;
+
 fn servers(skin: Dress, servers: &super::Servers) -> String {
-    const WIDE: f32 = 22.0;
-    const LINE: f32 = 2.1;
     let mut page = Page::dressed(Slot::Servers, skin);
     page.open("frame", &[("posn", &"-64.2 45.3 0")]);
     for (i, server) in servers.rows.iter().enumerate() {
-        let y = 0.0 - i as f32 * (LINE + 0.1);
-        quad(&mut page, (0.0, y, 0.0), (WIDE, LINE), outside(skin), None);
+        let y = 0.0 - i as f32 * (ROW + 0.1);
+        quad(&mut page, (0.0, y, 0.0), (WIDE, ROW), outside(skin), None);
         label(&mut page, (0.8, y - 1.05, 0.1), 12.2, &format!("$s{}", server.name), Label::default());
         let (count, colour) = match (server.full, server.players) {
             (true, _) => ("Full".to_owned(), "f66f"),
@@ -754,9 +757,30 @@ fn servers(skin: Dress, servers: &super::Servers) -> String {
         }
         let (asks, link) = (action::JOIN.start + i as i64, super::join_link(&server.login));
         let target: (&'static str, &dyn Display) = if servers.asks { ("action", &asks) } else { ("manialink", &link) };
-        click(&mut page, (0.0, y), (WIDE - 2.3, LINE), target, hover(skin));
+        click(&mut page, (0.0, y), (WIDE - 2.3, ROW), target, hover(skin));
     }
     cross(&mut page, (WIDE - 2.1, -0.15, 0.2), action::SERVERS);
+    page.close("frame");
+    page.finish()
+}
+
+fn week(skin: Dress, week: &super::WeekPanel) -> String {
+    let mut page = Page::dressed(Slot::Week, skin);
+    page.open("frame", &[("posn", &"-64.2 45.3 0")]);
+    let prize = week.prize.map_or_else(String::new, |coppers| format!("{coppers} C"));
+    for (i, (name, value)) in [("Track of the Week", &week.left), (&*week.track, &prize)].into_iter().enumerate() {
+        let y = 0.0 - i as f32 * (ROW + 0.1);
+        quad(&mut page, (0.0, y, 0.0), (WIDE, ROW), outside(skin), None);
+        // A long name takes the room of a prize that is not there.
+        let room = if value.is_empty() { WIDE - 3.3 } else { 12.2 };
+        label(&mut page, (0.8, y - 1.05, 0.1), room, &format!("$s{name}"), Label::default());
+        if !value.is_empty() {
+            let look = Label { align: "right", colour: "fc0f", ..Label::default() };
+            label(&mut page, (WIDE - 2.5, y - 1.05, 0.1), 5.8, &format!("$s{value}"), look);
+        }
+        click_area(&mut page, (0.0, y), (WIDE - 2.3, ROW), action::WEEK, hover(skin));
+    }
+    cross(&mut page, (WIDE - 2.1, -0.15, 0.2), action::CLOSE_WEEK);
     page.close("frame");
     page.finish()
 }
@@ -1409,6 +1433,11 @@ mod tests {
                         })
                         .into(),
                     asks: page == 1,
+                }),
+                View::Week(crate::ui::WeekPanel {
+                    track: "A & <b>".into(),
+                    left: "1 day left".into(),
+                    prize: (page == 1).then_some(1_500),
                 }),
                 View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),
                 View::Game { map_box: false, chat: page == 1, times: page == 2 },

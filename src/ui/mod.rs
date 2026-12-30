@@ -55,6 +55,8 @@ pub mod action {
     pub const FILM_STOP: i64 = 44;
     pub const SECTORS: i64 = 45;
     pub const SERVERS: i64 = 46;
+    pub const WEEK: i64 = 47;
+    pub const CLOSE_WEEK: i64 = 48;
     /// Plus the number of the server to go to.
     pub const JOIN: std::ops::Range<i64> = 60..70;
     pub const TOGGLE_PANELS: i64 = 90;
@@ -103,13 +105,14 @@ pub enum Slot {
     Film,
     Sectors,
     Servers,
+    Week,
     /// The cross of the chat, which is drawn by the game.
     ChatCorner,
 }
 
 impl Slot {
     /// All but [`Slot::Game`], which is no page.
-    pub const PAGES: [Self; 29] = [
+    pub const PAGES: [Self; 30] = [
         Self::Window,
         Self::Counter,
         Self::Compare,
@@ -138,6 +141,7 @@ impl Slot {
         Self::Film,
         Self::Sectors,
         Self::Servers,
+        Self::Week,
         Self::ChatCorner,
     ];
 
@@ -171,6 +175,7 @@ impl Slot {
             Slot::Secrecs => 26,
             Slot::ChatCorner => 27,
             Slot::BestCps => 28,
+            Slot::Week => 29,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -228,6 +233,8 @@ pub enum View {
     Sectors(Sectors),
     /// The way to the other servers.
     Servers(Servers),
+    /// The track of the week.
+    Week(WeekPanel),
     /// To arrange the panels.
     Editor(Editor),
     /// Behind it, once a panel was clicked: where it can go.
@@ -273,6 +280,7 @@ impl View {
             View::Live(_) => Slot::Live,
             View::Sectors(_) => Slot::Sectors,
             View::Servers(_) => Slot::Servers,
+            View::Week(_) => Slot::Week,
             View::Times(_) => Slot::Times,
             View::BestCps => Slot::BestCps,
             View::Secrecs => Slot::Secrecs,
@@ -500,6 +508,16 @@ pub struct OtherServer {
     pub players: usize,
     /// Nobody else can drive there.
     pub full: bool,
+}
+
+/// What the track of the week shows without a click.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeekPanel {
+    pub track: String,
+    /// `4 days left`
+    pub left: String,
+    /// Coppers for the first one, if any.
+    pub prize: Option<u32>,
 }
 
 /// The address that sends a player to the server with this login.

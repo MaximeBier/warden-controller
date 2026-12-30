@@ -475,6 +475,7 @@ impl Session {
         }
         self.refresh_hud();
         self.refresh_others();
+        self.refresh_week();
         for login in self.logins() {
             self.settle_places(&login);
         }
@@ -798,6 +799,8 @@ impl Session {
             action::FILM_STOP => self.stop_film(login),
             action::SECTORS => self.close_extra(login, Extra::Sectors),
             action::SERVERS => self.close_extra(login, Extra::Servers),
+            action::WEEK => self.command(login, "week"),
+            action::CLOSE_WEEK => self.close_extra(login, Extra::Week),
             n if action::JOIN.contains(&n) => self.ask_to_leave(login, n),
             n if action::WATCH.contains(&n) => self.watch(login, n),
             action::COMPARE => self.command(login, "compare"),

@@ -33,10 +33,11 @@ pub enum Extra {
     /// Only while watching somebody.
     Sectors,
     Servers,
+    Week,
 }
 
 impl Extra {
-    pub const ALL: [Self; 5] = [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::Servers];
+    pub const ALL: [Self; 6] = [Self::Tiles, Self::Live, Self::ServerName, Self::Sectors, Self::Servers, Self::Week];
 
     /// What follows `/w`.
     pub fn word(self) -> &'static str {
@@ -46,6 +47,7 @@ impl Extra {
             Self::ServerName => "server",
             Self::Sectors => "gaps",
             Self::Servers => "switch",
+            Self::Week => "week",
         }
     }
 
@@ -62,6 +64,7 @@ impl Extra {
             Self::ServerName => "Server name",
             Self::Sectors => "Gap History",
             Self::Servers => "Server switch",
+            Self::Week => "Track of the Week",
         }
     }
 
@@ -72,12 +75,13 @@ impl Extra {
             Self::ServerName => "panel server",
             Self::Sectors => "panel sectors",
             Self::Servers => "panel switch",
+            Self::Week => "panel week",
         }
     }
 
     /// Whether a player who never chose sees it.
     pub fn by_default(self) -> bool {
-        matches!(self, Self::Live | Self::Sectors | Self::Servers)
+        matches!(self, Self::Live | Self::Sectors | Self::Servers | Self::Week)
     }
 
     fn slots(self) -> &'static [Slot] {
@@ -87,6 +91,7 @@ impl Extra {
             Self::ServerName => &[Slot::ServerName],
             Self::Sectors => &[Slot::Sectors],
             Self::Servers => &[Slot::Servers],
+            Self::Week => &[Slot::Week],
         }
     }
 }
@@ -258,6 +263,7 @@ impl Session {
         self.show_live(login);
         self.show_sectors(login);
         self.show_others(login);
+        self.show_week(login);
     }
 
     pub(super) fn hide_hud(&mut self, login: &str) {

@@ -33,6 +33,7 @@ pub enum Panel {
     TimeLeft,
     Sectors,
     Servers,
+    Week,
 }
 
 /// Left, top, width and height. The screen goes from -64 to 64, and from 48 at
@@ -53,7 +54,7 @@ const STEPS: [i32; 2] = [2, 20];
 pub const TIME_ROOM: i32 = 48;
 
 impl Panel {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Map,
         Self::Karma,
         Self::Local,
@@ -74,6 +75,7 @@ impl Panel {
         Self::TimeLeft,
         Self::Sectors,
         Self::Servers,
+        Self::Week,
     ];
 
     /// The lists of records.
@@ -101,6 +103,7 @@ impl Panel {
             Slot::TimeLeft => Self::TimeLeft,
             Slot::Sectors => Self::Sectors,
             Slot::Servers => Self::Servers,
+            Slot::Week => Self::Week,
             Slot::Window
             | Slot::Keys
             | Slot::Game
@@ -141,6 +144,7 @@ impl Panel {
             Self::TimeLeft => &[Slot::TimeLeft],
             Self::Sectors => &[Slot::Sectors],
             Self::Servers => &[Slot::Servers],
+            Self::Week => &[Slot::Week],
         }
     }
 
@@ -166,6 +170,7 @@ impl Panel {
             Self::TimeLeft => "Time left",
             Self::Sectors => "Gap History",
             Self::Servers => "Server switch",
+            Self::Week => "Track of the Week",
         }
     }
 
@@ -233,8 +238,9 @@ impl Panel {
             Self::TimeLeft => (48.9, 21.6, 15.1, 5.0),
             // Below Checkpoints Live when it is full, above the cameras of the game.
             Self::Sectors => (-64.4, -4.4, 21.0, 19.8),
-            // Below the buttons, with the tiles under it. A line for each server.
+            // Below the buttons, with the two others under it. A line for each server.
             Self::Servers => (-64.2, 45.3, 22.0, 2.1),
+            Self::Week => (-64.2, 45.3, 22.0, 4.3),
         }
     }
 
@@ -954,7 +960,10 @@ mod tests {
         let targets = |hidden: &[Panel], picked| -> Vec<Panel> {
             editor(hidden).targets(picked).into_iter().map(|(panel, _)| panel).collect()
         };
-        assert_eq!(targets(&off, Panel::Secrecs), [Panel::Local, Panel::BestCps, Panel::Live, Panel::Servers]);
+        assert_eq!(
+            targets(&off, Panel::Secrecs),
+            [Panel::Local, Panel::BestCps, Panel::Live, Panel::Servers, Panel::Week]
+        );
         // Not the one it follows already, and one of the middle follows nobody.
         assert!(!targets(&off[1..], Panel::Rpg).contains(&Panel::Local));
         assert_eq!(targets(&off, Panel::Counter), []);

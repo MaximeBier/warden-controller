@@ -21,6 +21,7 @@ impl Panel {
             Self::ServerName => Some(Extra::ServerName),
             Self::Sectors => Some(Extra::Sectors),
             Self::Servers => Some(Extra::Servers),
+            Self::Week => Some(Extra::Week),
             _ => None,
         }
     }
@@ -65,6 +66,7 @@ impl Session {
             Panel::Admin => player.rank > Rank::Player,
             Panel::TimeLeft => self.time_left().is_some(),
             Panel::Servers => self.has_others(),
+            Panel::Week => self.has_week(),
             _ => true,
         }
     }

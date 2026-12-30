@@ -4,7 +4,8 @@
 use super::layout::{Area, Panel, Place, SIDE, TOP, tenths};
 
 /// Until the player links others.
-const USUAL: [&[Panel]; 2] = [&[Panel::Local, Panel::Rpg, Panel::Dedi, Panel::Tmx], &[Panel::Servers, Panel::Tiles]];
+const USUAL: [&[Panel]; 2] =
+    [&[Panel::Local, Panel::Rpg, Panel::Dedi, Panel::Tmx], &[Panel::Servers, Panel::Week, Panel::Tiles]];
 /// Between two of them, in tenths, and between two columns when one is full.
 const GAP: i32 = 4;
 const BESIDE: f32 = 2.9;
@@ -35,13 +36,20 @@ impl Groups {
             (!seen.contains(&panel)).then(|| seen.push(panel)).map(|()| panel)
         };
         let groups = text.split(';').map(|group| group.split('>').filter_map(&mut read).collect()).collect();
-        (!text.is_empty()).then(|| Self(groups).tidy())
+        let mut groups = Self(groups).tidy();
+        // It came later than the others: below the server switch until the player says otherwise.
+        if !seen.contains(&Panel::Week) {
+            groups.attach(&[Panel::Week], Panel::Servers);
+        }
+        (!text.is_empty()).then_some(groups)
     }
 
     pub fn save(&self) -> String {
         let group = |g: &Vec<Panel>| g.iter().map(|p| p.title().to_lowercase()).collect::<Vec<_>>().join(">");
         // Nothing linked is not the same as nothing chosen.
-        format!("{};", self.0.iter().map(group).collect::<Vec<_>>().join(";"))
+        let alone = self.of(Panel::Week).len() == 1;
+        let alone = alone.then(|| vec![Panel::Week]);
+        format!("{};", self.0.iter().chain(&alone).map(group).collect::<Vec<_>>().join(";"))
     }
 
     fn tidy(mut self) -> Self {
@@ -140,7 +148,8 @@ impl Place {
                 beside += (widest + BESIDE) * if is_right(area) { -1.0 } else { 1.0 };
                 (top, widest) = (start, 0.0);
             }
-            let left = (left_below(area, width) + beside).min(SIDE - width).max(-SIDE);
+            // Some usually begin a little outside of the screen.
+            let left = (left_below(area, width) + beside).min(SIDE - width).max(x.min(-SIDE));
             let right = if panel == first { place.right } else { tenths(left - x) };
             stack.push((panel, Self { right, up: top - tenths(y), ..place }));
             if let Some(height) = height {
@@ -204,6 +213,19 @@ mod tests {
     }
 
     #[test]
+    fn the_track_of_the_week_joins_those_that_were_linked_before_it() {
+        let read = |text| Groups::parse(text).unwrap();
+        assert_eq!(read("server switch>server tiles;").of(Week), [Servers, Week, Tiles]);
+        assert_eq!(read(";").of(Week), [Servers, Week]);
+        assert_eq!(read("cp live>server switch;").of(Week), [Live, Servers, Week]);
+        // Once taken out, it stays alone.
+        let mut groups = Groups::default();
+        groups.take_out(Week);
+        assert_eq!(read(&groups.save()), groups);
+        assert_eq!(groups.of(Tiles), [Servers, Tiles]);
+    }
+
+    #[test]
     fn panels_are_linked_and_taken_out() {
         let mut groups = Groups::default();
         assert_eq!((groups.of(Rpg), groups.of(Live)), (vec![Local, Rpg, Dedi, Tmx], vec![Live]));
@@ -239,7 +261,7 @@ mod tests {
         let groups = read("rpg records>nothing>vote>cp live>rpg records;cp live>secrecs").unwrap();
         assert_eq!((groups.of(Live), groups.of(Secrecs)), (vec![Rpg, Live], vec![Secrecs]));
         assert_eq!(Groups::without(|p| p == Local).of(Rpg), [Rpg, Dedi, Tmx]);
-        assert_eq!(Groups::without(|p| p == Servers).of(Tiles), [Tiles]);
+        assert_eq!(Groups::without(|p| p == Servers).of(Tiles), [Week, Tiles]);
     }
 
     #[test]

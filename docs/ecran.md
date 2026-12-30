@@ -22,7 +22,8 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi. « Sector gap », dans `/c`, met à côté l'écart sur le dernier secteur *(0.38)* | Montré |
 | Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit HUD déplace les panneaux *(0.16, « Edit » avant la 0.39)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
-| Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure. Sous Server switch, ou sous les boutons quand il n'est pas là *(0.37)* | Caché |
+| Track of the Week | Le [circuit de la semaine](semaine.md) : son nom, le temps qui reste et le prix du premier, sous Server switch. Un clic ouvre `/week` *(0.46)* | Montré s'il y a un circuit de la semaine |
+| Server tiles | Visiteurs, circuits, joueurs, spectateurs, heure. Sous Server switch et Track of the Week, ou sous les boutons quand ils ne sont pas là *(0.37)* | Caché |
 | Server name | Nom du serveur | Caché |
 | Vote | Vote en cours | Pendant un vote |
 | Admin | Boutons sous le chat | Pour les joueurs avec un rang |
@@ -31,7 +32,7 @@ Les listes de records montrent les trois premiers, sa ligne avec celles juste au
 
 ## Passer d'un serveur à l'autre
 
-Le panneau Server switch est sous les boutons *(0.36)*, et les Server tiles sont juste en dessous. Elles remontent sous les boutons quand il est fermé ou qu'aucun autre serveur ne répond, et le suivent quand il est déplacé. *(0.37)*
+Le panneau Server switch est sous les boutons *(0.36)*, avec Track of the Week *(0.46)* puis les Server tiles juste en dessous. Ils remontent quand il est fermé ou qu'aucun autre serveur ne répond, et le suivent quand il est déplacé. *(0.37)*
 
 - Il montre une ligne pour chaque autre serveur de Warden avec `access = "open"`. Un serveur de membres n'y est jamais, mais ses joueurs voient les serveurs publics.
 - Un clic quitte le serveur et rejoint l'autre. Si le joueur a passé un checkpoint dans sa course, une fenêtre demande d'abord confirmation, car la course est perdue.
@@ -52,7 +53,7 @@ Le nom est celui du serveur dans le jeu, avec ses couleurs et son écriture. Qua
 
 ### Lier des panneaux *(0.37)*
 
-Des panneaux liés se suivent de haut en bas : quand l'un est plus court ou disparaît, ceux du dessous remontent. Au départ, les listes de records sont liées, et les Server tiles à Server switch. Une ligne verte marque chaque groupe.
+Des panneaux liés se suivent de haut en bas : quand l'un est plus court ou disparaît, ceux du dessous remontent. Au départ, les listes de records sont liées, et Track of the Week puis les Server tiles à Server switch. Une ligne verte marque chaque groupe.
 
 - Quand un panneau est choisi, « Attach here » s'affiche sous ceux qu'il peut suivre. Un clic le lie, même au milieu d'un groupe.
 - Déplacer le premier d'un groupe déplace tout le groupe. Déplacer un autre le sort du groupe. Les flèches déplacent toujours le groupe entier.

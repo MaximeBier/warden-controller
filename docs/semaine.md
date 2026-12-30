@@ -9,7 +9,13 @@ Un circuit est mis en avant du lundi au dimanche soir. *(0.3)*
 
 ## La fenêtre
 
-`/week` a trois onglets : la semaine en cours (« This week »), les gagnants (« Winners ») et le classement cumulé (« Leaderboard »). « Play it » met le circuit dans la file.
+`/week` a trois onglets : la semaine en cours (« This week »), les gagnants (« Winners ») et le classement cumulé (« Leaderboard »). « Play it » met le circuit dans la file. Les prix en coppers y sont montrés même quand personne n'a encore de temps. *(0.46)*
+
+## À l'écran
+
+*(0.46)* Le panneau Track of the Week montre le nom du circuit, le temps qui reste et le prix du premier. Un clic ouvre `/week`. Il est sous Server switch, et se déplace, se ferme avec sa croix ou se cache en roulant comme les autres : voir [Écran et thèmes](ecran.md). `/w week` le remet.
+
+La fenêtre de bienvenue commence aussi par le circuit de la semaine, avec le prix du premier s'il y en a un.
 
 ## Choisir le circuit
 
@@ -67,4 +73,4 @@ Si la réponse du jeu se perd, Warden ne recommence pas : il prévient le propri
 
 ## Sans circuit de la semaine
 
-Avec `weekly_track = false`, le serveur n'en montre aucune trace : ni commandes, ni titre. *(0.8)*
+Avec `weekly_track = false`, le serveur n'en montre aucune trace : ni commandes, ni titre, ni panneau. *(0.8)*
