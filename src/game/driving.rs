@@ -36,11 +36,11 @@ impl Session {
             // The reference may have changed since the last run.
             player.reference = None;
         }
-        let counts = self.path_goes_on(login, time, index);
+        let mut counts = self.path_goes_on(login, time, index);
         if let Some(section) = self.section_time(login, time, index)
             && !self.warn_if_too_fast(login, index, section)
         {
-            self.tell_section_record(login, index, section);
+            counts |= self.tell_section_record(login, index, section);
         }
         let Some(player) = self.players.get_mut(login) else { return };
         player.run.checkpoint(index, time);

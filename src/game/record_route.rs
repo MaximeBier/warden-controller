@@ -10,7 +10,7 @@ use super::{
     paths::{OLD, REST},
     records::Record,
     replays::TmxReplay,
-    route::{Leaves, Path, UNKNOWN, begins_with, leaves},
+    route::{Leaves, Path, UNKNOWN, begins_with, leaves, place_at},
     session::Session,
 };
 use crate::store::Write;
@@ -146,6 +146,21 @@ impl Session {
         self.drives().record().map(<[u16]>::to_vec)
     }
 
+    /// The times of the best run, when they are known.
+    fn record_run(&self) -> Option<&[u32]> {
+        let time = self.record_time()?;
+        let boards = ALL_SOURCES.into_iter().filter_map(|s| self.source(s));
+        let mut records = boards.flat_map(|b| b.all()).filter(|r| r.time == time && self.has_times(r));
+        records.next().map(|r| &r.checkpoints[..])
+    }
+
+    /// What the best run needed between these two checkpoints, when this is its section too.
+    pub(super) fn record_section(&mut self, section: usize, place: (u16, u16)) -> Option<u32> {
+        let same = place_at(self.drives().record()?, section) == Some(place);
+        let times = self.record_run().filter(|_| same)?;
+        Some(times.get(section)? - section.checked_sub(1).map_or(0, |before| times[before]))
+    }
+
     /// The replay of TMX that tells this route, when nothing else does.
     pub(super) fn replay_of_record(&mut self) -> Option<TmxReplay> {
         let time = self.record_time().filter(|_| self.settings.section_limits.warn > 0 && self.gates().is_some())?;
@@ -178,11 +193,8 @@ impl Session {
         if !self.paths.may_tell(login) {
             return;
         }
-        let Some(time) = self.record_time() else { return };
         let Some(run) = self.players.get(login).map(|p| &p.run).filter(|r| r.is_trusted()) else { return };
-        let boards = ALL_SOURCES.into_iter().filter_map(|s| self.source(s));
-        let mut records = boards.flat_map(|b| b.all()).filter(|r| r.time == time && self.has_times(r));
-        let Some(pace) = records.next().map(|record| pace(run.checkpoints(), &record.checkpoints)) else { return };
+        let Some(pace) = self.record_run().map(|record| pace(run.checkpoints(), record)) else { return };
         let perhaps = self.paths.perhaps_off.contains(login);
         let rested = self.now >= self.paths.asked_at + SLOW_REST;
         if (perhaps || pace == Pace::Faster || pace == Pace::Slower && rested) && self.record_route().is_some() {
