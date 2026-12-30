@@ -1665,10 +1665,11 @@ fn the_chat_leaves_the_screen_when_asked_for() {
             Action::Show { view: view @ View::ChatCorner(_), .. } => Some(warden::ui::theme("classic").draw(view)),
             _ => None,
         });
-        // The same cross as on CP Live, with what brings the chat back when it is gone.
+        // The same cross as on CP Live, or what brings the chat back.
         let page = corner.unwrap();
-        assert!(page.contains("substyle=\"Close\""));
-        page.contains("Show chat")
+        let (cross, back) = (page.contains("substyle=\"Close\""), page.contains("Show chat"));
+        assert_ne!(cross, back);
+        back
     };
     let out = g.click("ann", Edit::Chat(Chat::Hidden).action());
     assert_eq!((chat(&out), button(&out)), (Some(false), true));

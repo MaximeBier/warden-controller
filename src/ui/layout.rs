@@ -486,19 +486,6 @@ impl Chat {
             Self::Hidden => Self::Shown,
         }
     }
-
-    pub fn light(self) -> &'static str {
-        light(self == Self::Hidden, self == Self::Driving)
-    }
-}
-
-/// The colour of what is off, hidden while they drive, or shown.
-fn light(hidden: bool, clears: bool) -> &'static str {
-    match hidden {
-        true => "a00f",
-        false if clears => "fd0f",
-        false => "0c0f",
-    }
 }
 
 /// The screen where a player arranges their panels.
@@ -610,7 +597,7 @@ const BOX: f32 = FRONT + 3.0;
 const WIDTH: f32 = 44.0;
 
 /// A plain rectangle.
-pub fn fill(page: &mut Page, (x, y, z): (f32, f32, f32), (width, height): (f32, f32), colour: &str) {
+fn fill(page: &mut Page, (x, y, z): (f32, f32, f32), (width, height): (f32, f32), colour: &str) {
     let (position, size) = (format!("{x:.2} {y:.2} {z}"), format!("{width:.2} {height:.2}"));
     page.add("quad", &[("posn", &position), ("sizen", &size), ("bgcolor", &colour)]);
 }
@@ -809,8 +796,12 @@ impl Editor {
             let (x, y) = (1.0 + (i % COLUMNS) as f32 * width, TOP - (i / COLUMNS) as f32 * LINE);
             let action = Some(edit.action());
             quad(page, (x, y, BOX + 0.1), (width - 0.3, LINE - 0.1), ("Bgs1InRace", "NavButton"), action);
-            fill(page, (x + 1.1, y - 1.0, BOX + 0.2), (0.9, 0.9), light(hidden, clears));
-            let colour = if hidden { "999f" } else { "ffff" };
+            let (light, colour) = match hidden {
+                true => ("a00f", "999f"),
+                false if clears => ("fd0f", "ffff"),
+                false => ("0c0f", "ffff"),
+            };
+            fill(page, (x + 1.1, y - 1.0, BOX + 0.2), (0.9, 0.9), light);
             let look = Label { colour, ..Label::default() };
             label(page, (x + 3.0, y - LINE / 2.0, BOX + 0.2), width - 3.8, name, look);
         }
