@@ -57,11 +57,12 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/map` : la date de sortie du circuit, celle de son premier envoi sur TMX. Voir [La fiche du circuit](circuits.md#la-fiche-du-circuit).
 - `/best-cps` ou `/bcp` : le meilleur temps auquel chaque joueur est arrivé à chaque checkpoint, courses non finies comprises, pour chaque route. Les courses déjà faites y sont. Rien dans le chat. Voir [Meilleur passage](records.md#meilleur-passage-à-chaque-checkpoint-045).
 - Un bouton « Best CPs » au-dessus de « Secrecs ». Il se déplace, s'agrandit et se cache seul dans Edit HUD. Des listes de records agrandies qui descendraient sous lui passent dans une colonne à côté.
-- Warden est un logiciel libre, sous licence GPL-3 ou plus récente.
-- Base 28 : la date de sortie des circuits. Elle arrive avec la prochaine lecture de TMX, quand le circuit est joué, sans demande de plus.
+- Discord : un emoji écrit `:red_car:` dans un pseudo ou le chat s'affiche, même quand son nom contient un `_`.
 - Dedimania reçoit aussi les temps quand le circuit recommence, par `/restart` ou `/replay`. Avant, ils attendaient qu'un autre circuit commence.
 - Un nouveau premier de Dedimania est envoyé dès qu'il est roulé, sans attendre la fin du circuit. Voir [Dedimania](services.md#dedimania).
 - Dedimania sait qui joue sur un serveur ouvert, pour montrer le dernier serveur de chaque joueur. Un serveur de membres n'annonce personne, sauf avec `tell_players`.
+- Warden est un logiciel libre, sous licence GPL-3 ou plus récente.
+- Base 28 : la date de sortie des circuits. Elle arrive avec la prochaine lecture de TMX, quand le circuit est joué, sans demande de plus.
 
 ## 0.44.0
 
