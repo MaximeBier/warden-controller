@@ -570,6 +570,14 @@ impl Runner {
             }
             // See `apply`: it waits for the calls made with it.
             Action::ReadMapList => {}
+            Action::ReadNextMap { login } => {
+                let client = client.clone();
+                self.answer(async move {
+                    let next = client.call("GetNextChallengeInfo", vec![]).await;
+                    let result = next.map(|map| MapInfo::from_value(&map)).map_err(|e| e.to_string());
+                    Some(Input::NextMap { login, result })
+                });
+            }
             Action::ReadMaps { files } => {
                 let client = client.clone();
                 self.answer(async move {

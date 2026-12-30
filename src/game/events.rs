@@ -95,6 +95,11 @@ pub enum Input {
     /// Answers to [`Action::ReadMap`], [`Action::ReadMapList`] and [`Action::ReadRanking`].
     Map(MapInfo),
     MapList(Vec<MapInfo>),
+    /// Answer to [`Action::ReadNextMap`].
+    NextMap {
+        login: String,
+        result: Result<MapInfo, String>,
+    },
     /// Answer to [`Action::ReadMaps`].
     Maps(Vec<MapInfo>),
     Ranking(Vec<ServerTime>),
@@ -207,6 +212,7 @@ impl Input {
             Input::Racing(on) => format!("racing: {on}"),
             Input::Map(map) => format!("details of map {}: {:?} checkpoints", map.uid, map.checkpoints),
             Input::MapList(maps) => format!("list of {} maps", maps.len()),
+            Input::NextMap { login, result } => format!("next map for {login}: {}", outcome(result.is_ok())),
             Input::Maps(maps) => format!("details of {} maps", maps.len()),
             Input::Facts(facts) => {
                 format!("statistics of {} finishes, {} visits", facts.finishes.len(), facts.visits.len())
@@ -305,6 +311,10 @@ pub enum Action {
     WatchBill(Bill),
     ReadMap,
     ReadMapList,
+    /// Asks which map the game server would play next, for this player.
+    ReadNextMap {
+        login: String,
+    },
     /// Reads the details of these files, without hurry.
     ReadMaps {
         files: Vec<String>,

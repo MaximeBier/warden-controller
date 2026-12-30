@@ -37,6 +37,8 @@ Voir `time_limit` et `extension` dans les [réglages](reglages.md).
 
 `/juke`, ou un clic sur un circuit dans `/list`. Tout le monde peut y mettre n'importe quel circuit du serveur, à tout moment. `/drop` retire le sien. Sans file, le circuit suivant est celui de la liste du serveur.
 
+`/nextmap` donne le circuit qui vient ensuite, à celui qui le demande seulement. *(0.40)* Quand un changement est déjà lancé, par un vote ou par `/restart` par exemple, c'est le circuit de ce changement.
+
 Un circuit ajouté avec `/add` entre dans la file de lui-même.
 
 ## La liste des circuits

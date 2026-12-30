@@ -152,6 +152,8 @@ async fn a_whole_evening() {
     assert_eq!(reader.records("uid1")[0].checkpoints, [9_000, 18_000, 27_000]);
 
     // A queued map comes next.
+    game.chat("ann", "/nextmap");
+    game.expect("ChatSendServerMessageToLogin", "The next track will be Map 2 & co.").await;
     game.chat("ann", "/juke 3");
     game.expect("ChatSendServerMessage", "Map 3 & co").await;
     game.chat("ann", "/skip");

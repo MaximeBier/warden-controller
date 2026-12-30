@@ -222,6 +222,7 @@ impl Session {
         self.racing = false;
         self.ending = true;
         if self.change_asked.is_none() {
+            self.change_to = None;
             self.choose_after_rounds();
         }
         for login in self.logins() {
@@ -241,6 +242,45 @@ impl Session {
 
     pub(super) fn find_map(&self, uid: &str) -> Option<&MapInfo> {
         self.maps.iter().find(|m| m.uid == uid)
+    }
+
+    pub(super) fn first_queued(&self) -> Option<&MapInfo> {
+        self.queue.iter().find_map(|q| self.find_map(&q.uid))
+    }
+
+    /// The map that comes next, when Warden is the one who chooses it. A change
+    /// that is under way no longer looks at the jukebox.
+    fn chosen_next(&self) -> Option<&MapInfo> {
+        let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
+        if !changing && !self.ending && self.waiting.is_empty() {
+            return self.first_queued();
+        }
+        let file = self.change_to.as_ref()?;
+        self.maps.iter().chain([&self.map]).find(|m| m.file == *file)
+    }
+
+    /// `/nextmap`. The game server moves the tracks of its list, so it is asked.
+    pub(super) fn ask_next_map(&mut self, login: &str) {
+        match self.chosen_next().cloned() {
+            Some(map) => self.tell_next_map(login, &map),
+            None => self.act(Action::ReadNextMap { login: login.to_owned() }),
+        }
+    }
+
+    pub(super) fn next_map_read(&mut self, login: &str, result: Result<MapInfo, String>) {
+        // Somebody may have chosen one in the meantime.
+        match self.chosen_next().cloned().map_or(result, Ok) {
+            Ok(map) => self.tell_next_map(login, &map),
+            Err(e) => {
+                tracing::warn!("GetNextChallengeInfo: {e}");
+                self.refuse(login, "The next track is not known!");
+            }
+        }
+    }
+
+    fn tell_next_map(&mut self, login: &str, map: &MapInfo) {
+        let name = text::colored(&map.name);
+        self.tell(login, format!("The next track will be {HIGHLIGHT}{name}$z$s{MESSAGE}."));
     }
 
     /// Its turn has come.
@@ -264,7 +304,7 @@ impl Session {
         if self.queue.len() != before {
             self.save_queue();
         }
-        let file = self.queue.first().and_then(|q| self.find_map(&q.uid)).map(|m| m.file.clone());
+        let file = self.first_queued().map(|m| m.file.clone());
         self.change_map(file);
     }
 
@@ -277,6 +317,11 @@ impl Session {
     /// Now, or as soon as the race is on. A later request takes the place of a waiting one.
     fn request_change(&mut self, calls: Vec<Call>) {
         self.change_asked = Some(self.now);
+        self.change_to = calls.iter().find_map(|call| match call.method.as_str() {
+            "ChooseNextChallenge" => call.params.first().map(|file| file.str().to_owned()),
+            "ChallengeRestart" => Some(self.map.file.clone()),
+            _ => None,
+        });
         self.waiting = calls;
         if self.racing {
             self.send_waiting();
