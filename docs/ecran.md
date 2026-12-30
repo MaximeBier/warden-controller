@@ -84,11 +84,11 @@ Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'a
 
 ### Cacher le chat *(0.41)*
 
-Une petite croix, la même que celle de CP Live, est juste au-dessus du « + » du jeu, en bas à gauche. Chaque clic passe à l'état suivant, comme dans la liste de `/w edit`, et le trait sous la croix en a la couleur *(0.46 ; avant, elle cachait le chat pour de bon au premier clic)* :
+Une petite croix, la même que celle de CP Live, est juste au-dessus du « + » du jeu, en bas à gauche. Chaque clic passe à l'état suivant, comme dans la liste de `/w edit` *(0.46 ; avant, elle cachait le chat pour de bon au premier clic)* :
 
-- **Affiché** (vert).
-- **Caché en roulant** (jaune) : le chat part au premier checkpoint et revient à l'arrêt. Un message, que seul le joueur voit, le prévient.
-- **Désactivé** (rouge) : le chat est caché tout de suite et pour de bon. « Show chat », à côté de la croix, le remet.
+- **Affiché**.
+- **Caché en roulant** : le chat part au premier checkpoint et revient à l'arrêt. Un message, que seul le joueur voit, le prévient.
+- **Désactivé** : le chat est caché tout de suite et pour de bon. « Show chat » prend la place de la croix et le remet.
 
 C'est le même réglage que « Chat » dans la liste de `/w edit`, que « Hide chat while driving » dans `/w` et que `/w chat`. « Reset all » remet le chat à « affiché ».
 
