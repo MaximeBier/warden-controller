@@ -82,7 +82,7 @@ Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'a
 
 ### Cacher le chat *(0.41)*
 
-Dans `/w edit`, une petite croix au-dessus du « + » du jeu, en bas à gauche, la même que celle de CP Live, cache le chat pour de bon. « Show the chat », au même endroit, le remet, comme « Chat » dans la liste et « Reset all ». Le bouton « Edit HUD » en haut de l'écran ouvre `/w edit` sans écrire.
+Une petite croix, la même que celle de CP Live, est juste au-dessus du « + » du jeu, en bas à gauche. Elle cache le chat pour de bon, et « Show chat », au même endroit, le remet. « Chat » dans la liste de `/w edit` et « Reset all » le remettent aussi. Elle part avec `F7`, et en roulant quand les panneaux ou le chat se cachent. *(0.44 ; avant, la croix n'était là que dans `/w edit`)*
 
 ## La fenêtre `/w`
 

@@ -30,6 +30,16 @@ pub(super) enum Moving {
     Shown,
 }
 
+/// What the game draws itself, and the cross next to its chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct OfTheGame {
+    pub chat: bool,
+    /// The list of who passed a checkpoint first, at the bottom right.
+    pub times: bool,
+    /// What it offers: to bring the chat back, or to hide it.
+    pub corner: Option<bool>,
+}
+
 pub(super) fn read(preferences: &HashMap<String, String>) -> Clearing {
     Clearing::read(preferences.get(PREFERENCE).map(String::as_str).unwrap_or_default())
 }
@@ -44,16 +54,15 @@ impl Player {
         self.moving == Moving::Yes && !self.spectator && self.editing.is_none()
     }
 
-    /// Whether the game shows its chat to them now.
-    pub(super) fn wants_chat(&self) -> bool {
-        let away = self.chat_hidden || self.clears_now() && self.clearing.chat;
-        !away && !self.film.is_some_and(|film| film.rolls())
-    }
-
-    /// Whether the game lists the times at a checkpoint, at the bottom right.
-    /// It has no setting of its own: it goes with all the panels.
-    pub(super) fn wants_times(&self) -> bool {
-        !(self.clears_now() && self.clearing.all)
+    pub(super) fn wants_of_the_game(&self) -> OfTheGame {
+        let (now, rolls) = (self.clears_now(), self.film.is_some_and(|film| film.rolls()));
+        let gone = self.panels_hidden || now && (self.clearing.all || self.clearing.chat) || rolls;
+        OfTheGame {
+            chat: !(self.chat_hidden || now && self.clearing.chat || rolls),
+            // They have no setting of their own.
+            times: !(now && self.clearing.all),
+            corner: (!gone).then_some(self.chat_hidden),
+        }
     }
 
     pub(super) fn chat_state(&self) -> &'static str {
@@ -106,7 +115,7 @@ impl Session {
         }
         go.into_iter().for_each(|slot| self.set_aside(login, slot));
         come.into_iter().for_each(|view| self.show(login, view));
-        if self.players.get(login).is_some_and(|p| p.game_shows != (p.wants_chat(), p.wants_times())) {
+        if self.players.get(login).is_some_and(|p| p.of_the_game != p.wants_of_the_game()) {
             self.show_game(login);
         }
     }
@@ -115,7 +124,7 @@ impl Session {
     pub(super) fn show_cleared(&mut self, login: &str) -> bool {
         let Some(player) = self.players.get(login) else { return false };
         let away = player.on_screen.keys().filter_map(|slot| Panel::of(*slot)).any(|panel| player.clears(panel))
-            || !player.wants_times()
+            || !player.wants_of_the_game().times
             || player.clears_now() && player.clearing.chat && !player.chat_hidden;
         if away {
             self.moves(login, Moving::Shown);
@@ -150,11 +159,11 @@ impl Session {
         }
     }
 
-    /// The cross on the chat in `/w edit`, and what brings it back there.
-    pub(super) fn toggle_chat(&mut self, login: &str) {
+    /// The cross on the chat, or what brings it back at the same place.
+    pub(super) fn hide_chat(&mut self, login: &str, hidden: bool) {
         let Some(player) = self.players.get_mut(login) else { return };
-        player.chat_hidden = !player.chat_hidden;
-        let value = if player.chat_hidden { "hidden" } else { "shown" };
+        player.chat_hidden = hidden;
+        let value = if hidden { "hidden" } else { "shown" };
         self.save(Write::Preference { login: login.into(), name: CHAT.into(), value: value.into() });
         self.show_game(login);
     }

@@ -54,6 +54,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Ce qui se cache en roulant ne part plus qu'au premier checkpoint, jamais au départ. La liste des temps du jeu à chaque checkpoint, en bas à droite, part aussi avec « All panels ». Voir [Écran et thèmes](ecran.md#cacher-en-roulant-041).
 - Edit HUD : dans la liste, un clic sur un panneau ou sur le chat passe par affiché, caché en roulant, puis désactivé.
+- La croix qui cache le chat, au-dessus du « + » du jeu, est là tout le temps et plus seulement dans `/w edit`. « Show chat », au même endroit, le remet.
 - `/ignore` n'existe plus. Sans `chat_prefix`, le chat ne passe plus jamais par Warden.
 - La base ne change pas.
 

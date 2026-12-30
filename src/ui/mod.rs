@@ -101,11 +101,13 @@ pub enum Slot {
     Film,
     Sectors,
     Servers,
+    /// The cross of the chat, which is drawn by the game.
+    ChatCorner,
 }
 
 impl Slot {
     /// All but [`Slot::Game`], which is no page.
-    pub const PAGES: [Self; 27] = [
+    pub const PAGES: [Self; 28] = [
         Self::Window,
         Self::Counter,
         Self::Compare,
@@ -133,6 +135,7 @@ impl Slot {
         Self::Film,
         Self::Sectors,
         Self::Servers,
+        Self::ChatCorner,
     ];
 
     pub fn id(self) -> u32 {
@@ -163,6 +166,7 @@ impl Slot {
             Slot::Sectors => 24,
             Slot::Servers => 25,
             Slot::Secrecs => 26,
+            Slot::ChatCorner => 27,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -198,6 +202,10 @@ pub enum View {
         chat: bool,
         /// Its list of who passed a checkpoint first, at the bottom right.
         times: bool,
+    },
+    /// The cross that hides the chat of the game, or what brings it back.
+    ChatCorner {
+        hidden: bool,
     },
     /// What players think of the map.
     Karma(KarmaPanel),
@@ -267,6 +275,7 @@ impl View {
             View::Pictures => Slot::Pictures,
             View::TimeLeft(_) => Slot::TimeLeft,
             View::Film(_) => Slot::Film,
+            View::ChatCorner { .. } => Slot::ChatCorner,
         }
     }
 }

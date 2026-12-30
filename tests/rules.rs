@@ -1504,17 +1504,17 @@ fn the_chat_leaves_the_screen_when_asked_for() {
     assert_eq!(chat(&g.chat("ann", "/w edit")), Some(true));
     // The cross takes it away for good, and the same place gives it back.
     let button = |out: &[Action]| {
-        let editor = out.iter().rev().find_map(|a| match a {
-            Action::Show { view: view @ View::Editor(_), .. } => Some(warden::ui::theme("classic").draw(view)),
+        let corner = out.iter().rev().find_map(|a| match a {
+            Action::Show { view: view @ View::ChatCorner { .. }, .. } => Some(warden::ui::theme("classic").draw(view)),
             _ => None,
         });
         // The same cross as on CP Live, or what brings the chat back.
-        let page = editor.unwrap();
-        let (cross, back) = (page.contains("substyle=\"Close\""), page.contains("Show the chat"));
+        let page = corner.unwrap();
+        let (cross, back) = (page.contains("substyle=\"Close\""), page.contains("Show chat"));
         assert_ne!(cross, back);
         back
     };
-    let out = g.click("ann", Edit::ToggleChat.action());
+    let out = g.click("ann", Edit::HideChat.action());
     assert_eq!((chat(&out), button(&out)), (Some(false), true));
     g.click("ann", Edit::Done.action());
     assert_eq!(chat(&g.finish("ann", 0)), Some(false), "even at the start");
@@ -1524,10 +1524,10 @@ fn the_chat_leaves_the_screen_when_asked_for() {
     assert!(texts(&g.chat("ann", "/w")).iter().any(|row| row.contains("Always hidden")));
     let out = g.chat("ann", "/w edit");
     assert_eq!((chat(&out), button(&out)), (Some(false), true));
-    let out = g.click("ann", Edit::ToggleChat.action());
+    let out = g.click("ann", Edit::ShowChat.action());
     assert_eq!((chat(&out), button(&out)), (Some(true), false));
     // A reset gives it back too. The choice for the race stays.
-    g.click("ann", Edit::ToggleChat.action());
+    g.click("ann", Edit::HideChat.action());
     assert!(texts(&g.click("ann", Edit::ResetAll.action())).iter().any(|row| row.contains("Chat")));
     assert_eq!(chat(&g.chat("ann", "/w reset")), Some(true));
     g.click("ann", Edit::Done.action());
@@ -1541,6 +1541,44 @@ fn the_chat_leaves_the_screen_when_asked_for() {
     let out = g.pass("ann", 0, 10_000);
     assert_eq!(chat(&out), None);
     assert!(!out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Map, .. })));
+}
+
+#[test]
+fn the_cross_of_the_chat_is_there_without_the_editor() {
+    use warden::ui::Edit;
+    // What stands above the button of the game: nothing, the cross, or what brings the chat back.
+    fn corner(before: &mut Option<bool>, out: &[Action]) -> Option<bool> {
+        for action in out {
+            match action {
+                Action::Show { to, view: View::ChatCorner { hidden }, .. } if to == "ann" => *before = Some(*hidden),
+                Action::Hide { to, slot: Slot::ChatCorner } if to == "ann" => *before = None,
+                _ => {}
+            }
+        }
+        *before
+    }
+    let (mut g, mut now) = (Game::new(settings()), None);
+    let players = vec![person("ann"), person("bob")];
+    let started = g.input(Input::Started { map: map(1), maps: vec![map(1)], players, ranking: vec![] });
+    g.now += 10;
+    assert_eq!(corner(&mut now, &started), Some(false));
+    let out = g.click("ann", Edit::HideChat.action());
+    assert!(out.iter().any(|a| matches!(a, Action::Show { view: View::Game { chat: false, .. }, .. })));
+    assert!(!out.iter().any(|a| matches!(a, Action::Show { view: View::Editor(_), .. })), "the editor stays closed");
+    assert_eq!(corner(&mut now, &out), Some(true));
+    // A late click does not undo it.
+    assert_eq!(corner(&mut now, &g.click("ann", Edit::HideChat.action())), Some(true));
+    let out = g.click("ann", Edit::ShowChat.action());
+    assert!(out.iter().any(|a| matches!(a, Action::Show { view: View::Game { chat: true, .. }, .. })));
+    assert_eq!(corner(&mut now, &out), Some(false));
+    // F7 takes it away with the panels, and so does the race.
+    assert_eq!(corner(&mut now, &g.click("ann", action::TOGGLE_PANELS)), None);
+    assert_eq!(corner(&mut now, &g.click("ann", action::TOGGLE_PANELS)), Some(false));
+    assert_eq!(corner(&mut now, &g.pass("ann", 0, 10_000)), Some(false), "nothing was asked for");
+    g.finish("ann", 0);
+    g.chat("ann", "/w driving");
+    assert_eq!(corner(&mut now, &g.pass("ann", 0, 10_000)), None);
+    assert_eq!(corner(&mut now, &g.finish("ann", 0)), Some(false));
 }
 
 #[test]

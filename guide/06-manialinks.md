@@ -133,6 +133,8 @@ Zones the game uses during a race, in modern units: rank at top left (y 27 to 33
 
 Left of the chat, the game has a button that enlarges it: x -63.7 to -62.4, y -36.1 to -37.6. The lines of the chat start at x -61.8. **V** 2026-12-30, measured on a picture of the same screen shape, with the chat at its usual size.
 
+When somebody writes, the game shows their picture right above the chat for a moment: x -63.7 to -57.2, y -26.8 to -33.3. **V** 2026-12-30, measured on a picture of the same screen shape.
+
 ## Styles that work
 
 Seen in game on Nations Forever: **V** 2026-12-27 to 2026-12-29

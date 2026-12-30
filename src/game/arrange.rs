@@ -98,6 +98,11 @@ impl Session {
                 false => self.start_arranging(login),
             };
         }
+        if matches!(edit, Edit::HideChat | Edit::ShowChat) {
+            self.hide_chat(login, edit == Edit::HideChat);
+            // The list shows it too, when it is there.
+            return self.show_editor(login);
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         // A late click, when it is over.
         let Some(picked) = player.editing else { return };
@@ -136,7 +141,6 @@ impl Session {
             (Edit::Clear(own), Some(panel)) if panel.may_clear() => self.clear_panel(login, panel, own),
             (Edit::ClearAll, _) => self.toggle_clearing(login),
             (Edit::ClearChat, _) => self.toggle_chat_clearing(login),
-            (Edit::ToggleChat, _) => self.toggle_chat(login),
             // It was picked, so it is there, even if it usually is not.
             (Edit::Reset, Some(panel)) => {
                 self.bring_back(login, panel);
@@ -180,7 +184,7 @@ impl Session {
             self.toggle_chat_clearing(login);
         }
         if clears || off {
-            self.toggle_chat(login);
+            self.hide_chat(login, !off);
         }
     }
 
@@ -292,7 +296,7 @@ impl Session {
             self.keep_clearing(login);
         }
         if self.players[login].chat_hidden {
-            self.toggle_chat(login);
+            self.hide_chat(login, false);
         }
         for panel in places.into_keys() {
             self.keep_place(login, panel);

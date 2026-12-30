@@ -6,8 +6,7 @@
 use super::{
     Slot, action,
     groups::Groups,
-    manialink::{Label, Page, cross, label, quad, top_label},
-    skin::Skin,
+    manialink::{Label, Page, label, quad, top_label},
 };
 use std::{collections::BTreeMap, fmt::Display};
 
@@ -106,7 +105,8 @@ impl Panel {
             | Slot::Grid
             | Slot::Image
             | Slot::Pictures
-            | Slot::Film => {
+            | Slot::Film
+            | Slot::ChatCorner => {
                 return None;
             }
         })
@@ -478,8 +478,9 @@ pub enum Edit {
     /// The same for all panels, then for the chat.
     ClearAll,
     ClearChat,
-    /// Adds or removes the chat.
-    ToggleChat,
+    /// Takes the chat away for good, or brings it back. Not only while they arrange.
+    HideChat,
+    ShowChat,
     /// In the list: shown, hidden while they drive, then not there at all.
     Cycle(Panel),
     CycleChat,
@@ -492,7 +493,7 @@ pub enum Edit {
 }
 
 impl Edit {
-    const BUTTONS: [Self; 26] = [
+    const BUTTONS: [Self; 27] = [
         nudge(-1, 0, false),
         nudge(0, 1, false),
         nudge(0, -1, false),
@@ -517,7 +518,8 @@ impl Edit {
         Self::Clear(Some(true)),
         Self::ClearAll,
         Self::ClearChat,
-        Self::ToggleChat,
+        Self::HideChat,
+        Self::ShowChat,
         Self::CycleChat,
     ];
 
@@ -610,8 +612,6 @@ fn state(clears: bool) -> &'static str {
 const LOWEST: f32 = -36.0;
 /// Drawn by the game itself: the previous and the best time.
 const BEST: Area = (48.9, 39.17, 15.1, 6.3);
-/// Right above the button of the game that enlarges the chat.
-const CHAT_CORNER: (f32, f32) = (-SIDE, -33.5);
 
 fn overlap(a: Area, b: Area) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 > b.1 - b.3 && b.1 > a.1 - a.3
@@ -671,7 +671,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn draw(&self, skin: Option<&'static Skin>) -> String {
+    pub(super) fn draw(&self) -> String {
         let mut page = Page::new(Slot::Editor);
         let moving = self.picked.map(|p| self.moving(p)).unwrap_or_default();
         for (panel, area) in self.shown() {
@@ -707,26 +707,10 @@ impl Editor {
             }
             None => {
                 self.mark_groups(&mut page);
-                self.mark_chat(&mut page, skin);
                 self.list_box(&mut page);
             }
         }
         page.finish()
-    }
-
-    /// The chat is drawn by the game: only a cross on it, or what brings it back.
-    fn mark_chat(&self, page: &mut Page, skin: Option<&'static Skin>) {
-        const WIDTH: f32 = 12.0;
-        let ((x, y), action) = (CHAT_CORNER, Edit::ToggleChat.action());
-        if !self.chat_hidden {
-            // As on the other panels, in all themes.
-            page.dress(skin);
-            cross(page, (x + 0.1, y - 0.1, FRONT + 2.0), action);
-            return page.dress(None);
-        }
-        target(page, (x, y, FRONT + 2.0), (WIDTH, 2.0), action, ["0a0e", "0f0f"]);
-        let look = Label { align: "center", ..Label::default() };
-        label(page, (x + WIDTH / 2.0, y - 1.0, FRONT + 2.1), WIDTH - 0.2, "$sShow the chat", look);
     }
 
     /// In the middle, where no panel is.
