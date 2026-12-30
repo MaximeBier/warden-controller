@@ -310,6 +310,63 @@ async fn open_servers_lead_to_each_other() {
     warden.stop().await;
 }
 
+/// The game keeps the pages of the server a player comes from.
+#[tokio::test]
+async fn nothing_stays_from_the_server_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let (timed, private) =
+        (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let (site, _) = web(no_site).await;
+    let text = config(dir.path(), &site, &[&timed, &private], "");
+    let text = text.replace("key = \"s0\"\n", "key = \"s0\"\ntime_limit = 60\n") + "access = \"members\"\n";
+    let warden = Running::start(&text, "");
+    for s in [&timed, &private] {
+        until("start", || s.count("GetCurrentRanking", "") > 0).await;
+    }
+    let panel = "SendDisplayManialinkPageToLogin";
+    let no_clock = r#"<manialink id="22"></manialink>"#;
+    let has_clock = |p: &String| p.starts_with(r#"<manialink id="22">"#) && p != no_clock;
+    // The pages for a player, in their order.
+    let pages = |s: &FakeServer, login: &str| -> Vec<String> {
+        s.calls(panel).iter().filter(|p| p[0].str() == login).map(|p| p[1].str().to_owned()).collect()
+    };
+    timed.join("boss");
+    until("the time left", || pages(&timed, "boss").iter().any(has_clock)).await;
+    timed.emit("PlayerDisconnect", vec!["boss".into()]);
+    timed.expect("ChatSendServerMessage", "boss left").await;
+
+    private.join("boss");
+    private.expect(panel, no_clock).await;
+    let sent = pages(&private, "boss");
+    let sweeps: Vec<usize> = (0..sent.len()).filter(|&i| sent[i].contains(no_clock)).collect();
+    assert_eq!(sweeps.len(), 1, "a single page: {sent:#?}");
+    let (before, sweep) = (&sent[..sweeps[0]], &sent[sweeps[0]]);
+    assert!(before.iter().any(|p| p.starts_with(r#"<manialink id="7">"#)), "the panels come first");
+    assert!(!sweep.contains(r#"id="7""#), "and stay: {sweep}");
+    assert!(!sent.iter().any(has_clock));
+
+    // The other way, the time left comes and is not taken away.
+    private.emit("PlayerDisconnect", vec!["boss".into()]);
+    private.expect("ChatSendServerMessage", "boss left").await;
+    let seen = pages(&timed, "boss").len();
+    timed.join("boss");
+    until("the time left", || pages(&timed, "boss")[seen..].iter().any(has_clock)).await;
+    until("the sweep", || {
+        pages(&timed, "boss")[seen..]
+            .iter()
+            .any(|p| p.starts_with("<manialinks><manialink id=") && !p.contains("custom_ui"))
+    })
+    .await;
+    assert!(!pages(&timed, "boss").iter().any(|p| p.contains(no_clock)));
+
+    // A stranger who waits at the door has nothing else than its window.
+    private.join("stranger");
+    until("the door", || pages(&private, "stranger").iter().any(|p| p.contains(no_clock))).await;
+    let sent = pages(&private, "stranger");
+    assert!(sent[0].starts_with(r#"<manialink id="1"><"#) && !sent[1].contains(r#"id="1""#), "{sent:#?}");
+    warden.stop().await;
+}
+
 #[tokio::test]
 async fn a_map_is_added_from_tmx() {
     let dir = tempfile::tempdir().unwrap();

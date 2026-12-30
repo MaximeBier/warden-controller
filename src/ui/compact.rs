@@ -69,7 +69,7 @@ fn counter(counter: Counter) -> String {
     page.finish()
 }
 
-/// Above the counter: total gap, gap of the last section, reference.
+/// Above the counter: total gap, gap of the last section when asked for, reference.
 fn compare(line: &CompareLine) -> String {
     let mut page = Page::new(Slot::Compare);
     page.open("frame", &[("posn", &format!("-8 {} 0", if line.raised { -27.7 } else { -36.4 }))]);
@@ -92,8 +92,10 @@ fn compare(line: &CompareLine) -> String {
             let look = |ms: Option<i64>| ms.map_or(("?".to_owned(), "cccf"), |ms| (text::gap(ms), side(ms)));
             let (total, colour) = look(gap.total);
             put(6.4, 5.4, &format!("$o{total}"), Label { size: 2, ..right(0.9, colour) });
-            let (section, colour) = look(gap.section);
-            put(10.4, 3.6, &section, right(0.95, colour));
+            if line.with_section {
+                let (section, colour) = look(gap.section);
+                put(10.4, 3.6, &section, right(0.95, colour));
+            }
         }
     }
     put(15.2, 3.7, &line.reference, right(0.95, "ffff"));

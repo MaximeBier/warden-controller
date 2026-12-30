@@ -283,6 +283,10 @@ pub enum Action {
     ForgetScreen {
         login: String,
     },
+    /// Takes away what another server left on the screen, where nothing is shown.
+    SweepScreen {
+        login: String,
+    },
     Call(Call),
     /// Asks how many coppers the game server has.
     ReadCoppers,

@@ -145,9 +145,9 @@ fn compare(line: &CompareLine) -> String {
             ],
         );
     }
-    // The last section alone, beside the total. They are the same at the first checkpoint.
+    // The last section alone, beside the total.
     if let Comparison::Gap(Gap { total, section: Some(section) }) = line.comparison
-        && total != Some(section)
+        && line.with_section
     {
         let letters = total.map_or(1, |ms| text::gap(ms).len());
         page.add(
@@ -214,6 +214,7 @@ fn secrecs(skin: Dress) -> String {
     let mut page = Page::dressed(Slot::Secrecs, skin);
     page.open("frame", &[("posn", &"53.5 -28.75 0")]);
     quad(&mut page, (0.0, 0.0, 0.0), (9.9, 2.5), ("Bgs1InRace", "BgWindow1"), Some(action::SECTIONS));
+    page.add("format", &[("textsize", &1), ("textcolor", &"ffff")]);
     page.add(
         "label",
         &[
@@ -1282,13 +1283,22 @@ mod tests {
     /// Reads the page like the game would, to catch broken markup.
     fn check(xml: &str) {
         let mut reader = quick_xml::Reader::from_str(xml);
+        let mut sized = false;
         loop {
             match reader.read_event().unwrap_or_else(|e| panic!("{e}: {xml}")) {
                 quick_xml::events::Event::Eof => break,
                 quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e) => {
+                    let mut names = Vec::new();
                     for a in e.attributes() {
-                        a.unwrap().unescape_value().unwrap();
+                        let a = a.unwrap();
+                        let blank = a.unescape_value().unwrap().trim().is_empty();
+                        names.push(if blank { "" } else { std::str::from_utf8(a.key.0).unwrap() }.to_owned());
                     }
+                    let has = |name: &str| names.iter().any(|n| n == name);
+                    sized |= e.name().0 == b"format" && has("textsize");
+                    // The game writes larger where no size is told.
+                    let text = e.name().0 == b"label" && has("text");
+                    assert!(!text || sized || has("textsize") || has("style"), "a text without a size: {xml}");
                 }
                 _ => {}
             }
@@ -1314,7 +1324,9 @@ mod tests {
                 })
                 .into(),
         };
-        let run = |comparison| View::Compare(CompareLine { reference: "RPG 51".into(), comparison, raised: true });
+        let run = |comparison| {
+            View::Compare(CompareLine { reference: "RPG 51".into(), comparison, with_section: true, raised: true })
+        };
         super::super::find_pictures_at("http://a.b/themes");
         for page in [0, 1, 2] {
             let views = [
@@ -1429,6 +1441,18 @@ mod tests {
     }
 
     #[test]
+    fn the_gap_of_the_last_section_is_drawn_when_asked_for() {
+        let line = |total, section, with_section| {
+            let comparison = Comparison::Gap(Gap { total: Some(total), section: Some(section) });
+            compare(&CompareLine { reference: "RPG 1".into(), comparison, with_section, raised: false })
+        };
+        assert!(!line(2_190, 40, false).contains("(+0.04)"));
+        assert!(line(2_190, 40, true).contains("(+0.04)"));
+        // Also at the first checkpoint, where both are the same.
+        assert!(line(310, 310, true).contains("(+0.31)"));
+    }
+
+    #[test]
     fn panels_are_sent_once() {
         let mut screens = Screens::default();
         let panel = |time| View::Times(BestTimes { tmx: Some(time), ..Default::default() });
@@ -1440,5 +1464,17 @@ mod tests {
         assert!(screens.hide("a", Slot::Times).is_some());
         screens.forget("b");
         assert!(screens.show("b", "classic", Place::default(), &panel(1000)).is_some());
+    }
+
+    #[test]
+    fn a_sweep_empties_only_what_is_not_shown() {
+        let mut screens = Screens::default();
+        screens.show("a", "classic", Place::default(), &View::Times(BestTimes::default()));
+        let page = screens.sweep("a");
+        check(&page);
+        for slot in Slot::PAGES {
+            assert_eq!(page.contains(&super::super::manialink::empty(slot)), slot != Slot::Times, "{slot:?}");
+        }
+        assert!(page.len() < 1000, "{} bytes", page.len());
     }
 }

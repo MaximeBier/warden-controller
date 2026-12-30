@@ -38,6 +38,7 @@ One line each, with the chapter that explains it and its evidence.
 - Manual flow control with a dead controller: the server is stuck. [5](05-tracks-modes.md#manual-flow-control)
 
 **Screen**
+- The pages of the last server stay on the screen of who arrives. Empty the slots you do not fill. [6](06-manialinks.md#pages-and-slots)
 - Layers less than 0.1 apart show through each other. [6](06-manialinks.md#depth)
 - `z` is reversed between `pos` and `posn`. [6](06-manialinks.md#coordinates)
 - Pictures: `http` only, cached by address, invisible if late. [6](06-manialinks.md#quad)

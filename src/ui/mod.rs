@@ -104,6 +104,37 @@ pub enum Slot {
 }
 
 impl Slot {
+    /// All but [`Slot::Game`], which is no page.
+    pub const PAGES: [Self; 27] = [
+        Self::Window,
+        Self::Counter,
+        Self::Compare,
+        Self::Admin,
+        Self::Records,
+        Self::RpgRecords,
+        Self::DediRecords,
+        Self::TmxRecords,
+        Self::Map,
+        Self::Karma,
+        Self::Menu,
+        Self::Vote,
+        Self::Keys,
+        Self::Tiles,
+        Self::Clock,
+        Self::ServerName,
+        Self::Live,
+        Self::Times,
+        Self::Secrecs,
+        Self::Editor,
+        Self::Grid,
+        Self::Image,
+        Self::Pictures,
+        Self::TimeLeft,
+        Self::Film,
+        Self::Sectors,
+        Self::Servers,
+    ];
+
     pub fn id(self) -> u32 {
         match self {
             Slot::Window => 1,
@@ -283,6 +314,8 @@ pub struct CompareLine {
     /// `RPG 51`
     pub reference: String,
     pub comparison: Comparison,
+    /// With the gap of the last section too, for who asked for it.
+    pub with_section: bool,
     /// Higher on the screen: the game shows its cameras at the usual place.
     pub raised: bool,
 }
@@ -603,6 +636,13 @@ impl Screens {
 
     pub fn hide(&mut self, login: &str, slot: Slot) -> Option<String> {
         self.shown.remove(&(login.to_owned(), slot)).map(|_| manialink::empty(slot))
+    }
+
+    /// One page that empties every place where this player has nothing. The game
+    /// keeps the pages of the server they come from.
+    pub fn sweep(&self, login: &str) -> String {
+        let unused = Slot::PAGES.into_iter().filter(|slot| !self.shown.contains_key(&(login.to_owned(), *slot)));
+        format!("<manialinks>{}</manialinks>", unused.map(manialink::empty).collect::<String>())
     }
 
     /// Everything this player sees, to send it again.
