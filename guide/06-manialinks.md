@@ -75,6 +75,7 @@ Pictures:
 ### label
 
 - `text`, `textsize`, `textcolor`, `style`, `autonewline`. ([manialink]) A text wider than `sizen` is **squeezed**, not cut. **V** 2026-12-27
+- Without a `textsize`, nor a `format` before it in the same page, a text is larger than with `textsize="1"`. **V** 2026-12-30
 - `textsize="1"` is about 1.6 units high. **V** 2026-12-27, measured on screenshots
 - Some styles are bold already, `TextTitle2` for example. `$o` there makes the text thin. **V** 2026-12-27
 - The text is an XML attribute: escape `& < > "`.
