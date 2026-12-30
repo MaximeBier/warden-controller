@@ -50,6 +50,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
+## 0.45.0
+
+- Discord : un emoji écrit `:red_car:` dans un pseudo ou le chat s'affiche, même quand son nom contient un `_`.
+
 ## 0.44.0
 
 - Ce qui se cache en roulant ne part plus qu'au premier checkpoint, jamais au départ. La liste des temps du jeu à chaque checkpoint, en bas à droite, part aussi avec « All panels ». Voir [Écran et thèmes](ecran.md#cacher-en-roulant-041).
