@@ -44,6 +44,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.36.0
 
+- La croix de Checkpoints Live le cache complètement, comme dans `/w edit`, au lieu de laisser un petit bouton. Warden le dit dans le chat : « Checkpoints Live is off: /w live. » `/cplive` le remet aussi. Pour ceux qui l'avaient déjà réduit, il est caché.
 - La base ne change pas.
 
 ## 0.35.0

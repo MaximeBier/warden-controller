@@ -705,28 +705,17 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     page.finish()
 }
 
-/// `Checkpoints Live`, or a small button when it is closed.
 fn live(skin: Dress, live: &Live) -> String {
     let wide = 21.0 * live.width as f32 / 100.0;
     let mut page = Page::dressed(Slot::Live, skin);
     page.open("frame", &[("posn", &"-64.4 20 0")]);
-    let button = |page: &mut Page, x: f32, icon: &str| {
-        quad(page, (x, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", icon), Some(action::LIVE));
-    };
-    if !live.open {
-        quad(&mut page, (0.0, 0.0, 0.0), (6.8, 2.0), ("BgsPlayerCard", "BgCard"), None);
-        write(&mut page, 0.4, -0.9, 0.45, "left", 10.0, "$ffeCP Live");
-        button(&mut page, 4.9, "Camera");
-        page.close("frame");
-        return page.finish();
-    }
     let height = if skin.is_some() { 2.3 + 1.8 * live.rows.len() as f32 } else { 2.0 };
     quad(&mut page, (0.0, 0.0, 0.0), (wide, height), ("BgsPlayerCard", "BgCard"), None);
     write(&mut page, 0.4, -0.9, 0.45, "left", 22.0, "$ffeCheckpoints Live");
     if let Some(total) = live.total {
         write(&mut page, 10.5, -0.9, 0.45, "left", 18.0, &format!("$abcTrack CPs: $9b1{total}"));
     }
-    button(&mut page, wide - 2.0, "Close");
+    quad(&mut page, (wide - 2.0, -0.1, 0.2), (1.8, 1.8), ("Icons64x64_1", "Close"), Some(action::LIVE));
     for (i, row) in live.rows.iter().enumerate() {
         let y = -2.9 - 1.8 * i as f32;
         if live.clickable && !row.spectator {
@@ -1304,10 +1293,9 @@ mod tests {
                 View::Tiles(Tiles { visitors: 657, tracks: 921, players: (40, 40), spectators: (0, 16) }),
                 View::Clock(Clock { time: "21:21".into(), zone: "UTC+1".into(), beat: 7 }),
                 View::ServerName("$f00A & <b>".into()),
-                View::Live(Live { width: 100, open: false, total: None, clickable: false, rows: vec![] }),
+                View::Live(Live { width: 100, total: None, clickable: false, rows: vec![] }),
                 View::Live(Live {
                     width: 150,
-                    open: true,
                     total: Some(6),
                     clickable: true,
                     rows: [(false, false, None), (false, true, Some(1)), (true, false, None)]
