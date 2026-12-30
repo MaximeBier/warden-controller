@@ -41,7 +41,7 @@ Les listes de records montrent les trois premiers, sa ligne avec celles juste au
 
 ## La fenêtre `/w`
 
-Elle réunit ces choix : cacher les panneaux, les déplacer, thème, façon de montrer l'écart, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue, le lien du Discord *(0.26)* et « Add to favourites », qui ajoute le serveur aux favoris du jeu. *(0.29)* Ce dernier lien n'est montré qu'au MasterAdmin tant que `favourite_link` est éteint.
+Elle réunit ces choix : cacher les panneaux, les déplacer, thème, façon de montrer l'écart, et une ligne « On » ou « Off » pour chaque panneau facultatif. On y trouve aussi les raccourcis, la fenêtre de bienvenue, le lien du Discord *(0.26)* et « Add to favourites », qui ajoute le serveur aux favoris du jeu. *(0.29)* Ce dernier lien n'est montré qu'au MasterAdmin tant que `favourite_link` est éteint : il ajoute bien le favori, mais le jeu quitte le serveur.
 
 ## Thèmes
 
