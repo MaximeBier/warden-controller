@@ -122,15 +122,18 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 | `challenge_info` | the box with the track name. Can be hidden. **V** 2026-12-27 |
 | `chat` | can be hidden. **V** 2026-12-27 |
 | `net_infos` | no visible effect in a Time Attack race: Prev / Best stays (V 2026-12-27, sent values confirmed in the log). An earlier note said hidden, but that was the intent, not a check |
-| `notice`, `checkpoint_list`, `round_scores` | no visible change in Time Attack. **V** 2026-12-27. Probably useful in Rounds (**A**) |
+| `checkpoint_list` | the list of who passed a checkpoint first, between the time and the speed, says the configuration of Records-Eyepiece, a plugin of XAseco. No change seen on 2026-12-27, but the list only comes when several players pass the same checkpoint. To be seen in the game (**A**) |
+| `notice`, `round_scores` | no visible change in Time Attack. **V** 2026-12-27. Probably useful in Rounds (**A**) |
 | `scoretable` | no change in race. XAseco uses it to hide the score table at the end. ([xaseco]) |
 | `global` | present in XAseco and Trakman, not tried. ([xaseco], [trakman]) |
 
-The box with the **previous and best times** (x 48.9 to 64, y 39.2 to 32.9) cannot be hidden by any of them. Build around it. **V** 2026-12-27
+The box with the **previous and best times** (x 48.9 to 64, y 39.2 to 32.9) and the **rank** at the top left cannot be hidden by any of those tried, `global` aside. Build around them. **V** 2026-12-27
 
 Zones the game uses during a race, in modern units: rank at top left (y 27 to 33), chat at bottom left up to x -10, with the line the player is writing on top of it (y -24.5 to -26.5, **V** 2026-12-30, on the same screen shape), time at bottom centre, speed at bottom right, cameras for spectators under y -33.7. **V** 2026-12-27, on one screen shape.
 
 Left of the chat, the game has a button that enlarges it: x -63.7 to -62.4, y -36.1 to -37.6. The lines of the chat start at x -61.8. **V** 2026-12-30, measured on a picture of the same screen shape, with the chat at its usual size.
+
+When somebody writes, the game shows their picture right above the chat for a moment: x -63.7 to -57.2, y -26.8 to -33.3. **V** 2026-12-30, measured on a picture of the same screen shape.
 
 ## Styles that work
 

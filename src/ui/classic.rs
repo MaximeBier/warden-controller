@@ -33,7 +33,7 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Compare(line) => compare(line),
         View::Map(map) => current_map(skin, map),
         View::Karma(k) => karma(skin, *k),
-        View::Game { map_box, chat } => game(*map_box, *chat),
+        View::Game { map_box, chat, times } => game(*map_box, *chat, *times),
         View::Menu(discord) => menu(skin, discord.as_ref()),
         View::Admin(buttons) => admin(skin, buttons),
         View::Records(r) => records(skin, r),
@@ -47,9 +47,10 @@ pub(super) fn draw(skin: Dress, view: &View) -> String {
         View::Live(l) => live(skin, l),
         View::Sectors(s) => sectors(skin, s),
         View::Servers(s) => servers(skin, s),
-        View::Editor(e) => e.draw(skin),
+        View::Editor(e) => e.draw(),
         View::TimeLeft(t) => time_left(skin, t),
         View::Film(f) => super::film::draw(f),
+        View::ChatCorner { hidden } => chat_corner(skin, *hidden),
         View::Grid => layout::grid(),
         View::Pictures => super::skin::all_pictures(),
         View::Image(address) => image(address),
@@ -883,16 +884,32 @@ fn admin(skin: Dress, buttons: &[AdminButton]) -> String {
     page.finish()
 }
 
+/// Right above the button of the game that enlarges the chat. The picture of who
+/// wrote last is right above it.
+fn chat_corner(skin: Dress, hidden: bool) -> String {
+    let mut page = Page::dressed(Slot::ChatCorner, skin);
+    page.open("frame", &[("posn", &"-64 -33.5 0")]);
+    if hidden {
+        quad(&mut page, (0.0, 0.0, 0.1), (9.0, 2.3), outside(skin), Some(layout::Edit::ShowChat.action()));
+        label(&mut page, (4.5, -1.15, 0.2), 8.0, "Show chat", Label { align: "center", ..Label::default() });
+    } else {
+        cross(&mut page, (0.1, -0.1, 0.2), layout::Edit::HideChat.action());
+    }
+    page.close("frame");
+    page.finish()
+}
+
 /// Not a panel: tells the game which of its own boxes to draw.
 ///
-/// Nothing hides the previous and best times: every other part was tried in the
-/// game, and only `chat` changed anything during a race.
-fn game(map_box: bool, chat: bool) -> String {
+/// Nothing known hides the previous and best times, nor the rank: the other parts
+/// were tried in the game, and changed neither. All are sent each time.
+fn game(map_box: bool, chat: bool, times: bool) -> String {
     let visible = |name: &str, on: bool| format!("<{name} visible=\"{on}\"/>");
     let mut out = String::from("<manialinks><manialink id=\"0\"><line></line></manialink><custom_ui>");
     out += &visible("challenge_info", map_box);
     out += &visible("chat", chat);
-    for name in ["notice", "net_infos", "checkpoint_list", "round_scores", "scoretable"] {
+    out += &visible("checkpoint_list", times);
+    for name in ["notice", "net_infos", "round_scores", "scoretable"] {
         out += &visible(name, true);
     }
     out + "</custom_ui></manialinks>"
@@ -1392,7 +1409,8 @@ mod tests {
                     asks: page == 1,
                 }),
                 View::Door(crate::ui::Door { servers: vec![("<a>".into(), "b".into()); page], others: "&".into() }),
-                View::Game { map_box: false, chat: page == 1 },
+                View::Game { map_box: false, chat: page == 1, times: page == 2 },
+                View::ChatCorner { hidden: page == 1 },
                 View::Film(crate::ui::Film { page, pages: 9, characters: vec!['&', '<', '★'], paused: page == 1 }),
                 View::Editor(Editor {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),

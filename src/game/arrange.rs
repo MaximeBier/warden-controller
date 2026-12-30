@@ -98,6 +98,11 @@ impl Session {
                 false => self.start_arranging(login),
             };
         }
+        if matches!(edit, Edit::HideChat | Edit::ShowChat) {
+            self.hide_chat(login, edit == Edit::HideChat);
+            // The list shows it too, when it is there.
+            return self.show_editor(login);
+        }
         let Some(player) = self.players.get_mut(login) else { return };
         // A late click, when it is over.
         let Some(picked) = player.editing else { return };
@@ -111,11 +116,10 @@ impl Session {
             }
             (Edit::Toggle(panel), _) if panel.may_hide() => {
                 player.editing = Some(None);
-                match panel.extra() {
-                    Some(extra) => self.toggle_extra(login, extra),
-                    None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
-                }
+                self.toggle_panel(login, panel);
             }
+            (Edit::Cycle(panel), None) if panel.may_hide() => self.cycle_panel(login, panel),
+            (Edit::CycleChat, None) => self.cycle_chat(login),
             (Edit::Drop(square), Some(panel)) => {
                 let place = player.place_now(panel).dropped(panel, square);
                 self.move_panel(login, panel, place);
@@ -137,7 +141,6 @@ impl Session {
             (Edit::Clear(own), Some(panel)) if panel.may_clear() => self.clear_panel(login, panel, own),
             (Edit::ClearAll, _) => self.toggle_clearing(login),
             (Edit::ClearChat, _) => self.toggle_chat_clearing(login),
-            (Edit::ToggleChat, _) => self.toggle_chat(login),
             // It was picked, so it is there, even if it usually is not.
             (Edit::Reset, Some(panel)) => {
                 self.bring_back(login, panel);
@@ -146,6 +149,43 @@ impl Session {
             _ => {}
         }
         self.show_editor(login);
+    }
+
+    fn toggle_panel(&mut self, login: &str, panel: Panel) {
+        match panel.extra() {
+            Some(extra) => self.toggle_extra(login, extra),
+            None => self.change_place(login, panel, |p| Place { hidden: !p.hidden, ..p }),
+        }
+    }
+
+    /// Shown, hidden while they drive, off, and shown again.
+    fn cycle_panel(&mut self, login: &str, panel: Panel) {
+        let Some(player) = self.players.get(login) else { return };
+        let (there, clears, all) = (player.wants(panel), player.clearing.takes(panel), player.clearing.all);
+        // As all the others when that is the same: it still follows them.
+        let own = |clears: bool| (clears != all).then_some(clears);
+        match (there, clears) {
+            (true, false) if panel.may_clear() => self.clear_panel(login, panel, own(true)),
+            (true, _) => self.toggle_panel(login, panel),
+            (false, _) => {
+                if panel.may_clear() {
+                    self.clear_panel(login, panel, own(false));
+                }
+                self.toggle_panel(login, panel);
+            }
+        }
+    }
+
+    fn cycle_chat(&mut self, login: &str) {
+        let Some(player) = self.players.get(login) else { return };
+        let (off, clears) = (player.chat_hidden, player.clearing.chat);
+        // Hidden while they drive, or no longer when it comes back.
+        if clears == off {
+            self.toggle_chat_clearing(login);
+        }
+        if clears || off {
+            self.hide_chat(login, !off);
+        }
     }
 
     /// Those that move with this panel: its whole group with the first one on
@@ -256,7 +296,7 @@ impl Session {
             self.keep_clearing(login);
         }
         if self.players[login].chat_hidden {
-            self.toggle_chat(login);
+            self.hide_chat(login, false);
         }
         for panel in places.into_keys() {
             self.keep_place(login, panel);

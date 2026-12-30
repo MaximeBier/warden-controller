@@ -30,11 +30,6 @@ impl Page {
         self.skin
     }
 
-    /// For what comes next only.
-    pub fn dress(&mut self, skin: Option<&'static Skin>) {
-        self.skin = skin;
-    }
-
     fn tag(&mut self, name: &str, attributes: &[(&str, &dyn Display)], end: &str) -> &mut Self {
         let _ = write!(self.out, "<{name}");
         for (key, value) in attributes {
