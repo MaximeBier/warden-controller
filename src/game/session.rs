@@ -72,8 +72,6 @@ pub struct Settings {
     pub discord_invite: String,
     /// The address of the picture on its button.
     pub discord_icon: Option<String>,
-    /// Everybody sees the link to the favourites, not only master admins.
-    pub favourite_link: bool,
     /// Its name outside the game. Empty: the one it has there.
     pub plain_name: String,
     /// They take turns, in the same order at the same time on every server.

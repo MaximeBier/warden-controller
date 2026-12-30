@@ -33,10 +33,9 @@ pub struct Config {
     pub theme_pictures: Option<String>,
     /// The address of a square picture for the button of Warden, without https.
     pub logo: Option<String>,
-    /// Shows everybody the link that keeps the server in their favourites, and
-    /// not only master admins.
-    #[serde(default)]
-    pub favourite_link: bool,
+    /// Of 0.29, without any effect now.
+    #[serde(default, rename = "favourite_link")]
+    _favourite_link: bool,
     #[serde(default)]
     pub log: Log,
     /// Without it, the dashboard only shows things.
@@ -456,6 +455,8 @@ mod tests {
         };
         assert!(with("").unwrap().servers[0].weekly_prizes.is_none());
         assert!(with("tell_names = true").is_ok(), "a setting of 0.26");
+        let old = "favourite_link = true\ndatabase = \"w.db\"\nmaster_admins = []\n[[servers]]\nkey = \"a\"\npassword = \"x\"";
+        assert!(Config::parse(old).is_ok(), "a setting of 0.29");
         assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }").is_ok());
         assert!(with("weekly_prizes = { coppers = [1000, 500], weekly_limit = 1499 }").is_err());
         assert!(with("weekly_prizes = { coppers = [1000] }").is_err());
