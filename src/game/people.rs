@@ -9,7 +9,7 @@ use super::{
     hud::Extra,
     ignore,
     news::{News, words},
-    player::{Player, places},
+    player::{Player, groups, places},
     rank::{Rank, Right},
     run::Run,
     session::Session,
@@ -17,7 +17,7 @@ use super::{
     welcome,
 };
 use crate::{store::Write, ui::theme};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Seconds between two readings of the ranks and mutes.
 const RANKS_PERIOD: i64 = 5;
@@ -65,12 +65,16 @@ impl Session {
                 preferences.insert(name.into(), value.into());
             }
         }
+        let places = places(&preferences);
         Player {
             rank: self.rank_of(&info.login),
             redraws: Vec::new(),
             theme: preferences.remove("theme").unwrap_or_else(|| theme("").name().to_owned()),
             stack: BTreeMap::new(),
-            places: places(&preferences),
+            on_screen: HashMap::new(),
+            unsettled: false,
+            groups: groups(&preferences, &places),
+            places,
             editing: None,
             extras: Extra::ALL
                 .into_iter()

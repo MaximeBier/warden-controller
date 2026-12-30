@@ -1378,6 +1378,8 @@ mod tests {
                 View::Editor(Editor {
                     panels: Panel::ALL.map(|p| (p, Place { hidden: page == 2, ..Place::default() })).into(),
                     picked: (page == 1).then_some(Panel::Local),
+                    groups: Default::default(),
+                    servers: page,
                 }),
                 View::Times(BestTimes { personal: Some(61_230), ..Default::default() }),
                 View::Secrecs,

@@ -12,7 +12,7 @@ use super::{
 use crate::{
     rpc::{Call, Value},
     store::Write,
-    ui::Slot,
+    ui::{Panel, Slot},
 };
 use std::collections::HashSet;
 
@@ -230,9 +230,11 @@ impl Session {
             self.close_window(&login);
             // The scoreboard comes now.
             for slot in [Slot::Times, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Counter, Slot::Compare] {
-                self.hide(&login, slot);
+                self.set_aside(&login, slot);
             }
-            self.hide_lists(&login);
+            for panel in Panel::LISTS {
+                self.set_aside(&login, panel.slots()[0]);
+            }
         }
         self.end_vote();
     }

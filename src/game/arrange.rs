@@ -2,13 +2,14 @@
 
 use super::{
     hud::Extra,
+    player::{GROUPS, Player},
     rank::Rank,
     session::Session,
     windows::{OpenWindow, Row, button, cell},
 };
 use crate::{
     store::Write,
-    ui::{Edit, Editor, Panel, Place, Slot, View},
+    ui::{Edit, Editor, Groups, Panel, Place, Slot, View},
 };
 
 impl Panel {
@@ -22,6 +23,13 @@ impl Panel {
             Self::Servers => Some(Extra::Servers),
             _ => None,
         }
+    }
+}
+
+impl Player {
+    /// Whether they left this panel on.
+    pub(super) fn wants(&self, panel: Panel) -> bool {
+        !self.place(panel).hidden && panel.extra().is_none_or(|extra| self.extras.contains(&extra))
     }
 }
 
@@ -39,25 +47,37 @@ impl Session {
     }
 
     fn show_editor(&mut self, login: &str) {
+        self.settle_places(login);
         let Some(player) = self.players.get(login) else { return };
         let Some(picked) = player.editing else { return };
-        let panels = Panel::ALL
-            .into_iter()
-            .filter(|&panel| panel != Panel::Admin || player.rank > Rank::Player)
-            .filter(|&panel| panel != Panel::TimeLeft || self.time_left().is_some())
-            .filter(|&panel| panel != Panel::Servers || self.has_others())
-            .map(|panel| {
-                let place = Place { hidden: player.place(panel).hidden, ..player.place_now(panel) };
-                let off = panel.extra().is_some_and(|extra| !player.extras.contains(&extra));
-                (panel, Place { hidden: place.hidden || off, ..place })
-            })
-            .collect();
+        let editor = self.editor(player, picked);
         if picked.is_some() {
             self.show(login, View::Grid);
         } else {
             self.hide(login, Slot::Grid);
         }
-        self.show(login, View::Editor(Editor { panels, picked }));
+        self.show(login, View::Editor(editor));
+    }
+
+    /// Whether this player has this panel at all, on or off.
+    pub(super) fn may_have(&self, player: &Player, panel: Panel) -> bool {
+        match panel {
+            Panel::Admin => player.rank > Rank::Player,
+            Panel::TimeLeft => self.time_left().is_some(),
+            Panel::Servers => self.has_others(),
+            _ => true,
+        }
+    }
+
+    fn editor(&self, player: &Player, picked: Option<Panel>) -> Editor {
+        let panels = Panel::ALL.into_iter().filter(|&panel| self.may_have(player, panel));
+        let place = |panel| (panel, Place { hidden: !player.wants(panel), ..player.place_now(panel) });
+        Editor {
+            panels: panels.map(place).collect(),
+            picked,
+            groups: player.groups.clone(),
+            servers: player.on_screen.get(&Slot::Servers).map_or(1, |shown| shown.view.lines()),
+        }
     }
 
     fn stop_arranging(&mut self, login: &str) {
@@ -95,23 +115,97 @@ impl Session {
                 }
             }
             (Edit::Drop(square), Some(panel)) => {
-                let now = player.place_now(panel);
-                self.change_place(login, panel, |_| now.dropped(panel, square));
+                let place = player.place_now(panel).dropped(panel, square);
+                self.move_panel(login, panel, place);
             }
             (Edit::Nudge(nudge), Some(panel)) => {
-                let now = player.place_now(panel);
-                self.change_place(login, panel, |_| now.nudged(panel, nudge));
+                // A small step of one alone would put it over the others.
+                let Some(player) = self.players.get(login) else { return };
+                let group = player.groups.of(panel);
+                let first = group.into_iter().find(|&p| self.may_have(player, p) && player.wants(p)).unwrap_or(panel);
+                let place = player.place_now(first).nudged(first, nudge);
+                self.move_panel(login, first, place);
+            }
+            (Edit::Attach(above), Some(panel)) if above.may_link() && panel.may_link() => {
+                self.attach(login, panel, above);
             }
             (Edit::Resize(what, steps), Some(panel)) => {
                 self.change_place(login, panel, |p| p.resized(panel, what, steps));
             }
             // It was picked, so it is there, even if it usually is not.
             (Edit::Reset, Some(panel)) => {
-                self.change_place(login, panel, |p| Place { hidden: p.hidden, ..panel.usual() });
+                self.bring_back(login, panel);
             }
             _ => {}
         }
         self.show_editor(login);
+    }
+
+    /// Those that move with this panel: its whole group with the first one on
+    /// the screen, otherwise nobody.
+    fn moving(&self, player: &Player, panel: Panel) -> Vec<Panel> {
+        let group = player.groups.of(panel);
+        let there = |p: &&Panel| self.may_have(player, **p) && player.wants(**p);
+        if group.iter().find(there) == Some(&panel) { group } else { vec![panel] }
+    }
+
+    /// At this place, with its group, or alone when it followed another one.
+    fn move_panel(&mut self, login: &str, panel: Panel, place: Place) {
+        let Some(player) = self.players.get(login) else { return };
+        // The first one tells the place for all, even while it is hidden.
+        let first = self.moving(player, panel)[0];
+        let new = match first == panel {
+            true => place,
+            false => player.place(first).in_place_of(first, panel, place),
+        };
+        let Some(player) = self.players.get_mut(login) else { return };
+        if player.groups.above(panel).is_some() && first == panel {
+            player.groups.take_out(panel);
+        }
+        self.keep_groups(login);
+        self.change_place(login, first, |_| new);
+    }
+
+    fn attach(&mut self, login: &str, panel: Panel, above: Panel) {
+        let Some(player) = self.players.get(login) else { return };
+        let mut moving = self.moving(player, panel);
+        if moving.contains(&above) {
+            moving = vec![panel];
+        }
+        let group = player.groups.of(panel);
+        // The next one becomes the first, where the group is.
+        let next = group.get(1).filter(|_| moving == [panel] && group[0] == panel).copied();
+        let place = next.map(|next| player.place(next).in_place_of(next, panel, player.place(panel)));
+        let Some(player) = self.players.get_mut(login) else { return };
+        player.groups.attach(&moving, above);
+        self.keep_groups(login);
+        match next.zip(place) {
+            Some((next, place)) => self.change_place(login, next, |_| place),
+            None => self.show_panels(login),
+        }
+    }
+
+    /// As it usually is, with those it usually follows.
+    fn bring_back(&mut self, login: &str, panel: Panel) {
+        let Some(player) = self.players.get(login) else { return };
+        let moving = self.moving(player, panel);
+        let first = moving[0];
+        let Some(player) = self.players.get_mut(login) else { return };
+        if first == panel && player.groups.above(panel).is_some() {
+            player.groups.take_out(panel);
+        }
+        let places = player.places.clone();
+        player.groups.bring_back(&moving, |p| places.get(&p).is_none_or(|place| !place.moved));
+        self.keep_groups(login);
+        if first != panel {
+            self.change_place(login, first, |p| Place { right: 0, up: 0, moved: false, ..p });
+        }
+        self.change_place(login, panel, |p| Place { hidden: p.hidden, ..panel.usual() });
+    }
+
+    fn keep_groups(&mut self, login: &str) {
+        let value = self.players[login].groups.save();
+        self.save(Write::Preference { login: login.into(), name: GROUPS.into(), value });
     }
 
     /// Panels that are not as they usually are.
@@ -120,7 +214,9 @@ impl Session {
         let place = |panel: Panel| player.places.get(&panel).is_some_and(|p| *p != panel.usual());
         let changed = |e: Extra| player.extras.contains(&e) != e.by_default();
         let extra = |panel: Panel| panel.extra().is_some_and(changed);
-        Panel::ALL.into_iter().filter(|&p| place(p) || extra(p)).collect()
+        let usual = Groups::default();
+        let linked = |panel: Panel| player.groups.above(panel) != usual.above(panel);
+        Panel::ALL.into_iter().filter(|&p| place(p) || extra(p) || linked(p)).collect()
     }
 
     fn ask_reset(&mut self, login: &str) {
@@ -140,7 +236,10 @@ impl Session {
         let Some(player) = self.players.get_mut(login) else { return };
         let changed = |e: &Extra| player.extras.contains(e) != e.by_default();
         let changed: Vec<_> = Extra::ALL.into_iter().filter(changed).collect();
-        for panel in std::mem::take(&mut player.places).into_keys() {
+        player.groups = Groups::default();
+        let places = std::mem::take(&mut player.places);
+        self.keep_groups(login);
+        for panel in places.into_keys() {
             self.keep_place(login, panel);
         }
         changed.into_iter().for_each(|extra| self.toggle_extra(login, extra));

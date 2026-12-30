@@ -13,7 +13,7 @@ use crate::{
     store::Write,
     ui::{BestTimes, MapPanel, Panel, Place, RecordList, RecordRow, RecordsPanel, Slot, TIME_ROOM, View, action},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Seconds until the pages are sent again, once the game had time to fetch the pictures.
 const REDRAWS: [i64; 2] = [10, 40];
@@ -30,6 +30,7 @@ impl Session {
     pub(super) fn show_panels(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
         let hidden = player.panels_hidden;
+        self.unsettle(login);
         self.show(login, View::Keys);
         // Warden shows the same things at the same place.
         self.show_game(login);
@@ -37,7 +38,9 @@ impl Session {
             for slot in [Slot::Times, Slot::Secrecs, Slot::Map, Slot::Karma, Slot::Menu, Slot::Admin] {
                 self.hide(login, slot);
             }
-            self.hide_lists(login);
+            for panel in Panel::LISTS {
+                self.hide(login, panel.slots()[0]);
+            }
             self.hide_hud(login);
         } else {
             self.show_hud(login);
@@ -127,23 +130,6 @@ impl Session {
             let list = (!place.hidden).then(|| self.list_of(player, panel, place.lines as usize)).flatten();
             (panel, place, list)
         });
-        // While they are arranged, each one has the room it may need.
-        let rows = |place: Place, list: &RecordList| match player.editing {
-            Some(_) => place.lines as usize,
-            None => list.rows.len(),
-        };
-        let shown = |(panel, place, list): &(Panel, Place, Option<RecordList>)| match list {
-            Some(list) => (*panel, *place, rows(*place, list)),
-            None if player.editing.is_some() => (*panel, *place, place.lines as usize),
-            None => (*panel, Place { hidden: true, ..*place }, 0),
-        };
-        // It is in its usual place, above them.
-        let clock = Some(player.place(Panel::TimeLeft)).filter(|p| !p.hidden && !p.moved && self.time_left().is_some());
-        let lower = clock.map_or(0, |p| TIME_ROOM * p.scale / 100);
-        let stack = Place::stacked(lists.iter().map(shown), lower);
-        if let Some(player) = self.players.get_mut(login) {
-            player.stack.extend(stack);
-        }
         self.show(login, View::Times(times));
         self.show(login, View::Secrecs);
         for (panel, place, list) in lists {
@@ -154,9 +140,79 @@ impl Session {
         }
     }
 
-    pub(super) fn hide_lists(&mut self, login: &str) {
-        for panel in Panel::LISTS {
-            self.hide(login, panel.slots()[0]);
+    /// For the scoreboard. The panels that stay do not take its room.
+    pub(super) fn set_aside(&mut self, login: &str, slot: Slot) {
+        if let Some(shown) = self.players.get_mut(login).and_then(|p| p.on_screen.get_mut(&slot)) {
+            shown.aside = true;
+        }
+        self.act(Action::Hide { to: login.to_owned(), slot });
+    }
+
+    pub(super) fn unsettle(&mut self, login: &str) {
+        if let Some(player) = self.players.get_mut(login) {
+            player.unsettled = true;
+        }
+    }
+
+    /// How many lines a panel has now, or nothing when it is not there.
+    fn lines_of(&self, player: &Player, panel: Panel) -> Option<usize> {
+        let shown = player.on_screen.get(&panel.slots()[0]).map(|shown| shown.view.lines());
+        if player.editing.is_none() {
+            return shown;
+        }
+        // While they are arranged, each one has the room it may need.
+        let place = player.place(panel);
+        (self.may_have(player, panel) && player.wants(panel)).then_some(match panel {
+            Panel::Servers => shown.unwrap_or_default().max(1),
+            _ if panel.has_lines() => place.lines as usize,
+            _ => 0,
+        })
+    }
+
+    /// Where each panel is now, those of a group below each other.
+    fn stack(&self, player: &Player) -> BTreeMap<Panel, Place> {
+        // The time left is in its usual place, above the lists.
+        let clock = Some(player.place(Panel::TimeLeft)).filter(|p| {
+            !p.hidden && !p.moved && self.time_left().is_some() && player.groups.of(Panel::TimeLeft).len() == 1
+        });
+        let lower = clock.map_or(0, |p| TIME_ROOM * p.scale / 100);
+        let with_lines = |panel: Panel| (panel, player.place(panel), self.lines_of(player, panel));
+        let groups = player.groups.all().into_iter();
+        let groups = groups.map(|group| group.into_iter().map(with_lines).collect::<Vec<_>>());
+        groups.flat_map(|group| Place::stacked(&group, lower)).collect()
+    }
+
+    /// Once all is known: sends again those that move because another one is
+    /// higher, lower or gone.
+    pub(super) fn settle_places(&mut self, login: &str) {
+        let Some(player) = self.players.get(login).filter(|p| p.unsettled) else { return };
+        let stack = self.stack(player);
+        let moved: Vec<Panel> =
+            stack.iter().filter(|(p, place)| player.place_now(**p) != **place).map(|(p, _)| *p).collect();
+        let slots = || moved.iter().flat_map(|panel| panel.slots());
+        // What was just sent goes to its new place at once.
+        let mut sent = Vec::new();
+        for action in &mut self.out {
+            if let Action::Show { to, place, view, .. } = action
+                && to == login
+                && let Some(now) = Panel::of(view.slot()).and_then(|panel| stack.get(&panel))
+            {
+                *place = *now;
+                sent.push(view.slot());
+            }
+        }
+        let there = |slot: &&Slot| player.on_screen.get(slot).is_some_and(|shown| !shown.aside);
+        let again: Vec<View> = slots()
+            .filter(there)
+            .filter(|slot| !sent.contains(slot))
+            .map(|slot| player.on_screen[slot].view.clone())
+            .collect();
+        if let Some(player) = self.players.get_mut(login) {
+            player.stack = stack;
+            player.unsettled = false;
+        }
+        for view in again {
+            self.show(login, view);
         }
     }
 

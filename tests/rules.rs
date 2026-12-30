@@ -5220,10 +5220,12 @@ fn the_tiles_stand_below_the_server_switch() {
     assert!(switch(&out, "ann").flatten().is_some() && up(&out).is_none());
     assert_eq!(up(&g.click("ann", action::SERVERS)), Some(0));
     assert_eq!(up(&g.chat("ann", "/w switch")), Some(below));
-    // It leaves its place to them when it is moved, and they keep the one they were given.
+    // They go where it goes, and keep the place they were given alone.
     g.click("ann", Edit::Open.action());
     g.click("ann", Edit::Pick(Panel::Servers).action());
-    assert_eq!(up(&g.click("ann", Edit::Drop(120).action())), Some(0));
+    let out = g.click("ann", Edit::Drop(120).action());
+    let servers = place_of(&out, Slot::Servers).unwrap();
+    assert!(servers.up < 0 && up(&out) == Some(servers.up + below));
     assert_eq!(up(&g.click("ann", Edit::Reset.action())), Some(below));
     g.click("ann", Edit::Pick(Panel::Tiles).action());
     let moved = up(&g.click("ann", Edit::Drop(120).action())).unwrap();
@@ -6062,6 +6064,132 @@ fn each_list_of_records_is_a_panel_of_its_own() {
     let out = g.click("ann", find(Edit::Done));
     assert_eq!(wide(&out).0, Place { up: below.up, ..Panel::Rpg.usual() });
     assert!(list(&out, Panel::Dedi).is_none());
+}
+
+#[test]
+fn linked_panels_move_together() {
+    use warden::ui::{Edit, Editor, Nudge};
+    let mut g = Game::with(&["ann", "bob"]);
+    let records = |n: u32| (1..=n).map(|i| remote_record(&format!("p{i}"), 20_000 + i, &[])).collect::<Vec<_>>();
+    g.input(loaded(Remote::Rpg, records(30)));
+    g.input(loaded(Remote::Dedimania, records(30)));
+    let at = |out: &[Action], slot| place_of(out, slot).map(|p| (p.right, p.up));
+    let visit = |g: &mut Game| {
+        g.store.flush();
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    let edit = |g: &mut Game, edits: &[Edit]| {
+        g.click("ann", Edit::Open.action());
+        edits.iter().for_each(|e| drop(g.click("ann", e.action())));
+        g.click("ann", Edit::Done.action())
+    };
+    let (local, rpg, dedi) = (Slot::Records, Slot::RpgRecords, Slot::DediRecords);
+    // The first one takes the others along. They are as near as the list above is short.
+    let out = edit(&mut g, &[Edit::Toggle(Panel::Dedi), Edit::Pick(Panel::Local), Edit::Drop(16)]);
+    let (right, up) = at(&out, local).unwrap();
+    assert!(right < -1000);
+    assert_eq!((at(&out, rpg), at(&out, dedi)), (Some((right, up - 91)), Some((right, up - 91 - 217))));
+    let out = visit(&mut g);
+    assert_eq!(at(&out, dedi), Some((right, up - 91 - 217)), "the same at the next visit");
+    // A longer list pushes those below it, each sent once.
+    let times = |out: &[Action], slot| {
+        let mut sent: Vec<_> = out
+            .iter()
+            .filter(|a| matches!(a, Action::Show { to, view, .. } if to == "ann" && view.slot() == slot))
+            .collect();
+        // The same page again is not sent, see `Screens`.
+        sent.dedup();
+        sent.len()
+    };
+    for (i, who) in ["c", "d", "e", "f"].into_iter().enumerate() {
+        g.input(Input::Joined(person(who)));
+        g.drive(who, &[10_000, 20_000, 30_000 + i as u32]);
+    }
+    let out = visit(&mut g);
+    let below = at(&out, rpg).unwrap().1;
+    assert!(below < up - 91, "{below}");
+    // That of tmrpg.com comes again with its arrow: ann compares with it.
+    assert_eq!([local, rpg, dedi].map(|slot| times(&out, slot)), [1, 2, 1]);
+
+    // The arrows move the group, whichever was picked.
+    let step = |up| Edit::Nudge(Nudge { right: 0, up, far: true });
+    let out = edit(&mut g, &[Edit::Pick(Panel::Rpg), step(-1)]);
+    assert_eq!((at(&out, local), at(&out, rpg)), (Some((right, up - 20)), Some((right, below - 20))));
+    edit(&mut g, &[Edit::Pick(Panel::Dedi), step(1)]);
+
+    // One in the middle leaves alone, the others close up.
+    let out = edit(&mut g, &[Edit::Pick(Panel::Rpg), Edit::Drop(130)]);
+    assert_eq!(at(&out, dedi), Some((right, below)));
+    let alone = at(&out, rpg).unwrap();
+    g.tick();
+    // Then it follows another panel, which goes away and comes back.
+    let out = edit(&mut g, &[Edit::Pick(Panel::Rpg), Edit::Attach(Panel::Servers), Edit::Attach(Panel::Live)]);
+    let linked = at(&out, rpg).unwrap();
+    assert!(linked != alone && linked.0 < -1000);
+    let out = g.click("ann", action::LIVE);
+    assert_eq!((at(&out, rpg), times(&out, rpg)), (Some((linked.0, -14)), 1), "where Checkpoints Live was");
+    assert_eq!(at(&g.chat("ann", "/w live"), rpg), Some(linked));
+    // Another player on the server is another line there.
+    g.now += 1;
+    let out = g.input(Input::Joined(person("eve")));
+    assert_eq!((at(&out, rpg), times(&out, rpg)), (Some((linked.0, linked.1 - 18)), 1));
+    g.now += 1;
+    assert_eq!(at(&g.input(Input::Left { login: "eve".into() }), rpg), Some(linked));
+
+    // Below the second one, the first one leaves it the lead, at the same place.
+    let out = edit(&mut g, &[Edit::Pick(Panel::Local), Edit::Attach(Panel::Dedi)]);
+    assert_eq!(at(&out, dedi), Some((right, up)));
+    assert_eq!(at(&out, local), Some((right, up - 217)));
+    // Back below those that are still in their usual place: none.
+    let out = edit(&mut g, &[Edit::Pick(Panel::Rpg), Edit::Reset]);
+    assert_eq!(at(&out, rpg), Some((0, 0)));
+    let out = edit(&mut g, &[Edit::Pick(Panel::Local), Edit::Reset]);
+    assert_eq!((at(&out, local), at(&out, rpg).unwrap().0), (Some((0, 0)), 0));
+    assert!(at(&out, rpg).unwrap().1 < 0);
+
+    // All is as before, at the next visit too.
+    g.click("ann", Edit::Open.action());
+    let asked = g.click("ann", Edit::ResetAll.action());
+    assert!(texts(&asked).concat().contains("Dedi Records"));
+    g.click("ann", button(&asked, "Reset them"));
+    g.click("ann", Edit::Done.action());
+    let out = visit(&mut g);
+    assert_eq!((at(&out, local), at(&out, dedi)), (Some((0, 0)), None));
+    let editor: Option<Editor> = g.click("ann", Edit::Open.action()).into_iter().find_map(|a| match a {
+        Action::Show { view: View::Editor(e), .. } => Some(e),
+        _ => None,
+    });
+    assert_eq!(editor.unwrap().groups, warden::ui::Groups::default());
+}
+
+#[test]
+fn a_list_moved_until_0_36_left_the_others() {
+    let mut g = Game::with(&["bob"]);
+    g.input(loaded(Remote::Rpg, vec![remote_record("x", 20_000, &[])]));
+    let (name, value) = ("place local records".into(), "-1129 120 100 100 10 1 0".into());
+    g.store.write(Write::Preference { login: "ann".into(), name, value });
+    g.store.flush();
+    let out = g.input(Input::Joined(person("ann")));
+    let at = |slot| place_of(&out, slot).map(|p| (p.right, p.up));
+    assert_eq!((at(Slot::Records), at(Slot::RpgRecords)), (Some((-1129, 120)), Some((0, 0))));
+}
+
+#[test]
+fn the_scoreboard_moves_no_panel() {
+    use warden::ui::Edit;
+    let mut g = Game::with(&["ann"]);
+    g.click("ann", Edit::Open.action());
+    let edits = [Edit::Pick(Panel::Live), Edit::Attach(Panel::Karma), Edit::Done];
+    let below = place_of(&edits.map(|e| g.click("ann", e.action()))[2], Slot::Live);
+    let ended = g.input(Input::MapEnded);
+    assert!(ended.contains(&Action::Hide { to: "ann".into(), slot: Slot::Karma }));
+    g.now += 1;
+    let out = g.input(Input::Joined(person("eve")));
+    assert_eq!(place_of(&[ended, out].concat(), Slot::Live), below);
+    let out = g.arrive(1);
+    assert!(place_of(&out, Slot::Karma).is_some());
+    assert!(place_of(&out, Slot::Live).is_none_or(|p| Some(p) == below));
 }
 
 /// 2026-12-28 is a Monday.

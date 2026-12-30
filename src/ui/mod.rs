@@ -8,6 +8,7 @@ mod classic;
 mod compact;
 mod door;
 mod film;
+mod groups;
 mod layout;
 mod manialink;
 mod skin;
@@ -15,6 +16,7 @@ mod skin;
 use std::collections::HashMap;
 
 pub use classic::LOGO;
+pub use groups::Groups;
 pub use layout::{Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};
 
@@ -194,6 +196,17 @@ pub enum View {
 }
 
 impl View {
+    /// The lines of a panel that is not always as high.
+    pub fn lines(&self) -> usize {
+        match self {
+            View::Records(r) => r.list.rows.len(),
+            View::Live(l) => l.rows.len(),
+            View::Sectors(s) => s.rows.len(),
+            View::Servers(s) => s.rows.len(),
+            _ => 0,
+        }
+    }
+
     pub fn slot(&self) -> Slot {
         match self {
             View::Window(_) | View::Door(_) => Slot::Window,
