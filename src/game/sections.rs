@@ -7,7 +7,7 @@
 //! Nothing is ever deleted: what counts is worked out again each time, and
 //! moderators have the last word.
 
-use super::route::START;
+use super::route::{START, begins_with, place_at};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Sections closer to the good runs than this are never suspicious.
@@ -227,6 +227,18 @@ impl Drives {
     /// Also those nobody drove since the date.
     pub fn all_routes(&self) -> &[Route] {
         &self.all_routes
+    }
+
+    /// The number of a section in `/secrecs`, and the route it is on when that is not clear. The
+    /// route of the run comes first, with the number the player counts, then the fastest one.
+    pub fn find_section(&self, way: &[u16], number: usize, place: (u16, u16)) -> (usize, Option<usize>) {
+        let here = |r: &Route| place_at(&r.gates, number) == Some(place);
+        if self.routes.iter().all(here) {
+            return (number, None);
+        }
+        let own = self.routes.iter().position(|r| here(r) && begins_with(&r.gates, way)).map(|r| (number, r));
+        let other = || self.routes.iter().enumerate().find_map(|(i, r)| Some((r.sections(place).next()?, i)));
+        own.or_else(other).map_or((number, None), |(section, route)| (section, Some(route)))
     }
 
     /// Only what is driven from now on counts, or everything again with 0.

@@ -92,6 +92,17 @@ pub fn place(gates: &[Gate], ways: &[Way], end: i64, paths: &[Path]) -> Vec<Vec<
     paths.iter().map(of).collect()
 }
 
+/// Between which checkpoints this section of a route goes.
+pub fn place_at(route: &[u16], section: usize) -> Option<(u16, u16)> {
+    let from = section.checked_sub(1).map_or(Some(START), |before| route.get(before).copied());
+    from.zip(route.get(section).copied())
+}
+
+/// Whether a run that went this way may be on the route.
+pub fn begins_with(route: &[u16], way: &[u16]) -> bool {
+    way.iter().zip(route).all(|(read, gate)| read == gate || *read == UNKNOWN)
+}
+
 /// Whether a run took other checkpoints than the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leaves {

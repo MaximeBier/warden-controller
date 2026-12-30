@@ -46,7 +46,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Un joueur qui prend une autre route que le record du monde le lit dans le chat, lui seul, une fois par course : « You left the route of the world record. »
 - Un joueur qui finit sur une nouvelle route le lit dans le chat : « New route found: Route 2 in /secrecs. »
 - « New secrec » ne se trompe plus de section là où deux routes connues se séparent, même après un « Reset ». Warden regarde d'abord où le joueur est passé : le message peut arriver jusqu'à 30 secondes plus tard à cet endroit.
-- « New secrec » donne toujours le numéro du checkpoint que le joueur vient de passer, même quand une autre route passe par cette section à un autre moment.
+- Quand un circuit a plusieurs routes, « New secrec » nomme la route : « New secrec in sector 17 of route 1: 3.81 (-0.33) ».
 - Base en version 23. Pour revenir à la 0.34, remettre la sauvegarde faite avant l'installation, ou `DROP TABLE record_routes`, puis `PRAGMA user_version = 22`.
 
 ## 0.34.0
