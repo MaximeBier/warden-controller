@@ -774,7 +774,7 @@ impl Runner {
                     Some(Input::Coppers(coppers.map(|n| n.int()).map_err(|e| e.to_string())))
                 });
             }
-            Action::Pay { prize, label } => {
+            Action::Pay { prize, before, label } => {
                 let (client, store, server) = (client.clone(), self.shared.store.clone(), self.server.key.clone());
                 self.answer(async move {
                     let (week, place) = (prize.week, prize.place);
@@ -783,6 +783,16 @@ impl Runner {
                         move |db: &Reader| db.prize_state(&server, week, place).is_some_and(|state| state == "sent");
                     let result = pay(&client, store, sent, &prize.login, prize.coppers, &label).await;
                     tracing::info!("prize of week {}, place {}: {result:?}", prize.week, prize.place);
+                    if result == BillResult::Paid {
+                        // On its own: that it was paid is saved without waiting.
+                        let coppers = i64::from(prize.coppers);
+                        tokio::spawn(async move {
+                            if let Some(after) = coppers_after(&client, before - coppers).await {
+                                let fees = before - after - coppers;
+                                tracing::info!("prize of {coppers} coppers: fees {fees}, {after} left");
+                            }
+                        });
+                    }
                     Some(Input::Prize { prize, result })
                 });
             }

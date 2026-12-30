@@ -8036,7 +8036,7 @@ fn a_payment_leaves_once_after_its_question() {
     g.start(&["boss", "ann"]);
     let (out, lines) = question(&mut g, "/pay ann 5", 2_200);
     assert!(sends(&out).is_empty() && paying(&g).is_none(), "nothing leaves before the button");
-    for line in ["Coppers: 5", "Fees, about: 3", "The server has: 2200", "It keeps, about: 2192"] {
+    for line in ["Coppers: 5", "Fees, at most: 3", "The server has: 2200", "It keeps, at least: 2192"] {
         assert!(lines.contains(line), "{line}: {lines}");
     }
     assert!(lines.contains("ann") && !lines.contains("Nobody came") && !lines.contains("weekly"), "{lines}");
@@ -8058,9 +8058,9 @@ fn a_payment_leaves_once_after_its_question() {
 
     // Its real fees are what the server lost.
     let out = g.input(ended(&payment, BillResult::Paid, Some(2_194)));
-    assert!(said(&out, "Paid 5 coppers to ann. Fees: 1, 3 were expected. The server has 2194 left."));
+    assert!(said(&out, "Paid 5 coppers to ann. Fees: 1. The server has 2194 left."));
     assert!(only_for(&out, "boss") && alerts(&out).is_empty());
-    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text.contains("fees 1, 3 expected, 2194 left"));
+    let kept = |a: &Action| matches!(a, Action::News(News::Log { text, .. }) if text.contains("fees 1, at most 3 expected, 2194 left"));
     assert!(out.iter().any(kept), "{out:?}");
     assert!(paying(&g).is_none());
     assert_eq!(asked(&g.click("boss", pay)) + asked(&g.wait(7_200)), 0);

@@ -28,7 +28,7 @@ Ces deux commandes existent aussi dans [Discord](discord.md), pour le propriéta
 
 Facultatif. `weekly_prizes` donne des coppers aux premiers de la semaine, une ou deux minutes après sa fin. Sans ce réglage, rien n'est payé.
 
-- Le compte du serveur de jeu paie, frais compris : 5 % et 2 coppers par prix. Pour 1500 et 500, il lui faut 2104 coppers.
+- Le compte du serveur de jeu paie. Warden garde une marge de 5 % et 2 coppers par prix pour les frais du jeu : pour 1500 et 500, il lui faut 2104 coppers. Le seul paiement mesuré, de 50 coppers, n'en a eu aucun : le joueur a reçu 50.
 - Un MasterAdmin garde sa place et son titre, mais ne reçoit rien, et son prix ne va à personne d'autre. Les Moderators et les Friends reçoivent le leur.
 - Une semaine sans aucun temps n'a pas de prix.
 - `weekly_limit` fixe le maximum pour une semaine, sans les frais.
@@ -51,7 +51,7 @@ Après avoir remis une ancienne copie de la base, Warden ne sait plus ce qu'il a
 
 *(0.43)* `/pay <login> <coppers>` envoie des coppers du compte du serveur à un joueur, présent ou non. La commande est réservée aux MasterAdmins et ne marche que dans le jeu, ni depuis le tableau de bord ni depuis Discord. Dans `/prizes`, le bouton « Pay » fait la même chose pour un prix, qui quitte la liste une fois payé.
 
-Une fenêtre montre d'abord le joueur, le montant, les frais estimés et le solde du serveur avant et après. Elle prévient si :
+Une fenêtre montre d'abord le joueur, le montant, les frais possibles et le solde du serveur avant et après. Elle prévient si :
 
 - personne n'est jamais venu avec ce login ;
 - il ne reste plus assez pour les prix de la semaine ;
