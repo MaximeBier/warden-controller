@@ -21,7 +21,7 @@ The callback `BillUpdated(BillId, State, StateName, TransactionId)` follows each
 - With the messages of the game, the sender pays the fee on top: 107 coppers for a gift of 100, and the server received 100. **V** 2026-12-30
 - A server can have a United account and no coppers at all: a new one has none. **V** 2026-12-30
 - XAseco counts the cost of a payment as 2 + 5 % of the amount, and refuses to pay if the balance would not cover it. ([xaseco])
-- `Pay` with 50 coppers took 50 from the server, where the rule of XAseco gives 55. The fee came out of what the player received, as for a bill. We did not see how much arrived. One payment only, so keep the rule of XAseco to check the balance, and compare `GetServerCoppers` before and after. **V** 2026-12-30
+- `Pay` with 50 coppers took 50 from the server and gave 50 to the player: no fee on either side, where the rule of XAseco gives 5. One payment only, so keep the rule of XAseco to check the balance, and compare `GetServerCoppers` before and after. **V** 2026-12-30
 - The player sees a window of the game with the label, and accepts or refuses. **A**
 
 ## Doing it safely
