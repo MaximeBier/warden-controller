@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 pub use classic::LOGO;
 pub use groups::Groups;
-pub use layout::{Clearing, Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
+pub use layout::{Chat, Clearing, Edit, Editor, Nudge, Panel, Place, Size, TIME_ROOM};
 pub use skin::{find_pictures_at, logo, use_logo};
 
 /// Answers of the fixed buttons, the same numbers as XAseco where it has them.
@@ -214,10 +214,8 @@ pub enum View {
         /// Its list of who passed a checkpoint first, at the bottom right.
         times: bool,
     },
-    /// The cross that hides the chat of the game, or what brings it back.
-    ChatCorner {
-        hidden: bool,
-    },
+    /// The cross next to the chat of the game, that hides it or brings it back.
+    ChatCorner(Chat),
     /// What players think of the map.
     Karma(KarmaPanel),
     /// Opens the commands, and Discord when there is one.
@@ -290,7 +288,7 @@ impl View {
             View::Pictures => Slot::Pictures,
             View::TimeLeft(_) => Slot::TimeLeft,
             View::Film(_) => Slot::Film,
-            View::ChatCorner { .. } => Slot::ChatCorner,
+            View::ChatCorner(_) => Slot::ChatCorner,
         }
     }
 }

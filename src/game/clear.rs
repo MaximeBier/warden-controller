@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     store::Write,
-    ui::{Clearing, Panel, Slot},
+    ui::{Chat, Clearing, Panel, Slot},
 };
 use std::collections::HashMap;
 
@@ -36,8 +36,8 @@ pub(super) struct OfTheGame {
     pub chat: bool,
     /// The list of who passed a checkpoint first, at the bottom right.
     pub times: bool,
-    /// What it offers: to bring the chat back, or to hide it.
-    pub corner: Option<bool>,
+    /// The cross, with what is chosen for the chat.
+    pub corner: Option<Chat>,
 }
 
 pub(super) fn read(preferences: &HashMap<String, String>) -> Clearing {
@@ -56,20 +56,28 @@ impl Player {
 
     pub(super) fn wants_of_the_game(&self) -> OfTheGame {
         let (now, rolls) = (self.clears_now(), self.film.is_some_and(|film| film.rolls()));
-        let gone = self.panels_hidden || now && (self.clearing.all || self.clearing.chat) || rolls;
+        let gone = self.panels_hidden || now && self.clearing.all || rolls;
         OfTheGame {
             chat: !(self.chat_hidden || now && self.clearing.chat || rolls),
             // They have no setting of their own.
             times: !(now && self.clearing.all),
-            corner: (!gone).then_some(self.chat_hidden),
+            corner: (!gone).then(|| self.chat()),
+        }
+    }
+
+    pub(super) fn chat(&self) -> Chat {
+        match self.clearing.chat {
+            _ if self.chat_hidden => Chat::Hidden,
+            true => Chat::Driving,
+            false => Chat::Shown,
         }
     }
 
     pub(super) fn chat_state(&self) -> &'static str {
-        match self.clearing.chat {
-            _ if self.chat_hidden => "$f00Always hidden",
-            true => "$0f0On",
-            false => "Off",
+        match self.chat() {
+            Chat::Hidden => "$f00Always hidden",
+            Chat::Driving => "$0f0On",
+            Chat::Shown => "Off",
         }
     }
 
@@ -146,26 +154,35 @@ impl Session {
     /// `/w chat`. It is drawn by the game, which may show nothing of what a
     /// player writes meanwhile: never with the panels, only when asked for.
     pub(super) fn toggle_chat_clearing(&mut self, login: &str) {
-        let Some(player) = self.players.get_mut(login) else { return };
-        player.clearing.chat = !player.clearing.chat;
-        let hidden = player.clearing.chat;
-        self.keep_clearing(login);
-        // After a click too: they must know what they lose.
-        if hidden {
-            let text = format!("The chat is {HIGHLIGHT}hidden{MESSAGE} while you drive: you may miss messages.");
-            self.tell(login, text);
-        } else if self.click.is_none() {
+        let Some(player) = self.players.get(login) else { return };
+        let chat = if player.chat() == Chat::Driving { Chat::Shown } else { Chat::Driving };
+        self.set_chat(login, chat);
+        if chat == Chat::Shown && self.click.is_none() {
             self.tell(login, format!("The chat is {HIGHLIGHT}shown{MESSAGE} while you drive."));
         }
     }
 
-    /// The cross on the chat, or what brings it back at the same place.
-    pub(super) fn hide_chat(&mut self, login: &str, hidden: bool) {
+    /// From the cross, the list of the editor or a command.
+    pub(super) fn set_chat(&mut self, login: &str, chat: Chat) {
         let Some(player) = self.players.get_mut(login) else { return };
-        player.chat_hidden = hidden;
-        let value = if hidden { "hidden" } else { "shown" };
-        self.save(Write::Preference { login: login.into(), name: CHAT.into(), value: value.into() });
+        let before = player.chat();
+        // Saved before as hidden and for the race both.
+        let (hidden, clears) = (chat == Chat::Hidden, chat == Chat::Driving);
+        let (was_hidden, cleared) = (player.chat_hidden, player.clearing.chat);
+        (player.chat_hidden, player.clearing.chat) = (hidden, clears);
+        if hidden != was_hidden {
+            let value = if hidden { "hidden" } else { "shown" };
+            self.save(Write::Preference { login: login.into(), name: CHAT.into(), value: value.into() });
+        }
+        if clears != cleared {
+            self.keep_clearing(login);
+        }
         self.show_game(login);
+        // After a click too: nothing leaves the screen yet, and they must know what they lose.
+        if clears && before != chat {
+            let text = "from the first checkpoint on: you may miss messages.";
+            self.tell(login, format!("The chat will be {HIGHLIGHT}hidden{MESSAGE} while you drive, {text}"));
+        }
     }
 
     /// In `/w edit`, for one panel. With nothing of its own, it does as the others.
