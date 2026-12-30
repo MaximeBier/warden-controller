@@ -1,6 +1,6 @@
 # TrackMania Nations Forever: a guide to servers and controllers
 
-How to create a TMNF server, how it works from the outside, and how to write a program that drives it. First version, 29 December 2026. Not published.
+How to create a TMNF server, how it works from the outside, and how to write a program that drives it. First version, 29 December 2026.
 
 **You only want a server of your own?** [Chapter 0](00-create-a-server.md) is enough, and needs no programming. The others are for controller developers.
 

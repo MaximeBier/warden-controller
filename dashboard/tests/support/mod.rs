@@ -28,7 +28,7 @@ type Event = (i64, i64, &'static str, &'static str, &'static str, &'static str);
 /// Three servers on an ordinary evening. The last one is down.
 pub fn fill(db: &Connection) {
     let now: i64 = db.query_row("SELECT unixepoch()", [], |r| r.get(0)).unwrap();
-    db.execute_batch("INSERT INTO servers(key) VALUES ('faw_rpg'), ('rpg'), ('mini')").unwrap();
+    db.execute_batch("INSERT INTO servers(key) VALUES ('old_rpg'), ('rpg'), ('mini')").unwrap();
     for (login, nick) in [
         ("boss", "$o$fffBoss"),
         ("leo_77", "$0cfLeo"),
@@ -56,7 +56,7 @@ pub fn fill(db: &Connection) {
         .unwrap();
     }
     for (server, name, uid, since, updated, max) in [
-        (1, "$ffffaw$f80_rpg", "m1", 4320, 5, 20),
+        (1, "$fffold$f80_rpg", "m1", 4320, 5, 20),
         (2, "$fffWarden $08fRPG", "m2", 11_400, 12, 40),
         (3, "$fffWarden $08fRPG $fffMini", "m4", 900, 2700, 40),
     ] {
