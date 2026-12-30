@@ -20,7 +20,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
 | `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
 | `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden, et pour l'en-tête de `/w` et `/welcome` *(0.32)* | 0.16 |
-| `favourite_link` | `false` | Montre à tous, dans `/welcome` et `/w`, le lien qui ajoute le serveur aux favoris. Sinon, seul le MasterAdmin le voit | 0.29 |
+| `favourite_link` | `false` | Montre à tous, dans `/welcome` et `/w`, le lien qui ajoute le serveur aux favoris. Sinon, seul le MasterAdmin le voit. Le jeu quitte le serveur quand on clique dessus : à laisser éteint | 0.29 |
 | `theme_pictures` | absent | Adresse publique des images du thème parchment, en `http` | 0.4 |
 
 ## `[dashboard]`
