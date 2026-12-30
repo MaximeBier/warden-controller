@@ -151,10 +151,14 @@ impl Session {
     pub(super) fn toggle_chat_clearing(&mut self, login: &str) {
         let Some(player) = self.players.get_mut(login) else { return };
         player.clearing.chat = !player.clearing.chat;
-        let what = if player.clearing.chat { "hidden" } else { "shown" };
+        let hidden = player.clearing.chat;
         self.keep_clearing(login);
-        if self.click.is_none() {
-            self.tell(login, format!("The chat is {HIGHLIGHT}{what}{MESSAGE} while you drive."));
+        // After a click too: they must know what they lose.
+        if hidden {
+            let text = format!("The chat is {HIGHLIGHT}hidden{MESSAGE} while you drive: you may miss messages.");
+            self.tell(login, text);
+        } else if self.click.is_none() {
+            self.tell(login, format!("The chat is {HIGHLIGHT}shown{MESSAGE} while you drive."));
         }
     }
 

@@ -1442,7 +1442,9 @@ fn the_chat_leaves_the_screen_when_asked_for() {
     g.chat("ann", "/w driving");
     assert_eq!(chat(&g.pass("ann", 0, 10_000)), None);
     g.finish("ann", 0);
-    assert!(said(&g.chat("ann", "/w chat"), "chat is"));
+    let window = g.chat("ann", "/w");
+    let out = g.click("ann", button(&window, "Hide chat while driving"));
+    assert!(said(&out, "you may miss messages"), "{:?}", self::chat(&out));
     assert_eq!(chat(&g.wait(6)), Some(false));
     assert_eq!(chat(&g.pass("ann", 0, 10_000)), None, "told once");
     // F7, a stop and `/w edit` bring it back.
