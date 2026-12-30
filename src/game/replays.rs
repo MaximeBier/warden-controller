@@ -81,11 +81,16 @@ pub struct TmxRun {
 /// checkpoints behind them, as in [`TmxRun`].
 pub type SiteRun = (Upload, Vec<u32>, Vec<u16>);
 
+/// The times of a run and the checkpoints behind them, as in [`TmxRun`].
+type ReadRun = (Vec<u32>, Vec<u16>);
+
 /// What is known about the current map.
 #[derive(Debug, Default)]
 pub(super) struct ReplaySearch {
     /// Checkpoints by login and time. Empty when TMX does not have them.
     known: HashMap<(String, u32), Vec<u32>>,
+    /// The checkpoints of the track behind the times of a run, as its replay told them.
+    pub routes: HashMap<Vec<u32>, Vec<u16>>,
     /// Records whose replay on tmrpg.com was asked for since this map began.
     site_asked: HashSet<(String, u32)>,
     /// Records whose replay is known to be there.
@@ -142,15 +147,33 @@ impl ReplaySearch {
 
 impl Session {
     pub(super) fn new_replay_search(&mut self) {
-        let known = self.store.replay_times(&self.map.uid, self.now - SEARCH_AGAIN).into_iter().collect();
+        let known: HashMap<_, Vec<u32>> =
+            self.store.replay_times(&self.map.uid, self.now - SEARCH_AGAIN).into_iter().collect();
         let (track, best, checked_at) = self.store.tmx(&self.map.uid).unwrap_or_default();
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
         let rounds_wanted =
             self.settings.dedimania && self.store.rounds_read_at(&self.map.uid) <= self.now - SEARCH_AGAIN;
         let on_site = self.store.site_replays(&self.map.uid).into_iter().collect();
         let route = self.store.record_route(&self.map.uid, self.now - SEARCH_AGAIN);
-        self.replays =
-            ReplaySearch { known, on_site, track, route, best, best_is_old, rounds_wanted, ..ReplaySearch::default() };
+        let mut routes: HashMap<_, _> = self.store.replay_routes(&self.map.uid).into_iter().collect();
+        // Before version 0.37, only the time of the best run was kept with its route.
+        if let Some((time, gates)) = route.as_ref().filter(|(_, gates)| !gates.is_empty()) {
+            let mut runs = known.iter().filter(|((_, t), c)| t == time && !c.is_empty()).map(|(_, c)| c);
+            if let Some(run) = runs.next().filter(|run| runs.all(|other| other == *run)) {
+                routes.entry(run.clone()).or_insert_with(|| gates.clone());
+            }
+        }
+        self.replays = ReplaySearch {
+            known,
+            routes,
+            on_site,
+            track,
+            route,
+            best,
+            best_is_old,
+            rounds_wanted,
+            ..ReplaySearch::default()
+        };
         // An old list still shows the records until the new one comes.
         if self.settings.tmx_replays && checked_at > 0 {
             let list = self.store.tmx_replays(&self.map.uid);
@@ -210,7 +233,7 @@ impl Session {
                 if from == Upload::Tmrpg {
                     self.replay_on_site(&uid, &login, time);
                 }
-                return self.replay_found(uid, login, time, checkpoints);
+                return self.replay_found(uid, login, time, checkpoints, gates);
             }
             Ok(None) => tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}"),
             Err(e) => tracing::warn!("replay of tmrpg.com unavailable: {e}"),
@@ -411,7 +434,7 @@ impl Session {
             .collect();
         if ids.is_empty() {
             tracing::info!("TMX has no replay in {time} on {uid}, the time of {login} on tmrpg.com");
-            return self.replay_found(uid, login, time, Vec::new());
+            return self.replay_found(uid, login, time, Vec::new(), Vec::new());
         }
         self.replays.busy = true;
         self.replays.read += 1;
@@ -501,7 +524,7 @@ impl Session {
             .filter(|run| rpg.iter().any(|r| r.checkpoints.is_empty() && r.login == run.login && r.time == run.time))
             .collect();
         for run in found {
-            self.replay_found(uid.to_owned(), run.login, run.time, run.checkpoints);
+            self.replay_found(uid.to_owned(), run.login, run.time, run.checkpoints, Vec::new());
         }
         let after = self.board(Remote::Rpg).map_or(0, |b| count(b.all()));
         tracing::info!("RPG records of {uid} with checkpoints: {before} of {total}, now {after}");
@@ -533,11 +556,11 @@ impl Session {
                     self.keep_record_route(&uid, time, gates.map_or(&[], Vec::as_slice));
                 }
                 let also = self.same_runs(&uid, &login, time, &runs);
-                let checkpoints = self.choose_run(&uid, &login, time, runs);
+                let (checkpoints, gates) = self.choose_run(&uid, &login, time, runs).unwrap_or_default();
                 self.no_replay_before = self.now + PAUSE;
-                self.replay_found(uid.clone(), login, time, checkpoints);
-                for (login, checkpoints) in also {
-                    self.replay_found(uid.clone(), login, time, checkpoints);
+                self.replay_found(uid.clone(), login, time, checkpoints, gates);
+                for (login, (checkpoints, gates)) in also {
+                    self.replay_found(uid.clone(), login, time, checkpoints, gates);
                 }
             }
             Err(e) => {
@@ -551,7 +574,7 @@ impl Session {
 
     /// What these replays tell of other records: each is a record of TMX, and
     /// perhaps the one of its driver on tmrpg.com. No need to read them again.
-    fn same_runs(&self, uid: &str, login: &str, time: u32, runs: &[TmxRun]) -> Vec<(String, Vec<u32>)> {
+    fn same_runs(&self, uid: &str, login: &str, time: u32, runs: &[TmxRun]) -> Vec<(String, ReadRun)> {
         if uid != self.map.uid {
             return Vec::new();
         }
@@ -562,10 +585,10 @@ impl Session {
         for run in runs {
             let number = login_of(run.id);
             if number != login && is_on(self.replays.board(), &number) {
-                found.push((number, run.checkpoints.clone()));
+                found.push((number, (run.checkpoints.clone(), run.gates.clone())));
             }
             if run.login != login && is_on(self.board(Remote::Rpg), &run.login) {
-                found.push((run.login.clone(), run.checkpoints.clone()));
+                found.push((run.login.clone(), (run.checkpoints.clone(), run.gates.clone())));
             }
         }
         found
@@ -577,15 +600,16 @@ impl Session {
             && self.board(Remote::Rpg).is_some_and(|b| b.all().iter().any(|r| r.login.eq_ignore_ascii_case(driver)))
     }
 
-    fn choose_run(&self, uid: &str, login: &str, time: u32, runs: Vec<TmxRun>) -> Vec<u32> {
+    fn choose_run(&self, uid: &str, login: &str, time: u32, runs: Vec<TmxRun>) -> Option<ReadRun> {
+        let read = |run: &TmxRun| (run.checkpoints.clone(), run.gates.clone());
         let same = |other: &str| other.eq_ignore_ascii_case(login);
         if let Some(run) = runs.iter().find(|r| same(&r.login)) {
-            return run.checkpoints.clone();
+            return Some(read(run));
         }
-        let [run] = &runs[..] else { return Vec::new() };
+        let [run] = &runs[..] else { return None };
         // Asked for by its number: whoever drove it.
         if login.starts_with('#') {
-            return run.checkpoints.clone();
+            return Some(read(run));
         }
         let records = self.board(Remote::Rpg).filter(|_| uid == self.map.uid).map_or(&[][..], |b| b.all());
         let only_record = records.iter().filter(|r| r.time == time).count() == 1;
@@ -594,7 +618,7 @@ impl Session {
         let accepted = only_record && only_replay && !somebody_else;
         let verdict = if accepted { "accepted" } else { "refused" };
         tracing::info!("the replay of {} in {time} on {uid} is {verdict} for {login}", run.login);
-        if accepted { run.checkpoints.clone() } else { Vec::new() }
+        accepted.then(|| read(run))
     }
 
     /// Tells those whose search is over, whatever it gave.
@@ -621,12 +645,21 @@ impl Session {
         }
     }
 
-    fn replay_found(&mut self, uid: String, login: String, time: u32, checkpoints: Vec<u32>) {
+    fn replay_found(&mut self, uid: String, login: String, time: u32, checkpoints: Vec<u32>, mut gates: Vec<u16>) {
+        if uid == self.map.uid && !checkpoints.is_empty() {
+            // The same run may come again, without its route.
+            if gates.is_empty() {
+                gates = self.replays.routes.get(&checkpoints).cloned().unwrap_or_default();
+            } else {
+                self.replays.routes.insert(checkpoints.clone(), gates.clone());
+            }
+        }
         self.save(Write::ReplayTimes {
             uid: uid.clone(),
             login: login.clone(),
             time,
             checkpoints: checkpoints.clone(),
+            gates,
             at: self.now,
         });
         if uid == self.map.uid {

@@ -2404,6 +2404,7 @@ fn a_record_is_never_said_to_lack_times_before_every_place_was_read() {
         login: "x".into(),
         time: 28_000,
         checkpoints: vec![],
+        gates: vec![],
         at: g.now,
     });
     g.arrive(2);
@@ -3747,6 +3748,132 @@ fn the_route_of_the_record_may_have_no_time_at_all() {
     let out = drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 64_000, 90_000], &ways);
     assert!(!said(&out, "New route"));
     assert!(texts(&g.chat("ann", "/secrecs route 1"))[0].contains("11.00"));
+}
+
+/// The buttons for the routes above a table of checkpoint times, the chosen one between brackets.
+fn route_tabs(out: &[Action]) -> String {
+    let name = |t: &warden::ui::Tab| if t.selected { format!("[{}]", t.text) } else { t.text.clone() };
+    let tabs = window(out).tabs().filter(|t| t.text.contains("Route")).map(name);
+    tabs.collect::<Vec<_>>().join(" ")
+}
+
+/// What a table of checkpoint times tells of each record: its player, its route and the rest.
+fn routes_in(out: &[Action]) -> Vec<String> {
+    assert_eq!(window(out).heading[..4], ["", "Player", "Time", "Route"]);
+    let short = |l: String| {
+        let cells: Vec<_> = l.split('|').map(text::plain).collect();
+        format!("{} {}: {}", cells[1], cells[3], cells[4..].join(" "))
+    };
+    texts(out).into_iter().map(short).collect()
+}
+
+#[test]
+fn records_are_only_compared_with_those_on_the_same_route() {
+    let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
+    let other: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let mut g = with_a_record_on_tmx(settings(), &record);
+    // Only one route is known: all is as it always was, also for those whose way nobody knows.
+    let of_ann = [11_000, 22_000, 43_000, 53_000, 64_000, 90_000];
+    let unknown = remote_record("p1", 91_000, &[11_500, 22_500, 43_500, 53_500, 64_500, 91_000]);
+    g.input(loaded(Remote::Dedimania, vec![remote_record("ann", 90_000, &of_ann), unknown]));
+    let out = g.chat("ann", "/cptms dedi gaps");
+    assert_eq!(window(&out).heading[..4], ["", "Player", "Time", "1"]);
+    assert_eq!(route_tabs(&out), "");
+    assert!(said(&g.chat("ann", "/cptms dedi route 2"), "No such route on this track!"));
+    assert!(text::plain(&texts(&out)[1]).ends_with("|+0.50|+0.50|+0.50|+0.50|+0.50|+1.00"), "{:?}", texts(&out));
+
+    let ways: [(&str, &[u16]); 2] = [("ann", &other), ("bob", &record)];
+    drive_and_read(&mut g, "ann", &of_ann, &ways);
+    drive_and_read(&mut g, "bob", &[11_500, 22_600, 32_000, 42_500, 60_000, 88_000], &ways);
+    let own = "ann 2: 11.00 22.00 43.00 53.00 1:04.00 1:30.00";
+    // Each is the first on its route, with the numbers of `/secrecs`.
+    let local = ["bob 1: 11.50 22.60 32.00 42.50 1:00.00 1:28.00", own];
+    assert_eq!(routes_in(&g.chat("ann", "/cptms local gaps"))[..2], local);
+    // The same runs on Dedimania are on the same routes. Nobody guesses for the other one.
+    assert_eq!(routes_in(&g.chat("ann", "/cptms dedi gaps"))[..3], [local[0], own, "p1 ?: --"]);
+    let times = routes_in(&g.chat("ann", "/cptms dedi times"));
+    assert_eq!(times[2], "p1 ?: 11.50 22.50 43.50 53.50 1:04.50 1:31.00", "its times are known");
+
+    // Or one route alone, with the places of the whole list and its own best times.
+    let out = g.chat("ann", "/cptms dedi");
+    assert_eq!(route_tabs(&out), "[All Routes] Route 1 Route 2");
+    let answer = button(&out, "Route 2");
+    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    assert_eq!(route_tabs(&out), "All Routes Route 1 [Route 2]");
+    assert_eq!(window(&out).heading[..4], ["", "Player", "Time", "1"]);
+    let rows = texts(&out);
+    assert!(rows[0].contains("2.|") && rows[0].ends_with("|$0f31:30.00"), "{rows:?}");
+    assert!(rows[1..].iter().all(|r| r.is_empty() || *r == rows[0]), "{rows:?}");
+    // The other views and records stay on this route, also where nobody took it.
+    let answer = button(&out, "Gaps");
+    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    assert_eq!(route_tabs(&out), "All Routes Route 1 [Route 2]");
+    let answer = button(&out, "TMX");
+    let out = g.input(Input::Answer { login: "ann".into(), answer });
+    assert_eq!(
+        (route_tabs(&out).as_str(), &*texts(&out)[0]),
+        ("All Routes Route 1 [Route 2]", "No records on this route.")
+    );
+
+    // Without a time worth a question, the way of a run is read at the end of the track. Then this
+    // one is behind the other.
+    drive_and_read(&mut g, "ann", &[11_600, 22_800, 32_300, 42_900, 60_500, 89_000], &[("ann", &record)]);
+    assert_eq!(routes_in(&g.chat("ann", "/cptms local gaps"))[1], "ann ?: --");
+    let out = g.input(Input::MapEnded);
+    g.input(paths_of(&out, 1, &[("ann", &record)]));
+    let gaps = routes_in(&g.chat("ann", "/cptms local gaps"));
+    assert_eq!(gaps[1], "ann 1: +0.10 +0.20 +0.30 +0.40 +0.50 +1.00");
+}
+
+#[test]
+fn the_replays_of_tmx_tell_their_routes_once() {
+    let record: [u16; 6] = [1, 2, 4, 5, 3, FINISH];
+    let mut g = with_a_record_on_tmx(settings(), &record);
+    g.chat("ann", "/cptms tmx gaps");
+    // The second one is read for the table. Nobody took its route here: its number comes after those of
+    // `/secrecs`.
+    let asked = (0..20).find_map(|_| asked_tmx(&g.wait(1)).pop());
+    let Some(Action::ReadReplay { uid, login, time: 90_000, ids, .. }) = asked else { panic!("{asked:?}") };
+    let checkpoints = vec![12_000, 23_000, 44_000, 55_000, 66_000, 90_000];
+    let run = TmxRun { id: ids[0], login: "yan".into(), checkpoints, gates: vec![5, 4, 3, 2, 1, FINISH] };
+    let out = g.input(Input::ReplayTimes { uid, login, time: 90_000, result: Ok(vec![run]) });
+    let rows =
+        ["driver7 1: 10.00 20.00 40.00 45.00 1:00.00 1:20.00", "driver8 2: 12.00 23.00 44.00 55.00 1:06.00 1:30.00"];
+    assert_eq!(routes_in(&out), rows);
+    // It is kept: no replay is read again.
+    g.store.flush();
+    g.arrive(2);
+    g.input(Input::MapBegan(MapInfo { checkpoints: Some(6), ..map(1) }));
+    assert_eq!(routes_in(&g.chat("ann", "/cptms tmx gaps")), rows);
+    assert!(!asked_tmx(&g.wait(60)).iter().any(|a| matches!(a, Action::ReadReplay { .. })));
+}
+
+#[test]
+fn the_route_of_a_record_read_before_routes_were_kept_is_known() {
+    let mut g = Game::with(&["ann"]);
+    let (first, second): ([u16; 3], [u16; 3]) = ([1, 2, FINISH], [2, 1, FINISH]);
+    let write = |g: &Game, login: &str, checkpoints: &[u32]| {
+        let (uid, login, checkpoints) = ("uid1".into(), login.into(), checkpoints.to_vec());
+        g.store.write(Write::ReplayTimes { uid, login, time: 28_000, checkpoints, gates: vec![], at: g.now });
+    };
+    let shown = |g: &mut Game| {
+        g.store.flush();
+        g.arrive(2);
+        g.arrive(1);
+        g.input(three_gates(1));
+        g.input(loaded(Remote::Dedimania, vec![remote_record("x", 28_000, &[9_000, 19_000, 28_000])]));
+        let out = g.chat("ann", "/cptms dedi");
+        routes_in(&out)[0].clone()
+    };
+    g.input(three_gates(1));
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    g.input(paths_of(&out, 1, &[("ann", &first)]));
+    g.store.write(Write::RecordRoute { uid: "uid1".into(), time: 28_000, gates: second.to_vec(), at: g.now });
+    write(&g, "#7", &[9_000, 19_000, 28_000]);
+    assert_eq!(shown(&mut g), "x 1: 9.00 19.00 28.00");
+    // Two runs in the same time: nobody knows whose route it is.
+    write(&g, "y", &[8_000, 18_000, 28_000]);
+    assert_eq!(shown(&mut g), "x ?: 9.00 19.00 28.00");
 }
 
 #[test]

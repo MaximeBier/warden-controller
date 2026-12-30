@@ -1,4 +1,4 @@
-//! The route of the best run of all, and who leaves it.
+//! The routes of the records, that of the best run of all, and who leaves it.
 //!
 //! Its replay tells it, or the game server when it was driven here. Where a
 //! player is costs a pause of the game: it is only asked when their times look
@@ -8,11 +8,13 @@ use super::{
     checkpoints::ALL_SOURCES,
     compare::Source,
     paths::{OLD, REST},
+    records::Record,
     replays::TmxReplay,
-    route::{Leaves, Path, leaves},
+    route::{Leaves, Path, UNKNOWN, leaves},
     session::Session,
 };
 use crate::store::Write;
+use std::collections::{BTreeSet, HashMap};
 
 /// A crash makes a section slow too, so slow ones are asked about less often, in seconds.
 const SLOW_REST: i64 = 4 * REST;
@@ -43,7 +45,62 @@ fn pace(run: &[u32], record: &[u32]) -> Pace {
     }
 }
 
+/// The routes behind some records, on a track that has several.
+pub(super) struct Routes {
+    /// For each record the number of its route, from 0. None when nothing tells it.
+    numbers: Vec<Option<usize>>,
+    /// How many are known on this track.
+    pub count: usize,
+}
+
+impl Routes {
+    pub fn of(&self, record: usize) -> Option<usize> {
+        self.numbers.get(record).copied().flatten()
+    }
+
+    /// Those that some of the records took, in their order.
+    pub fn used(&self) -> BTreeSet<usize> {
+        self.numbers.iter().copied().flatten().collect()
+    }
+}
+
 impl Session {
+    /// None when all known runs of this track took the same route: there is nothing to tell apart.
+    /// The way of a run was read here, or its replay told it. The same times are the same run,
+    /// wherever they are published.
+    pub(super) fn routes_of(&mut self, source: Source) -> Option<Routes> {
+        // Reads them again when they are old.
+        self.drives();
+        let (drives, replays) = (&self.drives.as_ref()?.2, &self.replays.routes);
+        let records = self.source(source)?.all();
+        let whole = |gates: &[u16]| !gates.contains(&UNKNOWN);
+        // The numbers of `/secrecs`, where the one of the record is the first as soon as somebody
+        // finishes here. Then those it does not have, the fastest first.
+        let mut known: Vec<&[u16]> = drives.routes.iter().map(|r| &r.gates[..]).collect();
+        if known.is_empty() {
+            known.extend(drives.record().filter(|gates| whole(gates)));
+        }
+        let before = drives.all_routes().iter().map(|r| (r.time, &r.gates[..]));
+        let published = replays.iter().map(|(times, gates)| (times.last().copied(), &gates[..]));
+        let mut others: Vec<_> = before.chain(published).filter(|(_, gates)| whole(gates)).collect();
+        others.sort_unstable();
+        for (_, gates) in others {
+            if !known.contains(&gates) {
+                known.push(gates);
+            }
+        }
+        if known.len() < 2 {
+            return None;
+        }
+        let people: HashMap<&str, usize> = drives.people.iter().zip(0..).map(|((login, _), i)| (&**login, i)).collect();
+        let number = |r: &Record| {
+            let read = || drives.way(*people.get(&*r.login)?, &r.checkpoints);
+            let way = replays.get(&r.checkpoints).filter(|gates| whole(gates)).cloned().or_else(read)?;
+            known.iter().position(|gates| *gates == way)
+        };
+        Some(Routes { numbers: records.iter().map(number).collect(), count: known.len() })
+    }
+
     /// None when no time is known elsewhere: the best one here is no world record.
     pub(super) fn record_time(&self) -> Option<u32> {
         let best = |s| Some(self.source(s)?.best()?.time);

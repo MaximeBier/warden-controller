@@ -430,6 +430,16 @@ impl Reader {
         )
     }
 
+    /// The times of the runs whose replay told the order of their checkpoints, and this order.
+    pub fn replay_routes(&self, uid: &str) -> Vec<(Vec<u32>, Vec<u16>)> {
+        self.list(
+            "SELECT r.checkpoints, r.gates FROM replay_times r JOIN maps m ON m.id = r.map_id
+             WHERE m.uid = ?1 AND r.gates <> x''",
+            [uid],
+            |r| Ok((unpack(&r.get::<_, Vec<u8>>(0)?), unpack_gates(&r.get::<_, Vec<u8>>(1)?))),
+        )
+    }
+
     /// The time of the best run and the order of its checkpoints. None were found
     /// when they are empty, which counts only after `since`.
     pub fn record_route(&self, uid: &str, since: i64) -> Option<(u32, Vec<u16>)> {
