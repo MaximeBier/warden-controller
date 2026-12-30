@@ -231,6 +231,8 @@ pub struct Session {
     pub(super) people_changed: Option<i64>,
     /// Forced to spectate, to be set free at the next tick.
     pub(super) release: Vec<String>,
+    /// Who just came: their screen may still hold the panels of another server.
+    pub(super) arrivals: Vec<String>,
     pub(super) out: Vec<Action>,
 }
 
@@ -325,6 +327,7 @@ impl Session {
             leaving: BTreeMap::new(),
             people_changed: None,
             release: Vec::new(),
+            arrivals: Vec::new(),
             out: Vec::new(),
         }
     }
@@ -442,6 +445,10 @@ impl Session {
         self.refresh_others();
         for login in self.logins() {
             self.settle_places(&login);
+        }
+        // Last: the panels that are on both servers do not blink.
+        for login in std::mem::take(&mut self.arrivals) {
+            self.act(Action::SweepScreen { login });
         }
         std::mem::take(&mut self.out)
     }

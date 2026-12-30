@@ -38,6 +38,7 @@ impl Session {
         self.save_door();
         self.force_to_watch(&login);
         self.door_window(&login);
+        self.arrivals.push(login);
     }
 
     fn force_to_watch(&mut self, login: &str) {

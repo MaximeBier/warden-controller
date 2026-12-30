@@ -48,6 +48,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - Le bouton « Secrecs » reprend la taille d'écriture de Best times, comme avant la 0.37. Les places et les tailles choisies dans `/w edit` ne changent pas.
 - Un circuit retiré ne revient plus dans la liste de Warden jusqu'à la relance, et aucun autre n'y manque : la liste est lue une fois le retrait fini, et relue si elle change pendant la lecture.
+- En passant d'un serveur à un autre, plus aucun panneau de l'ancien ne reste figé à l'écran, comme le temps restant sur un serveur sans limite de temps.
 - La base ne change pas.
 
 ## 0.37.0

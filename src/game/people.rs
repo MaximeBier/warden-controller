@@ -183,6 +183,7 @@ impl Session {
             self.whisper(&login, self.settings.join_message.clone());
         }
         self.welcome(&login);
+        self.arrivals.push(login);
     }
 
     /// Things to do for each player who is there, new or not.

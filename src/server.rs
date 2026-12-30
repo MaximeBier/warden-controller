@@ -542,6 +542,10 @@ impl Runner {
                 calls.extend(self.screens.all(&login).into_iter().map(|page| display(login.clone(), page)));
             }
             Action::ForgetScreen { login } => self.screens.forget(&login),
+            Action::SweepScreen { login } => {
+                let page = self.screens.sweep(&login);
+                calls.push(display(login, page));
+            }
             Action::Call(call) => calls.push(call),
             Action::ReadMap => {
                 let client = client.clone();
