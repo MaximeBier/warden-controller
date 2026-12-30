@@ -3445,23 +3445,26 @@ fn a_player_whose_way_is_no_longer_kept_is_not_asked_about() {
 
 /// A track of five checkpoints, whose record is on TMX with its route.
 fn with_a_record_on_tmx(settings: Settings, gates: &[u16]) -> Game {
+    with_a_run_on_tmx(settings, gates, vec![10_000, 20_000, 40_000, 45_000, 60_000, 80_000])
+}
+
+/// The same with a record in these times.
+fn with_a_run_on_tmx(settings: Settings, gates: &[u16], checkpoints: Vec<u32>) -> Game {
     let mut g = Game::new(settings);
-    let long = MapInfo { checkpoints: Some(6), ..map(1) };
+    let (count, best) = (checkpoints.len() as u32, *checkpoints.last().unwrap());
+    let long = MapInfo { checkpoints: Some(count), ..map(1) };
     g.input(Input::Started { map: long, maps: vec![], players: vec![person("ann"), person("bob")], ranking: vec![] });
     let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
-    g.input(Input::Gates { uid: map(1).uid, gates: Ok([1, 2, 3, 4, 5, FINISH].map(gate).to_vec()) });
+    g.input(Input::Gates { uid: map(1).uid, gates: Ok((1..count as u16).chain([FINISH]).map(gate).collect()) });
     g.input(loaded(Remote::Rpg, vec![]));
     g.input(loaded(Remote::Dedimania, vec![]));
     g.wait(1);
-    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, 90_000), on(7, 80_000)])) });
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(8, best + 10_000), on(7, best)])) });
     let asked = asked_tmx(&g.wait(5));
-    let [Action::ReadReplay { uid, login, time: 80_000, ids, gates: Some(_) }] = &asked[..] else {
-        panic!("{asked:?}")
-    };
-    assert_eq!((login.as_str(), &ids[..]), ("#7", &[7][..]));
-    let checkpoints = vec![10_000, 20_000, 40_000, 45_000, 60_000, 80_000];
+    let [Action::ReadReplay { uid, login, time, ids, gates: Some(_) }] = &asked[..] else { panic!("{asked:?}") };
+    assert_eq!((login.as_str(), &ids[..], *time), ("#7", &[7][..], best));
     let found = TmxRun { id: 7, login: "zed".into(), checkpoints, gates: gates.to_vec() };
-    g.input(Input::ReplayTimes { uid: uid.clone(), login: login.clone(), time: 80_000, result: Ok(vec![found]) });
+    g.input(Input::ReplayTimes { uid: uid.clone(), login: login.clone(), time: best, result: Ok(vec![found]) });
     g.now += 200;
     g
 }
@@ -3796,6 +3799,106 @@ fn a_section_like_the_one_of_the_record_is_told_at_once() {
     g.pass("bob", 1, 23_000);
     g.pass("bob", 2, 44_500);
     assert!(said(&g.pass("bob", 3, 49_600), "New secrec in sector 4: 5.10 (-4.90)."));
+}
+
+#[test]
+fn a_section_unlike_the_one_of_the_record_waits_until_the_way_is_read() {
+    let route: [u16; 6] = [1, 2, 3, 4, 5, FINISH];
+    let unknown: [u16; 6] = [1, 2, 3, 5, 4, FINISH];
+    // The way they really take, how long the readings take, and what is told at once and then.
+    let late = "New secrec in sector 4: 8.00 (-2.00).";
+    for (way, took, at_once, then) in [(route, 50, false, true), (unknown, 50, false, false), (route, 641, true, false)]
+    {
+        let mut g = with_a_record_on_tmx(settings(), &route);
+        // A slow first run: 10 seconds where the record needs 5.
+        drive_and_read(&mut g, "ann", &[11_000, 22_000, 43_000, 53_000, 68_000, 90_000], &[("ann", &route)]);
+        g.now += 100;
+        let out = g.pass("ann", 0, 10_900);
+        let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("ann", &route)]) else { panic!() };
+        g.input(Input::Paths { uid, paths, ended, took, places, full: vec![] });
+        g.input(Input::Finish { login: "ann".into(), time: 0 });
+        g.now += 100;
+        for (i, time) in [11_500, 23_000, 44_500].into_iter().enumerate() {
+            g.pass("bob", i, time);
+        }
+        let out = g.pass("bob", 3, 52_500);
+        assert_eq!(said(&out, late), at_once);
+        assert_eq!(asked_paths(&out).is_some(), took == 50);
+        if took == 50 {
+            assert_eq!(said(&g.input(paths_of(&out, 1, &[("ann", &route), ("bob", &way)])), late), then);
+        }
+    }
+}
+
+/// A long track where two routes share most sections, in other places of the run.
+#[test]
+fn the_first_run_on_an_unknown_route_tells_no_wrong_section() {
+    let first: [u16; 19] = [9, 1, 2, 7, 6, 17, 16, 18, 8, 10, 11, 15, 12, 3, 14, 4, 5, 13, FINISH];
+    let second: [u16; 19] = [9, 1, 2, 7, 6, 8, 10, 11, 15, 12, 3, 14, 4, 5, 13, 17, 16, 18, FINISH];
+    let sums = |sections: [u32; 19]| {
+        let sum = |all: &mut u32, tenths: u32| {
+            *all += tenths * 100;
+            Some(*all)
+        };
+        sections.into_iter().scan(0, sum).collect::<Vec<u32>>()
+    };
+    let record = sums([86, 74, 53, 62, 27, 99, 38, 90, 22, 100, 88, 130, 18, 66, 12, 93, 79, 141, 54]);
+    let on_first = sums([96, 79, 51, 63, 29, 101, 38, 92, 25, 101, 90, 142, 19, 74, 12, 98, 80, 144, 303]);
+    let on_second = sums([89, 77, 54, 70, 28, 130, 71, 89, 132, 38, 73, 11, 93, 77, 147, 105, 39, 103, 26]);
+    let ways: [(&str, &[u16]); 2] = [("ann", &first), ("bob", &second)];
+    // What is told, and how often the game is asked where they are.
+    let drive = |g: &mut Game, login: &str, times: &[u32]| {
+        let (mut told, mut asked, mut before) = (vec![], 0, 0);
+        g.now += 200;
+        for (i, &time) in times.iter().enumerate() {
+            let mut out = vec![];
+            for _ in before / 1000..time / 1000 {
+                out.extend(g.tick());
+            }
+            before = time;
+            out.extend(if i + 1 < times.len() { g.pass(login, i, time) } else { g.arrives(login, i, time) });
+            while asked_paths(&out).is_some() {
+                asked += 1;
+                let answer = paths_of(&out, 1, &ways);
+                let rest = out.into_iter().filter(|a| !matches!(a, Action::ReadPaths { .. }));
+                out = rest.chain(g.input(answer)).collect();
+            }
+            let news = |(_, t): (String, String)| Some(t.split_once("New secrec in sector ")?.1.to_owned());
+            told.extend(chat(&out).into_iter().filter_map(news));
+        }
+        (told, asked)
+    };
+    let known = |login: &str, times: &[u32]| {
+        let mut g = with_a_run_on_tmx(settings(), &first, record.clone());
+        drive(&mut g, login, times);
+        g
+    };
+    // Their eighth section goes elsewhere than the one of the first route, in about the same time.
+    let (told, asked) = drive(&mut known("ann", &on_first), "bob", &on_second);
+    let right = [
+        "1: 8.90 (-0.70).",
+        "2: 7.70 (-0.20).",
+        "5: 2.80 (-0.10).",
+        "10 of route 1: 7.10 (-3.00).",
+        "11 of route 1: 8.90 (-0.10).",
+        "12 of route 1: 13.20 (-1.00).",
+        "14 of route 1: 7.30 (-0.10).",
+        "15 of route 1: 1.10 (-0.10).",
+        "16 of route 1: 9.30 (-0.50).",
+        "17 of route 1: 7.70 (-0.30).",
+    ];
+    assert_eq!((&told[..], asked), (&right.map(String::from)[..], 5));
+    // The other way round, both are known: the one of the record always is.
+    let (told, asked) = drive(&mut known("bob", &on_second), "ann", &on_first);
+    let right = [
+        "3: 5.10 (-0.30).",
+        "4: 6.30 (-0.70).",
+        "7: 3.80 (-0.10).",
+        "8: 9.20 (-1.10).",
+        "13: 1.90 (-1.90).",
+        "18: 14.40 (-0.30).",
+    ];
+    assert_eq!((&told[..], asked), (&right.map(String::from)[..], 5));
 }
 
 /// A whole run, each question about the ways answered at once. All that came of it.
