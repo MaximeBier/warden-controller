@@ -9,7 +9,7 @@
 use super::{
     checkpoints::ALL_SOURCES,
     events::Action,
-    route::{FINISH, Gate, Path, START, UNKNOWN},
+    route::{FINISH, Gate, Path, START, UNKNOWN, begins_with, place_at},
     sections::is_below,
     session::Session,
     text,
@@ -36,6 +36,16 @@ pub(super) const OLD: i64 = 2 * REST * 1000;
 const GOOD: u64 = 10;
 /// The blue of the original messages about sections.
 const SECTOR: &str = "$29f";
+
+/// Login, checkpoints as they were read, and the new section times with their number.
+type ReadRun = (String, Vec<u16>, Vec<(usize, u32)>);
+
+/// A section, by its number until its checkpoints are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Mark {
+    Number(usize),
+    Place((u16, u16)),
+}
 
 #[derive(Debug, Default)]
 pub(super) struct Paths {
@@ -71,8 +81,8 @@ pub(super) struct Paths {
     last: Option<(u32, u32)>,
     /// Times to beat, on each route.
     bests: Option<Vec<Vec<Option<u32>>>>,
-    /// Better ones of the runs going on, by section.
-    beaten: HashMap<usize, u32>,
+    /// Better ones of the runs going on.
+    beaten: HashMap<Mark, u32>,
 }
 
 impl Paths {
@@ -180,89 +190,117 @@ impl Session {
         true
     }
 
-    /// The player who beats the best time of a section is told, and whoever watches them. Which way
-    /// they went is not known yet, so it has to be the best on all routes. When they seem to be on
-    /// another one, `tell_read_records` tells them once their way is read. Where that takes too long,
-    /// nobody does: better no message than a wrong one.
+    /// The player who beats the best time of a section is told, and whoever watches them. That is at
+    /// once when all routes they may be on have this section. Otherwise `tell_read_records` does it,
+    /// once their way is read.
     pub(super) fn tell_section_record(&mut self, login: &str, section: usize, time: u32) {
-        let known = self.best_sections().iter().filter_map(|route| *route.get(section)?).min();
-        let beaten = self.paths.beaten.get(&section).copied();
-        let Some(old) = known.into_iter().chain(beaten).min().filter(|old| time < *old) else { return };
-        let far = is_below(time, old, self.settings.section_limits.hide);
-        let doubtful = self.paths.strayed.contains(login) || far && !self.drives().routes.is_empty();
-        if doubtful || !self.is_same_section(login, section) {
-            tracing::debug!("section {} of {login} in {time} is told when their way is known", section + 1);
+        let places = self.places_left(login, section);
+        let bests = self.best_sections().to_vec();
+        let readable = self.paths.cost() <= f64::from(self.settings.section_limits.pause) && self.gates().is_some();
+        let routes = &self.drives().routes;
+        let best_on = |route: &Vec<Option<u32>>| route.get(section).copied().flatten();
+        let best_at = |place: &(u16, u16)| {
+            let here = routes.iter().zip(&bests).filter(|(r, _)| place_at(&r.gates, section) == Some(*place));
+            here.filter_map(|(_, best)| best_on(best)).min()
+        };
+        let known = match &places[..] {
+            // Without a route that counts, all times went by their number.
+            [] | [_] if routes.is_empty() => bests.iter().find_map(best_on),
+            [place] => best_at(place),
+            // Nobody will tell which one it was, so it has to be the best on all of them.
+            [_, ..] if !readable => {
+                places.iter().map(best_at).collect::<Option<Vec<_>>>().and_then(|t| t.into_iter().min())
+            }
+            _ => None,
+        };
+        let far = known.is_some_and(|old| is_below(time, old, self.settings.section_limits.hide));
+        let far = far && !self.drives().routes.is_empty();
+        let Some(old) = known.filter(|_| !far) else {
+            tracing::debug!("section {} of {login} in {time} waits until their way is known", section + 1);
+            return;
+        };
+        let marks = || places.iter().map(|p| Mark::Place(*p)).chain([Mark::Number(section)]);
+        let Some(old) = marks().filter_map(|m| self.paths.beaten.get(&m).copied()).chain([old]).min() else { return };
+        if time >= old {
             return;
         }
-        self.paths.beaten.insert(section, time);
+        let place = Some(&places[..]).filter(|p| p.len() == 1).map(|p| p[0]);
+        self.paths.beaten.insert(place.map_or(Mark::Number(section), Mark::Place), time);
         self.paths.told.insert((login.to_owned(), section, time));
-        self.say_section_record(login, section, time, old);
+        let way = self.paths.ways.get(login).cloned().unwrap_or_default();
+        self.say_section_record(login, &way, (section, place), time, old);
     }
 
-    /// Whether the times known by this number are of the section just driven, on each route the
-    /// player may be on. After a reset, some routes have no time yet.
-    fn is_same_section(&mut self, login: &str, section: usize) -> bool {
-        let record = self.record_route();
-        let bests = self.best_sections().to_vec();
+    /// Between which checkpoints this section goes, on the known routes the player did not leave
+    /// yet: those driven here, also before a reset, and the one of the record.
+    fn places_left(&mut self, login: &str, section: usize) -> Vec<(u16, u16)> {
         let way = self.paths.ways.get(login).cloned().unwrap_or_default();
         let drives = self.drives();
-        let mut known = drives.all_routes().iter().map(|r| &r.gates[..]).chain(record.as_deref()).peekable();
-        if known.peek().is_none() {
-            return true;
-        }
-        let begins_so = |route: &&[u16]| way.iter().zip(*route).all(|(read, gate)| read == gate || *read == UNKNOWN);
-        let place = |route: &[u16]| {
-            let from = section.checked_sub(1).map_or(Some(START), |i| route.get(i).copied());
-            from.zip(route.get(section).copied())
-        };
-        let mut places: Vec<_> = known.filter(begins_so).map(place).collect();
+        let known = drives.all_routes().iter().map(|r| &r.gates[..]).chain(drives.record());
+        let mut places: Vec<_> = known.filter(|r| begins_with(r, &way)).filter_map(|r| place_at(r, section)).collect();
         places.sort_unstable();
         places.dedup();
-        // Without a route that counts, all times went by their number.
-        if drives.routes.is_empty() {
-            return places.len() == 1;
-        }
-        let has_time = |wanted: &Option<(u16, u16)>| {
-            let mut counting = drives.routes.iter().zip(&bests);
-            counting
-                .any(|(route, best)| place(&route.gates) == *wanted && best.get(section).copied().flatten().is_some())
-        };
-        !places.is_empty() && places.iter().all(has_time)
+        places
     }
 
     /// Now that the ways are known: section times that are the best between the same two
-    /// checkpoints, and were not told at once.
-    fn tell_read_records(&mut self, read: Vec<(String, usize, u32)>) {
+    /// checkpoints, and were not told at once. Each run comes with its checkpoints.
+    fn tell_read_records(&mut self, read: Vec<ReadRun>) {
         let limits = self.settings.section_limits.clone();
         let count = self.map.checkpoints.map(|n| n as usize);
-        for (login, number, time) in read {
+        let times = read.iter().flat_map(|(login, way, times)| times.iter().map(move |t| (login, way, *t)));
+        for (login, way, (number, time)) in times {
             let key = (login.clone(), number, time);
-            if self.paths.told.contains(&key) || !self.players.contains_key(&login) {
+            if self.paths.told.contains(&key) || !self.players.contains_key(login) {
                 continue;
             }
             let (_, expected, now) = self.for_judging();
             let drives = self.drives();
-            let Some(who) = drives.people.iter().position(|(l, _)| *l == login) else { continue };
+            let Some(who) = drives.people.iter().position(|(l, _)| l == login) else { continue };
             let best = drives.best_besides((who, number, time), count, expected.as_deref(), &limits, &now);
             // Between these two checkpoints it may not be that fast after all.
             let doubted = |old| self.paths.doubted.contains(&key) && is_below(time, old, limits.hide);
             if let Some(old) = best.filter(|old| time < *old && !doubted(*old)) {
                 self.paths.told.insert(key);
-                self.say_section_record(&login, number, time, old);
+                self.say_section_record(login, way, (number, place_at(way, number)), time, old);
             }
         }
     }
 
-    /// `section` is the checkpoint of the run, as the player counts them. It is also the number on
-    /// their route in `/secrecs`, once they finished.
-    fn say_section_record(&mut self, login: &str, section: usize, time: u32, old: u32) {
+    /// `way` is what is known of the run, and `here` its section: the number the player counts, and
+    /// between which checkpoints it is, when that is sure.
+    fn say_section_record(&mut self, login: &str, way: &[u16], here: (usize, Option<(u16, u16)>), time: u32, old: u32) {
+        let (section, route) = match here {
+            (number, Some(place)) => self.drives().find_section(way, number, place),
+            (number, None) => (number, None),
+        };
+        let of = route.map_or_else(String::new, |r| format!(" of route {}", r + 1));
         let (name, gap) = (self.section_name(section), text::gap(i64::from(time) - i64::from(old)));
-        tracing::info!("{login} has the best time of section {name}: {time}, was {old}");
-        let words = format!("{SECTOR}New secrec in sector {name}: {} ({gap})", text::time(time));
-        self.tell(login, &words);
+        tracing::info!("{login} has the best time of section {name}{of}: {time}, was {old}");
+        let words = format!("{SECTOR}New secrec in sector {name}{of}: {} ({gap})", text::time(time));
+        self.tell_with_watchers(login, &words);
+    }
+
+    /// Who drove a route that `/secrecs` did not have, and its number there now: the fastest is
+    /// the first.
+    fn tell_new_routes(&mut self, found: Vec<(String, Vec<u16>)>) {
+        for (login, gates) in found {
+            let Some(route) = self.drives().routes.iter().position(|r| r.gates == gates) else { continue };
+            tracing::info!("{login} found route {} of {}: {gates:?}", route + 1, self.map.uid);
+            if self.players.contains_key(&login) {
+                // The others then have another number than before.
+                let fastest = if route == 0 { ", the fastest" } else { "" };
+                let words = format!("{SECTOR}New route found{fastest}: Route {} in /secrecs.", route + 1);
+                self.tell_with_watchers(&login, &words);
+            }
+        }
+    }
+
+    fn tell_with_watchers(&mut self, login: &str, words: &str) {
+        self.tell(login, words);
         let id = self.players.get(login).map(|p| p.id);
         for (watcher, _) in self.watchers().into_iter().filter(|(_, watching)| watching.is_some() && *watching == id) {
-            self.tell(&watcher, &words);
+            self.tell(&watcher, words);
         }
     }
 
@@ -298,7 +336,10 @@ impl Session {
         if self.paths.gates.is_none() || self.drives().routes.is_empty() {
             return false;
         }
-        self.best_sections().iter().any(|route| route.get(section).copied().flatten().is_none_or(|best| time < best))
+        // Nothing to beat on a route nobody finished on.
+        let driven: Vec<bool> = self.drives().routes.iter().map(|r| r.time.is_some()).collect();
+        let mut bests = self.best_sections().iter().zip(driven).filter(|(_, driven)| *driven);
+        bests.any(|(route, _)| route.get(section).copied().flatten().is_none_or(|best| time < best))
     }
 
     /// On each route, or as if there were one.
@@ -412,7 +453,7 @@ impl Session {
             paths.len(),
             all - unknown
         );
-        let mut read = Vec::new();
+        let (mut read, mut found) = (Vec::new(), Vec::new());
         for (number, (path, gates)) in paths.iter().zip(&places).enumerate() {
             let mut sections = Vec::new();
             let (mut from, mut before) = (START, 0);
@@ -423,7 +464,7 @@ impl Session {
                 (from, before) = (to, time);
             }
             let known = |(_, _, from, to): &(usize, u32, u16, u16)| {
-                self.drives().routes.iter().any(|r| r.sections((*from, *to)).next().is_some())
+                self.drives().driven().any(|r| r.sections((*from, *to)).next().is_some())
             };
             let strayed = !sections.iter().all(known);
             // Without any route, there is none to leave.
@@ -442,8 +483,8 @@ impl Session {
                     i64::from(path.checkpoints[i]) >= recent
                         && who.is_none_or(|who| !drives.places.contains_key(&(who, i, time)))
                 };
-                let new = sections.iter().map(|&(i, time, ..)| (i, time)).filter(|s| new(*s));
-                read.extend(new.map(|(i, time)| (path.login.clone(), i, time)));
+                let new = sections.iter().map(|&(i, time, ..)| (i, time)).filter(|s| new(*s)).collect();
+                read.push((path.login.clone(), gates.clone(), new));
             }
             if !sections.is_empty() {
                 self.save(Write::SectionPlaces { uid: uid.to_owned(), login: path.login.clone(), sections });
@@ -451,9 +492,18 @@ impl Session {
             if path.finished && !gates.contains(&UNKNOWN) {
                 let time = *path.checkpoints.last().unwrap_or(&0);
                 let old = here && path.start < self.drives().since * 1000;
+                // The first one is the only way there is: nothing to tell apart.
+                let drives = self.drives();
+                let record = drives.record().filter(|gates| !gates.contains(&UNKNOWN));
+                let mut known = drives.routes.iter().map(|r| &r.gates[..]).chain(record).peekable();
+                if here && !old && known.peek().is_some() && known.all(|r| r != gates) {
+                    found.push((path.login.clone(), gates.clone()));
+                }
                 self.save(Write::Route { uid: uid.to_owned(), gates: gates.clone(), time, old });
             }
         }
+        // First, as it may change the numbers of the routes.
+        self.tell_new_routes(found);
         self.tell_read_records(read);
         if here && !self.ending {
             let runs = paths.iter().zip(&places).enumerate();
