@@ -1,13 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.40.0**.
+En service sur les serveurs Warden : **0.39.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.40.0 | 27 | Rien |
-| 0.39.0 | 27 | `fill_replays` dans `[tmrpg]`, facultatif, avec l'accord du site |
+| 0.39.0 | 27 | `fill_replays` dans `[tmrpg]`, avec l'accord du site, et `pause_at_finish` dans `[sections]`, facultatifs |
 | 0.38.0 | 26 | Rien |
 | 0.37.0 | 25 | Rien. `favourite_link` peut être retiré |
 | 0.36.0 | 24 | `donations`, facultatif, pour accepter les dons |
@@ -46,12 +45,6 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
-## 0.40.0
-
-- Le bouton « Edit », en haut à gauche, s'appelle « Edit HUD », pour qu'on voie que l'écran se règle. Il ouvre toujours `/w edit`.
-- Gap History a une ligne de moins au départ, neuf au lieu de dix, et s'arrête juste au-dessus de la ligne où l'on écrit dans le chat. Ceux qui l'ont réglé dans `/w edit` gardent leur place et leur nombre de lignes.
-- La base ne change pas.
-
 ## 0.39.0
 
 - Se comparer à un record d'une autre route montre l'écart à chaque checkpoint, comme pour tout autre record. Le « ? » venu en 0.37 n'est plus là, dans `/c`, à côté du temps, dans Gap History ni dans `/cptms rpg 3`.
@@ -65,8 +58,13 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Quand TMX refuse une demande, Warden ne lui demande plus que ce qu'un joueur attend, pendant un jour au moins.
 - Une relance de Warden au milieu d'un circuit n'oublie plus les courses finies dont il doit encore lire le parcours : leur route s'affiche ensuite dans `/secrecs` et `/cptms`.
 - Warden retient d'un circuit à l'autre, et quand il est relancé, combien de temps une lecture arrête le jeu. Il ne fait plus de longue pause pendant une course juste après une relance.
-- Plus une lecture des parcours arrête le jeu, plus Warden attend avant la suivante : jamais plus d'un millième du temps en tout, et une arrivée passe avant une course en cours. Sur un long circuit à plusieurs routes, il s'arrêtait un dixième de seconde toutes les 30 secondes. En échange, « New secrec » peut y venir quelques minutes plus tard.
-- Le jeu ne garde que 36 minutes de conduite par joueur. Warden en tient compte : sur un long circuit, il ne renonce plus pour rien à lire les parcours, donc les routes, à la fin.
+- Warden lit les parcours dès qu'un checkpoint peut lui apprendre quelque chose, avec 5 secondes au moins entre deux lectures au lieu de 30. Avant, « New secrec » et « You left the route » pouvaient venir bien après.
+- Plus une lecture arrête le jeu, plus la suivante attend : 17 secondes après un arrêt de 0,1 seconde, une minute après 0,3 seconde, deux minutes après 0,5 seconde.
+- Pendant un circuit, une lecture peut arrêter le jeu 0,5 seconde quand quelqu'un vient de finir (nouveau réglage `pause_at_finish`), et 0,3 seconde sinon (`pause`, 150 au départ avant).
+- À la fin du circuit, Warden lit toujours les parcours qui lui manquent, même si cela prend quelques secondes. `pause_at_end` vaut 10000 au départ au lieu de 1000. Une valeur déjà écrite dans le fichier de réglages reste comme elle est.
+- Un joueur resté plus de 36 minutes sur un circuit y garde ses routes et ses messages de secteurs : Warden croyait que le jeu ne notait plus son parcours. Ce n'est vrai que sur un serveur où `VehicleNetQuality` est à 1.
+- Gap History a une ligne de moins au départ, neuf au lieu de dix, et s'arrête juste au-dessus de la ligne où l'on écrit dans le chat. Ceux qui l'ont réglé dans `/w edit` gardent leur place et leur nombre de lignes.
+- Le bouton « Edit », en haut à gauche, s'appelle « Edit HUD », pour qu'on voie que l'écran se règle. Il ouvre toujours `/w edit`.
 - « You left the route of the world record. » ne revient plus à chaque course : chacun ne le lit qu'une fois par circuit, même après un `/restart` ou une relance de Warden.
 - Chacun peut couper pour soi les messages de secteurs, « New secrec » et « You left the route » : bouton « Sector messages » dans `/secrecs`, ou `/s messages off`. Le choix est gardé, et vaut sur tous les serveurs.
 - Une nouvelle commande du programme, `warden routes`, retrouve la route des courses finies dans un replay sauvegardé à la main, quand Warden n'a pas pu les lire pendant le jeu.

@@ -3,8 +3,9 @@
 //!
 //! The answer holds all that was driven since the track began, and the game
 //! server does nothing else meanwhile. So it is only asked when a time may be
-//! the best of its section, and not again at once. When that takes too long, it
-//! is asked one last time at the end of the track.
+//! the best of its section, or tell something else that is new, and not again
+//! at once. When that takes too long, it is asked one last time at the end of
+//! the track.
 
 use super::{
     checkpoints::ALL_SOURCES,
@@ -30,8 +31,11 @@ const WORST: f64 = 0.25;
 const TRUST: f64 = 4_000.0;
 /// The same against what this server needed before: its settings may have changed since.
 const LEARNT: f64 = 500.0;
-/// Seconds of a player's driving that the game server keeps. What comes after costs nothing.
+/// Seconds of a player's driving that the game server keeps in the detailed form. What comes after
+/// costs nothing. It keeps all of the short form.
 const KEPT: u32 = 36 * 60;
+/// From here on, in milliseconds for each second of driving, the positions are detailed.
+const DETAILED: f64 = 0.12;
 /// What this server needs for each second of driving, in the database.
 const PACE: &str = "paths cost";
 /// The finished runs whose way was not read, in the database: their track, then one on each line.
@@ -41,13 +45,19 @@ const TOLD_LEFT: &str = "left the route";
 /// Failures before Warden leaves this track alone.
 const PATIENCE: u32 = 3;
 /// Seconds between two questions, at least. Times that come meanwhile share the next one.
-pub(super) const REST: i64 = 30;
-/// At most.
-const LONG_REST: i64 = 5 * 60;
+pub(super) const REST: i64 = 5;
+/// An answer that takes no longer, in milliseconds, is felt by nobody.
+const SHORT: i64 = 50;
+/// Up to what is expected to take so many milliseconds, a first time where routes part is read too.
+const EARLY: f64 = 100.0;
+/// For so many milliseconds more, the next question waits another second.
+const LONGER: i64 = 4;
+/// Seconds after a relaunch before the runs that were not read are asked for.
+const SETTLED: i64 = 30;
 /// Two answers about the same run may differ by so many milliseconds in when it began.
 const SAME_RUN: i64 = 1_000;
 /// A section time older than this, in milliseconds, is no news any more.
-const OLD: i64 = 2 * REST * 1000;
+const OLD: i64 = 60_000;
 /// A run this many percent behind the best record still tells what is fast.
 const GOOD: u64 = 10;
 /// The blue of the original messages about sections.
@@ -78,10 +88,12 @@ pub(super) struct Paths {
     courses: Vec<Course>,
     /// A time that may count was not looked at yet.
     waiting: bool,
-    /// The same for the first time in a section: the next finish is soon enough.
+    /// The same for the first time in a section: the next finish is soon enough on a long track.
     unplaced: bool,
     /// Players who drove here so long that the game server no longer keeps their way.
     full: HashSet<String>,
+    /// A finish waits for the next question.
+    finish_waits: bool,
     asked: bool,
     pub asked_at: i64,
     /// A question that comes too early waits until then.
@@ -93,10 +105,9 @@ pub(super) struct Paths {
     pub told_left: BTreeSet<String>,
     /// The track they are of.
     uid: String,
-    /// Seconds of driving on this track that the game server keeps, by all players, and by each.
-    driven: u32,
+    /// Seconds of driving on this track, by each player.
     driven_by: HashMap<String, u32>,
-    /// How long the last answer took in milliseconds, and `driven` then.
+    /// How long the last answer took in milliseconds, and [`Paths::kept`] then.
     last: Option<(u32, u32)>,
     /// Milliseconds for each second of driving, as this server needed them before.
     learnt: Option<f64>,
@@ -109,12 +120,15 @@ pub(super) struct Paths {
 impl Paths {
     /// This player drove some more seconds.
     fn count(&mut self, login: &str, seconds: u32) {
-        let before = self.driven_by.get(login).copied().unwrap_or(0);
-        let now = before.saturating_add(seconds).min(KEPT);
-        if now > before {
-            self.driven_by.insert(login.to_owned(), now);
-            self.driven += now - before;
-        }
+        let driven = self.driven_by.entry(login.to_owned()).or_default();
+        *driven = driven.saturating_add(seconds);
+    }
+
+    /// Seconds of driving on this track that the game server keeps.
+    fn kept(&self) -> u32 {
+        let detailed = self.each(self.before()) >= DETAILED;
+        let kept = self.driven_by.values().map(|n| if detailed { *n.min(&KEPT) } else { *n });
+        kept.fold(0, u32::saturating_add)
     }
 
     pub fn forget_bests(&mut self) {
@@ -144,22 +158,22 @@ impl Paths {
         self.courses.iter_mut().find(|c| c.login == path.login && (c.start - path.start).abs() < SAME_RUN)
     }
 
-    /// Seconds between the last question and the next one. The game stops for the answer: that is
-    /// never more than a thousandth of the time. A finish comes first, as it tells the whole route.
-    pub fn rest(&self, finished: bool) -> i64 {
+    /// Seconds between the last question and the next one. The game stops for the answer: after
+    /// 100 ms, that is 17 seconds, and nearly two minutes after 500 ms.
+    pub fn rest(&self) -> i64 {
         let took = self.last.map_or(0, |(took, _)| i64::from(took));
-        (if finished { took } else { 2 * took }).clamp(REST, LONG_REST)
+        REST + (took - SHORT).max(0) / LONGER
     }
 
     /// The age, in milliseconds, up to which something is still news: it may have waited for its turn.
     pub fn news_age(&self) -> i64 {
-        OLD.max((self.rest(false) + REST) * 1_000)
+        OLD.max((self.rest() + SETTLED) * 1_000)
     }
 
     /// What the next answer should take, in milliseconds.
     fn cost(&self) -> f64 {
         let took = self.last.map_or(0.0, |(took, _)| f64::from(took));
-        (LEAST + self.each(self.before()) * f64::from(self.driven)).max(took)
+        (LEAST + self.each(self.before()) * f64::from(self.kept())).max(took)
     }
 
     /// The part of it for each second of driving, and the seconds after which this track tells more.
@@ -302,7 +316,10 @@ impl Session {
             places.iter().map(|place| self.best_of(*place).and_then(|best| best.time())).collect();
         let may_beat = bests.iter().flatten().any(|best| time < *best);
         let may_ask = !by_number && self.gates().is_some() && self.paths.may_tell(login);
-        self.paths.unplaced |= may_ask && !places.is_empty() && bests.iter().all(Option::is_none);
+        let first_here = may_ask && !places.is_empty() && bests.iter().all(Option::is_none);
+        self.paths.unplaced |= first_here;
+        // Early on a track, nobody feels it: where routes part, it is known at once which one it is.
+        let tells = first_here && places.len() > 1 && self.paths.cost() <= EARLY;
         let readable = may_ask && self.may_ask_now();
         let best = match bests[..] {
             [best] => best,
@@ -316,7 +333,7 @@ impl Session {
         });
         if readable && (others_wait || places.len() > 1 && may_beat || doubtful) {
             tracing::debug!("section {} of {login} in {time} waits until their way is known", section + 1);
-            return may_beat;
+            return may_beat || tells;
         }
         if let Some(course) = self.paths.course_going_on(login) {
             course.compared = section + 1;
@@ -330,7 +347,7 @@ impl Session {
             }
             self.tell_section_record(login, section, time, best);
         }
-        may_ask && may_beat && driven
+        tells || may_ask && may_beat && driven
     }
 
     fn who(&mut self, login: &str) -> usize {
@@ -493,11 +510,12 @@ impl Session {
                 over: true,
                 to_read: Some(path),
             });
-            self.paths.due = Some(self.now + REST);
+            self.paths.due = Some(self.now + SETTLED);
+            self.paths.finish_waits = true;
         }
     }
 
-    /// Whether a question would be asked while they drive, at once or soon.
+    /// Whether a question would be asked for a run that goes on, at once or soon.
     pub(super) fn may_ask_now(&self) -> bool {
         self.gates().is_some() && self.paths.cost() <= f64::from(self.settings.section_limits.pause)
     }
@@ -505,10 +523,11 @@ impl Session {
     /// For a run that ended, or one that goes on. Not at once after another question.
     pub(super) fn look_at_paths(&mut self, finished: bool) {
         self.paths.waiting = true;
+        self.paths.finish_waits |= finished;
         if self.paths.asked || self.gates().is_none() {
             return;
         }
-        let next = self.paths.asked_at + self.paths.rest(finished);
+        let next = self.paths.asked_at + self.paths.rest();
         if self.now < next {
             self.paths.due = Some(self.paths.due.map_or(next, |due| due.min(next)));
             return;
@@ -520,8 +539,8 @@ impl Session {
         if self.paths.asked || self.gates().is_none() {
             return;
         }
-        let cost = self.paths.cost();
-        if cost > f64::from(self.settings.section_limits.pause) {
+        let (cost, limits) = (self.paths.cost(), &self.settings.section_limits);
+        if cost > f64::from(if self.paths.finish_waits { limits.pause_at_finish } else { limits.pause }) {
             tracing::debug!("the ways of the cars would take about {cost:.0} ms: at the end of the track");
             return;
         }
@@ -560,7 +579,7 @@ impl Session {
             return;
         }
         (self.paths.asked, self.paths.waiting, self.paths.unplaced) = (true, false, false);
-        (self.paths.asked_at, self.paths.due) = (self.now, None);
+        (self.paths.asked_at, self.paths.due, self.paths.finish_waits) = (self.now, None, false);
         self.act(Action::ReadPaths { uid: self.map.uid.clone(), gates, paths, ended });
     }
 
@@ -585,10 +604,11 @@ impl Session {
         took: u32,
         places: Result<Vec<Vec<u16>>, String>,
     ) {
-        let here = uid == self.map.uid && self.paths.asked;
+        // At the end of a track, two answers may come.
+        let here = uid == self.map.uid && (self.paths.asked || self.ending);
         if here {
             self.paths.asked = false;
-            self.paths.last = Some((took, self.paths.driven));
+            self.paths.last = Some((took, self.paths.kept()));
             // For the next tracks, and when Warden is relaunched.
             let (server, name) = (self.settings.key.clone(), PACE.to_owned());
             let value = self.paths.learn().map_or_else(String::new, |each| format!("{each:.4}"));
@@ -688,11 +708,11 @@ impl Session {
             let known = self.paths.driven_by.get(&login).copied().unwrap_or(0);
             self.paths.count(&login, driven.saturating_sub(known));
         }
-        self.paths.driven_before = self.paths.driven > 0;
+        self.paths.driven_before = self.paths.kept() > 0;
         let saved = || self.store.setting(&self.settings.key, PACE)?.parse().ok();
         self.paths.learnt = self.paths.learnt.or_else(saved);
         self.find_paths_to_read(since);
-        tracing::info!("{}: about {} s were driven on this track before", self.settings.key, self.paths.driven);
+        tracing::info!("{}: about {} s were driven on this track before", self.settings.key, self.paths.kept());
     }
 
     /// Every second.
@@ -715,7 +735,9 @@ mod tests {
 
     #[test]
     fn what_an_answer_costs() {
-        let cost = |last, driven| Paths { last, driven, ..Paths::default() }.cost() as u32;
+        // So many players drove on, none of them for too long.
+        let by = |driven: u32| (0..10).map(|i| (i.to_string(), driven / 10)).collect::<HashMap<_, _>>();
+        let cost = |last, driven| Paths { last, driven_by: by(driven), ..Paths::default() }.cost() as u32;
         assert_eq!(cost(None, 0), 50);
         // As it was measured.
         assert!((130..230).contains(&cost(Some((60, 240)), 7_920)));
@@ -723,8 +745,9 @@ mod tests {
         assert!(cost(Some((138, 7_920)), 30_000) > 300);
         assert_eq!(cost(Some((400, 240)), 300), 400, "a slow server is not asked again");
         // What it needed before, until this track tells more.
-        let cost =
-            |learnt, last, driven| Paths { learnt: Some(learnt), last, driven, ..Paths::default() }.cost() as u32;
+        let cost = |learnt, last, driven| {
+            Paths { learnt: Some(learnt), last, driven_by: by(driven), ..Paths::default() }.cost() as u32
+        };
         assert_eq!(cost(0.236, None, 3_600), 899);
         assert_eq!(cost(0.02, None, 4_400), 138);
         assert!(cost(0.236, Some((60, 2_000)), 2_000) < 250, "its settings changed");
@@ -732,10 +755,13 @@ mod tests {
 
     #[test]
     fn what_is_not_kept_costs_nothing() {
-        let mut paths = Paths::default();
+        let mut paths = Paths { learnt: Some(0.25), ..Paths::default() };
         for (login, seconds) in [("ann", 2_000), ("bob", 100), ("ann", 500), ("ann", 500)] {
             paths.count(login, seconds);
         }
-        assert_eq!(paths.driven, KEPT + 100);
+        assert_eq!(paths.kept(), KEPT + 100);
+        // Without the details, all of it is kept.
+        paths.learnt = Some(0.05);
+        assert_eq!(paths.kept(), 3_100);
     }
 }

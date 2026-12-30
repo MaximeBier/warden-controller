@@ -249,7 +249,7 @@ impl Session {
         match pace(player.run.checkpoints(), times) {
             Pace::Same => false,
             Pace::Faster => true,
-            Pace::Slower => self.now >= self.paths.asked_at + SLOW_REST.max(2 * self.paths.rest(false)),
+            Pace::Slower => self.now >= self.paths.asked_at + SLOW_REST.max(2 * self.paths.rest()),
         }
     }
 

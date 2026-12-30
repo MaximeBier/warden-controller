@@ -1199,9 +1199,9 @@ async fn read_paths(
             tracing::info!("{} stays there: {e}", path.display());
         }
         let ways = gbx::ways(&file?)?;
-        for route::Way { login, points } in &ways {
+        for route::Way { login, points, .. } in &ways {
             let (from, to) = (points.first().map_or(0, |p| p.0), points.last().map_or(0, |p| p.0));
-            tracing::info!("the way of {login} has {} points, from {from} to {to} ms", points.len());
+            tracing::debug!("the way of {login} has {} points, from {from} to {to} ms", points.len());
         }
         let full = route::full(&ways);
         Ok((route::place(&gates, &ways, &full, end, &paths), full))
