@@ -54,6 +54,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Avec `/c` aussi, l'écart entre deux courses sur des routes différentes est « ? ».
 - « New secrec » ne se trompe presque plus sur une route que personne ne connaît, surtout après un « Reset ». Quand la course ne ressemble plus à celle du record du monde, le message attend que Warden ait lu où le joueur est passé. Le jeu ne s'arrête pas plus souvent pour cela.
 - « Add to favourites » n'est plus dans `/welcome` ni `/w` : ce lien faisait quitter le serveur. Le menu Échap du jeu ajoute le serveur aux favoris sans cela. `favourite_link` n'a plus d'effet et peut être retiré.
+- Le guide TMNF du tableau de bord commence par un nouveau chapitre : comment créer un serveur, du compte à la mise en ligne, avec ou sans contrôleur.
 - Base en version 25. Pour revenir à la 0.36, remettre la sauvegarde faite avant l'installation, ou `ALTER TABLE replay_times DROP COLUMN gates`, puis `PRAGMA user_version = 24`.
 
 ## 0.36.0

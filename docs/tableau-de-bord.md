@@ -16,7 +16,7 @@ C'est un programme à part, dans le dossier `dashboard/`. Il lit la base de Ward
 
 « Docs », en haut à droite, ouvre cette documentation. *(0.11)*
 
-« Guide », à côté, ouvre le guide TMNF : comment se comportent le serveur de jeu, les ManiaLinks, les fichiers du jeu et les services externes, pour qui écrit un contrôleur. Il est en anglais, avec le même sommaire et la même recherche. *(0.35)*
+« Guide », à côté, ouvre le guide TMNF : comment se comportent le serveur de jeu, les ManiaLinks, les fichiers du jeu et les services externes, pour qui écrit un contrôleur. Il est en anglais, avec le même sommaire et la même recherche. *(0.35)* Son premier chapitre explique, pas à pas, comment créer un serveur. *(0.37)*
 
 En haut du sommaire, « Caractères spéciaux » montre tous les caractères cochés dans `/chars`, rangés par catégorie. Un clic en copie un et l'ajoute à un texte à copier. La recherche d'une lettre ou d'un mot donne les caractères qui y ressemblent. La page suit les cases cochées dans le jeu.
 
