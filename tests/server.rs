@@ -673,7 +673,7 @@ fn modes(requests: &support::Requests) -> Vec<Vec<(String, i64)>> {
     };
     let requests = requests.lock().unwrap();
     let all = requests.iter().filter(|(r, _)| r == "POST /Dedimania").map(|(_, body)| read(body));
-    all.filter(|calls| !calls.is_empty()).collect()
+    all.filter(|calls: &Vec<(String, i64)>| !calls.is_empty()).collect()
 }
 
 #[tokio::test]
