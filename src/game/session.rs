@@ -352,8 +352,8 @@ impl Session {
         self.now = now;
         match input {
             Input::Started { map, maps, players, ranking } => {
-                self.forget_payment();
                 self.started(map, maps, players, ranking);
+                self.look_at_lost_prizes();
                 self.watch_bills();
             }
             Input::Coppers(coppers) => self.coppers(coppers),

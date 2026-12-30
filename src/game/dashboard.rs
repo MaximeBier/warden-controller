@@ -3,9 +3,8 @@
 //! What would have been told to them, or asked in a window, goes back instead.
 
 use super::{
-    commands::{ADMIN_COMMANDS, Command, NO_RIGHT, NO_WEEK, PLAYER_COMMANDS, find, split},
+    commands::{ADMIN_COMMANDS, Command, NO_RIGHT, PLAYER_COMMANDS, find, not_here, split},
     events::Action,
-    limit::NO_LIMIT,
     rank::Rank,
     session::Session,
     text,
@@ -48,7 +47,7 @@ impl Origin {
 const FROM_DISCORD: [&str; 2] = ["nextweek", "thisweek"];
 /// What helps the players of a server without being there. The others only
 /// change the screen of the one who writes them, and expect them in the game.
-const FROM_DASHBOARD: [&str; 40] = [
+const FROM_DASHBOARD: [&str; 41] = [
     "extend",
     "timeleft",
     "timelimit",
@@ -66,6 +65,7 @@ const FROM_DASHBOARD: [&str; 40] = [
     "remove",
     "nextweek",
     "thisweek",
+    "prizes",
     "delsec",
     "delrec",
     "players",
@@ -236,7 +236,7 @@ impl Session {
             return self.refuse(by, why_not(origin, known.map(|k| k.0)));
         };
         if !self.is_here(command) {
-            return self.refuse(by, if command.names[0] == "extend" { NO_LIMIT } else { NO_WEEK });
+            return self.refuse(by, not_here(command));
         }
         let chosen = || ["auto", "off"].contains(&arguments) || arguments.starts_with("uid:");
         if origin == Origin::Discord && !chosen() {

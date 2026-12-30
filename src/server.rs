@@ -6,7 +6,7 @@ use crate::{
     dashboard::Desks,
     discord::Discord,
     game::{
-        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, PlayerInfo, REFUSED, Remote, RemoteRecords,
+        Action, BILL_LIFE, BillResult, Crowds, Input, MapInfo, NOT_SAVED, PlayerInfo, REFUSED, Remote, RemoteRecords,
         ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::{Origin, Reply},
         mode::Mode,
@@ -978,11 +978,11 @@ async fn player_list(client: &Client) -> Result<Vec<PlayerInfo>> {
 async fn pay(client: &Client, store: Store, server: String, prize: &Prize, label: &str) -> BillResult {
     let (week, place) = (prize.week, prize.place);
     let saved = tokio::task::spawn_blocking(move || {
-        store.flush();
+        store.flush_for_good().ok()?;
         store.reader().ok()?.prize_state(&server, week, place)
     });
     if saved.await.ok().flatten().as_deref() != Some("sent") {
-        return BillResult::Failed("it could not be saved".into());
+        return BillResult::Failed(NOT_SAVED.into());
     }
     let coppers = i32::try_from(prize.coppers).unwrap_or(0);
     tracing::info!("paying {coppers} coppers for week {week}, place {place}");

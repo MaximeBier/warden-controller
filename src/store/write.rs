@@ -1,4 +1,4 @@
-use super::read::{Bill, WeeklyTrack};
+use super::read::{Bill, WeeklyTrack, why_not_paid};
 use super::{pack, pack_gates, rank_code};
 use crate::{
     config::Ranking,
@@ -205,6 +205,8 @@ pub enum Write {
         week: i64,
         place: usize,
         state: &'static str,
+        /// Why somebody has to look at it, else empty.
+        why: String,
     },
     /// A player was asked for coppers.
     Bill {
@@ -583,11 +585,21 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 )?;
             }
         }
-        Write::PrizeState { server, week, place, state } => {
-            db.execute(
-                "UPDATE weekly_places SET state = ?4 WHERE server_id = ?1 AND week = ?2 AND place = ?3",
-                params![server_id(db, server)?, week, *place as i64, state],
+        Write::PrizeState { server, week, place, state, why } => {
+            let server = server_id(db, server)?;
+            // Never back: neither what was paid, nor what was left to somebody, is due again.
+            let changed = db.execute(
+                "UPDATE weekly_places SET state = ?4 WHERE server_id = ?1 AND week = ?2 AND place = ?3
+                   AND (state = ?4 OR state = 'due' AND ?4 <> 'paid' OR state = 'sent' AND ?4 <> 'due'
+                       OR state = 'failed' AND ?4 = 'paid')",
+                params![server, week, *place as i64, state],
             )?;
+            let name = why_not_paid(*week, *place);
+            if changed > 0 && !why.is_empty() {
+                db.execute("INSERT OR REPLACE INTO settings VALUES (?1, ?2, ?3)", params![server, name, why])?;
+            } else if changed > 0 {
+                db.execute("DELETE FROM settings WHERE server_id = ?1 AND name = ?2", params![server, name])?;
+            }
         }
         Write::Bill { server, bill } => {
             // The same number again is from before the game server restarted.

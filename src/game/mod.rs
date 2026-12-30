@@ -57,6 +57,7 @@ pub use hud::ServerDetails;
 pub use news::News;
 pub use others::{Crowd, Crowds};
 pub use session::{Session, Settings};
+pub use week::NOT_SAVED;
 
 use crate::{config::Ranking, rpc::Value};
 use records::Record;

@@ -152,6 +152,7 @@ impl Session {
         match command.names[0] {
             "week" => self.settings.weekly_track && !self.week_is_off(),
             "thisweek" | "nextweek" => self.settings.weekly_track,
+            "prizes" => self.has_prizes(),
             "donate" | "topdons" => self.settings.donations,
             "extend" => self.settings.time_limit > 0 || self.time_left().is_some(),
             _ => true,

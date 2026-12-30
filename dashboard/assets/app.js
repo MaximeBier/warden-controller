@@ -5,7 +5,7 @@ const EVERY = 5000;
 /// Closer to the end than that, the chat follows the new messages.
 const NEAR = 40;
 const news = document.getElementById("news");
-const parts = ["views", "servers", "logs", "rooms", "list"];
+const parts = ["prizes", "views", "servers", "logs", "rooms", "list"];
 const older = /[?&](logs|chat)=/.test(location.search);
 /// Where a form is open or being filled, nothing moves.
 const busy = (part) => part.querySelector(`details[open], input:focus${touch ? "" : ":not(.line:placeholder-shown)"}, select:focus, button:disabled`);

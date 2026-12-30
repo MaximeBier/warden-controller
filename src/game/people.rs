@@ -180,7 +180,7 @@ impl Session {
         self.tell_outside(|_| News::Joined { name: words(&player.nickname), first_visit });
         self.players.insert(login.clone(), player);
         self.settle(&login);
-        self.pay_soon(&login);
+        self.tell_open_prizes(&login);
         self.route_chat();
         self.show_panels(&login);
         self.fetch_pictures(&login);

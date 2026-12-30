@@ -35,6 +35,9 @@ pub struct State {
     pub ways: Vec<u8>,
     /// What `GetBillState` says.
     pub bill: &'static str,
+    pub coppers: i32,
+    /// It closes the connection when it has to pay, and never says whether it did.
+    pub dies: bool,
     /// Seconds since the game server started.
     pub uptime: i32,
     /// Tracks removed one by one, each after a part of the list was read.
@@ -75,6 +78,8 @@ impl FakeServer {
             tracks,
             ways: vec![],
             bill: "Payed",
+            coppers: 5_000,
+            dies: false,
             uptime: 1_000,
             leaving: vec![],
         };
@@ -224,7 +229,12 @@ impl FakeServer {
             "GetSystemInfo" => members(vec![("ServerLogin", "server".into())]),
             "GetServerName" => "My server".into(),
             "GetGameMode" => 1.into(),
-            "GetServerCoppers" => 5_000.into(),
+            "GetServerCoppers" => s.coppers.into(),
+            "Pay" if s.dies => {
+                drop(s);
+                self.cut();
+                return Err("closed".into());
+            }
             "Pay" | "SendBill" => 7.into(),
             "GetBillState" => members(vec![("State", 4.into()), ("StateName", s.bill.into())]),
             "GetNetworkStats" => members(vec![("Uptime", s.uptime.into())]),

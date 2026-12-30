@@ -3,7 +3,7 @@
 use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
-        Action, BillResult, Crowd, Crowds, Input, MapInfo, News, PlayerInfo, REFUSED, Remote, RemoteRecords,
+        Action, BillResult, Crowd, Crowds, Input, MapInfo, NOT_SAVED, News, PlayerInfo, REFUSED, Remote, RemoteRecords,
         ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::Reply,
         rank::Rank,
@@ -15,7 +15,7 @@ use warden::{
     },
     rpc::{Call, Value},
     services::{karma::GlobalKarma, ranking::Ranked, tmrpg::Upload},
-    store::{self, ActivityFilter, Bill, Store, WeeklyPlace, Write},
+    store::{self, ActivityFilter, Bill, Prize, Store, WeeklyPlace, Write},
     ui::{
         CompareLine, Comparison, Counter, Gap, GlobalScore, KarmaPanel, Live, Panel, Slot, Tiles, View, VotePanel,
         action,
@@ -7616,11 +7616,30 @@ fn the_track_of_the_week_has_a_winner_on_sunday() {
     assert!(!said(&g.arrive(2), "Track of the Week!"));
     assert!(said(&g.arrive(1), "Track of the Week! No time yet."));
 
-    // Two weeks later nobody won, and nobody is told so.
+    // Two weeks later nobody won, and nobody is told so. The last winner stays it.
+    let title = |g: &mut Game, login: &str| {
+        g.input(Input::Left { login: login.into() });
+        said(&g.input(Input::Joined(person(login))), "Weekly Winner: ")
+    };
     g.now += 14 * 86_400;
     let out = g.wait(60);
     assert!(!said(&out, "wins") && said(&out, "Track of the Week: "), "{:?}", chat(&out));
-    assert!(!said(&g.input(Input::Joined(person("ann"))), "Weekly Winner"));
+    assert!(title(&mut g, "ann") && !title(&mut g, "bob"));
+    g.store.flush();
+    g.session = Session::new(Settings { weekly_track: true, ..settings() }, g.store.reader().unwrap());
+    g.start(&["boss"]);
+    g.wait(60);
+    assert!(title(&mut g, "ann"));
+
+    // Until somebody else wins.
+    g.chat("boss", "/thisweek 1");
+    assert!(!title(&mut g, "bob"));
+    g.drive("bob", &[10_000, 20_000, 32_000]);
+    g.store.flush();
+    assert!(title(&mut g, "ann"));
+    g.now += 7 * 86_400;
+    assert!(said(&g.wait(60), "bob wins the Track of the Week: "));
+    assert!(title(&mut g, "bob") && !title(&mut g, "ann"));
 }
 
 #[test]
@@ -7751,61 +7770,99 @@ fn only_the_master_admin_tests_a_picture() {
     assert!(out.iter().any(|a| matches!(a, Action::Hide { slot: Slot::Image, .. })), "{out:?}");
 }
 
-#[test]
-fn prizes_leave_once_and_only_when_the_server_can_pay() {
-    let mut g = weekly(&["boss", "ann", "bob"]);
-    let set = |limit| Settings {
-        weekly_track: true,
-        weekly_prizes: WeeklyPrizes { coppers: vec![1_000, 500, 100], weekly_limit: limit },
-        ..settings()
-    };
-    let asked = |out: &[Action]| out.iter().filter(|a| matches!(a, Action::ReadCoppers)).count();
-    let paid = |out: &[Action]| {
-        let pay = out.iter().filter_map(|a| if let Action::Pay { prize, .. } = a { Some(prize.clone()) } else { None });
-        pay.collect::<Vec<_>>()
-    };
-    let state = |g: &Game, place| g.store.reader().unwrap().prize_state("test", 20_808, place);
-    g.session = Session::new(set(1_600), g.store.reader().unwrap());
+/// A week that ended with these times on the first track, in this order.
+fn prizes(coppers: &[u32], times: &[(&str, u32)]) -> Game {
+    let mut g = weekly(&["boss"]);
+    let limit = coppers.iter().sum();
+    g.settings_of_prizes(coppers, limit);
     g.start(&["boss", "ann", "bob"]);
     g.wait(60);
     g.chat("boss", "/thisweek 1");
-    g.drive("ann", &[10_000, 20_000, 29_000]);
-    g.drive("boss", &[10_000, 20_000, 30_000]);
-    g.drive("bob", &[10_000, 20_000, 31_000]);
-    assert!(window(&g.chat("ann", "/week")).rows[0][4].text.contains("1000 C"));
-
+    for (login, time) in times {
+        g.now += 1;
+        g.drive(login, &[10_000, 20_000, *time]);
+    }
+    g.store.flush();
     g.now += 3 * 86_400;
+    g
+}
+
+impl Game {
+    /// Started again with these prizes, before the game server answers.
+    fn settings_of_prizes(&mut self, coppers: &[u32], weekly_limit: u32) {
+        self.store.flush();
+        let weekly_prizes = WeeklyPrizes { coppers: coppers.to_vec(), weekly_limit };
+        let set = Settings { weekly_track: true, weekly_prizes, news: true, activity_days: 30, ..settings() };
+        self.session = Session::new(set, self.store.reader().unwrap());
+    }
+
+    fn prize(&self, place: usize) -> Option<String> {
+        self.store.flush();
+        self.store.reader().unwrap().prize_state("test", 20_808, place)
+    }
+}
+
+/// How often the coppers of the server are asked for.
+fn asked(out: &[Action]) -> usize {
+    out.iter().filter(|a| matches!(a, Action::ReadCoppers)).count()
+}
+
+fn paid(out: &[Action]) -> Vec<Prize> {
+    let pay = |a: &Action| if let Action::Pay { prize, .. } = a { Some(prize.clone()) } else { None };
+    out.iter().filter_map(pay).collect()
+}
+
+/// Who to pay by hand, for how much, and why.
+fn alerts(out: &[Action]) -> Vec<[String; 3]> {
+    let alert = |a: &Action| match a {
+        Action::News(News::Alert { login, text, failure, .. }) => Some([login, text, failure].map(String::clone)),
+        _ => None,
+    };
+    out.iter().filter_map(alert).collect()
+}
+
+/// Whether only this player reads what is in the chat.
+fn only_for(out: &[Action], login: &str) -> bool {
+    out.iter().all(|a| !matches!(a, Action::Chat { to, .. } if to.as_deref() != Some(login)))
+}
+
+#[test]
+fn prizes_leave_once() {
+    let mut g = prizes(&[1_500, 500, 100], &[("ann", 29_000), ("boss", 30_000), ("bob", 31_000)]);
     let out = g.wait(60);
     assert!(said(&out, "ann wins"));
     assert_eq!(asked(&g.wait(60)), 1);
-    assert_eq!([1, 2, 3].map(|p| state(&g, p)), [Some("due".into()), None, Some("due".into())], "none for the owner");
+    let places = [1, 2, 3].map(|p| g.prize(p));
+    assert_eq!(places, [Some("due".into()), None, Some("due".into())], "none for the owner");
     assert_eq!(asked(&g.wait(60)), 0, "one at a time");
 
-    // 1000, 5 % and 2.
-    let out = g.input(Input::Coppers(Ok(1_051)));
-    assert!(paid(&out).is_empty());
-    assert_eq!(chat(&out).len(), 1, "for the master admin alone");
-    assert!(said(&out, "The server needs 1 more coppers"), "{:?}", chat(&out));
-    assert_eq!(asked(&g.wait(60)), 0, "not every minute");
-    assert_eq!(asked(&g.wait(3_600)), 1);
-    let prize = paid(&g.input(Input::Coppers(Ok(1_052)))).remove(0);
-    assert_eq!((prize.login.as_str(), prize.coppers, state(&g, 1).as_deref()), ("ann", 1_000, Some("sent")));
+    // 1500, 5 % and 2.
+    let prize = paid(&g.input(Input::Coppers(Ok(1_577)))).remove(0);
+    assert_eq!((prize.login.as_str(), prize.coppers, g.prize(1).as_deref()), ("ann", 1_500, Some("sent")));
     assert!(paid(&g.input(Input::Coppers(Ok(9_000)))).is_empty(), "a late answer pays nothing");
+    let out = g.input(Input::Prize { prize: prize.clone(), result: BillResult::Paid });
+    assert!(said(&out, "ann receives 1500 coppers for the Track of the Week."));
+    assert_eq!(g.prize(1).as_deref(), Some("paid"));
 
-    // Warden stops before it knows more: the first is never sent again.
-    g.session = Session::new(set(1_600), g.store.reader().unwrap());
-    g.start(&["boss"]);
-    g.wait(60);
+    // The third one keeps its own prize, and the balance is read again.
+    assert_eq!(asked(&g.wait(60)), 1);
     let third = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
-    assert_eq!((third.login.as_str(), third.place), ("bob", 3));
-    let out = g.input(Input::Prize { prize: third, result: BillResult::Unknown("error".into()) });
-    assert!(said(&out, "The weekly prize of bob may not have been paid: error."), "{:?}", chat(&out));
-    assert_eq!(state(&g, 3).as_deref(), Some("sent"));
-    let out = g.input(Input::Prize { prize, result: BillResult::Paid });
-    assert!(said(&out, "ann receives 1000 coppers for the Track of the Week."));
-    assert_eq!(state(&g, 1).as_deref(), Some("paid"));
+    assert_eq!((third.login.as_str(), third.place, third.coppers), ("bob", 3, 100));
+    g.input(Input::Prize { prize: third, result: BillResult::Paid });
     assert_eq!(asked(&g.wait(7_200)), 0, "nothing left");
-    assert_eq!(g.store.reader().unwrap().prizes_sent("test", 20_808), 1_100);
+    assert_eq!(g.store.reader().unwrap().prizes_sent("test", 20_808), 1_600);
+
+    // Neither the same week again, nor an old state, makes it due again.
+    let place = |login: &str| WeeklyPlace { login: login.into(), time: 1, coppers: Some(1_500) };
+    g.store.write(Write::WeeklyPlaces { server: "test".into(), week: 20_808, places: vec![place("bob")] });
+    for state in ["due", "sent", "failed"] {
+        let why = String::new();
+        g.store.write(Write::PrizeState { server: "test".into(), week: 20_808, place: 1, state, why });
+        assert_eq!(g.prize(1).as_deref(), Some("paid"), "{state}");
+    }
+    g.settings_of_prizes(&[1_500, 500, 100], 2_100);
+    g.start(&["boss"]);
+    assert_eq!(asked(&g.wait(7_200)), 0);
 
     let out = g.chat("boss", "/week leaderboard");
     let row = |i: usize| window(&out).rows[i].iter().map(|c| c.text.clone()).collect::<Vec<_>>();
@@ -7813,19 +7870,151 @@ fn prizes_leave_once_and_only_when_the_server_can_pay() {
 }
 
 #[test]
+fn a_prize_the_server_cannot_pay_is_for_the_owner() {
+    let mut g = prizes(&[1_500, 500], &[("ann", 29_000), ("bob", 31_000)]);
+    g.wait(60);
+    g.wait(60);
+    // One copper is missing. The second one is less, and leaves.
+    let out = g.input(Input::Coppers(Ok(1_576)));
+    assert!(paid(&out).is_empty());
+    let what = "To pay by hand: 1500 coppers, place 1 of the week of 21/12/2026";
+    let why = "the server has 1576 coppers and needs 1577 with the fees: 1 missing";
+    assert_eq!(alerts(&out), [["ann", what, why].map(String::from)]);
+    assert!(said(&out, "Weekly prize to pay by hand: 1500 coppers to ann.") && only_for(&out, "boss"));
+    assert_eq!(g.prize(1).as_deref(), Some("failed"));
+    g.wait(60);
+    let second = paid(&g.input(Input::Coppers(Ok(1_576)))).remove(0);
+    g.input(Input::Prize { prize: second, result: BillResult::Paid });
+
+    // The owner may have paid it: Warden never does, even with enough coppers.
+    assert_eq!(asked(&g.wait(7_200)), 0);
+    g.settings_of_prizes(&[1_500, 500], 2_000);
+    let out = g.start(&["ann"]);
+    assert_eq!((asked(&g.wait(7_200)), alerts(&out).len()), (0, 0), "said once");
+    let out = g.input(Input::Joined(person("boss")));
+    assert!(said(&out, "1 weekly prize to pay by hand: /prizes."));
+    assert!(!said(&g.input(Input::Joined(person("bob"))), "by hand"));
+
+    // Until they say so.
+    assert!(said(&g.chat("ann", "/prizes"), "You don't have the required admin rights to do that!"));
+    let out = g.chat("boss", "/prizes");
+    let rows = &window(&out).rows;
+    assert!(rows[0][2].text.contains("ann") && rows[0][3].text == "1500 C", "{rows:?}");
+    assert!(rows[1][0].text.contains("Not paid, the server has 1576 coppers"), "{rows:?}");
+    let out = g.click("boss", button(&out, "Paid"));
+    assert!(said(&out, "Weekly prize paid: 1500 coppers to ann.") && only_for(&out, "boss"));
+    assert_eq!(g.prize(1).as_deref(), Some("paid"));
+    assert!(said(&g.chat("boss", "/prizes"), "No weekly prize to pay by hand."));
+    assert!(said(&g.chat("boss", "/prizes paid 20808 1"), "This prize is not to pay!"));
+    g.settings_of_prizes(&[1_500, 500], 2_000);
+    assert!(!said(&g.start(&["boss"]), "by hand"));
+    assert!(g.store.reader().unwrap().setting("test", "prize 20808 1").is_none());
+}
+
+#[test]
+fn a_prize_without_a_clear_answer_is_never_sent_again() {
+    let unclear = "Perhaps not paid, look before paying by hand: 1500 coppers, place 1 of the week of 21/12/2026";
+    let sent = || {
+        let mut g = prizes(&[1_500], &[("ann", 29_000)]);
+        g.wait(60);
+        g.wait(60);
+        let prize = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
+        (g, prize)
+    };
+    let never_again = |g: &mut Game| {
+        assert_eq!(g.prize(1).as_deref(), Some("sent"));
+        assert_eq!(asked(&g.wait(7_200)), 0);
+        g.settings_of_prizes(&[1_500], 1_500);
+        assert!(alerts(&g.start(&["boss"])).is_empty(), "said once");
+        assert_eq!(asked(&g.wait(7_200)), 0);
+    };
+    let only = |out: &[Action], why: &str| {
+        assert_eq!(alerts(out), [["ann", unclear, why].map(String::from)]);
+        assert!(only_for(out, "boss"));
+    };
+
+    // The game says nothing clear.
+    let (mut g, prize) = sent();
+    let out = g.input(Input::Prize { prize: prize.clone(), result: BillResult::Unknown("timeout".into()) });
+    only(&out, "no clear answer of the game: timeout");
+    never_again(&mut g);
+
+    // Warden stops before the answer, even without the setting afterwards.
+    for coppers in [vec![1_500], vec![]] {
+        let (mut g, _) = sent();
+        g.settings_of_prizes(&coppers, 1_500);
+        only(&g.start(&[]), "Warden stopped before the answer of the game");
+        never_again(&mut g);
+    }
+
+    // The game server is lost, then answers after all.
+    let (mut g, _) = sent();
+    only(&g.start(&[]), "the game server was lost before its answer");
+    let lost = Input::Prize { prize: prize.clone(), result: BillResult::Unknown("closed".into()) };
+    assert!(alerts(&g.input(lost)).is_empty(), "said once");
+    never_again(&mut g);
+    assert!(said(&g.input(Input::Prize { prize, result: BillResult::Paid }), "ann receives 1500 coppers"));
+    assert_eq!(g.prize(1).as_deref(), Some("paid"));
+    assert!(said(&g.chat("boss", "/prizes"), "No weekly prize to pay by hand."));
+}
+
+#[test]
+fn a_prize_that_the_game_refuses_is_for_the_owner() {
+    let mut g = prizes(&[1_500], &[("ann", 29_000)]);
+    g.wait(60);
+    g.wait(60);
+    let prize = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
+    let out = g.input(Input::Prize { prize, result: BillResult::Failed("Login unknown.".into()) });
+    assert_eq!(alerts(&out)[0][2], "the game says: Login unknown.");
+    assert_eq!(g.prize(1).as_deref(), Some("failed"));
+    assert_eq!(asked(&g.wait(7_200)), 0);
+}
+
+#[test]
+fn a_prize_waits_when_the_coppers_cannot_be_read() {
+    let mut g = prizes(&[1_500], &[("ann", 29_000)]);
+    g.wait(60);
+    assert_eq!(asked(&g.wait(60)), 1);
+    let out = g.input(Input::Coppers(Err("no answer".into())));
+    assert!(paid(&out).is_empty() && alerts(&out).is_empty());
+    assert_eq!(g.prize(1).as_deref(), Some("due"));
+    assert_eq!(asked(&g.wait(60)), 0, "not every minute");
+    assert_eq!(asked(&g.wait(3_600)), 1);
+    let prize = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
+    // Nothing left when it could not be saved: it is tried again too.
+    let out = g.input(Input::Prize { prize, result: BillResult::Failed(NOT_SAVED.into()) });
+    assert!(alerts(&out).is_empty());
+}
+
+#[test]
 fn a_prize_above_the_limit_stays() {
     let mut g = weekly(&["boss"]);
-    let prizes = WeeklyPrizes { coppers: vec![1_000], weekly_limit: 999 };
     let place = |login: &str| WeeklyPlace { login: login.into(), time: 1, coppers: Some(1_000) };
     g.store.write(Write::WeeklyPlaces { server: "test".into(), week: 20_801, places: vec![place("ann")] });
-    g.store.flush();
-    let set = Settings { weekly_track: true, weekly_prizes: prizes, ..settings() };
-    g.session = Session::new(set, g.store.reader().unwrap());
+    g.settings_of_prizes(&[1_000], 999);
     g.start(&["boss"]);
     g.wait(60);
     let out = g.input(Input::Coppers(Ok(9_000)));
-    assert!(!out.iter().any(|a| matches!(a, Action::Pay { .. })));
-    assert!(said(&out, "was not paid: above weekly_limit."));
+    assert!(paid(&out).is_empty());
+    assert_eq!(alerts(&out)[0][2], "it is above weekly_limit");
+}
+
+#[test]
+fn with_the_same_time_the_first_who_drove_it_wins() {
+    let times = [("bob", 29_000), ("ann", 29_000), ("bob", 29_000), ("ann", 30_000)];
+    let mut g = prizes(&[1_500, 500], &times);
+    assert!(said(&g.wait(60), "bob wins"));
+    g.wait(60);
+    let first = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
+    assert_eq!((first.login.as_str(), first.coppers), ("bob", 1_500));
+}
+
+#[test]
+fn a_week_without_times_has_no_prize() {
+    let mut g = prizes(&[1_500], &[]);
+    let out = g.wait(60);
+    assert!(!said(&out, "wins") && said(&out, "Track of the Week: "));
+    assert_eq!((asked(&g.wait(7_200)), g.prize(1)), (0, None));
 }
 
 #[test]

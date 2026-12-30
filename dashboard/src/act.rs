@@ -136,6 +136,13 @@ impl Asked {
             // The page has asked before.
             verb @ ("next" | "restart") => Ok(format!("{verb} confirm")),
             _ if !one_word => Err("This is not possible."),
+            // Its week and its place.
+            "prize" => match what.split_once('-') {
+                Some((week, place)) if [week, place].iter().all(|n| n.parse::<u32>().is_ok()) => {
+                    Ok(format!("prizes paid {week} {place}"))
+                }
+                _ => Err("This is not possible."),
+            },
             verb @ ("juke" | "drop") => Ok(format!("{verb} uid:{what}")),
             "remove" => Ok(format!("remove uid:{what}")),
             "ban" if LENGTHS.iter().any(|(length, _)| *length == self.length) => {
@@ -209,7 +216,10 @@ mod tests {
         assert_eq!(command("run", "", "", " /extend\n").as_deref(), Some("/extend"));
         assert_eq!(command("timeleft", "", "", "1h30").as_deref(), Some("timeleft 1h30"));
         assert_eq!(command("restart", "", "", "").as_deref(), Some("restart confirm"));
+        assert_eq!(command("prize", "20815-1", "", "").as_deref(), Some("prizes paid 20815 1"));
         for (verb, what, length) in [
+            ("prize", "20815", ""),
+            ("prize", "20815-x", ""),
             ("run", "", ""),
             ("ban", "bob", ""),
             ("ban", "bob", "24 x"),

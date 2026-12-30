@@ -5,6 +5,7 @@ use super::{
     activity::Kind,
     events::{Action, TmxResult},
     hud::Extra,
+    limit::NO_LIMIT,
     menu::{Param, Pick, choose, write},
     rank::{Rank, Right},
     session::{Queued, Session},
@@ -111,7 +112,15 @@ const PLACES: Pick = Pick::List(&[
 ]);
 const LIMITS: Pick =
     Pick::List(&[("No limit", "0"), ("30 minutes", "30"), ("1 hour", "60"), ("2 hours", "120"), ("3 hours", "180")]);
-pub(super) const NO_WEEK: &str = "This server has no track of the week!";
+const NO_WEEK: &str = "This server has no track of the week!";
+/// For a command that this server has nothing for.
+pub(super) fn not_here(command: &Command) -> &'static str {
+    match command.names[0] {
+        "extend" => NO_LIMIT,
+        "prizes" => "This server has no weekly prizes!",
+        _ => NO_WEEK,
+    }
+}
 const TIMES: Pick =
     Pick::List(&[("5 minutes", "5"), ("15 minutes", "15"), ("30 minutes", "30"), ("1 hour", "1h"), ("2 hours", "2h")]);
 const AMOUNTS: Pick = Pick::List(&[
@@ -332,6 +341,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 |s, l, a| s.choose_week(l, a, true),
             )
             .asks(&[choose("Track", Pick::Tracks)]),
+            admin(&["prizes"], "", "Displays weekly prizes to pay by hand", Right::ServerSettings, Session::prizes),
             admin(&["delsec"], "<sector>", "Hides the best time of a sector", Right::Moderate, Session::delete_section)
                 .asks(&[write("Sector", "5")]),
             admin(&["delrec"], "<rank>", "Deletes a local record", Right::DeleteRecord, Session::delete_record)
@@ -600,8 +610,7 @@ impl Session {
             return self.refuse(login, "Unknown admin command!");
         };
         if !self.is_here(command) {
-            // Only those of the week depend on the server.
-            return self.refuse(login, NO_WEEK);
+            return self.refuse(login, not_here(command));
         }
         if !self.allows(login, command) {
             tracing::info!(by = login, "/admin {} refused to a {}", command.names[0], self.rank_of(login).title());

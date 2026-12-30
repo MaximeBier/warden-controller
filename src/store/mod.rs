@@ -10,8 +10,8 @@ mod write;
 
 pub use facts::Facts;
 pub use read::{
-    ActivityFilter, Ban, Bill, KnownPlayer, MapFacts, OutboxItem, Placing, Played, Prize, RanksRead, Reader, Spent,
-    WeeklyTrack,
+    ActivityFilter, Ban, Bill, KnownPlayer, MapFacts, OpenPrize, OutboxItem, Placing, Played, Prize, RanksRead, Reader,
+    Spent, WeeklyTrack,
 };
 pub use write::{Live, LivePlayer, WeeklyPlace, Write, apply};
 
@@ -142,6 +142,16 @@ impl Store {
         if self.jobs.send(Job::Flush(tx)).is_ok() {
             let _ = rx.recv();
         }
+    }
+
+    /// The same, and it stays there even if the power goes out right after:
+    /// SQLite alone may lose the last moments then. Never the file of the
+    /// database itself: closing it would take the locks of SQLite away.
+    pub fn flush_for_good(&self) -> std::io::Result<()> {
+        self.flush();
+        let mut wal = self.path.as_os_str().to_owned();
+        wal.push("-wal");
+        std::fs::File::open(wal)?.sync_all()
     }
 
     pub fn backup(&self, to: PathBuf) {

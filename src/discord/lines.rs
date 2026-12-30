@@ -66,7 +66,7 @@ fn cut(line: String) -> String {
 
 /// `server` is the name to show in the logs.
 pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Option<(Room, String)> {
-    let hidden = shown == Shown::Hidden || matches!(news, News::Log { .. });
+    let hidden = shown == Shown::Hidden || matches!(news, News::Log { .. } | News::Alert { .. });
     let of = if hidden && tag.named && !server.is_empty() { format!("\\[{}\\] ", safe(server)) } else { String::new() };
     let (room, line) = match news {
         News::Joined { name, first_visit } if shown == Shown::All => {
@@ -83,7 +83,7 @@ pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Optio
             let ranks = if ranks.is_empty() { String::new() } else { format!(": {}", safe(ranks)) };
             (room, format!("{of}{} finished {} in **{}**{gain}{ranks}", bold(name), bold(map), text::time(*time)))
         }
-        News::Log { login, name, text, failure, .. } => {
+        News::Log { login, name, text, failure } | News::Alert { login, name, text, failure } => {
             let clean = |s: &str| safe(&without_addresses(s));
             let who = match (login.as_str(), name.as_str()) {
                 ("", _) => String::new(),

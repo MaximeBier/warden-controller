@@ -12,9 +12,9 @@ use super::{
     records::Record,
     session::Session,
     text::{self, color::*},
-    windows::{OpenWindow, Row, Tab, cell},
+    windows::{OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::{Prize, Reader, WeeklyPlace, WeeklyTrack, Write};
+use crate::store::{OpenPrize, Prize, Reader, WeeklyPlace, WeeklyTrack, Write};
 use std::{
     collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
@@ -27,15 +27,21 @@ const NEXT: &str = "next track of the week";
 const OFF: &str = "no track of the week";
 /// A track comes back by itself after this many weeks at least.
 const NOT_AGAIN: usize = 20;
-/// Seconds before a prize that could not be paid is tried again.
+/// How far back the last winner is looked for.
+const PAST: usize = 100;
+/// Seconds before the coppers of the server are read again, when they could not be.
 const PAY_AGAIN: i64 = 3600;
+/// Why a prize did not leave, when it could not be saved as sent.
+pub const NOT_SAVED: &str = "it could not be saved";
+/// Characters on one row of `/prizes`.
+const WIDTH: usize = 80;
 const ICON: crate::ui::Icon = ("Icons128x128_1", "Rankings");
 
 #[derive(Default)]
 pub(super) struct Week {
     /// Of now, once it was read.
     current: Option<WeeklyTrack>,
-    /// Who won the week before.
+    /// Who won last. They stay it until somebody else wins.
     winner: Option<String>,
     /// None before this Monday, which may never come.
     off_until: Option<i64>,
@@ -43,22 +49,27 @@ pub(super) struct Week {
     checked: i64,
     /// One prize at a time.
     paying: Option<Paying>,
-    /// Not before this, after a prize that could not be paid.
+    /// Not before this, when the coppers of the server could not be read.
     pay_at: i64,
-    /// Coppers that are missing on the game server.
-    missing: Option<i64>,
+    /// That was told.
+    unread: bool,
+    /// Week and place of each prize that Warden dealt with, whatever came of it.
+    tried: HashSet<(i64, usize)>,
+    /// For a master admin to pay by hand, or to look at.
+    open: Vec<OpenPrize>,
 }
 
 impl Week {
     pub fn read(store: &Reader, server: &str) -> Self {
-        Self { off_until: store.setting(server, OFF).and_then(|week| week.parse().ok()), ..Self::default() }
+        let off_until = store.setting(server, OFF).and_then(|week| week.parse().ok());
+        Self { off_until, open: store.open_prizes(server), ..Self::default() }
     }
 }
 
 /// The coppers were asked for, or the prize left.
 enum Paying {
     Asked(Prize),
-    Sent,
+    Sent(Prize),
 }
 
 /// What Nadeo takes, as XAseco counts it.
@@ -70,6 +81,11 @@ fn with_fees(coppers: u32) -> i64 {
 fn monday(local: i64) -> i64 {
     let day = local.div_euclid(DAY);
     day - (day + 3).rem_euclid(7)
+}
+
+fn date(week: i64) -> String {
+    let date = time::Date::from_julian_day(2_440_588 + week as i32);
+    date.map_or_else(|_| String::new(), |d| format!("{:02}/{:02}/{}", d.day(), u8::from(d.month()), d.year()))
 }
 
 fn left(seconds: i64) -> String {
@@ -124,7 +140,7 @@ impl Session {
                 let Some(map) = self.track_for(week) else { return };
                 // One that has its winner was over before some weeks without any.
                 if let Some(over) = current.filter(|w| w.winner.is_none()) {
-                    self.end_week(&over, week);
+                    self.end_week(&over);
                 }
                 self.begin_week(week, &map);
             }
@@ -132,8 +148,8 @@ impl Session {
     }
 
     fn winner_before(&self, week: i64) -> Option<String> {
-        let last = self.store.weekly_tracks(&self.settings.key, 2).into_iter().find(|w| w.week == week - 7)?;
-        Some(last.winner?.0)
+        let past = self.store.weekly_tracks(&self.settings.key, PAST);
+        past.into_iter().filter(|w| w.week < week).find_map(|w| w.winner).map(|(login, _)| login)
     }
 
     pub(super) fn week_is_off(&self) -> bool {
@@ -218,11 +234,11 @@ impl Session {
         self.week.current = Some(track);
     }
 
-    fn end_week(&mut self, over: &WeeklyTrack, now: i64) {
+    fn end_week(&mut self, over: &WeeklyTrack) {
         let best = self.store.weekly_times(&over.uid, over.week);
-        // Warden may have been stopped for some weeks.
-        self.week.winner = best.first().map(|r| r.login.clone()).filter(|_| over.week == now - 7);
+        // Without any time, the one before stays the winner.
         if let Some(first) = best.first() {
+            self.week.winner = Some(first.login.clone());
             let (name, track) = (self.name_of(&first.login), text::colored(&over.name));
             self.say(format!(
                 "{HIGHLIGHT}{name}$z$s{MESSAGE} wins the Track of the Week: {HIGHLIGHT}{track}$z$s{MESSAGE}  {HIGHLIGHT}{}",
@@ -254,33 +270,47 @@ impl Session {
     }
 
     // ---- prizes -----------------------------------------------------------
+    //
+    // A prize leaves once: it is saved as sent before the game server hears of
+    // it, and only a due one is sent. One that did not leave, or perhaps not, is
+    // for a master admin, who pays it by hand: Warden does not try it again.
 
     /// Once a minute, with the week.
     fn check_prizes(&mut self) {
         if self.settings.weekly_prizes.coppers.is_empty() || self.week.paying.is_some() || self.now < self.week.pay_at {
             return;
         }
-        if let Some(prize) = self.store.due_prize(&self.settings.key) {
+        // What was just saved may not be there yet.
+        let due = self.store.due_prize(&self.settings.key);
+        if let Some(prize) = due.filter(|p| !self.week.tried.contains(&(p.week, p.place))) {
             self.week.paying = Some(Paying::Asked(prize));
             self.act(Action::ReadCoppers);
         }
     }
 
-    /// Connected again: no answer comes any more. What was sent stays so on disk.
-    pub(super) fn forget_payment(&mut self) {
-        self.week.paying = None;
+    /// Connected again, or started: no answer comes any more for what was sent.
+    pub(super) fn look_at_lost_prizes(&mut self) {
+        if let Some(Paying::Sent(prize)) = self.week.paying.take() {
+            self.leave_prize(prize, true, "the game server was lost before its answer");
+        }
+        let (lost, open) = std::mem::take(&mut self.week.open).into_iter().partition(|o| o.why.is_empty());
+        self.week.open = open;
+        let lost: Vec<OpenPrize> = lost;
+        for OpenPrize { prize, unclear, .. } in lost {
+            self.leave_prize(prize, unclear, "Warden stopped before the answer of the game");
+        }
     }
 
-    /// A master admin came, who may have sent coppers.
-    pub(super) fn pay_soon(&mut self, login: &str) {
-        if self.rank_of(login) == Rank::MasterAdmin {
-            self.week.pay_at = 0;
-            if let Some(missing) = self.week.missing {
-                self.tell(
-                    login,
-                    format!("The server needs {HIGHLIGHT}{missing}{MESSAGE} more coppers for the weekly prize"),
-                );
-            }
+    pub(super) fn has_prizes(&self) -> bool {
+        !self.settings.weekly_prizes.coppers.is_empty() || !self.week.open.is_empty()
+    }
+
+    /// For a master admin who comes.
+    pub(super) fn tell_open_prizes(&mut self, login: &str) {
+        let open = self.week.open.len();
+        if open > 0 && self.rank_of(login) == Rank::MasterAdmin {
+            let s = if open == 1 { "" } else { "s" };
+            self.tell(login, format!("{HIGHLIGHT}{open}{MESSAGE} weekly prize{s} to pay by hand: {HIGHLIGHT}/prizes"));
         }
     }
 
@@ -292,62 +322,125 @@ impl Session {
                 return;
             }
         };
-        self.week.pay_at = self.now + PAY_AGAIN;
         let coppers = match coppers {
             Ok(coppers) => coppers,
-            Err(e) => return tracing::warn!("GetServerCoppers: {e}"),
+            Err(e) => {
+                self.week.pay_at = self.now + PAY_AGAIN;
+                if !std::mem::replace(&mut self.week.unread, true) {
+                    self.keep(Kind::Warden, "", "The coppers of the server, for the weekly prize", &e);
+                }
+                return tracing::warn!("GetServerCoppers: {e}");
+            }
         };
+        self.week.unread = false;
+        self.week.tried.insert((prize.week, prize.place));
         let server = self.settings.key.clone();
         let sent = self.store.prizes_sent(&server, prize.week);
         if sent.saturating_add(prize.coppers) > self.settings.weekly_prizes.weekly_limit {
-            return self.prize_paid(&prize, BillResult::Failed("above weekly_limit".into()));
+            return self.leave_prize(prize, false, "it is above weekly_limit");
         }
-        let missing = with_fees(prize.coppers) - coppers;
-        if missing > 0 {
-            if self.week.missing.replace(missing).is_none() {
-                let what = format!("Prize of {} coppers: the server has {coppers}", prize.coppers);
-                self.keep(Kind::Warden, &prize.login, &what, "not enough coppers");
-            }
-            return self.tell_masters(format!(
-                "The server needs {HIGHLIGHT}{missing}{MESSAGE} more coppers for the weekly prize"
-            ));
+        let needed = with_fees(prize.coppers);
+        if coppers < needed {
+            let missing = needed - coppers;
+            let why = format!("the server has {coppers} coppers and needs {needed} with the fees: {missing} missing");
+            return self.leave_prize(prize, false, &why);
         }
-        self.week.missing = None;
         let (week, place) = (prize.week, prize.place);
-        self.save(Write::PrizeState { server, week, place, state: "sent" });
+        self.save(Write::PrizeState { server, week, place, state: "sent", why: String::new() });
         self.keep(Kind::Warden, &prize.login, &format!("Prize of {} coppers sent, place {place}", prize.coppers), "");
-        self.week.paying = Some(Paying::Sent);
+        self.week.paying = Some(Paying::Sent(prize.clone()));
         self.act(Action::Pay { prize, label: format!("Track of the Week: {place}. place") });
     }
 
     pub(super) fn prize_paid(&mut self, prize: &Prize, result: BillResult) {
-        self.week.paying = None;
-        self.week.pay_at = 0;
-        let (server, week, place) = (self.settings.key.clone(), prize.week, prize.place);
-        let name = self.name_of(&prize.login);
+        let here = matches!(&self.week.paying, Some(Paying::Sent(sent)) if sent == prize);
+        if here {
+            self.week.paying = None;
+        }
+        // An answer that came after somebody was told to look at it.
+        let late = self.week.open.iter().position(|o| o.prize == *prize);
         let what = format!("Prize of {} coppers", prize.coppers);
         match result {
             BillResult::Paid => {
-                self.save(Write::PrizeState { server, week, place, state: "paid" });
+                late.map(|i| self.week.open.remove(i));
+                let (server, week, place) = (self.settings.key.clone(), prize.week, prize.place);
+                self.save(Write::PrizeState { server, week, place, state: "paid", why: String::new() });
                 self.keep(Kind::Warden, &prize.login, &format!("{what} paid"), "");
                 self.say(format!(
-                    "{HIGHLIGHT}{name}$z$s{MESSAGE} receives {HIGHLIGHT}{}{MESSAGE} coppers for the Track of the Week",
+                    "{HIGHLIGHT}{}$z$s{MESSAGE} receives {HIGHLIGHT}{}{MESSAGE} coppers for the Track of the Week",
+                    self.name_of(&prize.login),
                     prize.coppers
                 ));
             }
-            BillResult::Failed(why) => {
-                self.save(Write::PrizeState { server, week, place, state: "failed" });
+            _ if !here => {}
+            // Nothing left, and the database may work again later.
+            BillResult::Failed(why) if why == NOT_SAVED => {
+                self.week.tried.remove(&(prize.week, prize.place));
+                self.week.pay_at = self.now + PAY_AGAIN;
                 self.keep(Kind::Warden, &prize.login, &what, &why);
-                self.tell_masters(format!("The weekly prize of {HIGHLIGHT}{name}$z$s{MESSAGE} was not paid: {why}"));
             }
+            BillResult::Failed(why) => self.leave_prize(prize.clone(), false, &format!("the game says: {why}")),
             // It stays sent.
             BillResult::Unknown(why) => {
-                self.keep(Kind::Warden, &prize.login, &format!("{what}, maybe paid"), &why);
-                self.tell_masters(format!(
-                    "The weekly prize of {HIGHLIGHT}{name}$z$s{MESSAGE} may not have been paid: {why}"
-                ));
+                self.leave_prize(prize.clone(), true, &format!("no clear answer of the game: {why}"));
             }
         }
+    }
+
+    /// From now on it is for a master admin.
+    fn leave_prize(&mut self, prize: Prize, unclear: bool, why: &str) {
+        let (server, week, place) = (self.settings.key.clone(), prize.week, prize.place);
+        let state = if unclear { "sent" } else { "failed" };
+        self.save(Write::PrizeState { server, week, place, state, why: why.to_owned() });
+        let what = if unclear { "Perhaps not paid, look before paying by hand" } else { "To pay by hand" };
+        let what = format!("{what}: {} coppers, place {place} of the week of {}", prize.coppers, date(week));
+        self.alert(&prize.login, &what, why);
+        let name = self.name_of(&prize.login);
+        let text = if unclear { "The weekly prize may not have been paid" } else { "Weekly prize to pay by hand" };
+        self.tell_masters(format!(
+            "{text}: {HIGHLIGHT}{}{MESSAGE} coppers to {HIGHLIGHT}{name}$z$s{MESSAGE}",
+            prize.coppers
+        ));
+        self.week.open.push(OpenPrize { prize, unclear, why: why.to_owned() });
+    }
+
+    /// `/prizes`, and its button: `/prizes paid <week> <place>`.
+    pub(super) fn prizes(&mut self, login: &str, arguments: &str) {
+        let (step, which) = split(arguments);
+        if step == "paid" {
+            let (week, place) = split(which);
+            let same = |o: &OpenPrize| o.prize.week.to_string() == week && o.prize.place.to_string() == place;
+            let Some(found) = self.week.open.iter().position(same) else {
+                return self.refuse(login, "This prize is not to pay!");
+            };
+            let Prize { week, place, login: winner, coppers } = self.week.open.remove(found).prize;
+            let server = self.settings.key.clone();
+            self.save(Write::PrizeState { server, week, place, state: "paid", why: String::new() });
+            self.keep(Kind::Warden, &winner, &format!("Prize of {coppers} coppers paid by hand"), "");
+            let name = self.name_of(&winner);
+            self.tell(login, format!("Weekly prize paid: {HIGHLIGHT}{coppers}{MESSAGE} coppers to {HIGHLIGHT}{name}"));
+            if self.week.open.is_empty() {
+                return self.close_window(login);
+            }
+        }
+        if self.week.open.is_empty() {
+            return self.tell(login, "No weekly prize to pay by hand.");
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        for OpenPrize { prize, unclear, why } in &self.week.open {
+            let paid = format!("admin prizes paid {} {}", prize.week, prize.place);
+            rows.push(vec![
+                cell(date(prize.week)),
+                cell(format!("{}.", prize.place)),
+                Self::player_cell(&self.name_of(&prize.login), &prize.login),
+                cell(format!("{} C", prize.coppers)),
+                button("Paid", paid),
+            ]);
+            let why = if *unclear { format!("Perhaps paid, {why}") } else { format!("Not paid, {why}") };
+            rows.extend(super::chatlog::wrap(&why, WIDTH).into_iter().map(|line| vec![cell(format!("$ccc{line}"))]));
+        }
+        let window = OpenWindow::new("Weekly prizes to pay", ICON, &[0.2, 0.08, 0.42, 0.16, 0.14], rows);
+        self.open(login, window.wide().heading(&["Week of", "", "Player", "Prize"]));
     }
 
     fn tell_masters(&mut self, message: String) {
@@ -404,16 +497,11 @@ impl Session {
         if winners {
             let past = self.store.weekly_tracks(&self.settings.key, 100).into_iter().filter(|w| w.week < current.week);
             let row = |w: WeeklyTrack| -> Row {
-                let date = time::Date::from_julian_day(2_440_588 + w.week as i32);
-                let date = date.map_or_else(
-                    |_| String::new(),
-                    |d| format!("{:02}/{:02}/{}", d.day(), u8::from(d.month()), d.year()),
-                );
                 let (winner, time) = match &w.winner {
                     Some((login, time)) => (Self::player_cell(&self.name_of(login), login), text::time(*time)),
                     None => (cell("--"), "--".to_owned()),
                 };
-                vec![cell(date), self.track_cell(&w.uid, &w.name), winner, cell(time)]
+                vec![cell(date(w.week)), self.track_cell(&w.uid, &w.name), winner, cell(time)]
             };
             let mut rows: Vec<Row> = past.map(row).collect();
             if rows.is_empty() {

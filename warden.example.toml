@@ -155,9 +155,11 @@ weekly_track = true
 # settings_from = "public"
 
 # Coppers for the first, the second and the third of the week. The account of
-# the game server pays them, and the fees (5 % and 2 coppers) on top. Master
-# admins get none. weekly_limit: never more than this for one week.
-# weekly_prizes = { coppers = [1000, 500], weekly_limit = 1500 }
+# the game server pays them, and the fees (5 % and 2 coppers) on top: it needs
+# 2104 for these two. Master admins get none. weekly_limit: never more than
+# this for one week. Without this line, nothing is ever paid. A prize that could
+# not be paid is never tried again: see /prizes.
+# weekly_prizes = { coppers = [1500, 500], weekly_limit = 2000 }
 
 # Players may give coppers to the account of the game server with /donate. It
 # has to be a United account, with a few coppers for the first fees: a player
