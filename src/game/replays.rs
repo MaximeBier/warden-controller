@@ -8,7 +8,8 @@
 //! accepted when nobody else can be meant. TMX is asked for its list once per
 //! map, which gives its best time too, then for the records somebody compares
 //! with. For those, tmrpg.com may have the replay itself: it comes first. What
-//! they answer is kept in the database.
+//! they answer is kept in the database. A replay also tells the route of its run,
+//! and `replay_queue.rs` reads the others little by little.
 
 use super::{
     Remote,
@@ -17,6 +18,8 @@ use super::{
     events::Action,
     player::Player,
     records::{Leaderboard, Record},
+    replay_queue::ReplaySite,
+    route::UNKNOWN,
     run::is_complete,
     session::{RemoteState, Session},
     text,
@@ -88,8 +91,9 @@ type ReadRun = (Vec<u32>, Vec<u16>);
 #[derive(Debug, Default)]
 pub(super) struct ReplaySearch {
     /// Checkpoints by login and time. Empty when TMX does not have them.
-    known: HashMap<(String, u32), Vec<u32>>,
-    /// The checkpoints of the track behind the times of a run, as its replay told them.
+    pub known: HashMap<(String, u32), Vec<u32>>,
+    /// The checkpoints of the track behind the times of a run, as its replay told them. All are
+    /// unknown when it was read for nothing.
     pub routes: HashMap<Vec<u32>, Vec<u16>>,
     /// Records whose replay on tmrpg.com was asked for since this map began.
     site_asked: HashSet<(String, u32)>,
@@ -114,11 +118,18 @@ pub(super) struct ReplaySearch {
     /// The best time of all, and whether to ask for it again.
     pub best: Option<u32>,
     best_is_old: bool,
+    /// The replays asked for once and for all, or today, and whether the site answered.
+    pub asked: HashMap<(ReplaySite, String, u32), bool>,
     /// Who drove the replays read so far: two players may have the same time.
     drivers: HashMap<i64, String>,
     busy: bool,
     /// Who opened the table of the TMX records on this map.
     pub tables: HashMap<String, Table>,
+}
+
+/// The route of a run whose replay does not tell it: there is no need to read it again.
+fn not_told(checkpoints: &[u32]) -> Vec<u16> {
+    vec![UNKNOWN; checkpoints.len()]
 }
 
 /// Stands for the login of a record of TMX, which gives none.
@@ -153,6 +164,7 @@ impl Session {
         let best_is_old = self.settings.tmx_replays && checked_at <= self.now - BEST_AGAIN;
         let rounds_wanted =
             self.settings.dedimania && self.store.rounds_read_at(&self.map.uid) <= self.now - SEARCH_AGAIN;
+        let asked = self.store.replays_asked(&self.map.uid, self.now - 24 * 3600).into_iter().collect();
         let on_site = self.store.site_replays(&self.map.uid).into_iter().collect();
         let route = self.store.record_route(&self.map.uid, self.now - SEARCH_AGAIN);
         let mut routes: HashMap<_, _> = self.store.replay_routes(&self.map.uid).into_iter().collect();
@@ -166,6 +178,7 @@ impl Session {
         self.replays = ReplaySearch {
             known,
             routes,
+            asked,
             on_site,
             track,
             route,
@@ -208,8 +221,14 @@ impl Session {
     fn wanted_of_site(&self, login: &str, target: Target) -> Option<(String, u32)> {
         let board = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
         let record = board.all().get(target.rpg_rank(board, login)? - 1)?;
+        (record.checkpoints.is_empty() && !self.site_answered(record)).then(|| (record.login.clone(), record.time))
+    }
+
+    /// Whether tmrpg.com told already what it has of this record. One that was sent since is there.
+    fn site_answered(&self, record: &Record) -> bool {
         let run = (record.login.clone(), record.time);
-        (record.checkpoints.is_empty() && !self.replays.site_asked.contains(&run)).then_some(run)
+        let answered = self.replays.asked.get(&(ReplaySite::Tmrpg, run.0.clone(), run.1)) == Some(&true);
+        self.replays.site_asked.contains(&run) || answered && !self.replays.on_site.contains(&run)
     }
 
     pub(super) fn site_replay_read(
@@ -224,10 +243,16 @@ impl Session {
             self.replays.busy = false;
             self.replays.site_asked.insert((login.clone(), time));
         }
+        let with_gates = here && self.replays.with_gates;
+        if let Ok(found) = &result {
+            self.replay_answered(ReplaySite::Tmrpg, &uid, &login, time, found.is_some());
+        }
         match result {
-            Ok(Some((from, checkpoints, gates))) => {
+            Ok(Some((from, checkpoints, mut gates))) => {
                 if !gates.is_empty() {
                     self.keep_record_route(&uid, time, &gates);
+                } else if with_gates {
+                    gates = not_told(&checkpoints);
                 }
                 // The list of TMX tells the others.
                 if from == Upload::Tmrpg {
@@ -235,7 +260,15 @@ impl Session {
                 }
                 return self.replay_found(uid, login, time, checkpoints, gates);
             }
-            Ok(None) => tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}"),
+            Ok(None) => {
+                tracing::info!("tmrpg.com has no usable replay of {login} in {time} on {uid}");
+                let record = self.board(Remote::Rpg).and_then(|b| b.of(&login)).map(|(_, r)| r);
+                let times = record.filter(|r| with_gates && r.time == time).map(|r| r.checkpoints.clone());
+                if let Some(checkpoints) = times.filter(|c| !c.is_empty()) {
+                    let gates = not_told(&checkpoints);
+                    self.replay_found(uid, login, time, checkpoints, gates);
+                }
+            }
             Err(e) => tracing::warn!("replay of tmrpg.com unavailable: {e}"),
         }
         // TMX may have it.
@@ -378,17 +411,7 @@ impl Session {
         };
         let site = self.players.values().filter(|_| !list_first).find_map(wanted);
         if let Some((login, time)) = site {
-            self.replays.busy = true;
-            let record = self.board(Remote::Rpg).and_then(|b| b.of(&login)).map(|(_, record)| record);
-            let on_tmx = record.is_some_and(|r| self.is_on_tmx(r));
-            let from = (!on_tmx).then_some(Upload::Tmrpg);
-            return self.act(Action::ReadRpgReplay {
-                uid: self.map.uid.clone(),
-                login,
-                time,
-                from,
-                gates: self.gates(),
-            });
+            return self.ask_tmrpg(login, time);
         }
         if self.now < self.no_replay_before {
             return;
@@ -400,7 +423,7 @@ impl Session {
         let uid = self.map.uid.clone();
         if self.replays.list.is_none()
             && (wanted.is_some()
-                || self.replays.best_is_old
+                || self.replays.best_is_old && !self.tmx_rests()
                 || !self.replays.tables.is_empty()
                 || self.players.values().any(|p| self.wants_list(p.target)))
         {
@@ -410,6 +433,7 @@ impl Session {
         let wanted = wanted.or_else(|| self.wanted_by_table());
         if wanted.is_none()
             && let Some(TmxReplay { id, time, .. }) = self.replay_of_record()
+            && !self.tmx_rests()
         {
             self.replays.busy = true;
             self.replays.route_asked = Some(time);
@@ -417,9 +441,23 @@ impl Session {
             self.replays.with_gates = gates.is_some();
             return self.act(Action::ReadReplay { uid, login: login_of(id), time, ids: vec![id], gates });
         }
-        let (Some((login, time)), Some(list)) = (wanted.or_else(|| self.unread_replay()), &self.replays.list) else {
-            return;
-        };
+        // The times are all there for whoever waits: now the routes, of the runs driven here too.
+        self.drives();
+        if wanted.is_none()
+            && let Some((login, time)) = self.players.values().find_map(|p| self.route_on_site(p))
+        {
+            return self.ask_tmrpg(login, time);
+        }
+        match wanted.or_else(|| self.unread_replay().filter(|_| !self.tmx_rests())) {
+            Some((login, time)) => self.ask_tmx(login, time),
+            None => self.read_slowly(),
+        }
+    }
+
+    /// The replays of TMX in this time, or the one of this number.
+    pub(super) fn ask_tmx(&mut self, login: String, time: u32) {
+        let uid = self.map.uid.clone();
+        let Some(list) = &self.replays.list else { return };
         let this_one = |r: &&TmxReplay| login == login_of(r.id);
         let ids: Vec<i64> = list
             .iter()
@@ -442,6 +480,37 @@ impl Session {
         let gates = self.gates();
         self.replays.with_gates = gates.is_some();
         self.act(Action::ReadReplay { uid, login, time, ids, gates });
+    }
+
+    pub(super) fn ask_tmrpg(&mut self, login: String, time: u32) {
+        self.replay_asked(ReplaySite::Tmrpg, &login, time);
+        self.replays.busy = true;
+        let record = self.board(Remote::Rpg).and_then(|b| b.of(&login)).map(|(_, record)| record);
+        let on_tmx = record.is_some_and(|r| self.is_on_tmx(r));
+        let from = (!on_tmx).then_some(Upload::Tmrpg);
+        let gates = self.gates();
+        self.replays.with_gates = gates.is_some();
+        self.act(Action::ReadRpgReplay { uid: self.map.uid.clone(), login, time, from, gates });
+    }
+
+    /// The RPG record this player compares with, when only its replay on tmrpg.com can tell its
+    /// route. Only on a track that has several.
+    fn route_on_site(&self, player: &Player) -> Option<(String, u32)> {
+        let (login, target) = self.asks(player);
+        let rpg = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
+        let record = rpg.all().get(target.rpg_rank(rpg, login)? - 1)?;
+        let on_tmx = self.replays.list.iter().flatten().any(|r| r.time == record.time);
+        let asks = !on_tmx && !self.site_answered(record) && self.lacks_route(record);
+        let several = asks && self.gates().is_some() && self.known_routes().len() > 1;
+        (several && self.store.site_rest() <= self.now).then(|| (record.login.clone(), record.time))
+    }
+
+    /// Whether TMX refused something lately: then it is only asked for what somebody wants.
+    fn tmx_rests(&mut self) -> bool {
+        if self.now >= self.tmx_rests_until {
+            self.tmx_rests_until = self.store.tmx_rest();
+        }
+        self.now < self.tmx_rests_until
     }
 
     /// Whether the checkpoints of a TMX record are still to be read for the table.
@@ -546,7 +615,8 @@ impl Session {
             self.replays.busy = false;
         }
         match result {
-            Ok(runs) => {
+            Ok(mut runs) => {
+                self.replay_answered(ReplaySite::Tmx, &uid, &login, time, !runs.is_empty());
                 if uid == self.map.uid {
                     self.replays.drivers.extend(runs.iter().map(|r| (r.id, r.login.clone())));
                 }
@@ -554,6 +624,9 @@ impl Session {
                 if self.replays.with_gates {
                     let gates = runs.iter().map(|r| &r.gates).find(|g| !g.is_empty());
                     self.keep_record_route(&uid, time, gates.map_or(&[], Vec::as_slice));
+                    for run in runs.iter_mut().filter(|r| r.gates.is_empty()) {
+                        run.gates = not_told(&run.checkpoints);
+                    }
                 }
                 let also = self.same_runs(&uid, &login, time, &runs);
                 let (checkpoints, gates) = self.choose_run(&uid, &login, time, runs).unwrap_or_default();
@@ -645,12 +718,19 @@ impl Session {
         }
     }
 
-    fn replay_found(&mut self, uid: String, login: String, time: u32, checkpoints: Vec<u32>, mut gates: Vec<u16>) {
+    fn replay_found(&mut self, uid: String, login: String, time: u32, mut checkpoints: Vec<u32>, mut gates: Vec<u16>) {
+        if uid == self.map.uid && checkpoints.is_empty() {
+            // Read again for its route, and TMX has it no more: what is known stays.
+            checkpoints = self.replays.known.get(&(login.clone(), time)).cloned().unwrap_or_default();
+            gates = not_told(&checkpoints);
+        }
         if uid == self.map.uid && !checkpoints.is_empty() {
             // The same run may come again, without its route.
-            if gates.is_empty() {
-                gates = self.replays.routes.get(&checkpoints).cloned().unwrap_or_default();
-            } else {
+            if gates.iter().all(|g| *g == UNKNOWN)
+                && let Some(known) = self.replays.routes.get(&checkpoints)
+            {
+                gates = known.clone();
+            } else if !gates.is_empty() {
                 self.replays.routes.insert(checkpoints.clone(), gates.clone());
             }
         }

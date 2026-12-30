@@ -14,7 +14,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 
 - Les records sont lus à chaque circuit. Les étoiles aussi.
 - Avec `fill_ranks`, les rangs de tous les circuits sont lus à l'avance, un circuit par minute et par serveur, une seule fois pour tous. *(0.8)* Sans lui, ils sont connus une fois le circuit joué ici.
-- Avec `replays = true` *(0.17)*, se comparer à un record lit son replay sur `replays.tmrpg.com`, une seule fois. Rien n'est téléchargé d'avance.
+- Avec `replays = true` *(0.17)*, se comparer à un record lit son replay sur `replays.tmrpg.com`, une seule fois, même si le site ne l'a pas *(0.39)*. Rien n'est téléchargé d'avance, sauf avec `fill_replays`.
 - Avec `ranking` *(0.17)*, le classement RPG ou Mini RPG est lu une fois par jour. Après un échec, l'ancien reste jusqu'au lendemain.
 - Avec `refresh_ranks` *(0.32)*, les rangs restent à jour sans attendre que le circuit soit joué ici :
   - une fois par jour et par classement, Warden lit les records récents du site. Seules les places 1 à 10 y figurent ;
@@ -37,6 +37,19 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 TMX (`tmnf.exchange`) donne les circuits de `/add`, les récompenses, le meilleur temps publié, et les replays où Warden lit les temps intermédiaires qui manquent et, une fois par circuit, la route du record *(0.35)*. `tmx_replays = false` arrête cette lecture.
 
 Le numéro TMX d'un circuit est lu dans le nom de son fichier quand il y est. *(0.32)*
+
+Quand TMX refuse une demande (403 ou 429), Warden ne lui demande plus que ce qu'un joueur attend pendant un jour, ou plus longtemps si le site le demande. *(0.39)*
+
+## Replays lus au fil du temps
+
+Un replay dit où le joueur est passé, donc la route de son record pour `/cptms`, et ses temps intermédiaires. Warden lit ceux du circuit en cours peu à peu, tant que quelqu'un est sur le serveur. *(0.39)*
+
+- Sur TMX, avec `tmx_replays`. Sur tmrpg.com, seulement avec `replays` et `fill_replays` : il faut l'accord du site.
+- Un replay toutes les cinq minutes au plus sur chaque site, pour tous les serveurs ensemble, et au plus 100 par jour sur TMX et 30 sur tmrpg.com. Ceux que les comparaisons des joueurs demandent à tmrpg.com comptent dans les 30, mais ne sont jamais refusés.
+- Les meilleurs records d'abord. Ceux qui sont sur TMX sont lus là, jamais sur tmrpg.com.
+- Un replay n'est jamais demandé deux fois, même s'il n'existe pas ou après une relance. Sans réponse du site, Warden essaie encore le lendemain, au plus tôt.
+- Les replays de TMX lus avant la 0.37, quand Warden ne gardait pas la route, sont relus une fois.
+- Un refus arrête tout pendant un jour au moins. Pour un replay, tmrpg.com répond 403 quand il ne l'a pas, comme pour un refus : après cinq de suite, Warden n'en lit plus de lui-même pendant un jour.
 
 ## ManiaKarma
 

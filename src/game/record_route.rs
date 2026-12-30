@@ -55,6 +55,10 @@ fn pace(run: &[u32], record: &[u32]) -> Pace {
     }
 }
 
+fn is_whole(gates: &[u16]) -> bool {
+    !gates.contains(&UNKNOWN)
+}
+
 /// The routes behind some records, on a track that has several.
 pub(super) struct Routes {
     /// For each record the number of its route, from 0. None when nothing tells it.
@@ -83,27 +87,33 @@ impl Session {
         self.drives();
         let (drives, replays) = (&self.drives.as_ref()?.2, &self.replays.routes);
         let records = self.source(source)?.all();
-        let whole = |gates: &[u16]| !gates.contains(&UNKNOWN);
-        // The numbers of `/secrecs`, then those it does not have, the fastest first.
-        let mut known: Vec<&[u16]> = drives.routes.iter().map(|r| &r.gates[..]).collect();
-        let published = replays.iter().map(|(times, gates)| (times.last().copied(), &gates[..]));
-        let mut others: Vec<_> = published.filter(|(_, gates)| whole(gates)).collect();
-        others.sort_unstable();
-        for (_, gates) in others {
-            if !known.contains(&gates) {
-                known.push(gates);
-            }
-        }
+        let known = self.known_routes();
         if known.len() < 2 {
             return None;
         }
         let people: HashMap<&str, usize> = drives.people.iter().zip(0..).map(|((login, _), i)| (&**login, i)).collect();
         let number = |r: &Record| {
             let read = || drives.way(*people.get(&*r.login)?, &r.checkpoints);
-            let way = replays.get(&r.checkpoints).filter(|gates| whole(gates)).cloned().or_else(read)?;
+            let way = replays.get(&r.checkpoints).filter(|gates| is_whole(gates)).cloned().or_else(read)?;
             known.iter().position(|gates| *gates == way)
         };
         Some(Routes { numbers: records.iter().map(number).collect(), count: known.len() })
+    }
+
+    /// The routes of this track, with the numbers of `/secrecs`, then those it does not have, the
+    /// fastest first.
+    pub(super) fn known_routes(&self) -> Vec<&[u16]> {
+        let drives = self.drives.iter().filter(|(uid, ..)| *uid == self.map.uid);
+        let mut known: Vec<&[u16]> = drives.flat_map(|(_, _, d)| &d.routes).map(|r| &r.gates[..]).collect();
+        let published = self.replays.routes.iter().map(|(times, gates)| (times.last().copied(), &gates[..]));
+        let mut others: Vec<_> = published.filter(|(_, gates)| is_whole(gates)).collect();
+        others.sort_unstable();
+        for (_, gates) in others {
+            if !known.contains(&gates) {
+                known.push(gates);
+            }
+        }
+        known
     }
 
     /// The checkpoints behind a finished run, from its replay or from the game server.
@@ -112,7 +122,7 @@ impl Session {
             let (_, _, drives) = self.drives.as_ref().filter(|(uid, ..)| *uid == self.map.uid)?;
             drives.way(drives.people.iter().position(|(l, _)| l == login)?, checkpoints)
         };
-        let replay = self.replays.routes.get(checkpoints).filter(|gates| !gates.is_empty());
+        let replay = self.replays.routes.get(checkpoints).filter(|gates| gates.iter().any(|g| *g != UNKNOWN));
         replay.cloned().or_else(read)
     }
 

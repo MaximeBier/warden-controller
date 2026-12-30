@@ -8,6 +8,7 @@ use warden::{
         dashboard::Reply,
         rank::Rank,
         records::Record,
+        replay_queue::ReplaySite,
         replays::{TmxMap, TmxReplay, TmxRun, TmxTrack},
         route::{FINISH, Gate, Path},
         text,
@@ -3777,7 +3778,7 @@ fn the_route_of_the_record_is_read_once() {
     // Also when the replay does not tell it.
     for route in [&[1, 2, 3, 4, 5, FINISH][..], &[]] {
         let mut g = with_a_record_on_tmx(settings(), route);
-        assert!(asked_tmx(&g.wait(60)).is_empty());
+        assert_eq!(replays_asked(&g.wait(600)), ["#8"]);
         g.store.flush();
         assert_eq!(g.store.reader().unwrap().record_route("uid1", 0), Some((80_000, route.to_vec())));
         g.arrive(2);
@@ -3785,6 +3786,336 @@ fn the_route_of_the_record_is_read_once() {
         g.input(loaded(Remote::Rpg, vec![]));
         g.input(loaded(Remote::Dedimania, vec![]));
         assert!(asked_tmx(&g.wait(60)).is_empty());
+    }
+}
+
+/// Which replays of TMX are asked for, with their route.
+fn replays_asked(out: &[Action]) -> Vec<String> {
+    let one = |a: Action| match a {
+        Action::ReadReplay { login, gates, .. } => Some(if gates.is_some() { login } else { login + " times" }),
+        _ => None,
+    };
+    asked_tmx(out).into_iter().filter_map(one).collect()
+}
+
+/// The answer to one of these questions.
+fn replay_of(login: &str, checkpoints: &[u32], gates: &[u16]) -> Input {
+    let id = login[1..].parse().unwrap();
+    let found = TmxRun { id, login: format!("p{id}"), checkpoints: checkpoints.into(), gates: gates.into() };
+    let time = *checkpoints.last().unwrap();
+    Input::ReplayTimes { uid: "uid1".into(), login: login.into(), time, result: Ok(vec![found]) }
+}
+
+#[test]
+fn the_replays_of_tmx_are_read_little_by_little() {
+    let mut g = Game::with(&["ann"]);
+    let list =
+        || Input::Replays { uid: "uid1".into(), result: Ok(on_tmx((7..11).map(|i| on(i, time_of(i))).collect())) };
+    fn time_of(id: i64) -> u32 {
+        id as u32 * 10_000
+    }
+    let begins = |g: &mut Game| {
+        g.input(loaded(Remote::Rpg, vec![]));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        let known = replays_asked(&g.wait(5));
+        g.input(list());
+        known
+    };
+    assert_eq!(begins(&mut g), [""; 0]);
+    assert_eq!(replays_asked(&g.wait(600)), [""; 0], "the checkpoints of the track are not known");
+    g.input(three_gates(1));
+    let times = |id| [1_000, 2_000, time_of(id)];
+    // The record first, then one now and then.
+    assert_eq!(replays_asked(&g.wait(1)), ["#7"]);
+    g.input(replay_of("#7", &times(7), &[1, 2, FINISH]));
+    assert_eq!(replays_asked(&g.wait(4)), ["#8"]);
+    // This one does not tell its route: once is enough.
+    g.input(replay_of("#8", &times(8), &[]));
+    assert_eq!(replays_asked(&g.wait(295)), [""; 0]);
+    assert_eq!(replays_asked(&g.wait(5)), ["#9"]);
+    // Nobody is here.
+    g.input(Input::Left { login: "ann".into() });
+    g.input(replay_of("#9", &times(9), &[2, 1, FINISH]));
+    assert_eq!(replays_asked(&g.wait(600)), [""; 0]);
+    g.input(Input::Joined(person("ann")));
+    // The next time this track is on, only those left. TMX does not send this one.
+    g.store.flush();
+    g.arrive(2);
+    g.arrive(1);
+    g.input(three_gates(1));
+    assert_eq!(begins(&mut g), ["#10"]);
+    let (uid, login) = ("uid1".into(), "#10".into());
+    g.input(Input::ReplayTimes { uid, login, time: time_of(10), result: Ok(vec![]) });
+    g.store.flush();
+    g.now += 30 * 24 * 3600;
+    g.arrive(2);
+    g.arrive(1);
+    g.input(three_gates(1));
+    assert_eq!(begins(&mut g), [""; 0]);
+    assert_eq!(replays_asked(&g.wait(600)), [""; 0]);
+}
+
+#[test]
+fn tmx_is_not_asked_for_replays_after_a_refusal_nor_too_often() {
+    let begins = |write: &dyn Fn(&Game)| {
+        let mut g = Game::with(&["ann"]);
+        write(&g);
+        g.store.flush();
+        g.input(three_gates(1));
+        g.input(loaded(Remote::Rpg, vec![]));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        g
+    };
+    let listed = |g: &mut Game| {
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(7, 80_000), on(8, 90_000)])) })
+    };
+    let mut g = begins(&|g| g.store.write(Write::TmxRest { until: g.now + 1_000 }));
+    assert!(asked_tmx(&g.wait(900)).is_empty(), "not even the list");
+    // What a player asks for still is.
+    g.chat("ann", "/c tmx 1");
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1);
+    listed(&mut g);
+    assert_eq!(replays_asked(&g.wait(5)), ["#7"]);
+
+    // Enough on other tracks, one hour ago. The record is read all the same.
+    let mut g = begins(&|g| {
+        for id in 0..100 {
+            let (site, uid, login) = (ReplaySite::Tmx, "uid2".into(), format!("#{id}"));
+            g.store.write(Write::ReplayAsked { site, uid, login, time: 9_000, at: g.now - 3_600 });
+        }
+    });
+    assert_eq!(asked_tmx(&g.wait(1)).len(), 1, "the list");
+    listed(&mut g);
+    assert_eq!(replays_asked(&g.wait(5)), ["#7"]);
+    g.input(replay_of("#7", &[1_000, 2_000, 80_000], &[1, 2, FINISH]));
+    assert_eq!(replays_asked(&g.wait(22 * 3_600)), [""; 0]);
+    assert_eq!(replays_asked(&g.wait(2 * 3_600)), ["#8"]);
+}
+
+#[test]
+fn a_replay_read_before_routes_were_kept_is_read_once_more() {
+    let mut g = Game::with(&["ann"]);
+    let runs = [("#8", [9_000, 19_000, 28_500]), ("#9", [8_000, 18_000, 29_000])];
+    for (login, checkpoints) in runs {
+        let (uid, login, checkpoints) = ("uid1".into(), login.into(), checkpoints.to_vec());
+        g.store.write(Write::ReplayTimes { uid, login, time: checkpoints[2], checkpoints, gates: vec![], at: g.now });
+    }
+    let begins = |g: &mut Game| {
+        g.store.flush();
+        g.arrive(2);
+        g.arrive(1);
+        g.input(three_gates(1));
+        let records = [remote_record("p7", 28_000, &[9_500, 19_500, 28_000])];
+        let same = runs.iter().map(|(login, c)| remote_record(&login.replace('#', "p"), c[2], c));
+        g.input(loaded(Remote::Rpg, records.into_iter().chain(same).collect()));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        g.wait(5);
+        let list = vec![on(7, 28_000), on(8, 28_500), on(9, 29_000)];
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(list)) });
+    };
+    begins(&mut g);
+    assert_eq!(replays_asked(&g.wait(5)), ["#7"]);
+    g.input(replay_of("#7", &[9_500, 19_500, 28_000], &[1, 2, FINISH]));
+    assert_eq!(replays_asked(&g.wait(300)), ["#8"]);
+    g.input(replay_of("#8", &runs[0].1, &[2, 1, FINISH]));
+    // TMX does not have it any more: what was read stays.
+    assert_eq!(replays_asked(&g.wait(300)), ["#9"]);
+    g.input(Input::ReplayTimes { uid: "uid1".into(), login: "#9".into(), time: 29_000, result: Ok(vec![]) });
+    for _ in 0..2 {
+        assert_eq!(replays_asked(&g.wait(600)), [""; 0]);
+        let rows = ["p7 1: 9.50 19.50 28.00", "p8 2: 9.00 19.00 28.50", "p9 ?: 8.00 18.00 29.00"];
+        assert_eq!(routes_in(&g.chat("ann", "/cptms")), rows);
+        begins(&mut g);
+    }
+}
+
+/// The RPG records whose replay is asked for, and whether only the file that was sent is.
+fn rpg_replays_asked(out: &[Action]) -> Vec<String> {
+    let one = |a: &Action| match a {
+        Action::ReadRpgReplay { login, from: Some(Upload::Tmrpg), gates: Some(_), .. } => Some(login.clone()),
+        Action::ReadRpgReplay { login, .. } => Some(format!("{login} anywhere")),
+        _ => None,
+    };
+    out.iter().filter_map(one).collect()
+}
+
+#[test]
+fn the_replays_of_tmrpg_are_read_little_by_little_when_the_site_agrees() {
+    let begins = |g: &mut Game| {
+        g.input(three_gates(1));
+        // The second one is on TMX, and the times of the third one are known already.
+        let records = vec![
+            remote_record("a", 28_000, &[]),
+            remote_record("p7", 29_000, &[]),
+            remote_record("c", 30_000, &[10_000, 20_000, 30_000]),
+            remote_record("d", 31_000, &[]),
+        ];
+        g.input(loaded(Remote::Rpg, records));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+        let mut out = g.wait(1);
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(7, 29_000)])) });
+        g.chat("ann", "/c off");
+        out.extend(g.wait(5));
+        g.input(replay_of("#7", &[9_000, 19_000, 29_000], &[1, 2, FINISH]));
+        rpg_replays_asked(&out)
+    };
+    let answer = |login: &str, time, result| Input::RpgReplay { uid: "uid1".into(), login: login.into(), time, result };
+    let game = |fill_replays| {
+        let mut g = Game::new(Settings { rpg_replays: true, fill_replays, ..settings() });
+        g.start(&["ann"]);
+        g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+        g
+    };
+    let mut g = game(false);
+    begins(&mut g);
+    assert!(rpg_replays_asked(&g.wait(900)).is_empty());
+
+    let mut g = game(true);
+    begins(&mut g);
+    assert_eq!(rpg_replays_asked(&g.wait(5)), ["a"]);
+    let out = g.input(answer("a", 28_000, Ok(Some((Upload::Tmrpg, vec![8_000, 18_000, 28_000], vec![2, 1, FINISH])))));
+    assert!(chat(&out).is_empty());
+    assert_eq!(rpg_replays_asked(&g.wait(290)), [""; 0]);
+    assert_eq!(rpg_replays_asked(&g.wait(10)), ["c"]);
+    // Neither what is not there nor what did not come is asked for again on this track.
+    g.input(answer("c", 30_000, Ok(None)));
+    assert_eq!(rpg_replays_asked(&g.wait(300)), ["d"]);
+    g.input(answer("d", 31_000, Err("no answer".into())));
+    let known = |g: &mut Game| routes_in(&g.chat("ann", "/rpgcptms"))[0].clone();
+    assert_eq!(known(&mut g), "a 1: 8.00 18.00 28.00");
+    assert!(rpg_replays_asked(&g.wait(900)).is_empty());
+    // Nor after a relaunch, but the site may answer the next day.
+    let again = |g: &mut Game| {
+        g.store.flush();
+        g.arrive(2);
+        g.arrive(1);
+        let mut asked = begins(g);
+        asked.extend(rpg_replays_asked(&g.wait(900)));
+        asked
+    };
+    assert!(again(&mut g).is_empty());
+    assert_eq!(known(&mut g), "a 1: 8.00 18.00 28.00");
+    g.now += 24 * 3_600;
+    g.store.write(Write::SiteRest { until: g.now + 7_200 });
+    assert!(again(&mut g).is_empty(), "after a refusal");
+    g.now += 7_200;
+    for id in 0..30 {
+        let (site, uid, login) = (ReplaySite::Tmrpg, "uid2".into(), format!("p{id}"));
+        g.store.write(Write::ReplayAsked { site, uid, login, time: 9_000, at: g.now });
+    }
+    assert!(again(&mut g).is_empty(), "enough for today");
+    g.now += 24 * 3_600;
+    assert_eq!(again(&mut g), ["d"]);
+}
+
+#[test]
+fn tmrpg_is_left_alone_when_it_has_none_of_the_replays() {
+    let mut g = Game::new(Settings { rpg_replays: true, fill_replays: true, ..settings() });
+    g.start(&["ann"]);
+    g.input(three_gates(1));
+    g.chat("ann", "/c off");
+    let record = |i: u32| remote_record(&format!("p{i}"), 28_000 + i, &[8_000, 18_000, 28_000 + i]);
+    g.input(loaded(Remote::Rpg, (0..9).map(record).collect()));
+    g.input(loaded(Remote::Dedimania, vec![]));
+    g.wait(1);
+    g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+    let ask = |g: &mut Game, seconds| {
+        let mut asked = Vec::new();
+        for _ in 0..seconds {
+            for a in g.wait(1) {
+                if let Action::ReadRpgReplay { uid, login, time, .. } = a {
+                    asked.push(login.clone());
+                    g.input(Input::RpgReplay { uid, login, time, result: Ok(None) });
+                    g.store.flush();
+                }
+            }
+        }
+        asked
+    };
+    assert_eq!(ask(&mut g, 23 * 3_600), ["p0", "p1", "p2", "p3", "p4"]);
+    assert_eq!(ask(&mut g, 3 * 3_600), ["p5", "p6", "p7", "p8"]);
+}
+
+#[test]
+fn the_servers_take_turns_to_read_replays() {
+    let first = Settings { ..settings() };
+    let second = Settings { key: "other".into(), ..first.clone() };
+    let begins = |settings| {
+        let mut g = Game::new(settings);
+        g.start(&["ann"]);
+        g.input(three_gates(1));
+        g.input(loaded(Remote::Rpg, vec![]));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        g.wait(1);
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![on(7, 80_000), on(8, 90_000)])) });
+        assert_eq!(replays_asked(&g.wait(5)), ["#7"], "the record");
+        g.input(replay_of("#7", &[1_000, 2_000, 80_000], &[1, 2, FINISH]));
+        g
+    };
+    let (mut one, mut other) = (begins(first), begins(second));
+    assert_eq!(replays_asked(&one.wait(10)), ["#8"]);
+    assert_eq!(replays_asked(&other.wait(10)), [""; 0]);
+    assert_eq!(replays_asked(&other.wait(300)), ["#8"]);
+}
+
+#[test]
+fn a_replay_of_tmrpg_tells_the_route_of_the_record_a_player_compares_with() {
+    let asked = |out: &[Action]| {
+        let one = |a: &Action| match a {
+            Action::ReadRpgReplay { login, gates: Some(_), .. } => Some(login.clone()),
+            _ => None,
+        };
+        out.iter().filter_map(one).collect::<Vec<_>>()
+    };
+    let begins = |g: &mut Game| {
+        g.input(three_gates(1));
+        let records = [("x", 28_000), ("y", 29_000), ("z", 30_000)];
+        let record = |(login, time)| remote_record(login, time, &[time - 20_000, time - 10_000, time]);
+        g.input(loaded(Remote::Rpg, records.map(record).into()));
+        g.input(loaded(Remote::Dedimania, vec![]));
+        let mut out = g.wait(5);
+        g.input(Input::Replays { uid: "uid1".into(), result: Ok(on_tmx(vec![])) });
+        g.chat("ann", "/c rpg 2");
+        out.extend(g.wait(60));
+        out
+    };
+    let mut g = Game::new(Settings { rpg_replays: true, ..settings() });
+    g.start(&["ann"]);
+    begins(&mut g);
+    let route = |gates: &[u16]| Write::Route { uid: "uid1".into(), gates: gates.into(), time: 40_000 };
+    g.store.write(route(&[2, 1, FINISH]));
+    g.store.flush();
+    g.now += 3_600;
+    g.arrive(2);
+    g.arrive(1);
+    assert!(asked(&begins(&mut g)).is_empty(), "only one route is known");
+    g.store.write(route(&[1, 2, FINISH]));
+    g.store.flush();
+    g.now += 3_600;
+    g.arrive(2);
+    g.arrive(1);
+    // Its times are known already: nobody waits, and the others are left alone.
+    assert_eq!(asked(&begins(&mut g)), ["y"]);
+    assert!(chat(&g.wait(60)).is_empty());
+    let run = (Upload::Tmrpg, vec![9_000, 19_000, 29_000], vec![1, 2, FINISH]);
+    let answer = |login: &str, time, result| Input::RpgReplay { uid: "uid1".into(), login: login.into(), time, result };
+    g.input(answer("y", 29_000, Ok(Some(run))));
+    let rows =
+        |z: &str| ["x ?: 8.00 18.00 28.00".into(), "y 2: 9.00 19.00 29.00".into(), format!("z {z}: 10.00 20.00 30.00")];
+    assert_eq!(routes_in(&g.chat("ann", "/rpgcptms")), rows("?"));
+    // The site does not have this one: it is not asked for again.
+    g.chat("ann", "/c rpg 3");
+    assert_eq!(asked(&g.wait(60)), ["z"]);
+    g.input(answer("z", 30_000, Ok(None)));
+    for _ in 0..2 {
+        assert!(asked(&g.wait(60)).is_empty());
+        assert_eq!(routes_in(&g.chat("ann", "/rpgcptms")), rows("?"));
+        g.store.flush();
+        g.arrive(2);
+        g.arrive(1);
+        assert!(asked(&begins(&mut g)).is_empty());
+        g.chat("ann", "/c rpg 3");
     }
 }
 

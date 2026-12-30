@@ -71,7 +71,9 @@ Quand le circuit a plusieurs routes connues, une colonne « Route » s'ajoute. A
 - Des boutons montrent toutes les routes (« All Routes », au départ) ou une seule. Sur une seule route, chaque record garde sa place dans le classement, et la couleur du meilleur temps ne compte que cette route.
 - Il y a un bouton pour chaque route prise dans le classement affiché, huit au plus, ou cinq quand Dedi et TMX ont leur bouton. Quand la place manque, ils ne portent que le numéro. `/cptms local route 9` montre les autres.
 - Les numéros sont ceux de `/secrecs` : la route 1 est celle du record du monde. Les routes que `/secrecs` n'a pas viennent ensuite, la plus rapide d'abord : personne ne les a finies sur le serveur.
-- « ? » : la route de cette course n'est pas connue. Warden la connaît par le parcours qu'il a lu sur le serveur, ou par le replay de TMX ou de tmrpg.com. Un record Dedimania ou RPG n'a sa route que si la même course, avec les mêmes temps, est connue par là. Les replays lus avant la 0.37 ne sont pas relus : seule la route du record est connue.
+- « ? » : la route de cette course n'est pas connue. Warden la connaît par le parcours qu'il a lu sur le serveur, ou par le replay de TMX ou de tmrpg.com. Elle n'est jamais devinée d'après les temps. Un record Dedimania ou RPG n'a sa route que si la même course, avec les mêmes temps, est connue par là.
+- Les « ? » disparaissent peu à peu, tant que quelqu'un joue le circuit : Warden y lit un replay de TMX toutes les cinq minutes, puis un de tmrpg.com si le site est d'accord. Voir [Services externes](services.md#replays-lus-au-fil-du-temps). *(0.39)*
+- Sur un circuit qui a plusieurs routes, se comparer à un record RPG lit aussi la sienne. *(0.39)*
 - Une course roulée ici peut rester « ? » jusqu'à la fin du circuit, quand Warden lit les derniers parcours.
 - **Gaps** ne compare que des courses de la même route : le premier de chaque route montre ses temps, les suivants leur écart avec lui. Une course « ? » n'a pas d'écart, et n'est que dans « All Routes ».
 

@@ -17,7 +17,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `backups` | aucune copie | Dossier des copies quotidiennes | 0.1 |
 | `backups_kept` | `14` | Nombre de copies gardées | 0.1 |
 | `master_admins` | | Logins avec tous les droits | 0.1 |
-| `tmx_replays` | `true` | Cherche sur TMX les temps intermédiaires qui manquent | 0.1 |
+| `tmx_replays` | `true` | Cherche sur TMX les temps intermédiaires qui manquent, et la route des records *(0.39)* | 0.1 |
 | `activity_days` | `30` | Durée de `/logs`, en jours. `0` ne garde rien | 0.1 |
 | `chat_days` | `30` | Durée du chat gardé pour le tableau de bord. `0` ne garde rien | 0.1 |
 | `logo` | absent | Adresse publique, en `http`, d'une image carrée pour le bouton Warden, et pour l'en-tête de `/w` et `/welcome` *(0.32)* | 0.16 |
@@ -77,6 +77,7 @@ Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide o
 | `fill_ranks` | `false` | Lit à l'avance les rangs de tous les circuits | 0.7, à utiliser depuis la 0.8 |
 | `refresh_ranks` | `0` | Tient les rangs à jour : lit chaque jour les records récents du site, relit les circuits qui ont bougé, puis ce nombre d'autres circuits par jour, les plus anciens d'abord. `0` : rien. Demander l'accord du site | 0.32 |
 | `replays` | `false` | Lit les checkpoints d'un record dans son replay quand un joueur s'y compare. Demander l'accord du site | 0.17 |
+| `fill_replays` | `false` | Avec `replays`, lit aussi peu à peu les replays des autres records du circuit joué, un toutes les cinq minutes et 30 par jour au plus. Demander l'accord du site | 0.39 |
 | `replays_url` | `https://replays.tmrpg.com` | Adresse des replays | 0.17 |
 
 ## `[[servers]]`

@@ -9,8 +9,13 @@ pub mod replay;
 pub mod tmrpg;
 pub mod tmx;
 
+use crate::server::now;
 use anyhow::Result;
+use reqwest::{Response, StatusCode};
 use std::time::Duration;
+use time::{OffsetDateTime, format_description::well_known::Rfc2822};
+
+const DAY: i64 = 24 * 3600;
 
 /// Why a delivery did not work.
 #[derive(Debug)]
@@ -47,4 +52,31 @@ pub const MAX_REFUSALS: u32 = 5;
 /// up to one hour.
 pub fn retry_delay(attempts: u32) -> i64 {
     (60 << attempts.min(6)).min(3600)
+}
+
+/// For how many seconds a site that refused must be left alone in the background: a day, or as
+/// long as it says.
+fn refusal(response: &Response) -> Option<i64> {
+    let refused = matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS);
+    refused.then(|| rest(response.headers().get("retry-after").and_then(|h| h.to_str().ok()), now()))
+}
+
+/// `Retry-After` is in seconds or a date.
+fn rest(after: Option<&str>, now: i64) -> i64 {
+    let date = |s: &str| Some(OffsetDateTime::parse(s, &Rfc2822).ok()?.unix_timestamp() - now);
+    let asked = after.and_then(|s| s.trim().parse().ok().or_else(|| date(s.trim())));
+    asked.unwrap_or(0).clamp(DAY, 30 * DAY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_lasts_a_day_or_longer() {
+        assert_eq!([None, Some("60"), Some("soon")].map(|s| rest(s, 0)), [DAY; 3]);
+        assert_eq!(rest(Some("172800"), 0), 2 * DAY);
+        assert_eq!(rest(Some("Sun, 04 Jan 1970 00:00:00 GMT"), 0), 3 * DAY);
+        assert_eq!(rest(Some("99999999999"), 0), 30 * DAY);
+    }
 }

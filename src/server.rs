@@ -10,6 +10,7 @@ use crate::{
         ServerDetails, ServerTime, Session, Settings, TmxResult,
         dashboard::{Origin, Reply},
         mode::Mode,
+        replay_queue::ReplayClock,
         replays::TmxRun,
         route::{self, Gate},
         spectator_status,
@@ -67,6 +68,8 @@ pub struct Shared {
     crowds: watch::Sender<Crowds>,
     /// Tracks whose RPG ranks a server reads or has read, so that no other one does.
     ranks_read: Mutex<HashSet<String>>,
+    /// When a replay was last read without hurry.
+    replay_clock: Arc<ReplayClock>,
 }
 
 impl Shared {
@@ -81,6 +84,7 @@ impl Shared {
             discord,
             crowds: watch::Sender::default(),
             ranks_read: Mutex::default(),
+            replay_clock: Arc::default(),
         })
     }
 }
@@ -123,6 +127,8 @@ pub async fn run(
         send_dedimania: server.dedimania.as_ref().is_some_and(|d| d.send),
         tmx_replays: shared.config.tmx_replays,
         rpg_replays: shared.config.tmrpg.read && shared.config.tmrpg.replays,
+        fill_replays: shared.config.tmrpg.fill_replays,
+        replay_clock: shared.replay_clock.clone(),
         vote_needs_finish: server.vote_needs_finish,
         share_karma: server.karma.is_some(),
         activity_days: shared.config.activity_days,
@@ -679,8 +685,7 @@ impl Runner {
             Action::ListReplays { uid } => {
                 let shared = self.shared.clone();
                 self.answer(async move {
-                    let result =
-                        timed("asking TMX for the map".into(), tmx::map(&shared.http, &shared.tmx_url, &uid)).await;
+                    let result = timed("asking TMX for the map".into(), tmx::map(&shared, &uid)).await;
                     Some(Input::Replays { uid, result: result.map_err(|e| format!("{e:#}")) })
                 });
             }
@@ -1083,7 +1088,7 @@ async fn replay_times(
 ) -> Result<Vec<TmxRun>> {
     let mut runs = Vec::new();
     for id in ids {
-        let file = match tmx::replay(&shared.http, &shared.tmx_url, id).await {
+        let file = match tmx::replay(shared, id).await {
             Err(e) if e.is::<tmx::Refused>() => {
                 tracing::info!("replay {id} of TMX: {e}");
                 continue;
@@ -1122,7 +1127,7 @@ async fn add_from_tmx(
     id: i64,
     confirmed: bool,
 ) -> Result<TmxResult> {
-    let (mut map, bytes) = tmx::download(&shared.http, &shared.tmx_url, id).await?;
+    let (mut map, bytes) = tmx::download(shared, id).await?;
     if !confirmed && shared.config.tmrpg.read {
         let known = tmrpg::records(shared, &map.uid).await;
         // When the site does not answer, the admin decides too.
