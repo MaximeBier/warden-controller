@@ -53,6 +53,9 @@ pub mod action {
     pub const FILM_PAUSE: i64 = 43;
     pub const FILM_STOP: i64 = 44;
     pub const SECTORS: i64 = 45;
+    pub const SERVERS: i64 = 46;
+    /// Plus the number of the server to go to.
+    pub const JOIN: std::ops::Range<i64> = 60..70;
     pub const TOGGLE_PANELS: i64 = 90;
     /// Clicks while the panels are being arranged.
     pub const EDIT: std::ops::RangeInclusive<i64> = 500..=999;
@@ -96,6 +99,7 @@ pub enum Slot {
     TimeLeft,
     Film,
     Sectors,
+    Servers,
 }
 
 impl Slot {
@@ -125,6 +129,7 @@ impl Slot {
             Slot::TimeLeft => 22,
             Slot::Film => 23,
             Slot::Sectors => 24,
+            Slot::Servers => 25,
             Slot::Keys => 90,
             Slot::Game => 0,
         }
@@ -170,6 +175,8 @@ pub enum View {
     /// Checkpoints of everybody.
     Live(Live),
     Sectors(Sectors),
+    /// The way to the other servers.
+    Servers(Servers),
     /// To arrange the panels.
     Editor(Editor),
     /// Behind it, once a panel was clicked: where it can go.
@@ -203,6 +210,7 @@ impl View {
             View::ServerName(_) => Slot::ServerName,
             View::Live(_) => Slot::Live,
             View::Sectors(_) => Slot::Sectors,
+            View::Servers(_) => Slot::Servers,
             View::Times(_) => Slot::Times,
             View::Editor(_) => Slot::Editor,
             View::Grid => Slot::Grid,
@@ -423,6 +431,28 @@ pub struct Clock {
     pub beat: i64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Servers {
+    pub rows: Vec<OtherServer>,
+    /// The player has a run to lose: a click asks first.
+    pub asks: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtherServer {
+    pub name: String,
+    pub login: String,
+    /// Spectators included.
+    pub players: usize,
+    /// Nobody else can drive there.
+    pub full: bool,
+}
+
+/// The address that sends a player to the server with this login.
+pub fn join_link(login: &str) -> String {
+    format!("{GAME_LINK}#join={login}")
+}
+
 /// The last sections of a run against those of a record.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sectors {
@@ -448,7 +478,6 @@ pub struct Sector {
 pub struct Live {
     /// 100 is the usual width.
     pub width: i32,
-    pub open: bool,
     /// Checkpoints of the map, without the finish line.
     pub total: Option<usize>,
     /// Drivers can be clicked to watch them.

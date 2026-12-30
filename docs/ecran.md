@@ -14,8 +14,9 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | RPG Records | Records de tmrpg.com, avec les étoiles. Laisse la place à Dedimania si le circuit n'est pas sur tmrpg.com | Montré |
 | Dedi Records | Records de Dedimania | Caché |
 | TMX Records | Records de TMX | Caché |
-| CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote | Montré |
+| CP Live | Où en est chaque pilote. En spectateur, un clic suit un pilote. Sa croix le cache, comme dans `/w edit`, et `/w live` ou `/cplive` le remet *(0.36)* | Montré |
 | Sectors Live | Les dix derniers secteurs de la course regardée : leur temps, l'écart sur chacun avec le record choisi dans `/c`, et l'écart total *(0.27)*. `/w sectors` le règle en spectateur, `/w mysectors` en jouant. Absent avec l'aspect Table, qui montre presque la même chose | Montré en spectateur seulement |
+| Server switch | Les autres serveurs publics de Warden, avec le nombre de joueurs connectés, spectateurs compris. Un clic y emmène *(0.36)* | Montré s'il y a un autre serveur public |
 | Checkpoint | Numéro du checkpoint | Montré |
 | Compared time | Écart avec le record choisi | Montré |
 | Buttons | En haut à gauche : Warden ouvre `/w`, Help ouvre `/help`, Edit déplace les panneaux *(0.16)*. Un quatrième bouton ouvre le Discord, si `invite` est réglé *(0.29)* | Montré |
@@ -25,6 +26,18 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Admin | Boutons sous le chat | Pour les joueurs avec un rang |
 
 Les listes de records montrent les trois premiers, sa ligne avec celles juste au-dessus et juste en dessous, et la dernière place. *(0.11)* Les places restantes vont aux joueurs connectés, les plus proches d'abord, puis aux autres lignes autour de la sienne. Un point vert à gauche de la ligne signale les joueurs connectés, sauf pour TMX. La flèche rouge du record comparé prend sa place. *(0.30)* Un trait marque les places qui manquent entre deux lignes. *(0.11)* Dedi Records et TMX Records sont des panneaux à part depuis la 0.3. Checkpoint et Compared time se règlent séparément. *(0.10)*
+
+## Passer d'un serveur à l'autre
+
+Le panneau Server switch est sous les boutons, à la place des Server tiles. Qui veut les deux en déplace un avec `/w edit`. *(0.36)*
+
+- Il montre une ligne pour chaque autre serveur de Warden avec `access = "open"`. Un serveur de membres n'y est jamais, mais ses joueurs voient les serveurs publics.
+- Un clic quitte le serveur et rejoint l'autre. Si le joueur a passé un checkpoint dans sa course, une fenêtre demande d'abord confirmation, car la course est perdue.
+- Un serveur dont toutes les places de pilote sont prises montre « Full », sans lien. Un serveur arrêté disparaît.
+- Le nombre de joueurs change toutes les cinq secondes au plus.
+- La croix ferme le panneau, et Warden s'en souvient. `/w switch` le remet.
+
+Le nom est celui de `plain_name`, sans couleurs.
 
 ## Déplacer et agrandir
 
