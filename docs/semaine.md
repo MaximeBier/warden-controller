@@ -28,7 +28,7 @@ Ces deux commandes existent aussi dans [Discord](discord.md), pour le propriéta
 
 Facultatif. `weekly_prizes` donne des coppers aux premiers de la semaine, une ou deux minutes après sa fin. Sans ce réglage, rien n'est payé.
 
-- Le compte du serveur de jeu paie, frais compris : 5 % et 2 coppers par prix. Pour 1500 et 500, il lui faut 2104 coppers.
+- Le compte du serveur de jeu paie, frais compris : 5 % et 2 coppers par prix. Pour 1500 et 500, il lui faut 2104 coppers. C'est ce que Warden compte pour être sûr de pouvoir payer : les frais réels peuvent être plus bas, voir [Payer un joueur](#payer-un-joueur).
 - Un MasterAdmin garde sa place et son titre, mais ne reçoit rien, et son prix ne va à personne d'autre. Les Moderators et les Friends reçoivent le leur.
 - Une semaine sans aucun temps n'a pas de prix.
 - `weekly_limit` fixe le maximum pour une semaine, sans les frais.
@@ -57,7 +57,9 @@ Une fenêtre montre d'abord le joueur, le montant, les frais estimés et le sold
 - il ne reste plus assez pour les prix de la semaine ;
 - ce prix a peut-être déjà été payé.
 
-Rien ne part sans le bouton « Pay », et il ne compte qu'une fois. Warden relit alors le solde, écrit le paiement dans sa base, puis l'envoie. À la fin, il dit les frais réels, c'est-à-dire ce que le serveur a perdu en plus du montant. Ils sont aussi dans `/logs` et dans le journal de Warden.
+Rien ne part sans le bouton « Pay », et il ne compte qu'une fois. Warden relit alors le solde, écrit le paiement dans sa base, puis l'envoie. À la fin, il dit les frais réels, c'est-à-dire ce que le serveur a perdu en plus du montant. Ils sont aussi dans `/logs` et dans le journal de Warden. Un envoi de 50 coppers, le 30 décembre 2026, n'a rien coûté de plus, alors que 5 coppers de frais étaient estimés. C'est la seule mesure pour l'instant.
+
+Rien ne part non plus si le solde ne couvre pas le montant et les frais estimés, ou si le joueur est présent avec un compte Nations, qui ne peut pas recevoir de coppers.
 
 Si la réponse du jeu se perd, Warden ne recommence pas : il prévient le propriétaire comme pour un prix. Demander au joueur avant de payer de nouveau.
 
