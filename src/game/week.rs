@@ -72,7 +72,8 @@ enum Paying {
     Sent(Prize),
 }
 
-/// What Nadeo takes, as XAseco counts it.
+/// What may leave, as XAseco counts it. The only payment ever seen, of 50
+/// coppers, had no fees on either side: more is kept until larger ones say the same.
 pub(super) fn with_fees(coppers: u32) -> i64 {
     i64::from(coppers) + 2 + (i64::from(coppers) * 5 + 99) / 100
 }
@@ -379,7 +380,7 @@ impl Session {
         self.save(Write::PrizeState { server, week, place, state: "sent", why: String::new() });
         self.keep(Kind::Warden, &prize.login, &format!("Prize of {} coppers sent, place {place}", prize.coppers), "");
         self.week.paying = Some(Paying::Sent(prize.clone()));
-        self.act(Action::Pay { prize, label: format!("Track of the Week: {place}. place") });
+        self.act(Action::Pay { prize, before: coppers, label: format!("Track of the Week: {place}. place") });
     }
 
     pub(super) fn prize_paid(&mut self, prize: &Prize, result: BillResult) {

@@ -199,9 +199,9 @@ impl Session {
         let mut rows: Vec<Row> = vec![
             row("To", name),
             row("Coppers", coppers.to_string()),
-            row("Fees, about", (with_fees(*coppers) - i64::from(*coppers)).to_string()),
+            row("Fees, at most", (with_fees(*coppers) - i64::from(*coppers)).to_string()),
             row("The server has", before.to_string()),
-            row("It keeps, about", left.to_string()),
+            row("It keeps, at least", left.to_string()),
         ];
         let mut warnings = Vec::new();
         if !self.players.contains_key(login) && self.store.player(login).is_none() {
@@ -274,12 +274,10 @@ impl Session {
                 let fee = after.map(|after| payment.before - after - i64::from(*coppers)).filter(|fee| *fee >= 0);
                 let (short, long) = match (fee, after) {
                     (Some(fee), Some(after)) => (
-                        format!("fees {fee}, {expected} expected, {after} left"),
-                        format!(
-                            "Fees: {HIGHLIGHT}{fee}{MESSAGE}, {expected} were expected. The server has {HIGHLIGHT}{after}{MESSAGE} left"
-                        ),
+                        format!("fees {fee}, at most {expected} expected, {after} left"),
+                        format!("Fees: {HIGHLIGHT}{fee}{MESSAGE}. The server has {HIGHLIGHT}{after}{MESSAGE} left"),
                     ),
-                    _ => (format!("fees not known, {expected} expected"), "The fees are not known".to_owned()),
+                    _ => (format!("fees not known, at most {expected} expected"), "The fees are not known".to_owned()),
                 };
                 tracing::info!("{}: paid {what}, {short}", self.settings.key);
                 self.keep(Kind::Admin, by, &format!("Paid {what}: {short}"), "");
