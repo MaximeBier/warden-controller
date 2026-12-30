@@ -116,12 +116,22 @@ pub fn plain(s: &str) -> String {
 /// links, line breaks. The colours are in capitals, so that a theme knows them
 /// from those of Warden and leaves them alone.
 pub fn colored(s: &str) -> String {
+    dressed(s, false)
+}
+
+/// The same with its bold and narrow letters: the name of a server as in the list of the game.
+pub fn styled(s: &str) -> String {
+    dressed(s, true)
+}
+
+fn dressed(s: &str, letters: bool) -> String {
     let mut out = String::with_capacity(s.len());
     for code in codes(s) {
         match code {
             Code::Text('$') => out.push_str("$$"),
             Code::Text(c) if !c.is_control() => out.push(c),
             Code::Format(f) => match f.as_bytes().get(1).map(u8::to_ascii_lowercase) {
+                Some(b'n' | b'o') if letters => out.push_str(f),
                 Some(b'w' | b'n' | b'l' | b'h' | b'p' | b'o' | b'm') | None => {}
                 Some(c) if c.is_ascii_hexdigit() => out.push_str(&f.to_ascii_uppercase()),
                 _ => out.push_str(f),
@@ -251,6 +261,7 @@ mod tests {
     fn nicknames() {
         assert_eq!(plain("$f00Re$zd $o$$5 $l[http://x.y]link$l é"), "Red $$5 link é");
         assert_eq!(colored("$w$f00Big$o\n$sName"), "$F00Big$sName");
+        assert_eq!(styled("$o$n$9a0Big$w$iName"), "$o$n$9A0Big$iName");
         // Short colours, and codes cut at the end of the name.
         assert_eq!(plain("$fxyz"), "xyz");
         assert_eq!(plain("ab$"), "ab");

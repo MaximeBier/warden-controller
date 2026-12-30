@@ -424,6 +424,7 @@ pub struct Servers {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OtherServer {
+    /// As in the list of the game.
     pub name: String,
     pub login: String,
     /// Spectators included.

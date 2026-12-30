@@ -19,6 +19,7 @@ const PERIOD: i64 = 5;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Crowd {
     pub login: String,
+    /// With its colours of now.
     pub name: String,
     pub drivers: usize,
     pub spectators: usize,
@@ -52,13 +53,9 @@ impl Session {
             return;
         }
         let spectators = self.players.values().filter(|p| p.spectator).count();
-        let name = match &self.settings.plain_name {
-            name if name.is_empty() => text::plain(&server.name),
-            name => name.clone(),
-        };
         let crowd = Crowd {
             login: server.login.clone(),
-            name,
+            name: text::styled(&server.name),
             drivers: self.players.len() - spectators,
             spectators,
             places: server.max_players,
@@ -93,9 +90,11 @@ impl Session {
 
     /// Called after each input.
     pub(super) fn refresh_others(&mut self) {
-        if self.now - self.others.shown_at >= PERIOD {
-            let servers = self.other_servers();
-            if servers != self.others.shown {
+        let servers = self.other_servers();
+        if servers != self.others.shown {
+            // All servers change their colours at the same second, so this one is seen to do it too.
+            let names = |list: &[OtherServer]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+            if self.now - self.others.shown_at >= PERIOD || names(&servers) != names(&self.others.shown) {
                 self.others.shown = servers;
                 self.others.shown_at = self.now;
                 for login in self.logins() {
@@ -123,7 +122,7 @@ impl Session {
     pub(super) fn ask_to_leave(&mut self, login: &str, answer: i64) {
         let Some(server) = self.others.shown.get((answer - action::JOIN.start) as usize) else { return };
         let rows = vec![
-            vec![cell(format!("Go to {}?", server.name))],
+            vec![cell(format!("Go to {}$z?", server.name))],
             vec![cell("$f44You lose your run on this track.")],
             vec![],
             vec![link("Join", ui::join_link(&server.login)), button("Cancel", "close"), cell("")],

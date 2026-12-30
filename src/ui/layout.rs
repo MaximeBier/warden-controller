@@ -209,7 +209,7 @@ impl Panel {
             // Below Checkpoints Live when it is full, above the cameras of the game.
             Self::Sectors => (-64.4, -4.4, 21.0, 22.2),
             // Below the buttons, where the tiles are when somebody wants them. A line for each server.
-            Self::Servers => (-64.2, 45.3, 21.0, 2.1),
+            Self::Servers => (-64.2, 45.3, 22.0, 2.1),
         }
     }
 }
