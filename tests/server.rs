@@ -563,7 +563,8 @@ async fn presence(access: &str, more: &str) -> Vec<String> {
     let warden = Running::start(&config(dir.path(), &site, &[&game], &settings), "");
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     game.join("boss");
-    game.expect("ChatSendServerMessage", "boss").await;
+    // Not a message: they may be there already when Warden starts.
+    game.expect("SendDisplayManialinkPageToLogin", "").await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     game.emit("PlayerDisconnect", vec!["boss".into()]);
     game.expect("ChatSendServerMessage", "left after").await;
