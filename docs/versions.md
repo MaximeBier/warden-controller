@@ -56,6 +56,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.48.0
 
+- Quand un circuit dure longtemps à plusieurs, Warden lit seul le parcours d'un joueur qui bat son meilleur temps depuis le début du circuit. Sa route et ses derniers secrecs n'attendent plus la fin du circuit. Voir [Records](records.md).
 - La base ne change pas.
 
 ## 0.47.0
@@ -66,7 +67,6 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Discord : avec `members_write = true`, tous ceux qui voient le chat d'un serveur y écrivent aux joueurs. Voir [Écrire dans le jeu](discord.md#écrire-dans-le-jeu).
 - Discord : `/next`, `/restart`, `/kick` et `/relaunch`, pour le propriétaire du bot seul. Voir [Commandes](discord.md#commandes).
 - Le bouton « Play it » de `/week` s'appelle « Juke », comme la commande. Sur le tableau de bord aussi, à la place de « Queue ».
-- Quand un circuit dure longtemps à plusieurs, Warden lit seul le parcours d'un joueur qui bat son meilleur temps depuis le début du circuit. Sa route et ses derniers secrecs n'attendent plus la fin du circuit. Voir [Records](records.md).
 - La base passe en version 29, pour les podiums de tmrpg.com. Ils arrivent avec la lecture suivante du classement.
 
 ## 0.46.0
