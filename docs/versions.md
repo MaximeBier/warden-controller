@@ -1,6 +1,6 @@
 # Versions
 
-En service sur les serveurs Warden : **0.50.0**.
+En service sur les serveurs Warden : **0.51.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
