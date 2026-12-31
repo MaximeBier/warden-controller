@@ -7692,6 +7692,33 @@ fn a_track_is_cleared_near_the_record_until_the_record_falls() {
 }
 
 #[test]
+fn a_new_time_does_not_pass_for_a_reading_of_the_site() {
+    let mut g = Game::with(&["ann"]);
+    let old = vec![record("x", &[9_000, 18_000, 27_000]), record("ann", &[11_000, 22_000, 33_000])];
+    g.remote(Remote::Rpg, old);
+    // Read again since, for another server.
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("x", 27_000), ("y", 29_000), ("z", 31_000), ("ann", 33_000)]);
+    g.store.flush();
+    let db = rusqlite::Connection::open(g._dir.path().join("w.db")).unwrap();
+    db.execute("UPDATE maps SET ranks_at = 100 WHERE uid = 'uid1'", []).unwrap();
+    let stored = |g: &Game| {
+        g.store.flush();
+        let mut list = db.prepare("SELECT login, rank, time FROM rpg_ranks ORDER BY rank").unwrap();
+        let rows = list.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        rows.map(Result::unwrap).collect::<Vec<(String, u32, u32)>>()
+    };
+    let rows = |all: [(&str, u32, u32); 4]| all.map(|(login, rank, time)| (login.to_owned(), rank, time));
+
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(stored(&g), rows([("x", 1, 27_000), ("y", 2, 29_000), ("ann", 3, 30_000), ("z", 4, 31_000)]));
+    g.drive("ann", &[8_000, 16_000, 26_000]);
+    assert_eq!(stored(&g), rows([("ann", 1, 26_000), ("x", 2, 27_000), ("y", 3, 29_000), ("z", 4, 31_000)]));
+    // Records made elsewhere before that are still to be read.
+    let read_at = db.query_row("SELECT ranks_at FROM maps WHERE uid = 'uid1'", [], |r| r.get::<_, i64>(0));
+    assert_eq!(read_at, Ok(100));
+}
+
+#[test]
 fn a_track_cleared_by_two_accounts_of_a_player_counts_once() {
     let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
     g.start(&["boss", "ann2", "ann"]);
