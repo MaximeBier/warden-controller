@@ -619,7 +619,7 @@ impl Session {
         if rows.is_empty() {
             rows.push(vec![cell(""), cell("No time yet.")]);
         }
-        let mut actions = vec![tab("Play it", &format!("juke uid:{}", current.uid), false)];
+        let mut actions = vec![tab("Juke", &format!("juke uid:{}", current.uid), false)];
         if self.can(login, Right::ServerSettings) {
             let next = self.next_of_week().and_then(|uid| self.find_map(&uid).map(|m| text::plain(&m.name)));
             let next = next.map_or("Choose next week".into(), |name| {

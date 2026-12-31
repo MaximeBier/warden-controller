@@ -9,7 +9,7 @@ Un circuit est mis en avant du lundi au dimanche soir. *(0.3)*
 
 ## La fenêtre
 
-`/week` a trois onglets : la semaine en cours (« This week »), les gagnants (« Winners ») et le classement cumulé (« Leaderboard »). « Play it » met le circuit dans la file. Les prix en coppers y sont montrés même quand personne n'a encore de temps. *(0.46)*
+`/week` a trois onglets : la semaine en cours (« This week »), les gagnants (« Winners ») et le classement cumulé (« Leaderboard »). « Juke » met le circuit dans la file, comme `/juke` *(« Play it » avant la 0.47)*. Les prix en coppers y sont montrés même quand personne n'a encore de temps. *(0.46)*
 
 ## À l'écran
 

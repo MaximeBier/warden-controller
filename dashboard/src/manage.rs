@@ -249,7 +249,7 @@ fn one_track(track: &Listed, server: Option<&Server>, choice: &Choice) -> Markup
         div.acts {
             @if track.now { span.quiet { "Now playing" } }
             @else if track.queued { span.quiet { "In the queue" } }
-            @else if let Some(server) = server { (button(choice, &server.key, "juke", &track.uid, "Queue")) }
+            @else if let Some(server) = server { (button(choice, &server.key, "juke", &track.uid, "Juke")) }
             // Warden asks before, and tells when tmrpg.com knows the track.
             @if let Some(server) = server { (button(choice, &server.key, "remove", &track.uid, "Remove")) }
         }
