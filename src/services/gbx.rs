@@ -218,27 +218,38 @@ fn skip_skin(from: &mut Bytes) -> Result<()> {
     }
 }
 
-/// The way of each player in a replay.
+/// The way of each player in a replay. The ghosts that a track brings may have no player: they
+/// are left out.
 pub fn ways(file: &[u8]) -> Result<Vec<Way>> {
     let body = body(file)?;
-    let mut ways = Vec::new();
+    // Each with where it begins and ends.
+    let mut found = Vec::new();
     let mut at = 0;
-    while let Some(found) = next_way(&body, at) {
-        let mut from = Bytes(&body[found + 4..]);
-        if body[found..].starts_with(&WAY_OF_GAME.to_le_bytes()) {
+    while let Some(start) = next_way(&body, at) {
+        let mut from = Bytes(&body[start + 4..]);
+        if body[start..].starts_with(&WAY_OF_GAME.to_le_bytes()) {
             from.u32()?;
         }
         let Ok(way) = read_way(&mut from) else {
-            at = found + 1;
+            at = start + 1;
             continue;
         };
         at = body.len() - from.0.len();
-        // The login stands before the way of the next player.
-        let until = next_way(&body, at).unwrap_or(body.len());
-        let login = find(&body[..until], GHOST_LOGIN, at)
-            .and_then(|i| Bytes(&body[i + 4..until]).string().ok())
-            .context("a way without a player")?;
-        ways.push(Way { login, ..way });
+        found.push((start, at, way));
+    }
+    let starts: Vec<usize> = found.iter().map(|(start, ..)| *start).chain([body.len()]).collect();
+    let count = found.len();
+    let mut ways = Vec::with_capacity(count);
+    for ((_, end, way), until) in found.into_iter().zip(starts.into_iter().skip(1)) {
+        // The login stands before the way of the next player: beyond, it is another one's.
+        let login = find(&body[..until], GHOST_LOGIN, end).and_then(|i| Bytes(&body[i + 4..until]).string().ok());
+        if let Some(login) = login {
+            ways.push(Way { login, ..way });
+        }
+    }
+    ensure!(count == 0 || !ways.is_empty(), "{count} ways without a player");
+    if ways.len() < count {
+        tracing::debug!("{} of {count} ways have no player", count - ways.len());
     }
     Ok(ways)
 }
@@ -347,6 +358,30 @@ mod tests {
             detailed,
         });
         assert_eq!(ways, expected);
+    }
+
+    #[test]
+    fn a_way_without_a_player_leaves_the_others_as_they_are() {
+        let points = [(0, [100.0; 3]), (30, [101.0; 3])];
+        let way = |login| way_of(login, &points, 17);
+        // The login is the last part, after its mark and its length.
+        let nobody = way("ann")[..way("").len() - 8].to_vec();
+        let players = |list: &[Vec<u8>]| -> Option<Vec<String>> {
+            Some(ways(&ways_file(list)).ok()?.into_iter().map(|w| w.login).collect())
+        };
+        for list in [
+            [nobody.clone(), way("ann"), way("bob")],
+            [way("ann"), nobody.clone(), way("bob")],
+            [way("ann"), way("bob"), nobody.clone()],
+        ] {
+            assert_eq!(players(&list).unwrap(), ["ann", "bob"]);
+        }
+        assert_eq!(players(&[nobody.clone(), nobody]), None, "nothing is known");
+        assert_eq!(players(&[]).unwrap(), [""; 0]);
+        // What only looks like the beginning of a way does not hide the login.
+        let mut odd = way("ann");
+        odd.splice(way("ann").len() - 11..way("ann").len() - 11, WAY.to_le_bytes());
+        assert_eq!(players(&[odd, way("bob")]).unwrap(), ["ann", "bob"]);
     }
 
     #[test]
