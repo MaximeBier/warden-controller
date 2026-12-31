@@ -83,7 +83,7 @@ impl Placings {
     }
 }
 
-/// Those who only came before Warden have none that is known.
+/// Of some who came before Warden, no visit is known.
 fn visits_text(count: Option<&usize>) -> String {
     count.map_or_else(|| "-".into(), usize::to_string)
 }

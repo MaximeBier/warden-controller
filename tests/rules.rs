@@ -6450,6 +6450,28 @@ fn statistics_count_the_visits_of_everybody() {
     g.store.write(Write::Player { login: "old".into(), nickname: "Old".into(), zone: String::new(), at: 1 });
     g.store.flush();
     assert_eq!(card(&mut g, "old"), "-");
+    // Those of before were counted by another controller.
+    g.store.flush();
+    let dump = "CREATE TABLE `players` (
+  `Id` int,
+  `Login` text
+);
+INSERT INTO `players` VALUES (1,'ann'),(2,'old');
+CREATE TABLE `players_extra` (
+  `playerID` int,
+  `visits` int
+);
+INSERT INTO `players_extra` VALUES (1,30),(2,8);
+";
+    let mut db = store::open(&g._dir.path().join("w.db")).unwrap();
+    store::import::import_visits(&mut db, dump, "test").unwrap();
+    g.reads_again();
+    assert_eq!((card(&mut g, "ann"), card(&mut g, "old")), ("32".into(), "8".into()));
+    assert_eq!(active(&mut g), ["$ffc32", "2"]);
+    let rows = texts(&g.chat("ann", "/stats page:totals"));
+    assert!(rows.iter().any(|r| r.starts_with("Visits|42  (4 since ")), "{rows:?}");
+    g.chat("ann", "/stats here");
+    assert_eq!((card(&mut g, "ann"), card(&mut g, "old")), ("31".into(), "8".into()));
 }
 
 #[test]
