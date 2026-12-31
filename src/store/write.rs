@@ -416,9 +416,22 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         }
         Write::Ranking { game, players } => {
             db.execute("DELETE FROM site_ranking WHERE game = ?1", [game.key()])?;
-            let mut insert = db.prepare_cached("INSERT INTO site_ranking VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+            let mut insert =
+                db.prepare_cached("INSERT INTO site_ranking VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?;
             for (p, place) in players.iter().zip(1i64..) {
-                insert.execute(params![game.key(), place, p.login, p.nickname, p.points, p.average, p.finished])?;
+                let [first, second, third] = p.medals.map_or([None; 3], |m| m.map(Some));
+                insert.execute(params![
+                    game.key(),
+                    place,
+                    p.login,
+                    p.nickname,
+                    p.points,
+                    p.average,
+                    p.finished,
+                    first,
+                    second,
+                    third
+                ])?;
             }
         }
         Write::RankingMoved { game, login, rank, before, passed } => {
@@ -434,6 +447,18 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
             )?;
             for login in passed {
                 lose.execute(params![game.key(), login])?;
+            }
+            // The player leaves one place for another, and those passed go down by one.
+            let mut medals = db.prepare_cached(
+                "UPDATE site_ranking SET first = max(first + (?3 = 1) - (?4 = 1), 0),
+                 second = max(second + (?3 = 2) - (?4 = 2), 0), third = max(third + (?3 = 3) - (?4 = 3), 0)
+                 WHERE game = ?1 AND login = ?2",
+            )?;
+            let down = passed.iter().zip(*rank..).map(|(login, was)| (login, was + 1, was));
+            for (login, now, was) in [(login, *rank, before.unwrap_or(0))].into_iter().chain(down) {
+                if now.min(was) <= 3 {
+                    medals.execute(params![game.key(), login, now as i64, was as i64])?;
+                }
             }
         }
         Write::RankingAsked { game, at } => {

@@ -23,6 +23,7 @@ mod fees;
 mod film;
 mod hud;
 pub mod karma;
+mod leaderboard;
 mod limit;
 mod menu;
 pub mod mode;

@@ -1,37 +1,26 @@
-//! `/avg` and `/top100`: the average rank of the players.
+//! `/avg`: the average rank of a player.
 //!
 //! Unlike XAseco, a track that was never finished counts for nothing: the
 //! number of tracks stands next to the average instead.
 
-use super::{
-    Session,
-    stats::{Placings, TOP},
-    text::color::*,
-    windows::{Row, Tab, cell},
-};
+use super::{Session, stats::Placings, text::color::*};
 use crate::services::ranking::Ranked;
 
 /// Fewer tracks than this say nothing, as in XAseco.
-const ENOUGH_TRACKS: usize = 3;
+pub(super) const ENOUGH_TRACKS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Average {
     pub login: String,
-    pub nickname: String,
     pub tracks: usize,
     pub average: f64,
 }
 
 impl Session {
-    /// The best first, then those with too few tracks to be ranked, on the tracks of this server or on all.
-    fn averages(&self, rpg: bool, all: bool) -> Vec<Average> {
-        let placings = if rpg { self.site_placings(all) } else { self.local_placings(all, usize::MAX) };
-        let average = |p: Placings| Average {
-            login: p.login,
-            nickname: p.nickname,
-            tracks: p.ranked,
-            average: p.ranks as f64 / p.ranked as f64,
-        };
+    /// The best first, then those with too few tracks to be ranked, on the tracks of this server.
+    fn averages(&self, rpg: bool) -> Vec<Average> {
+        let placings = if rpg { self.site_placings(false) } else { self.local_placings(false, usize::MAX) };
+        let average = |p: Placings| Average { average: p.average(), login: p.login, tracks: p.ranked };
         let mut all: Vec<Average> = placings.into_iter().map(average).collect();
         let few = |a: &Average| a.tracks < ENOUGH_TRACKS;
         all.sort_by(|a, b| {
@@ -61,7 +50,7 @@ impl Session {
                 p.finished,
             ));
         }
-        let mut all = self.averages(rpg, false);
+        let mut all = self.averages(rpg);
         let own = all.iter().find(|a| a.login == login)?.clone();
         all.retain(|a| a.tracks >= ENOUGH_TRACKS);
         let rank = match all.iter().position(|a| a.login == login) {
@@ -96,52 +85,5 @@ impl Session {
     /// Told to everybody when a player arrives.
     pub(super) fn arrival_average(&self, login: &str) -> Option<String> {
         self.average_line(login, true).filter(|_| self.settings.rpg)
-    }
-
-    /// `/top100 [rpg|local]`
-    pub(super) fn top_100(&mut self, login: &str, arguments: &str) {
-        let rpg = self.settings.rpg && !arguments.eq_ignore_ascii_case("local");
-        let tab = |text: &str, command: &str, selected| Tab { text: text.into(), command: command.into(), selected };
-        let tabs = vec![tab("RPG", "top100 rpg", rpg), tab("Local", "top100 local", !rpg)];
-        if let Some((name, players)) = self.site_ranking().filter(|_| rpg) {
-            let rows = players.iter().enumerate().map(|(i, p)| {
-                let m = if p.login == login { IN_WINDOW } else { "" };
-                let row: Row = vec![
-                    cell(format!("{m}{}.", i + 1)),
-                    Self::player_cell(&p.nickname, &p.login),
-                    cell(format!("{m}{}", p.points)),
-                    cell(format!("{m}{:.2}", p.average)),
-                    cell(format!("{m}{}", p.finished)),
-                ];
-                (p.login.clone(), row)
-            });
-            let (rows, own) = Self::top(login, rows.collect());
-            let (columns, heading) = ([0.1, 0.5, 0.2, 0.22, 0.2], ["Rank", "Player", "Score", "Average", "Tracks"]);
-            let window = self.statistics(login, &format!("Top {TOP} {name} Players"), &columns, &heading, rows);
-            return self.open(login, window.tabs(tabs).last_row(own));
-        }
-        let all = self.averages(rpg, self.wants_all(login));
-        let rows = all.iter().enumerate().map(|(i, a)| {
-            let m = if a.login == login { IN_WINDOW } else { "" };
-            let rank = if a.tracks < ENOUGH_TRACKS { "-".into() } else { format!("{}.", i + 1) };
-            let row: Row = vec![
-                cell(format!("{m}{rank}")),
-                Self::player_cell(&a.nickname, &a.login),
-                cell(format!("{m}{:.1}", a.average)),
-                cell(format!("{m}{}", a.tracks)),
-            ];
-            (a.login.clone(), row)
-        });
-        let (mut rows, own) = Self::top(login, rows.collect());
-        if rows.is_empty() {
-            rows.push(vec![cell(""), cell("No records yet.")]);
-        }
-        let part = if rpg { self.tracks_counted(login) } else { String::new() };
-        let title = format!("Top {TOP} Average Ranks{part}");
-        let window = self
-            .statistics(login, &title, &[0.1, 0.62, 0.25, 0.25], &["Rank", "Player", "Average", "Tracks"], rows)
-            .tabs(if self.settings.rpg { tabs } else { Vec::new() })
-            .last_row(own);
-        self.open(login, window);
     }
 }

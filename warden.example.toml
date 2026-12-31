@@ -185,7 +185,7 @@ weekly_track = true
 # server, and changes with it. Without it, the one of the game server.
 # comment = "Shorter maps: $l[tmtp://#join=login]{key}$l$z"
 
-# The ranking of tmrpg.com for /avg and /top100, "rpg" or "mini", read once a
+# The ranking of tmrpg.com for /avg and /leaderboard, "rpg" or "mini", read once a
 # day. Ask the owner of the site first.
 # ranking = "rpg"
 

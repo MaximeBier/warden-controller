@@ -5,6 +5,7 @@ use super::{
     activity::Kind,
     events::{Action, TmxResult},
     hud::Extra,
+    leaderboard,
     limit::NO_LIMIT,
     menu::{Param, Pick, choose, write},
     rank::{Rank, Right},
@@ -142,7 +143,7 @@ const TARGETS: Pick = Pick::List(&[
     ("Off", "off"),
 ]);
 
-const HOLDERS: Param = choose("Records", Pick::List(&[("RPG", "rpg")])).or("Local");
+const HOLDERS: Param = choose("Records", Pick::List(&[("Local", "local")])).or("RPG");
 const BOARDS: Pick = Pick::List(&[("RPG", "rpg"), ("Dedi", "dedi"), ("TMX", "tmx")]);
 
 pub(super) static PLAYER_COMMANDS: &[Group] = &[
@@ -269,13 +270,19 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             )
             .or("Me")
             .or_write("login")]),
-            player(&["top100"], "[local]", "Displays the players with the best average rank", Session::top_100)
-                .asks(&[choose("Records", Pick::List(&[("Local", "local")])).or("RPG")]),
+            player(
+                &["leaderboard", "lb", "top100"],
+                "[local] [points|average|top3|tracks]",
+                "Displays the best players",
+                Session::leaderboard,
+            )
+            .asks(&[HOLDERS]),
             player(&["week"], "[winners|leaderboard]", "Displays the track of the week", Session::week_window)
                 .asks(&[choose("Page", Pick::List(&[("Winners", "winners"), ("Leaderboard", "leaderboard")]))
                     .or("This week")]),
-            player(&["topsums"], "[rpg]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
-            player(&["toprecs"], "[rpg]", "Displays the ranked record holders", Session::top_records).asks(&[HOLDERS]),
+            player(&["topsums"], "[local]", "Displays the top 3 record holders", Session::top_sums).asks(&[HOLDERS]),
+            player(&["toprecs"], "[local]", "Displays who finished the most tracks", Session::top_records)
+                .asks(&[HOLDERS]),
             player(&["topplayed"], "", "Displays the most played tracks", |s, l, _| s.top_played(l)),
             player(&["played"], "[player]", "Displays the tracks a player plays most", Session::played)
                 .asks(&[choose("Player", Pick::Players).or("Me").or_write("login")]),
@@ -544,7 +551,7 @@ impl Session {
             _ if first.is_empty() => true,
             "karma" => is(&["details", "totals"]),
             "week" => is(&["winners", "leaderboard"]),
-            "top100" | "topsums" | "toprecs" => is(&["local", "rpg"]),
+            "leaderboard" | "topsums" | "toprecs" => leaderboard::is_known(arguments),
             "warden" => match first {
                 "theme" | "style" => rest.is_empty() || Self::theme_named(rest).is_some(),
                 "panels" => rest.is_empty() || extra(rest),

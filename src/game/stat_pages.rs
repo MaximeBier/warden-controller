@@ -99,9 +99,7 @@ pub(super) static PAGES: [(&str, &[Page]); 5] = [
         "Players",
         &[
             page("active", "Most active", "", |l| l.any_time()).by("active"),
-            page("average", "Average rank", "", |l| l.any_finish()).by("top100"),
-            page("sums", "Top 3 records", "", |l| l.any_finish()).by("topsums"),
-            page("holders", "Records", "", |l| l.any_finish()).by("toprecs"),
+            page("leaderboard", "Leaderboard", "", |l| l.any_finish()).by("leaderboard"),
             page("sections", "Sector records", "Sector Record Holders", |l| l.section_records()),
             page("finishes", "Finishes", "Most Finishes", |l| l.most_finishes()).periods(),
             page("finished", "Tracks finished", "Most Tracks Finished", |l| l.most_tracks()).periods(),
