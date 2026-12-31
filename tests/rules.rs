@@ -7411,11 +7411,11 @@ fn the_leaderboard_has_an_order_and_a_source() {
     // The medals are not there yet, and the tab tells when they come.
     let mini = g.chat("ann", "/topsums mini");
     assert_eq!(chosen(&mini), ["RPG", "[Mini RPG]", "Local", "Points", "Average", "[Top 3]", "Tracks"]);
-    assert_eq!(texts(&mini), ["The top 3 come with the next reading of tmrpg.com, soon."]);
+    assert_eq!(texts(&mini), ["Top 3 available soon."]);
     g.store.write(Write::RankingAsked { game: Ranking::Mini, at: g.now - 3_600 });
     g.store.flush();
     let mini = g.chat("ann", "/topsums mini");
-    assert_eq!(texts(&mini), ["The top 3 come with the next reading of tmrpg.com, in 23h 00min."]);
+    assert_eq!(texts(&mini), ["Top 3 available in 23h 00min."]);
     assert_eq!(texts(&g.chat("ann", "/lb mini")), ["1.|z|7|5.00|-|-|-|3"]);
 
     // Without points here, but they are back with the ranking that has some.

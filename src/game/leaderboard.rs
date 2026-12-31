@@ -163,7 +163,7 @@ impl Session {
     fn next_reading(&self, game: Ranking) -> String {
         let left = (self.store.ranking_asked(game) + DAY).max(self.store.site_rest()) - self.now;
         let when = if left < 60 { "soon".into() } else { format!("in {}", text::duration(left)) };
-        format!("The top 3 come with the next reading of tmrpg.com, {when}.")
+        format!("Top 3 available {when}.")
     }
 
     fn ranked_players(&mut self, login: &str, arguments: &str, order: Order) {
