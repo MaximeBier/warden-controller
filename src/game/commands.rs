@@ -254,7 +254,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["donate"], "<coppers>", "Donates coppers to the server", Session::donate)
                 .asks(&[choose("Coppers", AMOUNTS).or_write("150")]),
             player(&["topdons"], "", "Displays the top 100 donators", |s, l, _| s.top_donators(l)),
-            player(&["afk"], "", "Tells everybody you are away, and lets you watch", |s, l, _| s.away(l)),
+            player(&["afk"], "", "Tells everybody you are away, and makes you a spectator", |s, l, _| s.away(l)),
             player(&["chatlog"], "", "Displays log of recent chat messages", |s, l, _| s.chat_window(l)),
         ],
     },
@@ -362,7 +362,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(
                 &["pay"],
                 "<login> <coppers>",
-                "Sends coppers of the server to a player",
+                "Sends coppers from the server to a player",
                 Right::ServerSettings,
                 Session::pay,
             )
@@ -451,7 +451,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(
                 &["timeleft"],
                 "<time>",
-                "Changes how long this track still lasts",
+                "Changes the time left on this track",
                 Right::DecideVote,
                 Session::choose_time_left,
             )
@@ -467,7 +467,7 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             admin(
                 &["names"],
                 "[minutes|off]",
-                "Changes how often the servers change their name",
+                "Changes how often the server names change",
                 Right::ServerSettings,
                 Session::choose_names,
             ),

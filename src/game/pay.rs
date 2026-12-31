@@ -106,11 +106,13 @@ impl Session {
             return self.confirm_payment(login);
         }
         let Some(coppers) = amount.parse::<u32>().ok().filter(|c| *c > 0 && i32::try_from(*c).is_ok()) else {
-            return self
-                .refuse(login, format!("Use {HIGHLIGHT}/pay <login> <coppers>{ERROR} to send coppers of the server"));
+            return self.refuse(
+                login,
+                format!("Use {HIGHLIGHT}/pay <login> <coppers>{ERROR} to send coppers from the server"),
+            );
         };
         if to == "yes" {
-            return self.refuse(login, "This question is over, start again!");
+            return self.refuse(login, "This question has expired, start again!");
         }
         if self.players.get(to).is_some_and(|p| !p.united) {
             return self.refuse(login, "This player has a Nations account, which cannot receive coppers!");
@@ -151,7 +153,7 @@ impl Session {
         }
         if order.prize.is_some_and(|(week, place)| self.open_prize(week, place).is_none()) {
             self.payments.step = Step::Free;
-            return self.refuse(login, "This prize is not to pay!");
+            return self.refuse(login, "There is no such prize to pay!");
         }
         self.tell(login, format!("Paying {}...", self.what_leaves(&order)));
         self.payments.step = Step::Confirmed(order);
@@ -201,11 +203,11 @@ impl Session {
             row("Coppers", coppers.to_string()),
             row("Fees, at most", (with_fees(*coppers) - i64::from(*coppers)).to_string()),
             row("The server has", before.to_string()),
-            row("It keeps, at least", left.to_string()),
+            row("Left, at least", left.to_string()),
         ];
         let mut warnings = Vec::new();
         if !self.players.contains_key(login) && self.store.player(login).is_none() {
-            warnings.push("Nobody came here with this login: check it.".to_owned());
+            warnings.push("Nobody with this login has been here: check it.".to_owned());
         }
         if prize.and_then(|(week, place)| self.open_prize(week, place)).is_some_and(|open| open.unclear) {
             warnings.push("This prize may have been paid already: ask the player first.".to_owned());
@@ -232,7 +234,7 @@ impl Session {
         let Order { by, login, coppers, prize } = &payment.order;
         self.keep(Kind::Admin, by, &format!("Sends {coppers} coppers to {login}"), "");
         let label = match prize {
-            Some((_, place)) => format!("Track of the Week: {place}. place"),
+            Some((_, place)) => super::week::prize_label(*place),
             None => format!("{coppers} coppers from the server"),
         };
         self.payments.step = Step::Sent(payment.clone());
@@ -275,7 +277,7 @@ impl Session {
                 tracing::info!("{}: paid {what}", self.settings.key);
                 self.keep(Kind::Admin, by, &format!("Paid {what}"), "");
                 let text =
-                    format!("Paid {}. The game takes its fees some minutes later.", self.what_leaves(&payment.order));
+                    format!("Paid {}. The game takes its fees a few minutes later.", self.what_leaves(&payment.order));
                 self.tell_payer(by, &text);
                 if let Some((week, place)) = *prize {
                     self.close_prize(week, place);
@@ -302,8 +304,8 @@ impl Session {
     fn leave_payment(&mut self, payment: &Payment, why: &str) {
         self.save_payment(String::new());
         let Order { login, coppers, prize, .. } = &payment.order;
-        self.alert(login, &format!("Perhaps not paid, look before paying again: {coppers} coppers"), why);
-        let text = format!("{} may not have been paid: look before paying again", self.what_leaves(&payment.order));
+        self.alert(login, &format!("Perhaps not paid, check before paying again: {coppers} coppers"), why);
+        let text = format!("{} may not have been paid: check before paying again", self.what_leaves(&payment.order));
         self.tell_masters(text);
         if let Some((week, place)) = *prize {
             self.doubt_prize(week, place, why);

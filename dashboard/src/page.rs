@@ -208,7 +208,7 @@ pub fn main(page: &Page, choice: &Choice, form_key: &str) -> Markup {
                 (manage::commands(choice))
                 main {
                     section #servers aria-label="Servers" {
-                        @if page.servers.is_empty() { p.empty { "Warden has not looked after a server yet." } }
+                        @if page.servers.is_empty() { p.empty { "Warden has not run any server yet." } }
                         @for server in &page.servers { (one_server(server, choice)) }
                         @if choice.desk.is_some() { div.last { (manage::relaunch(page, choice)) (sign_out(form_key)) } }
                     }
@@ -269,7 +269,7 @@ fn one_server(server: &Server, choice: &Choice) -> Markup {
             @match &server.state {
                 State::Unreachable => p.failed { "The game server does not answer." },
                 State::Silent(since) => p.failed { "No news from Warden since " (since) "." },
-                State::Unknown => p.quiet { "This version of Warden does not tell who is there." },
+                State::Unknown => p.quiet { "This version of Warden does not tell who is online." },
                 State::Online => {
                     @if let Some(track) = &server.track {
                         p.track {
@@ -280,7 +280,7 @@ fn one_server(server: &Server, choice: &Choice) -> Markup {
                             @if let Some(left) = server.time_left { span.left { (duration(left + 59)) " left" } }
                         }
                     }
-                    @if server.players.is_empty() { p.quiet { "Nobody is there." } }
+                    @if server.players.is_empty() { p.quiet { "Nobody is online." } }
                     @else {
                         table {
                             thead { tr { th { "Player" } th { "Checkpoint" } th { "Here for" } } }

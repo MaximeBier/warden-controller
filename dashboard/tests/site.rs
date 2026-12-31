@@ -391,7 +391,7 @@ fn an_older_warden_is_enough() {
     assert!(
         page.contains("/kick b")
             && page.contains("does not keep the chat")
-            && page.contains("does not tell who is there")
+            && page.contains("does not tell who is online")
     );
 }
 
@@ -556,5 +556,5 @@ fn tracks_and_players_are_found() {
     let away = players("player=guest_19");
     assert!(away.contains("Lift the ban") && !away.contains("value=\"kick\"") && !away.contains("value=\"mute\""));
     assert!(players("player=boss").contains("This is you.") && !players("player=boss").contains("value=\"ban\""));
-    assert!(players("player=nobody").contains("Nobody is known"));
+    assert!(players("player=nobody").contains("no player with this login"));
 }

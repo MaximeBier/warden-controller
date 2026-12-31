@@ -97,7 +97,7 @@ const CHOICES: [Choice; 6] = [
     },
     Choice {
         word: "points",
-        title: "Points of a round",
+        title: "Points per round",
         most: 1_000,
         values: &[(0, "10, 6, 4, 3, 2, 1"), (1, "25, 18, 15, 12, 10..."), (2, "25, 20, 16, 13, 11...")],
         usual: 0,
@@ -313,7 +313,7 @@ impl Session {
         }
         rows.resize(9, vec![]);
         let start = |text: &str, when: &str| button(text, format!("admin mode {} {when}", mode.word()));
-        rows.push(vec![start("Restart this track with it", "now"), start("Start with the next track", "next")]);
+        rows.push(vec![start("Restart this track now", "now"), start("From the next track", "next")]);
         if self.mode() != Mode::TimeAttack {
             rows.push(vec![button("End this round", "admin endround"), cell("")]);
         }

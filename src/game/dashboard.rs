@@ -104,9 +104,9 @@ const LOSSES: [(&str, &str); 6] = [
     ("restart", RUNS),
     ("mode", RUNS),
     ("endround", RUNS),
-    ("clearqueue", "The tracks that players chose are lost."),
+    ("clearqueue", "The tracks the players chose will be lost."),
 ];
-const RUNS: &str = "Everybody there loses their run.";
+const RUNS: &str = "Everybody on the track will lose their run.";
 /// The dashboard asks by itself, with its own words.
 const RELAUNCH: &str = "The game goes on without its panels for a few seconds, on all servers.";
 /// Lines of a list that go back.
@@ -180,10 +180,8 @@ fn why_not(origin: Origin, command: Option<&Command>) -> String {
     let why = match command.map(|c| c.names[0]) {
         _ if origin == Origin::Discord => "This is not possible from Discord!",
         None => "Unknown command!",
-        Some("password" | "specpassword" | "pm" | "reply") => {
-            "Passwords and private messages are only possible in the game!"
-        }
-        Some("y" | "n") => "Only players in the game vote! Use /pass or /cancel to decide.",
+        Some("password" | "specpassword" | "pm" | "reply") => "Passwords and private messages only work in the game!",
+        Some("y" | "n") => "Only players in the game can vote! Use /pass or /cancel to decide.",
         Some(_) => "This command only works in the game!",
     };
     why.to_owned()
@@ -312,10 +310,13 @@ impl Session {
     /// The same as if they wrote it in the game.
     fn say_as(&mut self, by: &str, origin: Origin, words: &str) {
         if words.is_empty() {
-            return self.refuse(by, "There is nothing to say!");
+            return self.refuse(by, "Your message is empty!");
         }
         if words.starts_with('/') {
-            return self.refuse(by, format!("Commands are not possible in the chat of {}!", origin.place()));
+            return self.refuse(
+                by,
+                format!("Commands do not work in the {} chat!", origin.place().trim_start_matches("the ")),
+            );
         }
         let name = self.name_of(by);
         let (from, words) = match origin {
@@ -330,8 +331,8 @@ impl Session {
     /// Words of somebody who is not in the game, and has no rights there.
     pub(super) fn member_says(&mut self, id: u64, name: &str, words: &str) {
         let reply = match words.trim() {
-            "" => Reply::refused("There is nothing to say!"),
-            w if w.starts_with('/') => Reply::refused("Commands are not possible in the chat of Discord!"),
+            "" => Reply::refused("Your message is empty!"),
+            w if w.starts_with('/') => Reply::refused("Commands do not work in the Discord chat!"),
             words => {
                 // Neither codes of the game, nor the end of the name before its time.
                 let name = name.replace('$', "$$").replace('[', "(").replace(']', ")");

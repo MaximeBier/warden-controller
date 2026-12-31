@@ -69,10 +69,8 @@ impl Desks {
         }
         match timeout(ANSWER_TIME, answer).await {
             Ok(Ok(reply)) => reply,
-            Ok(Err(_)) => {
-                Reply::refused("The game server was lost meanwhile. Look at the logs to know if it was done!")
-            }
-            Err(_) => Reply::refused("This takes too long. Look at the logs to know if it was done!"),
+            Ok(Err(_)) => Reply::refused("The game server was lost meanwhile. Check the logs to see if it was done!"),
+            Err(_) => Reply::refused("This takes too long. Check the logs to see if it was done!"),
         }
     }
 

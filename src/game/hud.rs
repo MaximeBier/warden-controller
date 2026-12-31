@@ -173,7 +173,7 @@ impl Session {
     /// `/names`
     pub(super) fn choose_names(&mut self, login: &str, arguments: &str) {
         if self.settings.names.is_empty() {
-            return self.refuse(login, "This server has a single name!");
+            return self.refuse(login, "This server has only one name!");
         }
         let minutes = match &*arguments.trim().to_lowercase() {
             "" => self.settings.name_minutes,
@@ -181,7 +181,10 @@ impl Session {
             n => match n.parse().ok().filter(|n| (1..=MOST_MINUTES).contains(n)) {
                 Some(n) => n,
                 None => {
-                    return self.refuse(login, format!("You must include minutes from 1 to {MOST_MINUTES}, or off!"));
+                    return self.refuse(
+                        login,
+                        format!("You must include a number of minutes from 1 to {MOST_MINUTES}, or off!"),
+                    );
                 }
             },
         };

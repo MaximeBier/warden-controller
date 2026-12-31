@@ -184,7 +184,8 @@ impl Session {
         let extension = if extension.is_empty() { &*old } else { extension };
         let minutes = |text: &str| text.parse::<u32>().ok().filter(|n| *n <= MOST);
         let (Some(limit), Some(extension)) = (minutes(limit), minutes(extension).filter(|n| *n > 0)) else {
-            return self.refuse(login, format!("You must include minutes from 0 to {MOST}, like 180 or 180 60!"));
+            return self
+                .refuse(login, format!("You must include a number of minutes from 0 to {MOST}, like 180 or 180 60!"));
         };
         (self.settings.time_limit, self.settings.extension) = (limit, extension);
         let (server, name) = (self.settings.key.clone(), CHOSEN.to_owned());
@@ -229,7 +230,7 @@ impl Session {
 
     pub(super) fn extend(&mut self) {
         self.add_time();
-        self.say(format!("This track lasts {HIGHLIGHT}{}{MESSAGE} longer.", long(self.extension())));
+        self.say(format!("This track will last {HIGHLIGHT}{}{MESSAGE} longer.", long(self.extension())));
     }
 }
 

@@ -154,7 +154,7 @@ async function ask(form, button) {
     note = new DOMParser().parseFromString(await answer.text(), "text/html").getElementById("note");
     if (!answer.ok) problem = "Not sent";
   } catch {
-    problem = "No answer. Look at the logs to know if it was done.";
+    problem = "No answer. Check the logs to see if it was done.";
   }
   button.disabled = false;
   const item = document.createElement("li");

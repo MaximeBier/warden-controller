@@ -871,7 +871,7 @@ impl Editor {
         if panel.may_clear() {
             label(page, (1.4, -15.3, BOX + 0.2), 12.0, "While you drive", small());
             let own = self.clearing.own.get(&panel).copied();
-            let as_all = format!("As all panels: {}", state(self.clearing.all));
+            let as_all = format!("Same as all: {}", state(self.clearing.all));
             for (x, width, text, choice) in [
                 (12.6, 13.0, as_all.as_str(), None),
                 (26.0, 8.3, "Shown", Some(false)),

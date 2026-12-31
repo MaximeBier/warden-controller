@@ -1021,7 +1021,7 @@ async fn pay_ann(game: &FakeServer) {
     let page = "SendDisplayManialinkPageToLogin";
     game.expect(page, "Send these coppers?").await;
     game.chat("boss", "/pay yes 12345");
-    game.expect("ChatSendServerMessageToLogin", "This question is over").await;
+    game.expect("ChatSendServerMessageToLogin", "This question has expired").await;
     assert_eq!(game.count("Pay", ""), 0, "only its own button counts");
     let shown = game
         .calls(page)
@@ -1062,7 +1062,7 @@ async fn a_payment_without_an_answer_is_never_sent_again() {
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     pay_ann(&game).await;
     game.expect("Pay", "ann").await;
-    game.expect("ChatSendServerMessageToLogin", "may not have been paid: look before paying again").await;
+    game.expect("ChatSendServerMessageToLogin", "may not have been paid: check before paying again").await;
     warden.stop().await;
 
     game.state.lock().unwrap().dies = false;

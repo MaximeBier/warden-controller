@@ -142,7 +142,7 @@ impl Session {
         let Some(server) = self.others.shown.get((answer - action::JOIN.start) as usize) else { return };
         let rows = vec![
             vec![cell(format!("Go to {}$z?", server.name))],
-            vec![cell("$f44You lose your run on this track.")],
+            vec![cell("$f44You will lose your run on this track.")],
             vec![],
             vec![link("Join", ui::join_link(&server.login)), button("Cancel", "close"), cell("")],
         ];

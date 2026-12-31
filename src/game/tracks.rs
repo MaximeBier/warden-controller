@@ -78,7 +78,7 @@ const ORDERS: [(Order, &str, &str); 14] = [
     (Order::Easiest, "easiest", "Fewest stars first"),
     (Order::Hardest, "hardest", "Most stars first"),
     (Order::Recent, "recent", "Last played first"),
-    (Order::Forgotten, "oldest", "Not played for long"),
+    (Order::Forgotten, "oldest", "Longest unplayed first"),
     (Order::WorstRpg, "worst", "Worst RPG rank first"),
     (Order::BestRpg, "best", "Best RPG rank first"),
     (Order::WorstLocal, "worstlocal", "Worst local rank first"),

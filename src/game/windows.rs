@@ -758,8 +758,8 @@ impl Session {
         rows.extend(left);
         rows.extend([
             ("Last played", self.last_driven.map_or_else(none, |at| text::ago(self.now - at))),
-            ("Driven by all", text::duration(all.driving)),
-            ("Spectated by all", text::duration(all.watching)),
+            ("Total driving", text::duration(all.driving)),
+            ("Total spectating", text::duration(all.watching)),
             ("", String::new()),
             ("Your best time", best.map_or_else(none, text::time)),
             ("Your RPG rank", rank.unwrap_or_else(none)),

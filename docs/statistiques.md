@@ -22,7 +22,7 @@ Les visites sont comptées depuis l'arrivée de Warden, une à chaque connexion.
 | Never finished | Circuits commencés mais jamais finis |
 | Progress | Temps gagné entre sa première arrivée et son record, par circuit |
 | Last finishes | Dernières arrivées |
-| Give ups | Abandons |
+| Give-ups | Abandons |
 | Days played | Jours de présence, et plus longue suite de jours |
 | Rivals | Joueurs avec qui on partage le plus de circuits, et qui est devant |
 
@@ -36,7 +36,7 @@ Les visites sont comptées depuis l'arrivée de Warden, une à chaque connexion.
 | Finishes | Nombre d'arrivées |
 | Tracks finished | Nombre de circuits finis |
 | 1st places taken | Premières places prises |
-| Own bests beaten | Records personnels battus |
+| PBs beaten | Records personnels battus |
 | Success rate | Part des courses finies |
 | Longest on a track | Plus long temps sur un seul circuit |
 | Days played | Jours de présence |
@@ -56,7 +56,7 @@ Les visites sont comptées depuis l'arrivée de Warden, une à chaque connexion.
 | Karma | Mieux et moins bien notés |
 | Most disputed | Premières places qui ont le plus changé |
 | Record age | Premières places les plus anciennes ou les plus récentes |
-| Lead of the 1st | Avance du premier sur le deuxième |
+| 1st place lead | Avance du premier sur le deuxième |
 | By stars | Circuits par nombre d'étoiles. Compte aussi ceux finis sur tmrpg.com *(0.10)* |
 | Authors | Auteurs |
 
@@ -69,7 +69,7 @@ Les visites sont comptées depuis l'arrivée de Warden, une à chaque connexion.
 | Finishes | Arrivées par joueur |
 | Time spent | Temps passé par joueur |
 | Your finishes | Ses arrivées |
-| Give ups by CP | Où les joueurs abandonnent |
+| Give-ups by CP | Où les joueurs abandonnent |
 | Sector records | Meilleurs temps de section (`/secrecs`), sur toutes les routes. Une section commune à plusieurs routes compte une fois *(0.38)* |
 
 ## Server

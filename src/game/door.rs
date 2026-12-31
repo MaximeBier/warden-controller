@@ -32,7 +32,7 @@ impl Session {
 
     pub(super) fn wait(&mut self, info: PlayerInfo) {
         let login = info.login.clone();
-        self.keep(Kind::Player, &login, "Waits for a member", "");
+        self.keep(Kind::Player, &login, "Waiting for a member", "");
         self.act(Action::ForgetScreen { login: login.clone() });
         self.door.insert(login.clone(), Waiting { info, forced_at: self.now });
         self.save_door();

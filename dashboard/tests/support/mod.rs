@@ -250,7 +250,7 @@ pub fn pretend(socket: &Path, mut heard: impl FnMut(serde_json::Value) + Send + 
                 ["remove", _] => serde_json::json!({ "confirm": {
                     "question": "Remove Redwood Descent from the server", "warning": "This track is on tmrpg.com!", "yes": "Remove", "command": "remove uid:n1 confirm" } }),
                 ["/skip"] => serde_json::json!({ "confirm": {
-                    "question": "Skip this track", "warning": "Everybody there loses their run.", "yes": "Yes", "command": "skip confirm" } }),
+                    "question": "Skip this track", "warning": "Everybody on the track will lose their run.", "yes": "Yes", "command": "skip confirm" } }),
                 ["/stats"] => serde_json::json!({ "text": ["This command only works in the game!"] }),
                 ["/list", ..] => {
                     serde_json::json!({ "ok": true, "text": ["Tracks: 2", "3  Ember Works II  nokturn", "6  Rusted Sky  leo_77"] })
