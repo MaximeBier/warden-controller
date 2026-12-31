@@ -8260,6 +8260,7 @@ fn the_track_of_the_week_is_on_the_screen() {
 
     // The prizes show before anybody has a time.
     let out = g.click("ann", action::WEEK);
+    assert!(window(&out).tabs().any(|t| t.text == "Juke"));
     let rows: Vec<Vec<&str>> = window(&out).rows.iter().map(|r| r.iter().map(|c| &*c.text).collect()).collect();
     assert_eq!(rows, [["1.", "No time yet.", "--", "--", "1500 C"], ["2.", "--", "--", "--", "500 C"]]);
     g.arrive(2);
