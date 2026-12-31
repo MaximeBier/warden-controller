@@ -17,7 +17,11 @@ use crate::{
     },
     log::{SLOW_CALL, SLOW_STEP, timed, took},
     rpc::{Call, Callback, Client, RpcError, Value},
-    services::{self, Failure, MAX_REFUSALS, dedimania, gbx, karma, replay, retry_delay, tmrpg, tmx},
+    services::{
+        self, Failure, MAX_REFUSALS, dedimania, gbx, karma,
+        replay::{self, Replay},
+        retry_delay, tmrpg, tmx,
+    },
     store::{Bill, OutboxItem, Reader, Store, Write},
     ui::{Screens, Slot},
 };
@@ -1358,10 +1362,21 @@ async fn read_run(client: &Client, tracks: &Path, gates: Arc<Vec<Gate>>, run: ro
         anyhow::ensure!(complete, "the game server did not write the file");
         let file = file?;
         let saved = replay::read(&file)?;
-        let same = saved.login.eq_ignore_ascii_case(&run.login) && saved.checkpoints == run.checkpoints;
-        anyhow::ensure!(same, "the game server gave another run, of {} ms", saved.time);
-        let order = replay::order(&file, &saved, &gates);
-        anyhow::ensure!(order.len() == run.checkpoints.len(), "the car was not where the game says");
+        let time = run.checkpoints.last().copied().unwrap_or(0);
+        anyhow::ensure!(saved.time == time, "the game server gave a run of {} ms and not of {time} ms", saved.time);
+        // The run was asked for by its player, and the times of the game server are known already: what
+        // the file says of both is only good to know. The car still has to be there at these times.
+        let (named, same) = (saved.login.eq_ignore_ascii_case(&run.login), saved.checkpoints == run.checkpoints);
+        if !named || !same {
+            let (all, count) = (run.checkpoints.len(), saved.checkpoints.len());
+            let alike = saved.checkpoints.iter().zip(&run.checkpoints).filter(|(a, b)| a == b).count();
+            tracing::info!(
+                "the replay of a run of {time} ms has {count} times for {all}, {alike} of them alike, and its player: {named}"
+            );
+        }
+        let known = Replay { login: run.login, checkpoints: run.checkpoints, ..saved };
+        let order = replay::order(&file, &known, &gates);
+        anyhow::ensure!(order.len() == known.checkpoints.len(), "the car was not where the game says, in {time} ms");
         Ok(order)
     };
     (took, tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.into())))

@@ -60,6 +60,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - `warden visits` reprend le nombre de visites de chacun sur un serveur avant Warden, depuis une sauvegarde de XAseco. `/stats`, `/active` et Server > Totals les comptent. Voir [Installation](installation.md#commandes-du-programme).
 - Discord : avec `track_of_the_week = true`, un salon pour le circuit de la semaine, et un rôle que chacun prend ou non pour y être mentionné. Voir [Discord](discord.md#être-mentionné-pour-le-circuit-de-la-semaine).
+- Réparé : sur un long circuit à plusieurs, la course d'un joueur qui bat son meilleur temps était refusée, donc sa route et ses derniers secrecs attendaient encore la fin du circuit *(depuis la 0.48)*.
 - La base passe au numéro 30. `src/store/back-30.sql` la ramène au 29 : seules les visites reprises sont perdues, et `warden visits` les reprend de nouveau.
 
 ## 0.49.0

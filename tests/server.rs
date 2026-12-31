@@ -184,16 +184,22 @@ async fn the_map_is_held() {
 
 #[tokio::test]
 async fn the_ways_of_the_cars_tell_their_checkpoints() {
-    ways_are_read("", ["SaveCurrentReplay", "SaveBestGhostsReplay"]).await;
+    ways_are_read("", ["SaveCurrentReplay", "SaveBestGhostsReplay"], ("ann", &RUN)).await;
 }
 
 #[tokio::test]
 async fn a_run_that_finished_is_read_alone_when_all_of_them_take_too_long() {
-    ways_are_read("[sections]\npause = 1\n", ["SaveBestGhostsReplay", "SaveCurrentReplay"]).await;
+    // What the file says besides the time and the way does not matter.
+    for saved in [("ann", &RUN[..]), ("someone", &RUN), ("ann", &RUN[3..]), ("ann", &[390, 810, 1_190, 1_600])] {
+        ways_are_read("[sections]\npause = 1\n", ["SaveBestGhostsReplay", "SaveCurrentReplay"], saved).await;
+    }
 }
 
-/// The first of these calls is used, and not the other one.
-async fn ways_are_read(more: &str, [used, other]: [&str; 2]) {
+const RUN: [u32; 4] = [400, 800, 1_200, 1_600];
+
+/// The first of these calls is used, and not the other one. `saved` is the player and the times in
+/// the replay of the run.
+async fn ways_are_read(more: &str, [used, other]: [&str; 2], saved: (&str, &[u32])) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("Challenges")).unwrap();
     std::fs::write(dir.path().join("Challenges/1.Challenge.Gbx"), track_file()).unwrap();
@@ -202,7 +208,6 @@ async fn ways_are_read(more: &str, [used, other]: [&str; 2]) {
     if let Value::Struct(m) = &mut map {
         m.iter_mut().find(|(k, _)| k == "NbCheckpoints").unwrap().1 = 4.into();
     }
-    let times = [400, 800, 1_200, 1_600];
     // The second and the third checkpoint come first. The race is as long as the test.
     let places = [
         (0, [300.0, 30.0, 720.0]),
@@ -230,7 +235,7 @@ async fn ways_are_read(more: &str, [used, other]: [&str; 2]) {
         state.ways = ways_file(&[way_of("ann", &points, 17)]);
         // Its clock begins with the run.
         let run: Vec<_> = points.iter().map(|(t, place)| (t - 5_000, *place)).collect();
-        state.best = Some([replay_file("uid1", "ann", &times, false), way_of("ann", &run, 17)].concat());
+        state.best = Some([replay_file("uid1", saved.0, saved.1, false), way_of("ann", &run, 17)].concat());
     }
 
     let (site, _) = web(no_site).await;
@@ -239,11 +244,11 @@ async fn ways_are_read(more: &str, [used, other]: [&str; 2]) {
     game.join("ann");
     game.expect("ChatSendServerMessage", "ann joined").await;
     let start = tokio::time::Instant::now();
-    for (i, time) in times.into_iter().enumerate() {
+    for (i, time) in RUN.into_iter().enumerate() {
         tokio::time::sleep_until(start + Duration::from_millis(time as u64)).await;
         game.checkpoint("ann", i as i32, time as i32);
     }
-    game.finish("ann", &times.map(|t| t as i32));
+    game.finish("ann", &RUN.map(|t| t as i32));
     let reader = warden.store.reader().unwrap();
     until("route", || !reader.drives("uid1").routes.is_empty()).await;
     let routes = reader.drives("uid1").routes;
