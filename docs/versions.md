@@ -58,6 +58,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/leaderboard` ou `/lb` : le classement des joueurs sur une seule page, avec le choix entre tmrpg.com et les records du serveur, et l'ordre : points, rang moyen, podiums ou circuits finis. `/top100`, `/topsums` et `/toprecs` ouvrent cette page, et montrent d'abord tmrpg.com. Voir [Classement des joueurs](statistiques.md#classement-des-joueurs-047).
 - Un serveur sans `ranking` y montre les classements des autres serveurs ouverts.
 - Le message qui prévient que le chat se cachera en roulant est plus court.
+- Le bouton « Play it » de `/week` s'appelle « Juke », comme la commande. Sur le tableau de bord aussi, à la place de « Queue ».
 - La base passe en version 29, pour les podiums de tmrpg.com. Ils arrivent avec la lecture suivante du classement.
 
 ## 0.46.0
