@@ -1,6 +1,7 @@
 //! Each member chooses the game servers whose channels they see, with one button
 //! for each. The bot makes a role for each server, which gives no right by
-//! itself, and gives or takes no other role.
+//! itself, and gives or takes no other role. The rights to write in the chats are
+//! here too.
 
 use super::{
     LOOK_AGAIN, PRIVATE, Room, SILENT, Said,
@@ -24,6 +25,8 @@ const TEXT: &str = "**Choose what you see here**\n\
     Press it again to hide them.\n\n\
     ⚠️ **These channels are very busy.** To keep them quiet, right-click the category of the server, \
     or hold it on a phone, then choose **Mute Category**.";
+/// After it, when members write in the chats.
+const TALK: &str = "\n\n💬 What you write in the chat channel of a server goes to the game.";
 /// Before the key of a server, in a button.
 const SEE: &str = "see:";
 /// Discord shows no more, in rows of five, with no longer names.
@@ -33,6 +36,8 @@ const LONGEST: usize = 80;
 /// To open threads, public or private, and to write in them. Otherwise, whoever
 /// may not write in a channel still does in its threads.
 const THREADS: u64 = 1 << 35 | 1 << 36 | 1 << 38;
+/// To call everybody at once, which no chat with the game needs.
+const CALL_EVERYBODY: u64 = 1 << 17;
 /// Of a permission in a channel.
 const ROLE: u64 = 0;
 const MEMBER: u64 = 1;
@@ -51,10 +56,21 @@ pub async fn keep(shared: &Shared, home: &Home) -> Infallible {
     let wanted = shared.config.discord.as_ref().is_some_and(|d| d.roles);
     let mut done = None;
     let mut said = Said::default();
+    let (mut written, mut said_of_chats) = (false, Said::default());
     let mut wait = SOON;
     loop {
         sleep(wait).await;
         wait = LOOK_AGAIN;
+        if !written {
+            match write(shared, home).await {
+                Ok(()) => written = true,
+                Err(Trouble::Problem(e)) => said_of_chats.warn(format!(
+                    "the right to write in the chats is not changed: {e}. The bot needs to manage roles, allowed with {}",
+                    invitation(&home.application, true)
+                )),
+                Err(Trouble::Setup(why) | Trouble::NotInvited(why)) => said_of_chats.warn(why),
+            }
+        }
         let servers = if wanted { servers(shared) } else { Vec::new() };
         if done.as_ref() == Some(&servers) || wanted && servers.is_empty() {
             continue;
@@ -82,6 +98,50 @@ async fn call(home: &Home, method: Method, path: &str, body: Option<&Value>) -> 
     }
 }
 
+/// What everybody may do. The bot has it too, and may only deny what it has.
+fn everybody(roles: &Value, guild: &str) -> u64 {
+    let role = roles.as_array().into_iter().flatten().find(|r| r["id"] == guild);
+    role.and_then(|r| r["permissions"].as_str()?.parse().ok()).unwrap_or(0)
+}
+
+/// With `members_write`, whoever sees a chat writes in it. Who sees it does not
+/// change. Otherwise only the owner writes, as before.
+async fn write(shared: &Shared, home: &Home) -> Result<(), Trouble> {
+    let open = shared.config.discord.as_ref().is_some_and(|d| d.members_write);
+    let path = Known::path(&shared.config.database);
+    let mut known = Known::load(&path)?;
+    if !open && !known.written {
+        return Ok(());
+    }
+    let guild = &home.guild;
+    let roles = home.rest.get(&format!("/guilds/{guild}/roles")).await?;
+    let call_everybody = everybody(&roles, guild) & CALL_EVERYBODY;
+    let there = home.rest.get(&format!("/guilds/{guild}/channels")).await?;
+    // Known first, to be able to go back.
+    known.written = true;
+    known.save(&path)?;
+    for (room, channel) in home.rooms.iter().filter(|(room, _)| matches!(room, Room::Chat(_))) {
+        if open {
+            match allow(home, &there, channel, guild, ROLE, SEND, call_everybody).await {
+                Err(Problem::Refused(403, _)) => allow(home, &there, channel, guild, ROLE, SEND, 0).await?,
+                done => done?,
+            }
+        } else {
+            allow(home, &there, channel, guild, ROLE, 0, SEND).await?;
+        }
+        // Unless somebody wrote another one.
+        let now = there.as_array().into_iter().flatten().find(|c| c["id"] == channel.as_str());
+        if now.is_some_and(|c| c["topic"] == room.topic(!open)) {
+            let topic = json!({ "topic": room.topic(open) });
+            call(home, Method::PATCH, &format!("/channels/{channel}"), Some(&topic)).await?;
+        }
+    }
+    known.written = open;
+    known.save(&path)?;
+    tracing::info!("{} from Discord in the game", if open { "every member writes" } else { "only the owner writes" });
+    Ok(())
+}
+
 /// Only those with the role of a server see its channels.
 async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Result<(), Trouble> {
     let path = Known::path(&shared.config.database);
@@ -91,10 +151,7 @@ async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Re
     // First of all, because it needs the right that may be missing.
     let there = home.rest.get(&format!("/guilds/{guild}/roles")).await?;
     known.roles.retain(|_, role| !missing(&there, role));
-    // The bot may only deny what it has, and it has what everybody has.
-    let everybody = there.as_array().into_iter().flatten().find(|r| r["id"] == guild.as_str());
-    let everybody = everybody.and_then(|r| r["permissions"].as_str()?.parse::<u64>().ok()).unwrap_or(0);
-    let threads = everybody & THREADS;
+    let threads = everybody(&there, guild) & THREADS;
     for (key, name) in servers {
         if !known.roles.contains_key(key) {
             let role = json!({ "name": name, "permissions": "0" });
@@ -143,7 +200,7 @@ async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Re
             channel
         }
     };
-    let message = message(servers);
+    let message = message(servers, shared.config.discord.as_ref().is_some_and(|d| d.members_write));
     let messages = format!("/channels/{doors}/messages");
     let kept = match &known.buttons {
         Some(old) => match call(home, Method::PATCH, &format!("{messages}/{old}"), Some(&message)).await {
@@ -247,11 +304,11 @@ async fn allow(
     }
 }
 
-fn message(servers: &[(String, String)]) -> Value {
+fn message(servers: &[(String, String)], talk: bool) -> Value {
     let button = |(key, name): &(String, String)| json!({ "type": 2, "style": 2, "label": name, "custom_id": format!("{SEE}{key}") });
     let row = |row: &[(String, String)]| json!({ "type": 1, "components": row.iter().map(button).collect::<Vec<_>>() });
     json!({
-        "content": TEXT,
+        "content": format!("{TEXT}{}", if talk { TALK } else { "" }),
         "components": servers.chunks(ROW).map(row).collect::<Vec<_>>(),
         "allowed_mentions": { "parse": [] },
         "flags": SILENT,

@@ -87,6 +87,11 @@ impl Session {
         if self.asked.as_ref().is_none_or(|a| a.origin != Origin::Discord) {
             self.tell_outside(|_| News::Chat { name: words(&nickname), text: words(written) });
         }
+        self.keep_line(nickname, written);
+    }
+
+    /// For `/chatlog`.
+    pub(super) fn keep_line(&mut self, nickname: String, written: &str) {
         let line = ChatLine { at: self.now, nickname, text: text::plain(written) };
         if self.chat_history.len() == LINES {
             self.chat_history.pop_front();

@@ -49,6 +49,9 @@ pub struct Home {
     /// The role that shows the channels of each server, by its key.
     pub roles: Mutex<BTreeMap<String, String>>,
     pub emojis: Mutex<Arc<Emojis>>,
+    /// The commands and the questions that had their answer: Discord may tell of
+    /// one twice.
+    pub done: Mutex<HashSet<String>>,
 }
 
 pub const CANNOT_READ: &str =
@@ -136,6 +139,9 @@ pub struct Known {
     /// The message with the buttons.
     #[serde(default)]
     pub buttons: Option<String>,
+    /// Whether members write in the chats.
+    #[serde(default)]
+    pub written: bool,
     /// Whether only those with a role see the channels of a server.
     #[serde(default)]
     pub closed: bool,
@@ -247,7 +253,7 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
         let channel = json!({
             "name": key,
             "type": 0,
-            "topic": room.topic(),
+            "topic": room.topic(config.members_write),
             "parent_id": known.channels.get(&category),
             "permission_overwrites": permissions(room, &guild, &bot, &owner),
         });
@@ -255,8 +261,18 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     }
     let rooms = rooms.into_iter().filter_map(|r| Some((r, known.channels.get(&name(r))?.clone()))).collect();
 
-    let home =
-        Home { rest, application, bot, guild, owner, rooms, reads, roles: Mutex::default(), emojis: Mutex::default() };
+    let home = Home {
+        rest,
+        application,
+        bot,
+        guild,
+        owner,
+        rooms,
+        reads,
+        roles: Mutex::default(),
+        emojis: Mutex::default(),
+        done: Mutex::default(),
+    };
     commands::offer(&home, &commands::list(shared)).await?;
     Ok(home)
 }

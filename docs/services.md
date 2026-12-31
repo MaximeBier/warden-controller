@@ -8,7 +8,7 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
 | Dedimania | Records avec leurs temps intermédiaires | Temps, si `send` est actif | Éteint |
 | TMX | Circuits, récompenses, replays | Rien | Actif |
 | ManiaKarma | Note partagée | Votes des joueurs | Éteint |
-| Discord | Messages et commandes du propriétaire | Ce qui se passe en jeu | Éteint |
+| Discord | Messages du chat, commandes du propriétaire | Ce qui se passe en jeu | Éteint |
 
 ## tmrpg.com
 

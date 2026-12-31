@@ -407,6 +407,7 @@ impl Runner {
                     match request.origin {
                         Origin::Dashboard => Input::Dashboard { id, by, command },
                         Origin::Discord => Input::Discord { id, by, command },
+                        Origin::Member => Input::Member { id, name: by, words: command },
                     }
                 }
                 Ok(()) = crowds.changed() => Input::Others(crowds.borrow_and_update().clone()),

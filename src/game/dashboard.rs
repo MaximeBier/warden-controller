@@ -18,20 +18,23 @@ use serde::Serialize;
 pub enum Origin {
     Dashboard,
     Discord,
+    /// Somebody of the Discord server, who only talks: what they write is never
+    /// a command, and they are known by their name there.
+    Member,
 }
 
 impl Origin {
     pub(super) fn name(self) -> &'static str {
         match self {
             Origin::Dashboard => "dashboard",
-            Origin::Discord => "Discord",
+            Origin::Discord | Origin::Member => "Discord",
         }
     }
 
     fn place(self) -> &'static str {
         match self {
             Origin::Dashboard => "the dashboard",
-            Origin::Discord => "Discord",
+            Origin::Discord | Origin::Member => "Discord",
         }
     }
 
@@ -39,12 +42,15 @@ impl Origin {
         match self {
             Origin::Dashboard => FROM_DASHBOARD.contains(&command.names[0]),
             Origin::Discord => FROM_DISCORD.contains(&command.names[0]),
+            Origin::Member => false,
         }
     }
 }
 
 /// By the first name of each command.
-const FROM_DISCORD: [&str; 2] = ["nextweek", "thisweek"];
+const FROM_DISCORD: [&str; 6] = ["next", "restart", "kick", "relaunch", "nextweek", "thisweek"];
+/// These ones need a track that was found before.
+const OF_THE_WEEK: [&str; 2] = ["nextweek", "thisweek"];
 /// What helps the players of a server without being there. The others only
 /// change the screen of the one who writes them, and expect them in the game.
 const FROM_DASHBOARD: [&str; 41] = [
@@ -100,6 +106,8 @@ const LOSSES: [(&str, &str); 6] = [
     ("clearqueue", "The tracks that players chose are lost."),
 ];
 const RUNS: &str = "Everybody there loses their run.";
+/// The dashboard asks by itself, with its own words.
+const RELAUNCH: &str = "The game goes on without its panels for a few seconds, on all servers.";
 /// Lines of a list that go back.
 const LINES: usize = 40;
 
@@ -156,6 +164,15 @@ fn named(line: &str) -> (&str, &str) {
         "w" | "warden" if matches!(split(arguments).0, "relaunch" | "names") => split(arguments),
         _ => (name, arguments),
     }
+}
+
+/// What players lose with this command, for those that ask first.
+fn loss(origin: Origin, command: &Command) -> Option<&'static str> {
+    let name = command.names[0];
+    if name == "relaunch" {
+        return (origin == Origin::Discord).then_some(RELAUNCH);
+    }
+    LOSSES.iter().find(|(loses, _)| *loses == name).map(|(_, warning)| *warning)
 }
 
 fn why_not(origin: Origin, command: Option<&Command>) -> String {
@@ -239,7 +256,7 @@ impl Session {
             return self.refuse(by, not_here(command));
         }
         let chosen = || ["auto", "off"].contains(&arguments) || arguments.starts_with("uid:");
-        if origin == Origin::Discord && !chosen() {
+        if origin == Origin::Discord && OF_THE_WEEK.contains(&command.names[0]) && !chosen() {
             return self.refuse(by, "This command is not complete!");
         }
         let line = format!("{name} {arguments}");
@@ -250,7 +267,7 @@ impl Session {
             return;
         }
         // The game knows no such word for them.
-        let asks = LOSSES.iter().any(|(name, _)| *name == command.names[0]);
+        let asks = loss(origin, command).is_some();
         let arguments = arguments.strip_suffix("confirm").filter(|_| asks).map_or(arguments, str::trim_end);
         let line = format!("{name} {arguments}");
         tracing::info!(by, "/{line} from {}", origin.place());
@@ -275,16 +292,17 @@ impl Session {
 
     /// What to ask first, for a command that takes something from the players there.
     fn doubt(&self, origin: Origin, command: &Command, line: &str) -> Option<Question> {
-        let (_, warning) = LOSSES.iter().find(|(name, _)| *name == command.names[0])?;
+        let warning = loss(origin, command)?;
         let last = line.split_whitespace().last()?;
         // A mode only takes effect at once with `now`.
         let harmless = command.names[0] == "mode" && last != "now";
-        if origin == Origin::Discord || self.players.is_empty() || last == "confirm" || harmless {
+        let nobody = self.players.is_empty() && command.names[0] != "relaunch";
+        if nobody || last == "confirm" || harmless {
             return None;
         }
         Some(Question {
             question: command.sure.unwrap_or("Restart this track in another mode").to_owned(),
-            warning: (*warning).to_owned(),
+            warning: warning.to_owned(),
             yes: "Yes".to_owned(),
             command: format!("{} confirm", line.trim_end()),
         })
@@ -302,10 +320,27 @@ impl Session {
         let (from, words) = match origin {
             Origin::Dashboard => ("", words.to_owned()),
             // Discord knows nothing of the codes of the game.
-            Origin::Discord => ("[Discord] ", words.replace('$', "$$")),
+            Origin::Discord | Origin::Member => ("[Discord] ", words.replace('$', "$$")),
         };
         self.act(Action::Chat { to: None, text: format!("$z$s{from}[{name}$z$s] {words}") });
         self.keep_chat(by, name, &words);
+    }
+
+    /// Words of somebody who is not in the game, and has no rights there.
+    pub(super) fn member_says(&mut self, id: u64, name: &str, words: &str) {
+        let reply = match words.trim() {
+            "" => Reply::refused("There is nothing to say!"),
+            w if w.starts_with('/') => Reply::refused("Commands are not possible in the chat of Discord!"),
+            words => {
+                // Neither codes of the game, nor the end of the name before its time.
+                let name = name.replace('$', "$$").replace('[', "(").replace(']', ")");
+                let words = words.replace('$', "$$");
+                self.act(Action::Chat { to: None, text: format!("$z$s[Discord] [{name}$z$s] {words}") });
+                self.keep_line(name, &words);
+                Reply { ok: true, ..Reply::default() }
+            }
+        };
+        self.act(Action::Reply { id, reply });
     }
 
     fn request_of(&mut self, login: &str) -> Option<&mut Asked> {

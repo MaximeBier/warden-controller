@@ -461,6 +461,7 @@ impl Session {
             Input::TmxMap { by, id, result } => self.tmx_answered(&by, id, result),
             Input::Dashboard { id, by, command } => self.remote_request(id, &by, Origin::Dashboard, &command),
             Input::Discord { id, by, command } => self.remote_request(id, &by, Origin::Discord, &command),
+            Input::Member { id, name, words } => self.member_says(id, &name, &words),
             Input::Tick => {
                 // First: players see when a second is late.
                 self.refresh_time_left();

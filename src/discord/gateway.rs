@@ -195,7 +195,9 @@ async fn connection(
                         let mut event = event;
                         let (shared, home, asked) = (shared.clone(), home.clone(), event["d"].take());
                         // A button, or a command.
-                        if asked["type"] == 3 {
+                        if commands::is_answer(&asked) {
+                            tokio::spawn(commands::confirm(shared, home, asked));
+                        } else if asked["type"] == 3 {
                             tokio::spawn(roles::press(shared, home, asked));
                         } else {
                             tokio::spawn(commands::answer(shared, home, asked));
