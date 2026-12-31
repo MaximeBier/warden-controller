@@ -59,6 +59,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - `/shuffle` mélange l'ordre des circuits du serveur, une fois, après confirmation. Aussi depuis le tableau de bord. Voir [Mélanger les circuits](circuits.md#mélanger-les-circuits-048).
 - Quand un circuit dure longtemps à plusieurs, Warden lit seul le parcours d'un joueur qui bat son meilleur temps depuis le début du circuit. Sa route et ses derniers secrecs n'attendent plus la fin du circuit. Voir [Records](records.md).
 - Réparé : sur un circuit qui contient des fantômes sans joueur, aucun parcours n'était lu, donc ni route ni secrec vérifié.
+- `/leaderboard` : l'onglet Top 3 est toujours là pour tmrpg.com. Tant que ses podiums n'ont pas été lus, il dit quand ils arrivent. Voir [Classement des joueurs](statistiques.md#classement-des-joueurs-047).
 - La base ne change pas.
 
 ## 0.47.0
