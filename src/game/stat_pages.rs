@@ -896,6 +896,9 @@ impl<'a> Look<'a> {
             ("Time spectating", sum(|t| t.watching)),
             ("Votes", f.ratings.len().to_string()),
         ];
+        if let Some(first) = f.visits.first() {
+            rows.insert(1, ("Visits", format!("{}  (since {})", f.visits.len(), date(first.local))));
+        }
         if let Some(first) = f.finishes.first() {
             rows.push(("First finish", date(first.local)));
         }

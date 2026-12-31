@@ -83,6 +83,11 @@ impl Placings {
     }
 }
 
+/// Those who only came before Warden have none that is known.
+fn visits_text(count: Option<&usize>) -> String {
+    count.map_or_else(|| "-".into(), usize::to_string)
+}
+
 impl Session {
     /// Asks for what the statistics are made of, unless that was just done.
     pub(super) fn read_facts(&mut self) {
@@ -246,8 +251,22 @@ impl Session {
         button(text::colored(nickname), format!("stats {login}"))
     }
 
+    /// How many times one player or everybody came. The visit that goes on
+    /// counts at once, the database only learns of it after a while.
+    fn visits(&self, who: Option<&str>, server: Option<&str>) -> HashMap<String, usize> {
+        let mut visits = self.store.visits(who, server);
+        if server.is_none_or(|s| s == self.settings.key) {
+            for (login, player) in self.players.iter().filter(|(login, _)| who.is_none_or(|w| w == *login)) {
+                let (count, last) = visits.entry(login.clone()).or_default();
+                *count += usize::from(*last != player.joined_at);
+            }
+        }
+        visits.into_iter().map(|(login, (count, _))| (login, count)).collect()
+    }
+
     /// `/active`
     pub(super) fn most_active(&mut self, login: &str) {
+        let visits = self.visits(None, self.stats_server(login));
         let mut all = self.store.active_players(self.stats_server(login));
         for p in &mut all {
             p.spent += self.players.get(&p.login).map_or(Spent::default(), |here| self.time_lately(here));
@@ -262,13 +281,14 @@ impl Session {
                 time(p.spent.driving + p.spent.watching),
                 time(p.spent.driving),
                 time(p.spent.watching),
+                cell(format!("{m}{}", visits_text(visits.get(&p.login)))),
             ];
             (p.login.clone(), row)
         });
         let (rows, own) = Self::top(login, rows.collect());
-        let heading = ["Rank", "Player", "Total", "Driving", "Spectating"];
-        let window =
-            self.statistics(login, "Most Active Players", &[0.1, 0.45, 0.23, 0.22, 0.22], &heading, rows).last_row(own);
+        let heading = ["Rank", "Player", "Total", "Driving", "Spectating", "Visits"];
+        let columns = [0.1, 0.4, 0.2, 0.2, 0.2, 0.12];
+        let window = self.statistics(login, "Most Active Players", &columns, &heading, rows).last_row(own);
         self.open(login, window);
     }
 
@@ -428,6 +448,7 @@ impl Session {
         let medals = |p: &Placings| p.medals.map(|n| n.to_string()).join(" / ");
         let local = own(false, LOCAL_TOP);
         let mut rows = vec![
+            ("Visits", visits_text(self.visits(Some(who), server).get(who))),
             ("Time driving", text::duration(spent.driving)),
             ("Time spectating", text::duration(spent.watching)),
             ("Tracks played", tracks.len().to_string()),
