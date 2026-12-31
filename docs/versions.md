@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.50.0 | 29 | Rien |
+| 0.50.0 | 30 | Rien |
 | 0.49.0 | 29 | Rien |
 | 0.48.0 | 29 | Rien |
 | 0.47.0 | 29 | `members_write` dans `[discord]`, facultatif |
@@ -58,7 +58,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.50.0
 
-- La base ne change pas.
+- `warden visits` reprend le nombre de visites de chacun sur un serveur avant Warden, depuis une sauvegarde de XAseco. `/stats`, `/active` et Server > Totals les comptent. Voir [Installation](installation.md#commandes-du-programme).
+- La base passe au numéro 30. `src/store/back-30.sql` la ramène au 29 : seules les visites reprises sont perdues, et `warden visits` les reprend de nouveau.
 
 ## 0.49.0
 

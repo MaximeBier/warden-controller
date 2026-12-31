@@ -3,7 +3,7 @@
 //! It can be done again with a newer dump of the same database: only what is
 //! missing is added, and nothing that was driven under Warden is lost.
 
-use super::write::save_run;
+use super::write::{save_run, server_id};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, params};
 use std::collections::{HashMap, hash_map::Entry};
@@ -334,6 +334,46 @@ pub fn import_dump(db: &mut Connection, sql: &str) -> Result<Summary> {
     Ok(sum)
 }
 
+#[derive(Debug, Default, PartialEq)]
+pub struct Visits {
+    pub players: usize,
+    pub visits: i64,
+    /// Players of the dump that are not in this database.
+    pub unknown: usize,
+}
+
+/// How often everybody came to this server before Warden, counted by the
+/// Records Eyepiece plugin. These are totals: the highest one is kept, so doing
+/// it again adds nothing.
+pub fn import_visits(db: &mut Connection, sql: &str, server: &str) -> Result<Visits> {
+    let dump = Dump::parse(sql)?;
+    let counted = dump.columns.get("players_extra").is_some_and(|c| c.contains(&"visits"));
+    ensure!(counted, "this dump has no visits");
+    let logins: HashMap<i64, String> =
+        dump.table("players").map(|r| (r.int("Id"), r.text("Login").to_owned())).collect();
+    let mut sum = Visits::default();
+    let tx = db.transaction()?;
+    let server = server_id(&tx, server)?;
+    for row in dump.table("players_extra") {
+        let visits = row.int("visits");
+        let Some(login) = logins.get(&row.int("playerID")).filter(|_| visits > 0) else { continue };
+        let changed = tx
+            .prepare_cached(
+                "INSERT INTO visits_before SELECT ?1, id, ?3 FROM players WHERE login = ?2
+                 ON CONFLICT DO UPDATE SET visits = max(visits, excluded.visits)",
+            )?
+            .execute(params![server, login, visits])?;
+        if changed == 0 {
+            sum.unknown += 1;
+        } else {
+            sum.players += 1;
+            sum.visits += visits;
+        }
+    }
+    tx.commit()?;
+    Ok(sum)
+}
+
 /// Reads logins from a shared blacklist file. The known one is not always
 /// valid XML, so this only looks for the login tags.
 pub fn blacklist_logins(text: &str) -> Vec<String> {
@@ -558,6 +598,38 @@ INSERT INTO `challenges_playtime` VALUES (1,3,7,100,5,1),(2,0,0,9,5,1);
         .unwrap();
         let sum = import_dump(&mut db, &newer).unwrap();
         assert_eq!((sum.runs, sum.deleted_runs, sum.records), (0, 3, 2));
+    }
+
+    #[test]
+    fn visits_before_warden_are_counted_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let mut db = super::super::open(&path).unwrap();
+        assert!(import_visits(&mut db, DUMP, "own").is_err(), "nobody counted them");
+        let extra = "CREATE TABLE `players_extra` (
+  `playerID` mediumint NOT NULL,
+  `cps` smallint NOT NULL,
+  `visits` mediumint unsigned NOT NULL
+);
+INSERT INTO `players_extra` VALUES (3,-1,12),(4,-1,0),(5,-1,7),(99,-1,2);
+";
+        let dump = DUMP.replace("(4,'ben'", "(5,'cleo','Cleo','FRA','2025-07-29 17:10:30',0),(4,'ben'") + extra;
+        // The players come with the rest of the dump.
+        import_dump(&mut db, DUMP).unwrap();
+        for _ in 0..2 {
+            let sum = import_visits(&mut db, &dump, "own").unwrap();
+            assert_eq!(sum, Visits { players: 1, visits: 12, unknown: 1 });
+        }
+        let (store, _) = super::super::Store::start(&path).unwrap();
+        let visits = |server| store.reader().unwrap().visits(None, server);
+        assert_eq!(visits(Some("own")), HashMap::from([("ann".to_owned(), (12, 0))]));
+        assert_eq!(visits(None), visits(Some("own")));
+        assert!(visits(Some("other")).is_empty());
+        // An older dump takes nothing away, a newer one replaces the number.
+        for (count, kept) in [(5, 12), (20, 20)] {
+            import_visits(&mut db, &dump.replace("(3,-1,12)", &format!("(3,-1,{count})")), "own").unwrap();
+            assert_eq!(visits(None)["ann"].0, kept);
+        }
     }
 
     #[test]

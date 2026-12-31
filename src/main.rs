@@ -28,6 +28,8 @@ Commands:
   check             Check the configuration file
   free-chat         Give the chat back to the game servers, after Warden stopped for any reason
   import FILE       Import an XAseco or PyXaseco database (MySQL dump), or what is new in it. Stop Warden first
+  visits FILE SERVER
+                    Import how often everybody came to a server before Warden, from the same dump
   blacklist FILE    Import a shared TrackMania blacklist
   stars FILE        Import the stars of the maps, one \"uid;stars\" per line
   routes REPLAY TRACK [save]
@@ -79,6 +81,19 @@ fn main() -> Result<()> {
             let mut db = store::open(&config.database)?;
             let sum = import::import_dump(&mut db, &String::from_utf8_lossy(&sql))?;
             println!("Imported: {sum:#?}");
+            Ok(())
+        }
+        ["visits", file, server] => {
+            if !config.servers.iter().any(|s| s.key == server) {
+                bail!("no server has the key {server} in {}", path.display());
+            }
+            let sql = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+            let mut db = store::open(&config.database)?;
+            let sum = import::import_visits(&mut db, &String::from_utf8_lossy(&sql), server)?;
+            println!("{} visits of {} players counted on {server}.", sum.visits, sum.players);
+            if sum.unknown > 0 {
+                println!("{} players are not in the database: import the dump first.", sum.unknown);
+            }
             Ok(())
         }
         ["blacklist", file] => {

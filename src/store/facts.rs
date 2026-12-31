@@ -99,6 +99,8 @@ pub struct Facts {
     pub servers: Vec<String>,
     /// Oldest first.
     pub visits: Vec<Visit>,
+    /// Server, player and number of visits before Warden.
+    pub visits_before: Vec<(usize, usize, usize)>,
 }
 
 impl Facts {
@@ -124,10 +126,12 @@ impl Facts {
             sections: keep(&self.sections, |s| on[s.0]),
             servers: self.servers.clone(),
             visits: keep(&self.visits, |v| Some(v.server) == place),
+            visits_before: keep(&self.visits_before, |v| Some(v.0) == place),
         };
         let mut came = vec![false; facts.people.len()];
         let players = facts.finishes.iter().map(|f| f.player).chain(facts.time.iter().map(|t| t.player));
-        players.chain(facts.visits.iter().map(|v| v.player)).for_each(|p| came[p] = true);
+        let visitors = facts.visits.iter().map(|v| v.player).chain(facts.visits_before.iter().map(|v| v.1));
+        players.chain(visitors).for_each(|p| came[p] = true);
         for (person, _) in facts.people.iter_mut().zip(came).filter(|(_, came)| !came) {
             (person.first_seen, person.last_seen) = (0, 0);
         }
@@ -229,15 +233,18 @@ impl Reader {
         let servers = self.list("SELECT id, key FROM servers", [], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)));
         let (numbers, names): (Vec<i64>, Vec<String>) = servers.into_iter().unzip();
         facts.servers = names;
+        let place = |server: i64| numbers.iter().position(|&n| n == server).unwrap_or_default();
+        facts.visits_before = self.list("SELECT server_id, player_id, visits FROM visits_before", [], |r| {
+            Ok((place(r.get(0)?), who(r.get(1)?), r.get::<_, i64>(2)? as usize))
+        });
         facts.visits = self.list(
             "SELECT player_id, joined_at, left_at, CAST(strftime('%s', joined_at, 'unixepoch', 'localtime') AS INTEGER),
                     driving, watching, server_id
              FROM visits ORDER BY joined_at, id",
             [],
             |r| {
-                let server: i64 = r.get(6)?;
                 Ok(Visit {
-                    server: numbers.iter().position(|&n| n == server).unwrap_or_default(),
+                    server: place(r.get(6)?),
                     player: who(r.get(0)?),
                     joined_at: r.get(1)?,
                     left_at: r.get(2)?,

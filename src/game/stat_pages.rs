@@ -896,8 +896,15 @@ impl<'a> Look<'a> {
             ("Time spectating", sum(|t| t.watching)),
             ("Votes", f.ratings.len().to_string()),
         ];
-        if let Some(first) = f.visits.first() {
-            rows.insert(1, ("Visits", format!("{}  (since {})", f.visits.len(), date(first.local))));
+        let (visits, before) = (f.visits.len(), f.visits_before.iter().map(|v| v.2).sum::<usize>());
+        let since = match (f.visits.first(), before) {
+            (Some(first), 0) => format!("  (since {})", date(first.local)),
+            // Nobody knows when the others were.
+            (Some(first), _) => format!("  ({visits} since {})", date(first.local)),
+            (None, _) => String::new(),
+        };
+        if visits + before > 0 {
+            rows.insert(1, ("Visits", format!("{}{since}", visits + before)));
         }
         if let Some(first) = f.finishes.first() {
             rows.push(("First finish", date(first.local)));

@@ -640,10 +640,13 @@ impl Reader {
     }
 
     /// How many times one player or everybody came to a server or to all, and
-    /// when the last visit began. Nobody counted before Warden.
+    /// when the last one under Warden began.
     pub fn visits(&self, login: Option<&str>, server: Option<&str>) -> HashMap<String, (usize, i64)> {
         self.list(
-            "SELECT p.login, count(*), max(v.joined_at) FROM visits v JOIN players p ON p.id = v.player_id
+            "SELECT p.login, sum(v.visits), max(v.joined_at)
+             FROM (SELECT server_id, player_id, 1 AS visits, joined_at FROM visits
+                   UNION ALL SELECT server_id, player_id, visits, 0 FROM visits_before) v
+             JOIN players p ON p.id = v.player_id
              WHERE (?1 IS NULL OR p.login = ?1) AND (?2 IS NULL OR v.server_id = (SELECT id FROM servers WHERE key = ?2))
              GROUP BY p.id",
             [login, server],
