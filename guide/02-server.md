@@ -61,6 +61,8 @@ A `<playlist>` with `<gameinfos>` (mode and limits), `<filter>` (`random_map_ord
 - The name is cut at **75 bytes of UTF-8, colour codes included**. A Chinese character is 3 bytes. **V** 2026-12-29
 - `SetServerName` works at once, no restart needed. **V** 2026-12-29
 - Servers are sorted by number of players. The background is light grey, so white or pale names disappear. Names too long for the column are squeezed first, then cut. **V** 2026-12-29
+- `SetServerComment` sets the description, at once. It takes line breaks, and 427 bytes were read back whole. The limit is not known. **V** 2026-12-31
+- In the description, a `$l[tmtp://#join=LOGIN]` or `$l[tmtp://#addfavourite=LOGIN]` link does nothing. **V** 2026-12-31. The same address works from a [ManiaLink](06-manialinks.md#links).
 - `SetHideServer(0|1|2)`: visible, hidden, or hidden from Nations players. ([methods])
 
 ## Who can come in

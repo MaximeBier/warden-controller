@@ -27,6 +27,8 @@ pub struct Ranked {
     /// Of the tracks they finished.
     pub average: f64,
     pub finished: i64,
+    /// First, second and third places.
+    pub medals: Option<[i64; 3]>,
 }
 
 /// Reads the rankings that the servers show, one a day at most, also after a failure.
@@ -172,6 +174,7 @@ fn parse(page: &str) -> Result<Vec<Ranked>> {
     let column = |name: &str| titles.iter().position(|t| t == name).with_context(|| format!("no column {name}"));
     let (name, points, average, finished) =
         (column("Name")?, column("Points")?, column("<Place>")?, column("Finished")?);
+    let medals = [column("1st")?, column("2nd")?, column("3rd")?];
     let mut players = Vec::new();
     for row in rows() {
         let cells = cells(row, "<td");
@@ -179,6 +182,7 @@ fn parse(page: &str) -> Result<Vec<Ranked>> {
             continue;
         }
         let raw = |column: usize| attribute(cells[column], "data-raw").map(plain).context("a cell without its value");
+        let count = |column: usize| raw(column)?.parse::<i64>().context("unreadable number of places");
         let link = attribute(cells[name], "href").map(plain).context("a player without a link")?;
         let login = link.split(['?', '&']).find_map(|p| p.strip_prefix("player=")).context("a link without a login")?;
         let nickname = Some(nickname(cells[name])).filter(|n| !n.is_empty()).unwrap_or_else(|| login.into());
@@ -188,6 +192,7 @@ fn parse(page: &str) -> Result<Vec<Ranked>> {
             points: raw(points)?.parse().context("unreadable points")?,
             average: raw(average)?.parse().context("unreadable average")?,
             finished: raw(finished)?.parse().context("unreadable number of tracks")?,
+            medals: Some([count(medals[0])?, count(medals[1])?, count(medals[2])?]),
         });
     }
     ensure!(!players.is_empty(), "nobody on the ranking");
@@ -225,6 +230,7 @@ mod tests {
             points: 5162,
             average: 1.18,
             finished: 101,
+            medals: Some([91, 3, 6]),
         };
         assert_eq!(players, [ann]);
         // Spaces may also be the character itself.
@@ -251,6 +257,7 @@ mod tests {
             page("Points", ""),
             page("Points", &ROW.replace("data-raw=\"101\"", "")),
             page("Points", &ROW.replace("5162", "many")),
+            page("Points", &ROW.replace("\"91\"", "\"\"")),
             "<html>".into(),
         ] {
             assert!(parse(&page).is_err(), "{page}");

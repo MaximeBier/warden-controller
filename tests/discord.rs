@@ -134,6 +134,7 @@ impl FakeDiscord {
                     429 => return (429, br#"{"retry_after":0.3,"message":"slow down"}"#.to_vec()),
                     status => return (status, vec![]),
                 },
+                "GET /guilds/11/emojis" => json!([{ "id": "70", "name": "my_car", "animated": false }]),
                 "GET /guilds/11/roles" => {
                     // Everybody may see, write, and write in threads.
                     let everybody = json!({ "id": "11", "permissions": EVERYBODY.to_string() });
@@ -388,6 +389,8 @@ async fn an_evening_on_discord() {
     until("record", || !fake.lines(102).is_empty()).await;
     until("logs", || fake.lines(105).contains("**bob** finished **Map 1 & co**")).await;
     assert_eq!(fake.lines(103), "**ann**: @\u{200b}everyone \\*hi\\*\n");
+    open.chat("ann", ":my_car: :red_car:");
+    until("an emoji of the server", || fake.lines(103).ends_with("**ann**: <:my_car:70> :red_car:\n")).await;
     assert_eq!(fake.lines(102), "**ann** finished **Map 1 & co** in **30.00**: 1. Local\n");
     assert!([101, 102, 103].iter().all(|c| !fake.lines(*c).contains("bob")), "the private server stays private");
     assert!(fake.lines(105).contains("/pm") && !fake.lines(105).contains("s3cret"));

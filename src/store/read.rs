@@ -805,7 +805,8 @@ impl Reader {
 
     /// Everybody on a ranking of tmrpg.com, best first.
     pub fn ranking(&self, game: Ranking) -> Vec<Ranked> {
-        let sql = "SELECT login, nickname, points, average, finished FROM site_ranking WHERE game = ?1 ORDER BY place";
+        let sql = "SELECT login, nickname, points, average, finished, first, second, third FROM site_ranking
+                   WHERE game = ?1 ORDER BY place";
         self.list(sql, [game.key()], |r| {
             Ok(Ranked {
                 login: r.get(0)?,
@@ -813,8 +814,16 @@ impl Reader {
                 points: r.get(2)?,
                 average: r.get(3)?,
                 finished: r.get(4)?,
+                medals: match (r.get(5)?, r.get(6)?, r.get(7)?) {
+                    (Some(first), Some(second), Some(third)) => Some([first, second, third]),
+                    _ => None,
+                },
             })
         })
+    }
+
+    pub fn has_ranking(&self, game: Ranking) -> bool {
+        self.one("SELECT 1 FROM site_ranking WHERE game = ?1 LIMIT 1", [game.key()], |_| Ok(())).is_some()
     }
 
     /// Place and points of a player on it.

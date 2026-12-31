@@ -733,11 +733,11 @@ fn sectors(skin: Dress, sectors: &super::Sectors) -> String {
     page.finish()
 }
 
-/// A line for each server, in the look of the buttons above them. One cross for all.
 /// Of the server switch, and of the track of the week below it.
 const WIDE: f32 = 22.0;
 const ROW: f32 = 2.1;
 
+/// A line for each server, in the look of the buttons above them. One cross for all.
 fn servers(skin: Dress, servers: &super::Servers) -> String {
     let mut page = Page::dressed(Slot::Servers, skin);
     page.open("frame", &[("posn", &"-64.2 45.3 0")]);
@@ -911,18 +911,16 @@ fn admin(skin: Dress, buttons: &[AdminButton]) -> String {
 }
 
 /// Right above the button of the game that enlarges the chat. The picture of who
-/// wrote last is right above it. The line below the cross tells what is chosen, in
-/// the colours of the editor.
+/// wrote last is right above it.
 fn chat_corner(skin: Dress, chat: Chat) -> String {
     let mut page = Page::dressed(Slot::ChatCorner, skin);
     page.open("frame", &[("posn", &"-64 -33.5 0")]);
     let click = layout::Edit::Chat(chat.next()).action();
-    cross(&mut page, (0.1, -0.1, 0.2), click);
-    layout::fill(&mut page, (0.4, -2.0, 0.2), (1.2, 0.3), chat.light());
-    // The text of the chat is there otherwise.
     if chat == Chat::Hidden {
-        quad(&mut page, (2.2, 0.0, 0.1), (9.0, 2.3), outside(skin), Some(click));
-        label(&mut page, (6.7, -1.15, 0.2), 8.0, "Show chat", Label { align: "center", ..Label::default() });
+        quad(&mut page, (0.0, 0.0, 0.1), (9.0, 2.3), outside(skin), Some(click));
+        label(&mut page, (4.5, -1.15, 0.2), 8.0, "Show chat", Label { align: "center", ..Label::default() });
+    } else {
+        cross(&mut page, (0.1, -0.1, 0.2), click);
     }
     page.close("frame");
     page.finish()

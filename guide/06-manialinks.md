@@ -106,6 +106,7 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 - XAseco plugins and Trakman open the ManiaLink `addfavorite?action=add&server=…&name=…&zone=…` instead ([trakman]). It is a page of a third party, in the browser of the game, that asks for a confirmation. It also receives the login of the player. **V** 2026-12-30
 - `manialink="http://…"` on a file that holds `<maniacode noconfirmation="1"><add_favourite><login>LOGIN</login></add_favourite></maniacode>` adds the server and the player stays on it, but the browser of the game opens on an empty page, over the race. **V** 2026-12-30, one click.
 - **Best left to the game**: its own menu, with Esc during a race, has a line for the favourites of the server. It reads "Remove server from favourite" once the server is there, which also tells whether a link worked. **V** 2026-12-30
+- Neither `tmtp://` form works from the description of a server: see [chapter 2](02-server.md#the-server-list).
 - Inside text, see [chapter 7](07-text.md#links).
 
 ## The game's own interface
@@ -120,7 +121,7 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 | Part | What we saw |
 |---|---|
 | `challenge_info` | the box with the track name. Can be hidden. **V** 2026-12-27 |
-| `chat` | can be hidden. **V** 2026-12-27 |
+| `chat` | can be hidden. **V** 2026-12-27. The player can write nothing meanwhile, and finds the messages that came once it is back. **V** 2026-12-31 |
 | `net_infos` | no visible effect in a Time Attack race: Prev / Best stays (V 2026-12-27, sent values confirmed in the log). An earlier note said hidden, but that was the intent, not a check |
 | `checkpoint_list` | the list of who passed a checkpoint first, between the time and the speed, says the configuration of Records-Eyepiece, a plugin of XAseco. No change seen on 2026-12-27, but the list only comes when several players pass the same checkpoint. To be seen in the game (**A**) |
 | `notice`, `round_scores` | no visible change in Time Attack. **V** 2026-12-27. Probably useful in Rounds (**A**) |

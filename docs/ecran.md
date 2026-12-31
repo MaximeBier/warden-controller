@@ -72,7 +72,7 @@ Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'a
 
 - **Tous les panneaux** : la ligne « Hide panels while driving » de `/w`, le bouton « All panels » de la fenêtre centrale de `/w edit`, ou `/w driving`. Tous partent, Checkpoint et Compared time compris.
 - **Un seul panneau** : dans `/w edit`, chaque panneau choisi a sa ligne « While you drive ». « As all panels » suit le réglage de tous, « Shown » le garde toujours, « Hidden » le cache toujours en roulant. Le choix d'un panneau gagne sur celui de tous : on peut tout cacher sauf le compteur. `/w` compte ces exceptions : « On, except 1 ».
-- **Le chat** a son réglage à part, car il est dessiné par le jeu : « Hide chat while driving » dans `/w`, « Chat » dans la fenêtre centrale de `/w edit`, ou `/w chat`. Des messages peuvent être manqués pendant la course, et Warden le rappelle quand on l'allume. La [croix du chat](#cacher-le-chat-041) fait la même chose.
+- **Le chat** a son réglage à part, car il est dessiné par le jeu : « Hide chat while driving » dans `/w`, « Chat » dans la fenêtre centrale de `/w edit`, ou `/w chat`. Le joueur ne peut rien écrire pendant ce temps. Les messages reçus sont là quand le chat revient. La [croix du chat](#cacher-le-chat-041) fait la même chose.
 - **Dans la liste** de `/w edit`, un clic sur un nom passe d'un état au suivant : affiché (carré vert), caché en roulant (jaune), désactivé (rouge), puis de nouveau affiché. Le chat aussi *(0.44 ; avant, un clic ne faisait qu'ajouter ou enlever)*. Le carré montre ce qui se passe vraiment, réglage de tous compris. Gap History, qui n'est là qu'en spectateur, n'a pas d'état jaune. Un choix fait ainsi gagne sur celui de tous ; s'il dit la même chose, le panneau continue de suivre celui de tous.
 - Ils partent au premier checkpoint franchi, jamais au départ, même si le joueur y reste longtemps *(0.44 ; avant, 4 à 5 secondes après un restart)*. Sans checkpoint sur le circuit, rien ne se cache.
 - Ils reviennent à l'arrivée, au restart, en spectateur, à la fin du circuit et dans `/w edit`.
@@ -84,11 +84,11 @@ Les panneaux et le chat peuvent disparaître pendant la course et revenir à l'a
 
 ### Cacher le chat *(0.41)*
 
-Une petite croix, la même que celle de CP Live, est juste au-dessus du « + » du jeu, en bas à gauche. Chaque clic passe à l'état suivant, comme dans la liste de `/w edit`, et le trait sous la croix en a la couleur *(0.46 ; avant, elle cachait le chat pour de bon au premier clic)* :
+Une petite croix, la même que celle de CP Live, est juste au-dessus du « + » du jeu, en bas à gauche. Chaque clic passe à l'état suivant, comme dans la liste de `/w edit` *(0.46 ; avant, elle cachait le chat pour de bon au premier clic)* :
 
-- **Affiché** (vert).
-- **Caché en roulant** (jaune) : le chat part au premier checkpoint et revient à l'arrêt. Un message, que seul le joueur voit, le prévient.
-- **Désactivé** (rouge) : le chat est caché tout de suite et pour de bon. « Show chat », à côté de la croix, le remet.
+- **Affiché**.
+- **Caché en roulant** : le chat part au premier checkpoint et revient à l'arrêt. Un message, que seul le joueur voit, le prévient.
+- **Désactivé** : le chat est caché tout de suite et pour de bon. « Show chat » prend la place de la croix et le remet.
 
 C'est le même réglage que « Chat » dans la liste de `/w edit`, que « Hide chat while driving » dans `/w` et que `/w chat`. « Reset all » remet le chat à « affiché ».
 

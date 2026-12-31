@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.46.0**.
+En service sur les serveurs Warden : **0.47.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.47.0 | 29 | Rien |
 | 0.46.0 | 28 | Rien |
 | 0.45.0 | 28 | `send_during_map` et `tell_players` dans `[servers.dedimania]`, facultatifs |
 | 0.44.0 | 27 | Rien |
@@ -52,13 +53,21 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
 
+## 0.47.0
+
+- `/leaderboard` ou `/lb` : le classement des joueurs sur une seule page, avec le choix entre tmrpg.com et les records du serveur, et l'ordre : points, rang moyen, podiums ou circuits finis. `/top100`, `/topsums` et `/toprecs` ouvrent cette page, et montrent d'abord tmrpg.com. Voir [Classement des joueurs](statistiques.md#classement-des-joueurs-047).
+- Un serveur sans `ranking` y montre les classements des autres serveurs ouverts.
+- Le message qui prévient que le chat se cachera en roulant est plus court.
+- La base passe en version 29, pour les podiums de tmrpg.com. Ils arrivent avec la lecture suivante du classement.
+
 ## 0.46.0
 
 - Un panneau « Track of the Week », sous Server switch : le circuit de la semaine, le temps qui reste et le prix du premier. Un clic ouvre `/week`. Sa croix le ferme, `/w week` le remet. Voir [À l'écran](semaine.md#à-lécran).
 - La fenêtre de bienvenue commence par le circuit de la semaine.
 - `/week` montre les prix même quand personne n'a encore de temps.
-- La croix du chat passe par trois états : affiché, caché en roulant, désactivé. Un trait sous elle en a la couleur, et elle reste à l'écran en roulant. C'est le même réglage que dans Edit HUD et `/w`, et « Reset all » le remet à « affiché ». Voir [Cacher le chat](ecran.md#cacher-le-chat-041).
+- La croix du chat passe par trois états : affiché, caché en roulant, désactivé. Elle reste à l'écran en roulant, et « Show chat » prend sa place quand le chat est désactivé. C'est le même réglage que dans Edit HUD et `/w`, et « Reset all » le remet à « affiché ». Voir [Cacher le chat](ecran.md#cacher-le-chat-041).
 - Le journal dit combien de temps le serveur de jeu met à donner le replay d'une course (« the replay of a run »).
+- Discord : `:nom:` dans un pseudo ou le chat du jeu montre l'emoji de ce nom ajouté au serveur Discord. Voir [Emojis](discord.md#emojis-046).
 - La base ne change pas.
 
 ## 0.45.0

@@ -48,6 +48,12 @@ Le réglage `discord` de chaque serveur :
 - Le propriétaire du bot écrit dans le jeu depuis le salon du chat. Son message arrive avec `[Discord]` et son nom. C'est toujours du texte, jamais une commande. Les messages des autres ne sont pas lus.
 - `/thisweek` et `/nextweek` choisissent le [circuit de la semaine](semaine.md), pour le propriétaire seul.
 
+## Emojis *(0.46)*
+
+Le jeu refuse les vrais emojis. Écrits par leur nom, comme `:red_car:`, dans un pseudo ou le chat du jeu, ils s'affichent sur Discord.
+
+Cela marche aussi avec ceux qu'on a ajoutés à ce serveur Discord, fixes ou animés, en respectant les majuscules. Un nouvel emoji est connu dix minutes après, au plus. Ceux d'un autre serveur, ou réservés à un rôle, restent en texte.
+
 ## Installer
 
 1. Créer une application sur `https://discord.com/developers/applications`. Dans la page « Bot », prendre le jeton avec « Reset Token ».

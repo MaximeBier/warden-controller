@@ -70,10 +70,17 @@ pub(super) struct Placings {
     pub login: String,
     pub nickname: String,
     /// First, second and third places.
-    medals: [usize; 3],
+    pub medals: [usize; 3],
     pub ranked: usize,
     /// All ranks together.
     pub ranks: usize,
+}
+
+impl Placings {
+    /// Of the ranks.
+    pub fn average(&self) -> f64 {
+        self.ranks as f64 / self.ranked as f64
+    }
 }
 
 impl Session {
@@ -265,11 +272,6 @@ impl Session {
         self.open(login, window);
     }
 
-    /// On the tracks of the server now, or on all.
-    fn placings(&self, rpg: bool, all: bool) -> Vec<Placings> {
-        if rpg { self.site_placings(all) } else { self.local_placings(all, LOCAL_TOP) }
-    }
-
     /// Without those further down than `top` on a track.
     pub(super) fn local_placings(&self, all: bool, top: usize) -> Vec<Placings> {
         let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
@@ -335,79 +337,6 @@ impl Session {
             }
         }
         players.into_values().collect()
-    }
-
-    /// Local or RPG records, above a list of record holders.
-    fn sources(&self, command: &str, rpg: bool) -> Vec<Tab> {
-        if !self.settings.rpg {
-            return Vec::new();
-        }
-        let tab = |text: &str, command: String, selected| Tab { text: text.into(), command, selected };
-        vec![tab("Local", command.to_owned(), !rpg), tab("RPG", format!("{command} rpg"), rpg)]
-    }
-
-    /// `/topsums`
-    pub(super) fn top_sums(&mut self, login: &str, arguments: &str) {
-        let rpg = arguments.eq_ignore_ascii_case("rpg") && self.settings.rpg;
-        let mut all = self.placings(rpg, self.wants_all(login));
-        all.retain(|p| p.medals != [0; 3]);
-        all.sort_by(|a, b| b.medals.cmp(&a.medals).then_with(|| a.login.cmp(&b.login)));
-        let rows = all.iter().enumerate().map(|(i, p)| {
-            let m = if p.login == login { IN_WINDOW } else { "" };
-            let mut row = vec![cell(format!("{m}{}.", i + 1)), Self::player_cell(&p.nickname, &p.login)];
-            row.extend(p.medals.map(|n| cell(format!("{m}{n}"))));
-            (p.login.clone(), row)
-        });
-        let (rows, own) = Self::top(login, rows.collect());
-        let heading = ["Rank", "Player", "1st", "2nd", "3rd"];
-        let title = format!("Top 3 Record Holders{}", if rpg { self.tracks_counted(login) } else { String::new() });
-        let window = self
-            .statistics(login, &title, &[0.1, 0.55, 0.19, 0.19, 0.19], &heading, rows)
-            .tabs(self.sources("topsums", rpg))
-            .last_row(own);
-        self.open(login, window);
-    }
-
-    /// `/toprecs`
-    pub(super) fn top_records(&mut self, login: &str, arguments: &str) {
-        let rpg = arguments.eq_ignore_ascii_case("rpg") && self.settings.rpg;
-        // The site counts them itself, on all of its tracks.
-        let site = self.site_ranking().filter(|_| rpg);
-        let part = if rpg && site.is_none() { self.tracks_counted(login) } else { String::new() };
-        let mut all = match site {
-            Some((_, players)) => players
-                .into_iter()
-                .map(|p| Placings {
-                    login: p.login,
-                    nickname: p.nickname,
-                    ranked: p.finished as usize,
-                    ..Placings::default()
-                })
-                .collect(),
-            None => self.placings(rpg, self.wants_all(login)),
-        };
-        all.sort_by(|a, b| b.ranked.cmp(&a.ranked).then_with(|| b.medals.cmp(&a.medals)).then(a.login.cmp(&b.login)));
-        let rows = all.iter().enumerate().map(|(i, p)| {
-            let m = if p.login == login { IN_WINDOW } else { "" };
-            let row = vec![
-                cell(format!("{m}{}.", i + 1)),
-                Self::player_cell(&p.nickname, &p.login),
-                cell(format!("{m}{}", p.ranked)),
-            ];
-            (p.login.clone(), row)
-        });
-        let (rows, own) = Self::top(login, rows.collect());
-        let window = self
-            .statistics(
-                login,
-                &format!("Ranked Record Holders{part}"),
-                &[0.1, 0.8, 0.32],
-                &["Rank", "Player", "Records"],
-                rows,
-            )
-            .tabs(self.sources("toprecs", rpg))
-            .last_row(own);
-        self.open(login, window);
     }
 
     /// The name of a track. A click queues it when it is on the server.

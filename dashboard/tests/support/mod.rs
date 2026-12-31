@@ -138,7 +138,7 @@ pub fn fill(db: &Connection) {
     db.execute("INSERT INTO bans VALUES ('guest_19', ?1 + 500000, 'being rude', 'boss', ?1 - 90000), ('rammer', NULL, '', 'old_hand', ?1 - 900000)", [now]).unwrap();
     // Not in the oldest bases.
     let _ = db.execute(
-        "INSERT INTO site_ranking VALUES ('tmnf', 12, 'leo_77', 'leo_77', 18452, 9.4, 214), ('tmnf', 3, 'boss', 'boss', 40120, 3.1, 390)",
+        "INSERT INTO site_ranking (game, place, login, nickname, points, average, finished) VALUES ('tmnf', 12, 'leo_77', 'leo_77', 18452, 9.4, 214), ('tmnf', 3, 'boss', 'boss', 40120, 3.1, 390)",
         [],
     );
     db.execute("INSERT INTO mutes VALUES ('pixel.fox', 'boss', ?1 - 1800)", [now]).unwrap();

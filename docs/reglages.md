@@ -97,7 +97,7 @@ Un bloc par serveur de jeu.
 | `other_servers` | vide | La même chose en texte, sans bouton, si `join_servers` est vide | 0.1 |
 | `names` | vide | Noms du serveur dans le jeu, à tour de rôle, dans l'ordre et en boucle. Des listes de même longueur changent ensemble sur tous les serveurs. Vide : le nom ne change pas | 0.25 |
 | `name_minutes` | `20` | Durée de chacun de ces noms, en minutes. Un choix fait avec `/names` passe avant, sur tous les serveurs *(0.26)* | 0.25 |
-| `comment` | vide | Description du serveur dans la liste du jeu. Le `key` d'un serveur ouvert entre accolades, comme `{mini}`, y devient son nom du moment, avec ses couleurs. Un lien s'écrit `$l[adresse]texte$l`, et `"""` permet plusieurs lignes. Vide : Warden n'y touche pas | 0.42 |
+| `comment` | vide | Description du serveur dans la liste du jeu. Le `key` d'un serveur ouvert entre accolades, comme `{mini}`, y devient son nom du moment, avec ses couleurs. Un lien s'écrit `$l[adresse]texte$l`, et `"""` permet plusieurs lignes. Un lien `tmtp://` vers un serveur ou ses favoris n'y marche pas. Vide : Warden n'y touche pas | 0.42 |
 | `join_message` | vide | Message envoyé dans le chat à chaque joueur qui arrive, et à lui seul. Un lien s'écrit `$l[adresse]texte$l` | 0.11 |
 | `hold_map` | `true` | Reste sur le circuit malgré la limite de quatre heures du jeu | 0.1 |
 | `time_limit` | `0` | Durée d'un circuit en minutes. `0` : pas de fin. Un choix fait en jeu avec `/timelimit` passe avant *(0.11)* | 0.10 |
@@ -111,7 +111,7 @@ Un bloc par serveur de jeu.
 | `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |
 | `discord` | selon `access` | Ce que tout le monde lit sur [Discord](discord.md#qui-voit-quoi) | 0.6 |
 | `plain_name` | nom du serveur | Nom hors du jeu : Discord, tableau de bord et statistiques. Il s'appelait `discord_name`, qui marche encore | 0.10 |
-| `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/top100` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |
+| `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/leaderboard` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |
 | `tmrpg_send` | comme `[tmrpg]` | Autre choix que `send` pour ce serveur | 0.1 |
 
 ## `[servers.dedimania]`
@@ -136,5 +136,5 @@ Un bloc par serveur de jeu.
 
 Ces réglages ne sont pas dans `warden.toml` : ils appartiennent au serveur de jeu.
 
-- `chat_time`, dans la liste des circuits (`match_settings`), est la durée de l'écran de fin, en millisecondes. Le jeu y ajoute 9 secondes : avec `10000`, l'écran reste 19 secondes, avec `3000`, 12 secondes. Mesuré le 30 décembre 2026.
+- `chat_time`, dans la liste des circuits (`match_settings`), est la durée de l'écran de fin, en millisecondes. Le jeu y ajoute 9 secondes : avec `10000`, l'écran reste 19 secondes, avec `3000`, 12 secondes. Mesuré le 30 décembre 2026. Avec `0`, il n'ajoute rien et l'écran de fin disparaît.
 - `VehicleNetQuality` : le garder à 0, voir [Installation](installation.md#installer).

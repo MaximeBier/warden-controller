@@ -1,7 +1,7 @@
 //! What a line looks like in Discord. Names, chat and tracks come from players:
 //! they can neither call anybody, nor change the look of the rest.
 
-use super::{Room, letters};
+use super::{Room, emojis::Emojis, letters};
 use crate::{
     config::Shown,
     game::{News, text},
@@ -20,12 +20,29 @@ fn emoji(words: &str) -> Option<&str> {
     name.split('_').all(part).then(|| &words[..=name.len()])
 }
 
+/// An emoji of the Discord server at the start of these words, as Discord wants
+/// it, and what is left after it. Its name counts letter by letter.
+fn own<'a, 'b>(words: &'a str, emojis: &'b Emojis) -> Option<(&'b str, &'a str)> {
+    let (name, rest) = words.strip_prefix(':')?.split_once(':')?;
+    Some((emojis.get(name)?, rest))
+}
+
 /// Shows these words as they are, but for the emojis.
 pub fn safe(words: &str) -> String {
+    with_emojis(words, &Emojis::new())
+}
+
+/// The same, with the emojis of the Discord server too.
+fn with_emojis(words: &str, emojis: &Emojis) -> String {
     let mut out = String::with_capacity(words.len() + 8);
     let words = letters::on_their_letters(words);
     let mut rest = &words[..];
     while let Some(c) = rest.chars().next() {
+        if let Some((own, after)) = own(rest, emojis) {
+            out.push_str(own);
+            rest = after;
+            continue;
+        }
         if let Some(emoji) = emoji(rest) {
             out.push_str(emoji);
             rest = &rest[emoji.len()..];
@@ -55,8 +72,8 @@ pub struct Tag {
     pub named: bool,
 }
 
-fn bold(name: &str) -> String {
-    match safe(name).trim() {
+fn bold(name: &str, emojis: &Emojis) -> String {
+    match with_emojis(name, emojis).trim() {
         "" => "?".to_owned(),
         name => format!("**{name}**"),
     }
@@ -80,7 +97,8 @@ fn cut(line: String) -> String {
 }
 
 /// `server` is the name to show in the logs.
-pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Option<(Room, String)> {
+pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News, emojis: &Emojis) -> Option<(Room, String)> {
+    let bold = |name: &str| bold(name, emojis);
     let hidden = shown == Shown::Hidden || matches!(news, News::Log { .. } | News::Alert { .. });
     let of = if hidden && tag.named && !server.is_empty() { format!("\\[{}\\] ", safe(server)) } else { String::new() };
     let (room, line) = match news {
@@ -89,7 +107,7 @@ pub fn line(shown: Shown, server: &str, tag: Tag, at: i64, news: &News) -> Optio
             (Room::Joins(tag.server), format!("{} joined{first}.", bold(name)))
         }
         News::Chat { name, text } if shown == Shown::All => {
-            (Room::Chat(tag.server), format!("{}: {}", bold(name), letters::message(safe(text))))
+            (Room::Chat(tag.server), format!("{}: {}", bold(name), letters::message(with_emojis(text, emojis))))
         }
         News::Joined { .. } | News::Chat { .. } => return None,
         News::Record { name, map, time, gain, ranks } => {
@@ -118,7 +136,12 @@ mod tests {
     use super::*;
 
     fn chat(name: &str, text: &str) -> String {
-        line(Shown::All, "RPG", Tag::default(), 0, &News::Chat { name: name.into(), text: text.into() }).unwrap().1
+        with(name, text, &Emojis::new())
+    }
+
+    fn with(name: &str, text: &str, emojis: &Emojis) -> String {
+        let news = News::Chat { name: name.into(), text: text.into() };
+        line(Shown::All, "RPG", Tag::default(), 0, &news, emojis).unwrap().1
     }
 
     #[test]
@@ -153,6 +176,17 @@ mod tests {
     }
 
     #[test]
+    fn emojis_of_the_discord_server_are_drawn() {
+        let own = |name: &str, shown: &str| (name.to_owned(), shown.to_owned());
+        let emojis = [own("my_car", "<:my_car:7>"), own("_Wave_", "<a:_Wave_:8>")].into();
+        let shown = with(":my_car:ann", "hi:_Wave_::my_car: :red_car:", &emojis);
+        assert_eq!(shown, "**<:my_car:7>ann**: hi<a:_Wave_:8><:my_car:7> :red_car:");
+        // Another name, or a number that a player gives.
+        let shown = with("ann", ":My_car: :_wave_: <:my_car:9> <@7>:my_car:", &emojis);
+        assert_eq!(shown, "**ann**: :My_car: :\\_wave\\_: \\<<:my_car:7>9\\> \\<@\u{200b}7\\><:my_car:7>");
+    }
+
+    #[test]
     fn long_lines_are_cut_where_nothing_breaks() {
         for text in ["*".repeat(3000), "😀".repeat(3000), format!("a{}", "\\".repeat(3000))] {
             let line = chat("ann", &text);
@@ -180,7 +214,7 @@ mod tests {
             failure: "Not allowed".into(),
         };
         let both = Tag { server: 3, named: true };
-        let room = |shown, news| line(shown, "RPG", both, 5, news).map(|(room, _)| room);
+        let room = |shown, news| line(shown, "RPG", both, 5, news, &Emojis::new()).map(|(room, _)| room);
         let rooms = |shown| [&joined, &chat, &record, &log].map(|n| room(shown, n));
         assert_eq!(
             rooms(Shown::All),
@@ -189,12 +223,12 @@ mod tests {
         assert_eq!(rooms(Shown::Records), [None, None, Some(Room::Records(3)), Some(Room::Logs)]);
         assert_eq!(rooms(Shown::Hidden), [None, None, Some(Room::Logs), Some(Room::Logs)]);
 
-        let text = |news| line(Shown::All, "RPG", both, 5, news).unwrap().1;
+        let text = |news| line(Shown::All, "RPG", both, 5, news, &Emojis::new()).unwrap().1;
         assert_eq!(text(&joined), "**ann** joined for the first time.");
         assert_eq!(text(&record), "**ann** finished **A** in **29.00** (-1.00): 1. Local");
         assert_eq!(text(&log), "<t:5:T> \\[RPG\\] **ann** (ann\\_l) Joined from \\*\\*\\* - *Not allowed*");
         assert_eq!(text(&chat), "**ann**: hi");
-        let hidden = line(Shown::Hidden, "RPG", both, 5, &record).unwrap().1;
+        let hidden = line(Shown::Hidden, "RPG", both, 5, &record, &Emojis::new()).unwrap().1;
         assert!(hidden.starts_with("\\[RPG\\] **ann** finished"));
     }
 }
