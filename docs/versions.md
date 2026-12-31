@@ -58,6 +58,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.49.0
 
 - `/leaderboard` : l'attente des podiums de tmrpg.com est dite plus simplement, « Top 3 available in 1h 31min. »
+- Le nombre de visites de chacun : sur la fiche d'un joueur (`/stats`), dans `/active`, et le total dans Server > Totals. Voir [Statistiques](statistiques.md).
 - La base ne change pas.
 
 ## 0.48.0

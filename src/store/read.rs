@@ -639,6 +639,20 @@ impl Reader {
         )
     }
 
+    /// How many times one player or everybody came to a server or to all, and
+    /// when the last visit began. Nobody counted before Warden.
+    pub fn visits(&self, login: Option<&str>, server: Option<&str>) -> HashMap<String, (usize, i64)> {
+        self.list(
+            "SELECT p.login, count(*), max(v.joined_at) FROM visits v JOIN players p ON p.id = v.player_id
+             WHERE (?1 IS NULL OR p.login = ?1) AND (?2 IS NULL OR v.server_id = (SELECT id FROM servers WHERE key = ?2))
+             GROUP BY p.id",
+            [login, server],
+            |r| Ok((r.get(0)?, (r.get::<_, i64>(1)? as usize, r.get(2)?))),
+        )
+        .into_iter()
+        .collect()
+    }
+
     /// The maps one player or everybody drove on most, of a server or of all.
     pub fn maps_played(&self, login: Option<&str>, server: Option<&str>, limit: usize) -> Vec<Played> {
         self.list(

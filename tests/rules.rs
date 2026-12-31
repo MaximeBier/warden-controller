@@ -6300,7 +6300,10 @@ fn statistics_show_who_plays_and_who_wins() {
     g.input(loaded(Remote::Rpg, vec![remote_record("bob", 31_000, &[]), remote_record("ann", 30_500, &[])]));
     let out = g.chat("ann", "/active");
     assert_eq!(window(&out).title, "Most Active Players");
-    assert_eq!(texts(&out), ["$ffc1.|$0F0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min", "2.|$0F0bob|1h 00min|0min|1h 00min"]);
+    assert_eq!(
+        texts(&out),
+        ["$ffc1.|$0F0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min|$ffc1", "2.|$0F0bob|1h 00min|0min|1h 00min|1"]
+    );
     let local = ["$ffc1.|$0F0ann|$ffc1.0|$ffc1|$ffc0|$ffc0|$ffc1", "2.|$0F0bob|2.0|0|1|0|1"];
     assert_eq!(texts(&g.chat("ann", "/topsums local")), local);
     assert_eq!(texts(&g.chat("ann", "/toprecs local")), local);
@@ -6390,6 +6393,63 @@ fn statistics_count_the_tracks_of_this_server_or_all() {
     assert_eq!(page(&mut g, "/stats page:finishes"), ["$ffc1.|$0F0ann|$ffc1"]);
     assert!(page(&mut g, "/stats ann").iter().any(|l| l.starts_with("Tracks finished|1")));
     assert_ne!(page(&mut g, "/active"), active);
+}
+
+#[test]
+fn statistics_count_the_visits_of_everybody() {
+    let mut g = Game::with(&["ann"]);
+    let other = |g: &mut Game, login: &str, at: i64| {
+        let (server, login) = ("mini".into(), login.into());
+        g.store.write(Write::Visit { server, login, joined_at: at, spectating: false, seconds: 60, at: at + 60 });
+        g.store.flush();
+    };
+    let card = |g: &mut Game, who: &str| {
+        let rows = texts(&g.chat("ann", &format!("/stats {who}")));
+        let row = rows.iter().find_map(|r| r.strip_prefix("Visits|")).unwrap();
+        row.split('|').next().unwrap().to_owned()
+    };
+    let active = |g: &mut Game| -> Vec<String> {
+        let last = |row: &String| row.rsplit('|').next().unwrap().to_owned();
+        texts(&g.chat("ann", "/active")).iter().map(last).collect()
+    };
+    // The one that begins counts at once, and is not counted again once saved.
+    assert_eq!(card(&mut g, "ann"), "1");
+    g.wait(400);
+    assert_eq!((card(&mut g, "ann"), active(&mut g)), ("1".into(), vec!["$ffc1".into()]));
+    // Bob comes twice, and goes.
+    for _ in 0..2 {
+        g.input(Input::Joined(person("bob")));
+        g.wait(400);
+        g.input(Input::Left { login: "bob".into() });
+        g.wait(10);
+    }
+    assert_eq!((card(&mut g, "bob"), active(&mut g)), ("2".into(), vec!["$ffc1".into(), "2".into()]));
+    // Warden is relaunched: ann never left.
+    g.input(Input::Stopping);
+    g.session = Session::new(settings(), g.store.reader().unwrap());
+    g.now += 60;
+    g.start(&["ann"]);
+    assert_eq!(card(&mut g, "ann"), "1");
+    g.wait(400);
+    assert_eq!(card(&mut g, "ann"), "1");
+
+    // The visits of another server only count with all of them.
+    let day = g.now - 86_400;
+    other(&mut g, "ann", day);
+    g.reads_again();
+    let totals = |g: &mut Game| {
+        let rows = texts(&g.chat("ann", "/stats page:totals"));
+        let row = rows.iter().find_map(|r| r.strip_prefix("Visits|")).unwrap();
+        row.split("  (since ").next().unwrap().to_owned()
+    };
+    assert_eq!((card(&mut g, "ann"), totals(&mut g)), ("1".into(), "3".into()));
+    g.chat("ann", "/stats all");
+    assert_eq!((card(&mut g, "ann"), totals(&mut g)), ("2".into(), "4".into()));
+    assert_eq!(active(&mut g), ["$ffc2", "2"]);
+    // Somebody known from before Warden.
+    g.store.write(Write::Player { login: "old".into(), nickname: "Old".into(), zone: String::new(), at: 1 });
+    g.store.flush();
+    assert_eq!(card(&mut g, "old"), "-");
 }
 
 #[test]

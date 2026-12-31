@@ -3,12 +3,13 @@
 `/stats` ouvre un menu de plus de quarante pages, rangées en cinq sujets. `/stats` suivi d'un login ou d'un nom ouvre la fiche d'un joueur.
 
 - Deux onglets : « This server » et « All servers ». *(0.7)* La fiche d'un joueur a aussi un onglet par serveur. *(0.10)*
+- La fiche d'un joueur donne son nombre de visites. Un « - » veut dire qu'aucune n'est connue, comme pour un joueur qui n'est venu qu'avant Warden. *(0.49)*
 - En bas de la fiche, ses points et son rang sur tmrpg.com, pour chaque serveur qui a le réglage `ranking`. *(0.27)*
 - Certaines pages se limitent à 7 ou 30 jours.
 - Une page sans rien à montrer n'apparaît pas dans le menu.
 - Les listes s'arrêtent à 100 lignes.
 
-Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les courses importés de XAseco sont repris.
+Les visites sont comptées depuis l'arrivée de Warden, une à chaque connexion. Une relance de Warden de moins de 10 minutes n'en ajoute pas. Les temps de jeu et les courses importés de XAseco sont repris.
 
 ## You
 
@@ -29,7 +30,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 
 | Page | Contenu |
 |---|---|
-| Most active | Temps de présence (`/active`) |
+| Most active | Temps de présence et nombre de visites (`/active`) *(0.49)* |
 | Leaderboard | Classement des joueurs (`/leaderboard`), voir [plus bas](#classement-des-joueurs-047) |
 | Sector records | Meilleurs temps de section |
 | Finishes | Nombre d'arrivées |
@@ -75,7 +76,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 
 | Page | Contenu |
 |---|---|
-| Totals | Chiffres du serveur |
+| Totals | Chiffres du serveur, dont le nombre de visites et la date de la première comptée *(0.49)* |
 | By day | Par jour ou par mois |
 | By hour | Par heure ou par jour de la semaine |
 | Latest 1st places | Dernières premières places |
