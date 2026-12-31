@@ -50,6 +50,8 @@ So the runs that were never finished can be studied too. The file has no checkpo
 
 **The length follows the number of points, and nothing else we saw**: in the short format, 3 ms and 1.6 ms more for each 1 000 points, on 118 calls over three tracks of one server. Now and then a call took 40 ms more than that. So one slow answer says little about the next one. **F** 2026-12-30
 
+`SaveBestGhostsReplay(login, file)` costs far less, and **does not grow with what the others drove**: 48 to 53 ms for runs of about a minute, on a track with 116 000 to 157 000 points, where `SaveCurrentReplay` took 183 to 247 ms. It follows the length of the run: 114 ms for 10 minutes, 151 ms for 21. **F** 2026-12-31, 41 calls. It suits the moment a player beats their best time.
+
 During the one of 138 ms, another program's `GetStatus` waited 109 ms instead of 0.6 ms, and a checkpoint 145 ms late, but its race time was exact. Count about 4.7 MB per hour and per driver in the detailed format. The players felt the call of 1 804 ms, and nobody felt the one of 297 ms, though they were told to look for it. **F** 2026-12-30. So during a race, call it while it is short, and space the calls as it grows. The end of a track is the good moment for a long one, if the trace is still there.
 
 ## Reading it
@@ -61,7 +63,7 @@ Chunk `0x0303F005`, or `0x0303F006` in newer games, which adds one u32: u32 size
 3. u32 number of samples *n*. If *n* > 0, a u32 for the first offset. If *n* > 1, a u32 size of each sample; when that is `0xFFFFFFFF`, sizes differ, and a u32 *n - 1* and the *n - 1* sizes follow
 4. if the step is not fixed: a u32 *n*, then the **time of each sample**, u32, ms
 
-The login of the driver (`0x0309200F`) comes **after** the trajectory in each ghost.
+The login of the driver (`0x0309200F`) comes **after** the trajectory in each ghost. Some ghosts have none: on two tracks, every recording held at least one, and the file of one of these tracks holds 65 ghosts of its own. Leave these out, and never take the login of the next ghost for them. **F** 2026-12-31, the link with the track is likely, not proven.
 
 **Do not trust the period.** The header says 100 ms while server recordings hold a point about every 30 ms. Read the list of times. A stopped car is recorded less often, every 0.3 s or more. Replays saved by the game itself, such as those on TMX, have one point per 100 ms. **F** 2026-12-29
 

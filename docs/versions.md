@@ -57,6 +57,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.48.0
 
 - Quand un circuit dure longtemps à plusieurs, Warden lit seul le parcours d'un joueur qui bat son meilleur temps depuis le début du circuit. Sa route et ses derniers secrecs n'attendent plus la fin du circuit. Voir [Records](records.md).
+- Réparé : sur un circuit qui contient des fantômes sans joueur, aucun parcours n'était lu, donc ni route ni secrec vérifié.
 - La base ne change pas.
 
 ## 0.47.0
