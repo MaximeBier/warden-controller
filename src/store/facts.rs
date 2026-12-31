@@ -152,10 +152,26 @@ impl Reader {
             let person = Person { login: r.get(1)?, nickname: r.get(2)?, first_seen: r.get(3)?, last_seen: r.get(4)? };
             Ok((r.get::<_, i64>(0)?, person))
         });
+        // Several accounts are one person, with the name of the main one.
+        let accounts = self.accounts();
         for (id, person) in all {
-            people.insert(id, facts.people.len());
-            logins.insert(person.login.clone(), facts.people.len());
-            facts.people.push(person);
+            let main = accounts.main(&person.login).to_owned();
+            let place = *logins.entry(main.clone()).or_insert(facts.people.len());
+            if place == facts.people.len() {
+                facts.people.push(Person { login: main, nickname: person.nickname.clone(), ..Person::default() });
+            }
+            people.insert(id, place);
+            logins.insert(person.login.clone(), place);
+            let known = &mut facts.people[place];
+            if known.login == person.login {
+                known.nickname = person.nickname;
+            }
+            // One that never came says nothing.
+            if person.first_seen.max(person.last_seen) > 0 {
+                let alone = known.first_seen.max(known.last_seen) == 0;
+                known.first_seen = if alone { person.first_seen } else { known.first_seen.min(person.first_seen) };
+                known.last_seen = known.last_seen.max(person.last_seen);
+            }
         }
         let all = self.list("SELECT id, uid, name, author, stars FROM maps", [], |r| {
             let track = Track { uid: r.get(1)?, name: r.get(2)?, author: r.get(3)?, stars: r.get(4)? };
@@ -229,6 +245,10 @@ impl Reader {
         let ranks = site.ranks.iter();
         facts.rpg =
             ranks.filter_map(|&(map, who, rank)| Some((map as usize, known[who as usize]?, rank as usize))).collect();
+        if !accounts.is_empty() {
+            facts.rpg.sort_unstable();
+            facts.rpg.dedup_by_key(|(map, who, _)| (*map, *who));
+        }
         facts.site = Arc::new(site);
         let servers = self.list("SELECT id, key FROM servers", [], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)));
         let (numbers, names): (Vec<i64>, Vec<String>) = servers.into_iter().unzip();

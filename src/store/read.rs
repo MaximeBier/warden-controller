@@ -2,6 +2,7 @@ use super::{unpack, unpack_gates};
 use crate::{
     config::Ranking,
     game::{
+        accounts::Accounts,
         rank::Rank,
         records::Record,
         replay_queue::ReplaySite,
@@ -105,6 +106,11 @@ pub struct RanksRead {
     pub tmx_id: Option<i64>,
     pub at: i64,
 }
+
+/// The accounts of the player who has the login `?1`.
+const OF_PLAYER: &str = "(SELECT id FROM players WHERE login IN (
+    SELECT ?1 UNION SELECT main FROM accounts WHERE login = ?1
+    UNION SELECT login FROM accounts WHERE main IN (SELECT ?1 UNION SELECT main FROM accounts WHERE login = ?1)))";
 
 /// Something `/logs` shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -224,11 +230,22 @@ impl Reader {
         row
     }
 
-    /// All records of a map, best first. Equal times keep the oldest first.
+    pub fn accounts(&self) -> Accounts {
+        Accounts::new(self.list("SELECT login, main FROM accounts", [], |r| Ok((r.get(0)?, r.get(1)?))))
+    }
+
+    /// Whether tmrpg.com has a player with this login.
+    pub fn on_site(&self, login: &str) -> bool {
+        let sql = "SELECT 1 WHERE EXISTS (SELECT 1 FROM site_ranking WHERE login = ?1)
+                   OR EXISTS (SELECT 1 FROM rpg_ranks WHERE login = ?1)";
+        self.one(sql, [login], |_| Ok(())).is_some()
+    }
+
+    /// The best record of each player on a map, best first. Equal times keep the oldest first.
     pub fn records(&self, uid: &str) -> Vec<Record> {
         self.list(
             "SELECT p.login, p.nickname, r.time, r.set_at, u.checkpoints FROM maps m
-             JOIN records r ON r.map_id = m.id JOIN players p ON p.id = r.player_id JOIN runs u ON u.id = r.run_id
+             JOIN best_records r ON r.map_id = m.id JOIN players p ON p.id = r.player_id JOIN runs u ON u.id = r.run_id
              WHERE m.uid = ?1 ORDER BY r.time, r.set_at, r.player_id",
             [uid],
             |r| {
@@ -246,9 +263,11 @@ impl Reader {
     /// The player's best time and local rank on every map, by map UID.
     pub fn player_records(&self, login: &str) -> HashMap<String, (u32, u32)> {
         self.list(
-            "SELECT m.uid, r.time,
-                    1 + (SELECT count(*) FROM records o WHERE o.map_id = r.map_id AND (o.time, o.set_at) < (r.time, r.set_at))
-             FROM players p JOIN records r ON r.player_id = p.id JOIN maps m ON m.id = r.map_id WHERE p.login = ?1",
+            &format!(
+                "SELECT m.uid, r.time, 1 + (SELECT count(*) FROM best_records o
+                    WHERE o.map_id = r.map_id AND (o.time, o.set_at) < (r.time, r.set_at))
+                 FROM best_records r JOIN maps m ON m.id = r.map_id WHERE r.player_id IN {OF_PLAYER}"
+            ),
             [login],
             |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
         )
@@ -421,7 +440,8 @@ impl Reader {
 
     /// Players seen so far.
     pub fn visitors(&self) -> usize {
-        let count: Option<i64> = self.one("SELECT count(*) FROM players", [], |r| r.get(0));
+        let sql = "SELECT count(*) FROM players WHERE login NOT IN (SELECT login FROM accounts)";
+        let count: Option<i64> = self.one(sql, [], |r| r.get(0));
         count.map_or(0, |n| n as usize)
     }
 
@@ -555,7 +575,10 @@ impl Reader {
 
     pub fn rpg_ranks(&self, login: &str) -> HashMap<String, usize> {
         self.list(
-            "SELECT m.uid, r.rank FROM rpg_ranks r JOIN maps m ON m.id = r.map_id WHERE r.login = ?1",
+            &format!(
+                "SELECT m.uid, min(r.rank) FROM rpg_ranks r JOIN maps m ON m.id = r.map_id
+                 WHERE r.login IN (SELECT ?1 UNION SELECT login FROM players WHERE id IN {OF_PLAYER}) GROUP BY m.id"
+            ),
             [login],
             |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)),
         )
@@ -566,8 +589,10 @@ impl Reader {
     /// UIDs of the maps this player drove on.
     pub fn maps_driven(&self, login: &str) -> HashSet<String> {
         self.list(
-            "SELECT m.uid FROM players p JOIN play_time t ON t.player_id = p.id AND t.mode = 1
-             JOIN maps m ON m.id = t.map_id WHERE p.login = ?1",
+            &format!(
+                "SELECT m.uid FROM play_time t JOIN maps m ON m.id = t.map_id
+                 WHERE t.mode = 1 AND t.player_id IN {OF_PLAYER}"
+            ),
             [login],
             |r| r.get(0),
         )
@@ -639,16 +664,19 @@ impl Reader {
         )
     }
 
-    /// How many times one player or everybody came to a server or to all, and
+    /// How many times one player or everybody, by account, came to a server or to all, and
     /// when the last one under Warden began.
     pub fn visits(&self, login: Option<&str>, server: Option<&str>) -> HashMap<String, (usize, i64)> {
         self.list(
-            "SELECT p.login, sum(v.visits), max(v.joined_at)
-             FROM (SELECT server_id, player_id, 1 AS visits, joined_at FROM visits
-                   UNION ALL SELECT server_id, player_id, visits, 0 FROM visits_before) v
-             JOIN players p ON p.id = v.player_id
-             WHERE (?1 IS NULL OR p.login = ?1) AND (?2 IS NULL OR v.server_id = (SELECT id FROM servers WHERE key = ?2))
-             GROUP BY p.id",
+            &format!(
+                "SELECT p.login, sum(v.visits), max(v.joined_at)
+                 FROM (SELECT server_id, player_id, 1 AS visits, joined_at FROM visits
+                       UNION ALL SELECT server_id, player_id, visits, 0 FROM visits_before) v
+                 JOIN players p ON p.id = v.player_id
+                 WHERE (?1 IS NULL OR p.id IN {OF_PLAYER})
+                   AND (?2 IS NULL OR v.server_id = (SELECT id FROM servers WHERE key = ?2))
+                 GROUP BY p.id"
+            ),
             [login, server],
             |r| Ok((r.get(0)?, (r.get::<_, i64>(1)? as usize, r.get(2)?))),
         )
@@ -659,13 +687,15 @@ impl Reader {
     /// The maps one player or everybody drove on most, of a server or of all.
     pub fn maps_played(&self, login: Option<&str>, server: Option<&str>, limit: usize) -> Vec<Played> {
         self.list(
-            "SELECT m.uid, m.name, coalesce(sum(t.seconds) FILTER (WHERE t.mode = 1), 0) AS driving,
-                    coalesce(sum(t.seconds) FILTER (WHERE t.mode = 2), 0) AS watching,
-                    count(*) FILTER (WHERE t.mode = 1), max(t.last_at)
-             FROM play_time t JOIN maps m ON m.id = t.map_id
-             WHERE (?1 IS NULL OR t.player_id = (SELECT id FROM players WHERE login = ?1)) AND (?3 IS NULL
-                    OR m.uid IN (SELECT uid FROM server_maps WHERE server_id = (SELECT id FROM servers WHERE key = ?3)))
-             GROUP BY m.id ORDER BY driving DESC, watching DESC LIMIT ?2",
+            &format!(
+                "SELECT m.uid, m.name, coalesce(sum(t.seconds) FILTER (WHERE t.mode = 1), 0) AS driving,
+                        coalesce(sum(t.seconds) FILTER (WHERE t.mode = 2), 0) AS watching,
+                        count(*) FILTER (WHERE t.mode = 1), max(t.last_at)
+                 FROM play_time t JOIN maps m ON m.id = t.map_id
+                 WHERE (?1 IS NULL OR t.player_id IN {OF_PLAYER}) AND (?3 IS NULL
+                        OR m.uid IN (SELECT uid FROM server_maps WHERE server_id = (SELECT id FROM servers WHERE key = ?3)))
+                 GROUP BY m.id ORDER BY driving DESC, watching DESC LIMIT ?2"
+            ),
             params![login, i64::try_from(limit).unwrap_or(i64::MAX), server],
             |r| {
                 Ok(Played {
@@ -798,7 +828,7 @@ impl Reader {
         )
     }
 
-    /// The ranks of all players on all maps. On tmrpg.com, only of those who came here.
+    /// The ranks of all players on all maps, the best of their accounts. On tmrpg.com, only of those who came here.
     pub fn placings(&self, rpg: bool) -> Arc<Vec<Placing>> {
         // Another one after each change by the thread that writes.
         let version = self.one("PRAGMA data_version", [], |r| r.get(0)).unwrap_or(-1);
@@ -819,12 +849,26 @@ impl Reader {
         } else {
             "SELECT m.uid, p.login, p.nickname,
                     row_number() OVER (PARTITION BY r.map_id ORDER BY r.time, r.set_at, r.player_id)
-             FROM records r JOIN players p ON p.id = r.player_id JOIN maps m ON m.id = r.map_id"
+             FROM best_records r JOIN players p ON p.id = r.player_id JOIN maps m ON m.id = r.map_id"
         };
-        self.list(sql, [], |r| {
+        let mut placings = self.list(sql, [], |r| {
             let rank = r.get::<_, i64>(3)?.max(1) as usize;
             Ok(Placing { uid: r.get(0)?, login: r.get(1)?, nickname: r.get(2)?, rank })
-        })
+        });
+        let accounts = self.accounts();
+        if !accounts.is_empty() {
+            for p in &mut placings {
+                let main = accounts.main(&p.login);
+                if main != p.login {
+                    (p.nickname, p.login) = (self.player(main).map_or(p.nickname.clone(), |m| m.nickname), main.into());
+                }
+            }
+            // On tmrpg.com, each account has its place.
+            placings.sort_by_key(|p| p.rank);
+            let mut seen = HashSet::new();
+            placings.retain(|p| seen.insert((p.uid.clone(), p.login.clone())));
+        }
+        placings
     }
 
     /// Everybody on a ranking of tmrpg.com, best first.
@@ -852,8 +896,11 @@ impl Reader {
 
     /// Place and points of a player on it.
     pub fn ranked(&self, game: Ranking, login: &str) -> Option<(i64, i64)> {
-        let sql = "SELECT place, points FROM site_ranking WHERE game = ?1 AND login = ?2 ORDER BY place";
-        self.one(sql, [game.key(), login], |r| Ok((r.get(0)?, r.get(1)?)))
+        let sql = format!(
+            "SELECT place, points FROM site_ranking WHERE game = ?2
+             AND login IN (SELECT ?1 UNION SELECT login FROM players WHERE id IN {OF_PLAYER}) ORDER BY place"
+        );
+        self.one(&sql, [login, game.key()], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// When it was last asked for.
@@ -916,9 +963,11 @@ impl Reader {
     /// How many maps a player finished, and how often in all.
     pub fn finishes(&self, login: &str, server: Option<&str>) -> (i64, i64) {
         self.one(
-            "SELECT count(DISTINCT map_id), count(*) FROM runs WHERE player_id = (SELECT id FROM players WHERE login = ?1)
-             AND (?2 IS NULL OR map_id IN (SELECT m.id FROM server_maps s JOIN maps m ON m.uid = s.uid
-                                           WHERE s.server_id = (SELECT id FROM servers WHERE key = ?2)))",
+            &format!(
+                "SELECT count(DISTINCT map_id), count(*) FROM runs WHERE player_id IN {OF_PLAYER}
+                 AND (?2 IS NULL OR map_id IN (SELECT m.id FROM server_maps s JOIN maps m ON m.uid = s.uid
+                                               WHERE s.server_id = (SELECT id FROM servers WHERE key = ?2)))"
+            ),
             params![login, server],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -940,11 +989,13 @@ impl Reader {
     /// Seconds this player spent on a map, and how often they finished it.
     pub fn player_on_map(&self, uid: &str, login: &str) -> (Spent, i64) {
         self.one(
-            "SELECT coalesce((SELECT t.seconds FROM play_time t WHERE t.map_id = m.id AND t.player_id = p.id AND t.mode = 1), 0),
-                    coalesce((SELECT t.seconds FROM play_time t WHERE t.map_id = m.id AND t.player_id = p.id AND t.mode = 2), 0),
-                    (SELECT count(*) FROM runs r WHERE r.map_id = m.id AND r.player_id = p.id)
-             FROM maps m JOIN players p ON p.login = ?2 WHERE m.uid = ?1",
-            [uid, login],
+            &format!(
+                "SELECT (SELECT coalesce(sum(seconds), 0) FROM play_time WHERE map_id = m.id AND player_id IN {OF_PLAYER} AND mode = 1),
+                        (SELECT coalesce(sum(seconds), 0) FROM play_time WHERE map_id = m.id AND player_id IN {OF_PLAYER} AND mode = 2),
+                        (SELECT count(*) FROM runs WHERE map_id = m.id AND player_id IN {OF_PLAYER})
+                 FROM maps m WHERE m.uid = ?2"
+            ),
+            [login, uid],
             |r| Ok((Spent { driving: r.get(0)?, watching: r.get(1)? }, r.get(2)?)),
         )
         .unwrap_or_default()

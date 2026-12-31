@@ -121,7 +121,7 @@ impl Session {
     }
 
     fn must_finish(&self, login: &str) -> bool {
-        self.settings.vote_needs_finish && self.vote_of(login).is_none() && self.local.of(login).is_none()
+        self.settings.vote_needs_finish && self.vote_of(login).is_none() && self.own(&self.local, login).is_none()
     }
 
     pub(super) fn rate(&mut self, login: &str, value: i64) {

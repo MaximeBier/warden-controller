@@ -207,7 +207,7 @@ impl Session {
         let (mut heading, mut widths): (Vec<&str>, Vec<f32>) = columns.into_iter().unzip();
 
         let rows = lines.iter().enumerate().map(|(i, l)| {
-            let m = if l.login == login { IN_WINDOW } else { "" };
+            let m = if self.accounts.same(&l.login, login) { IN_WINDOW } else { "" };
             let rank = if few(l) { "-".into() } else { format!("{}.", i + 1) };
             let mut row: Row = vec![cell(format!("{m}{rank}")), Self::player_cell(&l.nickname, &l.login)];
             row.extend(l.points.map(|n| cell(format!("{m}{n}"))));
@@ -217,7 +217,7 @@ impl Session {
             row.push(cell(format!("{m}{}", l.tracks)));
             (l.login.clone(), row)
         });
-        let (mut rows, mut own) = Self::top(login, rows.collect());
+        let (mut rows, mut own) = self.top(login, rows.collect());
         // An older version did not keep the medals: they come with the next reading.
         let unread = lines.iter().any(|l| l.medals.is_none());
         if let Source::Site(game) = source

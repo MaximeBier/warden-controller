@@ -38,6 +38,7 @@ pub(super) enum Pick {
     Players,
     Muted,
     Banned,
+    Linked,
     Ranked(Rank),
     Tracks,
     Jukebox,
@@ -347,6 +348,7 @@ impl Session {
                 let bans = self.store.bans(self.now);
                 bans.iter().filter(|b| self.may_undo(login, &b.by)).map(|b| known(&b.login)).collect()
             }
+            Pick::Linked => self.linked_accounts().map(|(other, main)| choice(other.clone(), main, other)).collect(),
             Pick::Ranked(rank) => {
                 sorted(self.ranks.iter().filter(|(_, r)| **r == rank).map(|(l, _)| known(l)).collect())
             }

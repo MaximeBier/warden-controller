@@ -1,5 +1,6 @@
 //! The rules of the server, without any input or output.
 
+pub mod accounts;
 pub mod activity;
 mod arrange;
 mod averages;

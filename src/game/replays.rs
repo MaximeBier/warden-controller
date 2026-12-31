@@ -224,7 +224,7 @@ impl Session {
     /// The record this player compares with, when tmrpg.com may have its replay.
     fn wanted_of_site(&self, login: &str, target: Target) -> Option<(String, u32)> {
         let board = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
-        let record = board.all().get(target.rpg_rank(board, login)? - 1)?;
+        let record = board.all().get(self.rpg_rank(target, board, login)? - 1)?;
         let asks = record.checkpoints.is_empty() && !self.site_answered(record) && !self.is_only_on_dedimania(record);
         asks.then(|| (record.login.clone(), record.time))
     }
@@ -334,7 +334,7 @@ impl Session {
             None => self.board(Remote::Rpg),
         };
         let board = board.filter(|_| self.settings.tmx_replays)?;
-        let rank = target.tmx_rank().or_else(|| target.rpg_rank(board, login))?;
+        let rank = target.tmx_rank().or_else(|| self.rpg_rank(target, board, login))?;
         let record = board.all().get(rank - 1)?;
         let run = (record.login.clone(), record.time);
         (record.checkpoints.is_empty() && !self.replays.known.contains_key(&run)).then_some(run)
@@ -357,7 +357,7 @@ impl Session {
     /// of the places that may have them was not read yet.
     pub(super) fn may_come(&self, login: &str, target: Target) -> bool {
         if target.asks_rpg() || target == Target::Own {
-            let rpg = self.board(Remote::Rpg).and_then(|b| b.all().get(target.rpg_rank(b, login)? - 1));
+            let rpg = self.board(Remote::Rpg).and_then(|b| b.all().get(self.rpg_rank(target, b, login)? - 1));
             let incomplete = rpg.is_some_and(|r| r.checkpoints.is_empty());
             let rounds = self.replays.rounds_wanted || self.replays.rounds_reading;
             // Without an RPG record, a rank alone means the one of Dedimania.
@@ -514,7 +514,7 @@ impl Session {
     fn route_on_site(&self, player: &Player) -> Option<(String, u32)> {
         let (login, target) = self.asks(player);
         let rpg = self.board(Remote::Rpg).filter(|_| self.settings.rpg_replays && target.tmx_rank().is_none())?;
-        let record = rpg.all().get(target.rpg_rank(rpg, login)? - 1)?;
+        let record = rpg.all().get(self.rpg_rank(target, rpg, login)? - 1)?;
         let on_tmx = self.replays.list.iter().flatten().any(|r| r.time == record.time);
         let absent = self.site_answered(record) || self.is_only_on_dedimania(record);
         let asks = !on_tmx && !absent && self.lacks_route(record);

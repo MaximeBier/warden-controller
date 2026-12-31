@@ -10,8 +10,8 @@ mod write;
 
 pub use facts::Facts;
 pub use read::{
-    ActivityFilter, Ban, Bill, KnownPlayer, MapFacts, OpenPrize, OutboxItem, Placing, Played, Prize, RanksRead, Reader,
-    Spent, WeeklyTrack,
+    ActivePlayer, ActivityFilter, Ban, Bill, KnownPlayer, MapFacts, OpenPrize, OutboxItem, Placing, Played, Prize,
+    RanksRead, Reader, Spent, WeeklyTrack,
 };
 pub use write::{Live, LivePlayer, WeeklyPlace, Write, apply};
 
@@ -27,7 +27,7 @@ use std::{
 
 /// Each file brings the database one version further. Never change an old one. The last one has its
 /// `back-N.sql`, for the version of Warden before.
-const UPGRADES: [&str; 30] = [
+const UPGRADES: [&str; 31] = [
     include_str!("schema.sql"),
     include_str!("upgrade-2.sql"),
     include_str!("upgrade-3.sql"),
@@ -58,6 +58,7 @@ const UPGRADES: [&str; 30] = [
     include_str!("upgrade-28.sql"),
     include_str!("upgrade-29.sql"),
     include_str!("upgrade-30.sql"),
+    include_str!("upgrade-31.sql"),
 ];
 
 pub fn pack(checkpoints: &[u32]) -> Vec<u8> {

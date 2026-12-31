@@ -200,7 +200,7 @@ impl Session {
     /// Takes the best times known to the game server that Warden missed.
     pub(super) fn confirm(&mut self, ranking: Vec<ServerTime>, quiet: bool) {
         for entry in ranking {
-            let better = self.local.of(&entry.login).is_none_or(|(_, r)| entry.time < r.time);
+            let better = self.own(&self.local, &entry.login).is_none_or(|(_, r)| entry.time < r.time);
             if !better {
                 continue;
             }
@@ -240,11 +240,12 @@ impl Session {
         let mut ranks = Vec::new();
         let mut announce_all = false;
         let mut equaled: Vec<String> = Vec::new();
-        if let Some(rank) = self.local.equaled(&record.login, record.time) {
+        let own = self.own(&self.local, &record.login).filter(|(_, r)| r.time == record.time);
+        if let Some((rank, _)) = own {
             equaled.push(format!("{RANK}{rank}.{RECORD} Local"));
             announce_all |= rank <= LOCAL_TOP;
         }
-        let local = self.local.submit(record.clone());
+        let local = self.local.submit_as(record.clone(), &self.accounts.of(&record.login));
         if let Some(gain) = &local {
             ranks.push(format!("{RANK}{}.{RECORD} Local", gain.rank));
             announce_all |= gain.rank <= LOCAL_TOP;

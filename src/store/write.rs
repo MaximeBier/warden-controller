@@ -231,6 +231,13 @@ pub enum Write {
         by: String,
         at: i64,
     },
+    /// Another account of the player who has this main one. None: of nobody else any more.
+    Account {
+        login: String,
+        main: Option<String>,
+        by: String,
+        at: i64,
+    },
     Ban {
         login: String,
         until: Option<i64>,
@@ -669,6 +676,18 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                 db.execute("DELETE FROM ranks WHERE login = ?1", [login])?;
             }
         },
+        Write::Account { login, main: Some(main), by, at } => {
+            // It may never have come here.
+            db.execute(
+                "INSERT OR IGNORE INTO players(login, nickname) VALUES (?1,
+                 coalesce((SELECT nickname FROM site_ranking WHERE login = ?1 AND nickname <> '' LIMIT 1), ?1))",
+                [main],
+            )?;
+            db.execute("INSERT OR REPLACE INTO accounts VALUES (?1, ?2, ?3, ?4)", params![login, main, by, at])?;
+        }
+        Write::Account { login, main: None, .. } => {
+            db.execute("DELETE FROM accounts WHERE login = ?1", [login])?;
+        }
         Write::Ban { login, until, reason, by, at } => {
             db.execute(
                 "INSERT OR REPLACE INTO bans VALUES (?1, ?2, ?3, ?4, ?5)",

@@ -127,7 +127,7 @@ impl Session {
         [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)]
             .into_iter()
             .flatten()
-            .filter_map(|b| b.of(login).map(|(_, r)| r.time))
+            .filter_map(|b| self.own(b, login).map(|(_, r)| r.time))
             .min()
     }
 
@@ -277,9 +277,9 @@ impl Session {
     ) -> RecordList {
         let login = &*player.login;
         // The replays of TMX have no login.
-        let missing = board.of(login).is_none() && source != Source::Tmx;
-        let own = board.of(login).map(|(rank, _)| rank - 1);
-        let is_here = |r: &Record| r.login != login && self.players.contains_key(&r.login);
+        let own = self.own(board, login).map(|(rank, _)| rank - 1);
+        let missing = own.is_none() && source != Source::Tmx;
+        let is_here = |r: &Record| !self.accounts.same(&r.login, login) && self.is_present(&r.login);
         let here: Vec<usize> = board.all().iter().enumerate().filter(|(_, r)| is_here(r)).map(|(i, _)| i).collect();
         let shown = places_shown(board.all().len(), own, &here, lines - usize::from(missing));
         let rows = shown.into_iter().map(|i| (i, &board.all()[i]));
@@ -287,7 +287,7 @@ impl Session {
             rank: Some(i + 1),
             time: Some(r.time),
             name: text::colored(&r.nickname),
-            own: r.login == login,
+            own: self.accounts.same(&r.login, login),
             here: is_here(r),
             compared: self.compares_with(login, source, &r.login),
             action: Some(self.record_buttons.borrow_mut().action(source, &r.login)),

@@ -2,6 +2,7 @@
 
 use super::{
     MapInfo, PlayerInfo, Remote, ServerTime,
+    accounts::Accounts,
     activity::{Kind, Running},
     buttons::BarButton,
     chatlog::ChatLine,
@@ -150,6 +151,10 @@ pub struct Session {
     pub(super) now: i64,
     pub(super) players: BTreeMap<String, Player>,
     pub(super) ranks: HashMap<String, Rank>,
+    /// Who plays with several accounts.
+    pub(super) accounts: Accounts,
+    /// Here, since they were last read.
+    pub(super) accounts_changed: bool,
     /// Who is muted, and by whom.
     pub(super) muted: HashMap<String, String>,
     /// When the ranks and mutes were last read or changed here.
@@ -282,6 +287,8 @@ impl Session {
         let queue = store.queue(&settings.key).into_iter().map(|(uid, login)| Queued { uid, login }).collect();
         Self {
             ranks: store.ranks(),
+            accounts: store.accounts(),
+            accounts_changed: false,
             muted: store.mutes().into_iter().collect(),
             ranks_at: 0,
             click: None,

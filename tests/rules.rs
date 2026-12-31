@@ -6320,6 +6320,135 @@ fn statistics_show_who_plays_and_who_wins() {
 }
 
 #[test]
+fn another_account_shows_the_records_of_the_main_one() {
+    let mut g = Game::with(&["boss", "ann2", "bob"]);
+    // The main account never came here: only tmrpg.com knows it.
+    let logins = |all: &[&str]| all.iter().map(|l| l.to_string()).collect();
+    g.store.write(Write::RpgRanks { uid: map(1).uid, logins: logins(&["ann", "x", "ann2"]) });
+    g.store.write(Write::RpgRanks { uid: map(2).uid, logins: logins(&["x", "ann"]) });
+    let (login, nickname) = ("ann".to_owned(), "$00fAnn".to_owned());
+    let players = vec![Ranked { login, nickname, points: 5_162, average: 1.5, finished: 2, medals: None }];
+    g.store.write(Write::Ranking { game: Ranking::Rpg, players });
+    let times = |last: u32| remote_record("ann", last, &[9_000, 19_000, last]);
+    g.input(loaded(
+        Remote::Rpg,
+        vec![times(29_000), remote_record("x", 30_000, &[]), remote_record("ann2", 31_000, &[])],
+    ));
+    let best = |g: &mut Game| {
+        let rows = texts(&g.chat("ann2", "/map"));
+        rows.iter().find_map(|r| r.strip_prefix("Your best time|").map(str::to_owned)).unwrap()
+    };
+    assert_eq!(best(&mut g), "31.00");
+
+    // Only for the master admin, and only accounts that exist.
+    assert!(said(&g.chat("bob", "/link ann2 ann"), "admin rights"));
+    assert!(said(&g.chat("boss", "/link ann2 nobody"), "nobody is not a valid player!"));
+    assert!(said(&g.chat("boss", "/link ann2"), "Use /link"));
+    assert!(said(&g.chat("boss", "/link bob BOB"), "already"));
+    assert!(said(&g.chat("boss", "/link Ann2 ANN"), "ann2 is linked to ann."));
+    assert_eq!(best(&mut g), "29.00");
+    g.wait(10);
+    g.reads_again();
+    assert_eq!(best(&mut g), "29.00");
+    let card = texts(&g.chat("ann2", "/stats ann2"));
+    for line in ["Player|$00FAnn", "Login|ann, ann2", "Last online|Now", "Visits|1", "RPG records|2"] {
+        assert!(card.iter().any(|l| l.starts_with(line)), "{line} in {card:?}");
+    }
+    assert_eq!(texts(&g.chat("bob", "/stats ann")), card, "either login leads to it");
+    assert_eq!(texts(&g.chat("boss", "/accounts")), ["$00FAnn|ann|ann2|Unlink"]);
+
+    // Its rank, bans and what is sent stay its own.
+    g.chat("boss", "/friend ann");
+    assert!(said(&g.chat("ann2", "/next"), "admin rights"));
+    let sent = g.drive("ann2", &[9_000, 19_000, 28_000]);
+    assert!(sent.iter().any(|a| matches!(a, Action::SendReplay { login, .. } if login == "ann2")));
+
+    let out = g.chat("boss", "/accounts");
+    let out = g.click("boss", button(&out, "Unlink"));
+    assert!(said(&out, "ann2 is no longer linked to ann."));
+    g.wait(10);
+    assert_eq!(best(&mut g), "28.00");
+    assert!(texts(&g.chat("bob", "/stats ann2")).iter().any(|l| l.starts_with("Login|ann2")));
+    assert!(said(&g.chat("boss", "/unlink ann2"), "not linked"));
+}
+
+#[test]
+fn a_player_has_one_line_in_the_local_records_whatever_the_account() {
+    let mut g = Game::with(&["boss", "ann", "ann2", "bob"]);
+    g.drive("ann", &[9_000, 19_000, 30_000]);
+    g.drive("bob", &[9_000, 19_000, 31_000]);
+    g.drive("ann2", &[9_000, 19_000, 32_000]);
+    g.drive("bob", &[9_000, 19_000, 30_500]);
+    let names = |g: &mut Game| -> Vec<String> {
+        let rows = window(&g.chat("boss", "/recs")).rows.clone();
+        rows.iter().map(|r| warden::game::text::plain(&r[2].text)).collect()
+    };
+    assert_eq!(names(&mut g), ["ann", "bob", "ann2"]);
+    g.chat("boss", "/link ann2 ann");
+    g.wait(10);
+    assert_eq!(names(&mut g), ["ann", "bob"]);
+    // A slower run is no record, and no new line. A better one takes the place of the other.
+    assert!(!said(&g.drive("ann2", &[9_000, 19_000, 30_200]), "Local"));
+    assert_eq!(names(&mut g), ["ann", "bob"]);
+    let out = g.drive("ann2", &[9_000, 19_000, 29_000]);
+    assert!(said(&out, "ann2 finished in 29.00 (-1.00): 1. Local"), "{:?}", chat(&out));
+    assert_eq!(names(&mut g), ["ann2", "bob"]);
+    let lines = ["1.|$0F0ann|1.0|1|0|0|1", "2.|$0F0bob|2.0|0|1|0|1"];
+    assert_eq!(texts(&g.chat("boss", "/toprecs local")), lines);
+    assert_eq!(texts(&g.chat("bob", "/list")).iter().filter(|r| r.contains("Map 1")).count(), 1);
+    // The same once the track is played again, and nothing is lost without the link.
+    g.arrive(2);
+    g.arrive(1);
+    assert_eq!(names(&mut g), ["ann2", "bob"]);
+    g.chat("boss", "/unlink ann2");
+    g.wait(10);
+    assert_eq!(names(&mut g), ["ann2", "ann", "bob"]);
+    // The statistics count both together.
+    g.chat("boss", "/link ann2 ann");
+    g.reads_again();
+    let card = texts(&g.chat("bob", "/stats ann"));
+    for line in ["Tracks finished|1", "Finishes|4", "Local records|1", "Local 1st / 2nd / 3rd|1 / 0 / 0"] {
+        assert!(card.iter().any(|l| l.starts_with(line)), "{line} in {card:?}");
+    }
+    let active = texts(&g.chat("bob", "/active"));
+    assert_eq!(active.iter().filter(|r| r.contains("ann")).count(), 1, "{active:?}");
+}
+
+#[test]
+fn accounts_linked_to_an_account_follow_it() {
+    let mut g = Game::with(&["boss", "ann", "ann2", "ann3"]);
+    g.chat("boss", "/link ann3 ann2");
+    g.chat("boss", "/link ann2 ann");
+    // To another account is to its main one.
+    assert!(said(&g.chat("boss", "/link ann ann3"), "ann is the main account already!"));
+    let expected = [("ann2", "ann"), ("ann3", "ann")].map(|(a, b)| (a.to_owned(), b.to_owned()));
+    let accounts = g.reader().accounts();
+    assert_eq!(accounts, warden::game::accounts::Accounts::new(expected));
+    // Another server takes them too, a few seconds later.
+    g.store.write(Write::Account { login: "ann3".into(), main: None, by: "boss".into(), at: g.now });
+    g.store.flush();
+    g.wait(10);
+    assert_eq!(texts(&g.chat("boss", "/accounts")).len(), 1);
+}
+
+#[test]
+fn two_accounts_do_not_take_two_places_of_a_week() {
+    let mut g = weekly(&["boss", "ann", "ann2", "bob"]);
+    g.wait(60);
+    g.chat("boss", "/thisweek 1");
+    g.chat("boss", "/link ann2 ann");
+    g.drive("ann2", &[10_000, 20_000, 28_000]);
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    g.drive("bob", &[10_000, 20_000, 30_000]);
+    let rows = texts(&g.chat("ann", "/week"));
+    assert!(rows.len() == 2 && rows[0].contains("ann2") && rows[1].contains("bob"), "{rows:?}");
+    g.now += 4 * 86_400;
+    assert!(said(&g.wait(60), "ann2 wins the Track of the Week"));
+    g.input(Input::Left { login: "ann".into() });
+    assert!(said(&g.input(Input::Joined(person("ann"))), "Weekly Winner"));
+}
+
+#[test]
 fn every_page_of_the_statistics_leads_back_to_the_menu() {
     let mut g = Game::with(&["ann", "bob"]);
     // Nothing happened yet: only what is there is in the menu.

@@ -161,7 +161,8 @@ pub(super) struct Look<'a> {
     pub session: &'a Session,
     pub facts: &'a Facts,
     pub reader: &'a str,
-    /// The player of the page.
+    /// The reader, and the player of the page.
+    own: Option<usize>,
     pub who: Option<usize>,
     /// The current track.
     pub map: Option<usize>,
@@ -234,7 +235,7 @@ fn peaks(visits: &[Visit]) -> BTreeMap<i64, usize> {
 
 impl<'a> Look<'a> {
     pub fn new(session: &'a Session, facts: &'a Facts, reader: &'a str, who: &str) -> Self {
-        let place = |login: &str| facts.people.iter().position(|p| p.login == login);
+        let place = |login: &str| facts.people.iter().position(|p| p.login == session.accounts.main(login));
         let all = session.wants_all(reader);
         let on_server: HashSet<&str> = session.maps.iter().map(|m| m.uid.as_str()).collect();
         let mut best: HashMap<usize, u32> = HashMap::new();
@@ -250,6 +251,7 @@ impl<'a> Look<'a> {
             session,
             facts,
             reader,
+            own: place(reader),
             who: place(who),
             map: facts.tracks.iter().position(|t| t.uid == session.map.uid),
             here: facts.tracks.iter().map(|t| all || on_server.contains(t.uid.as_str())).collect(),
@@ -272,7 +274,7 @@ impl<'a> Look<'a> {
     }
 
     fn mark(&self, player: usize) -> &'static str {
-        if self.facts.people[player].login == self.reader { IN_WINDOW } else { "" }
+        if self.own == Some(player) { IN_WINDOW } else { "" }
     }
 
     /// A list of players, best first.
@@ -284,7 +286,7 @@ impl<'a> Look<'a> {
     ) -> Table {
         let mut rows: Vec<(bool, Row)> = Vec::new();
         for (i, (player, cells)) in list.into_iter().enumerate() {
-            let own = self.facts.people[player].login == self.reader;
+            let own = self.own == Some(player);
             if i < TOP || own {
                 let first = [cell(format!("{}{}.", self.mark(player), i + 1)), self.person(player)];
                 rows.push((own && i >= TOP, first.into_iter().chain(cells).collect()));
@@ -656,7 +658,7 @@ impl<'a> Look<'a> {
         let mut all: Vec<_> = self.facts.people.iter().enumerate().filter(|(_, p)| p.last_seen > 0).collect();
         all.sort_by_key(|(_, p)| Reverse(p.last_seen));
         let rows = all.into_iter().map(|(i, p)| {
-            let here = self.session.players.contains_key(&p.login);
+            let here = self.session.is_present(&p.login);
             (i, vec![if here { cell("Now") } else { self.ago(p.last_seen) }])
         });
         self.players(&[0.72, 0.4], &["Last visit"], rows)

@@ -180,7 +180,7 @@ impl Session {
         let row = |(i, r): (usize, &Record)| -> Row {
             let mark = if self.compares_with(login, table.source, &r.login) {
                 COMPARED
-            } else if r.login == login {
+            } else if self.accounts.same(&r.login, login) {
                 IN_WINDOW
             } else {
                 ""
@@ -222,7 +222,7 @@ impl Session {
         if rows.is_empty() {
             rows.push(vec![cell("No records on this route.")]);
         }
-        let own = listed.iter().position(|(_, r)| r.login == login);
+        let own = listed.iter().position(|(_, r)| self.accounts.same(&r.login, login));
         let own_row = own.map(|place| row(listed[place]));
 
         let tab = |text: String, table: Table, selected| Tab { text, command: table.command(), selected };
@@ -568,7 +568,7 @@ impl Session {
             .enumerate()
             .map(|(i, t)| {
                 let (who, nickname) = &people[t.who];
-                let m = if who == login { IN_WINDOW } else { "" };
+                let m = if self.accounts.same(who, login) { IN_WINDOW } else { "" };
                 let mut row = vec![
                     cell(format!("{m}{}.", i + 1)),
                     cell(text::colored(nickname)),
@@ -621,7 +621,7 @@ impl Session {
         };
         let row = |(i, &(time, who)): (usize, &(u32, usize))| -> Row {
             let (who, nickname) = &people[who];
-            let m = if who == login { IN_WINDOW } else { "" };
+            let m = if self.accounts.same(who, login) { IN_WINDOW } else { "" };
             vec![
                 cell(format!("{m}{}.", i + 1)),
                 cell(text::colored(nickname)),
@@ -629,7 +629,8 @@ impl Session {
                 cell(format!("{m}{}", text::time(time))),
                 if i == 0 { cell("") } else { gap(i64::from(time) - i64::from(first)) },
                 // The sections come from the runs here, and so does the record.
-                self.local.of(who).map_or_else(|| cell(""), |(_, pb)| gap(i64::from(pb.time) - i64::from(time))),
+                self.own(&self.local, who)
+                    .map_or_else(|| cell(""), |(_, pb)| gap(i64::from(pb.time) - i64::from(time))),
             ]
         };
         let rows = sums.iter().enumerate().map(row).collect();
@@ -741,18 +742,18 @@ impl Session {
         for of_section in judged.shown.chunk_by(|a, b| a.section == b.section) {
             let best = &of_section[0];
             let (who, nickname) = &people[best.who];
-            let own = of_section.iter().find(|t| people[t.who].0 == login).map(|t| t.time);
+            let own = of_section.iter().find(|t| self.accounts.same(&people[t.who].0, login)).map(|t| t.time);
             ideal += best.time;
             mine = mine.zip(own).map(|(sum, own)| sum + own);
             let number = self.section_name(best.section);
-            let mark = if who == login { IN_WINDOW } else { "" };
+            let mark = if self.accounts.same(who, login) { IN_WINDOW } else { "" };
             let row = vec![
                 cell(number.clone()),
                 cell(text::colored(nickname)),
                 cell(format!("{mark}{}", text::time(best.time))),
                 cell(own.map_or_else(|| "--".into(), text::time)),
                 match own {
-                    Some(own) if who != login => gap(i64::from(own) - i64::from(best.time)),
+                    Some(own) if !self.accounts.same(who, login) => gap(i64::from(own) - i64::from(best.time)),
                     _ => cell(""),
                 },
             ];

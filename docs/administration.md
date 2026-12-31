@@ -17,6 +17,21 @@ Chaque rang a les droits des rangs en dessous.
 - Rangs, interdictions et joueurs muets valent sur tous les serveurs de Warden.
 - Personne ne peut agir sur un rang égal ou plus haut, ni défaire ce qu'un rang plus haut a décidé.
 
+## Comptes d'un même joueur *(0.50)*
+
+Un joueur qui vient avec un autre compte n'y retrouve rien : pour Warden, un compte est un joueur. `/link <login> <login principal>` relie les deux. Le compte principal n'a pas besoin d'être déjà venu, s'il est dans le classement de tmrpg.com.
+
+| Sur les deux comptes | Reste à chaque compte |
+|---|---|
+| Meilleur temps, à l'écran, dans `/map`, `/list` et `/c` | Rang, interdiction, droit de parole |
+| Points et place au classement de tmrpg.com | Réglages, panneaux, votes |
+| `/stats`, `/avg`, `/active`, visites, temps de jeu, dons | Choix de cacher ses temps de secteur |
+
+- Une seule ligne par joueur dans les records locaux et au circuit de la semaine : son meilleur temps, sous le compte qui l'a roulé.
+- Les listes de tmrpg.com et de Dedimania ne changent pas. Un temps leur est toujours envoyé sous le compte qui l'a roulé.
+- Rien n'est déplacé ni effacé : `/unlink <login>`, ou le bouton de `/accounts`, rend à chacun ce qu'il avait.
+- Le lien vaut sur tous les serveurs de Warden.
+
 ## Renvois et interdictions
 
 `/ban <login>` demande une durée : 1 heure, 3 heures, 1 jour, 1 semaine, 30 jours ou pour toujours. En écrivant la commande, toute durée jusqu'à un an est acceptée.

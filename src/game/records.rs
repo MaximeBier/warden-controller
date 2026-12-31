@@ -39,7 +39,12 @@ impl Leaderboard {
 
     /// Rank (from 1) and record of a player.
     pub fn of(&self, login: &str) -> Option<(usize, &Record)> {
-        self.records.iter().enumerate().find(|(_, r)| r.login == login).map(|(i, r)| (i + 1, r))
+        self.of_any(&[login])
+    }
+
+    /// The same for a player with several accounts: their best record.
+    pub fn of_any(&self, logins: &[&str]) -> Option<(usize, &Record)> {
+        self.records.iter().enumerate().find(|(_, r)| logins.contains(&&*r.login)).map(|(i, r)| (i + 1, r))
     }
 
     /// Rank of the player when this time is exactly their record.
@@ -49,11 +54,17 @@ impl Leaderboard {
 
     /// Adds a run. Returns `None` when it does not beat the player's record.
     pub fn submit(&mut self, record: Record) -> Option<Improvement> {
-        let previous = self.of(&record.login).map(|(rank, r)| (rank, r.time));
+        let login = record.login.clone();
+        self.submit_as(record, &[&login])
+    }
+
+    /// The same with one record for all these accounts.
+    pub fn submit_as(&mut self, record: Record, accounts: &[&str]) -> Option<Improvement> {
+        let previous = self.of_any(accounts).map(|(rank, r)| (rank, r.time));
         if previous.is_some_and(|(_, time)| time <= record.time) {
             return None;
         }
-        self.remove(&record.login);
+        self.records.retain(|r| !accounts.contains(&&*r.login));
         let index = self.records.partition_point(|r| r.time <= record.time);
         self.records.insert(index, record);
         Some(Improvement { rank: index + 1, previous })
@@ -93,5 +104,16 @@ mod tests {
         assert_eq!(board.submit(rec("a", 300)), None);
         assert_eq!(board.submit(rec("a", 99)), Some(Improvement { rank: 1, previous: Some((3, 300)) }));
         assert_eq!(board.all().iter().map(|r| r.login.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn two_accounts_of_a_player_have_one_record() {
+        let mut board = Leaderboard::new(vec![rec("a", 100), rec("b", 200)]);
+        assert_eq!(board.submit_as(rec("a2", 150), &["a", "a2"]), None);
+        assert_eq!(
+            board.submit_as(rec("a2", 90), &["a", "a2"]),
+            Some(Improvement { rank: 1, previous: Some((1, 100)) })
+        );
+        assert_eq!(board.all().iter().map(|r| r.login.as_str()).collect::<Vec<_>>(), ["a2", "b"]);
     }
 }

@@ -419,6 +419,23 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             })
             .asks(&[choose("Player", Pick::Ranked(Rank::Moderator))])
             .sure("Remove moderator"),
+            admin(
+                &["link"],
+                "<login> <main login>",
+                "Links another account of a player to the main one",
+                Right::ManageRanks,
+                Session::link_account,
+            )
+            .asks(&[PLAYER, write("Main login", "bob")]),
+            admin(
+                &["unlink"],
+                "<login>",
+                "Unlinks an account of a player",
+                Right::ManageRanks,
+                Session::unlink_account,
+            )
+            .asks(&[choose("Login", Pick::Linked)]),
+            admin(&["accounts"], "", "Displays linked accounts", Right::ManageRanks, |s, l, _| s.accounts_window(l)),
         ],
     },
     Group {
