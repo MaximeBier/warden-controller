@@ -170,7 +170,12 @@ impl Session {
             line += &format!("  Zone: {HIGHLIGHT}{zone}{MESSAGE}");
         }
         if player.ladder > 0 {
-            line += &format!("  Ladder: {HIGHLIGHT}{}", player.ladder);
+            line += &format!("  Ladder: {HIGHLIGHT}{}{MESSAGE}", player.ladder);
+        }
+        // This one is not in the database yet.
+        let before = self.store.visits(Some(&login), Some(&self.settings.key)).get(&login).map_or(0, |v| v.0);
+        if before > 0 {
+            line += &format!("  Visits: {HIGHLIGHT}{}", before + 1);
         }
         self.say(line);
         if let Some(average) = self.arrival_average(&login) {

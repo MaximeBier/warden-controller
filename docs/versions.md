@@ -58,6 +58,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.50.0
 
+- Le message d'arrivée dit combien de fois le joueur est venu sur ce serveur, « Visits: 12 ». Voir [Joueurs](joueurs.md).
 - La base ne change pas.
 
 ## 0.49.0
