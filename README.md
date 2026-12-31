@@ -15,6 +15,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 - `/cptms`: all records with their checkpoints in one table, as times, sectors or gaps.
 - `/secrecs` (`/s`): the best time of each sector, unfinished runs included, for each route of the track. A player hides their own times, a moderator those of anybody, and nothing is deleted.
 - `/best-cps` (`/bcp`): how soon each player reached each checkpoint, unfinished runs included, for each route of the track.
+- `/leaderboard` (`/lb`): the players by points, average rank, top 3 or tracks finished, on tmrpg.com or on the server.
 - `/stats`: more than 40 statistics about you, the players, the tracks and the server.
 
 **Tracks**
@@ -37,6 +38,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 - Several game servers in one process, with the same players and records.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for a site stay on disk until they are delivered.
 - A private web page to follow the servers and look after them from afar: see [`dashboard/`](dashboard/README.md).
+- `/shuffle` puts the tracks in a random order, once.
 - A Discord bot, off by default.
 - Donations in coppers with `/donate`, off by default. Payments with `/pay`, after a question.
 - Import of an XAseco or PyXaseco database, and a copy of the database every day.
@@ -95,13 +97,13 @@ To go back, put the program of the version before in place. When the number of t
 
 ## Discord
 
-The bot tells the arrivals, the personal bests and the chat in channels of their own for each server, and everything else in a hidden one. Its owner writes in the game from the channel of the chat, always as words and never as a command. The game never waits for it.
+The bot tells the arrivals, the personal bests and the chat in channels of their own for each server, and everything else in a hidden one. Its owner writes in the game from the channel of the chat, and with `members_write` so does everybody who sees it, always as words and never as a command. Commands of the bot, for its owner alone, change the track, restart it, kick a player or relaunch Warden. The game never waits for it.
 
 1. Make an application on https://discord.com/developers/applications. On its page "Bot", take the token with "Reset Token".
 2. Add `[discord]` to the configuration, see `warden.example.toml`, and restart Warden.
 3. Run `deploy/warden-discord-token FILE` with the `token_file` of the configuration, then open the page it shows to add the bot to a server you own. Warden makes its channels there.
 
-The bot may see, write in and make channels. With `roles`, where members choose the servers they see, it also needs "Manage Roles". Nothing more. If the log says that Discord refuses the right to read messages, switch on "Message Content Intent" on the page "Bot", then restart Warden.
+The bot may see, write in and make channels. With `roles`, where members choose the servers they see, or `members_write`, it also needs "Manage Roles". Nothing more. If the log says that Discord refuses the right to read messages, switch on "Message Content Intent" on the page "Bot", then restart Warden.
 
 The rest is in [`docs/discord.md`](docs/discord.md).
 
