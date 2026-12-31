@@ -45,6 +45,10 @@ So the runs that were never finished can be studied too. The file has no checkpo
 | 33 min | 4 | 1.34 MB | 138 ms |
 | 48 min, detailed format | 5 | 9.4 MB, 234 385 points | 1 804 ms (2026-12-30) |
 | 43 min of driving for each of the first two, short format | several | 151 053 points for these two | 297 ms (2026-12-30) |
+| 60 min, short format | 6 traces | 327 643 points | 517 ms (2026-12-30) |
+| 60 min, short format | 7 traces | 342 077 points | 555 ms (2026-12-30) |
+
+**The length follows the number of points, and nothing else we saw**: in the short format, 3 ms and 1.6 ms more for each 1 000 points, on 118 calls over three tracks of one server. Now and then a call took 40 ms more than that. So one slow answer says little about the next one. **F** 2026-12-30
 
 During the one of 138 ms, another program's `GetStatus` waited 109 ms instead of 0.6 ms, and a checkpoint 145 ms late, but its race time was exact. Count about 4.7 MB per hour and per driver in the detailed format. The players felt the call of 1 804 ms, and nobody felt the one of 297 ms, though they were told to look for it. **F** 2026-12-30. So during a race, call it while it is short, and space the calls as it grows. The end of a track is the good moment for a long one, if the trace is still there.
 

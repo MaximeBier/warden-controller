@@ -33,6 +33,8 @@ pub struct State {
     pub tracks: PathBuf,
     /// What `SaveCurrentReplay` writes.
     pub ways: Vec<u8>,
+    /// What `SaveBestGhostsReplay` writes, when it matters.
+    pub best: Option<Vec<u8>>,
     /// What `GetBillState` says.
     pub bill: &'static str,
     pub coppers: i32,
@@ -77,6 +79,7 @@ impl FakeServer {
             ranking: vec![],
             tracks,
             ways: vec![],
+            best: None,
             bill: "Payed",
             coppers: 5_000,
             dies: false,
@@ -280,7 +283,8 @@ impl FakeServer {
             "SaveBestGhostsReplay" => {
                 let path = s.tracks.join("Replays").join(text(1));
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, format!("GBX replay of {}", text(0))).unwrap();
+                let best = s.best.clone().unwrap_or_else(|| format!("GBX replay of {}", text(0)).into());
+                std::fs::write(path, best).unwrap();
                 true.into()
             }
             "SaveCurrentReplay" => {

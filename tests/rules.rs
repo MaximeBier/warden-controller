@@ -4618,9 +4618,102 @@ fn a_finish_may_stop_the_game_longer_than_a_run_that_goes_on() {
         g.input(answer);
         g.pass("cat", 2, 40_000);
         assert!(asked_paths(&g.wait(300)).is_none(), "{took}");
+        // The run alone would be enough, but the game server does not give it.
         let out = g.drive("ann", &[11_000, 21_000, 41_000, 46_000, 61_000, 81_000]);
-        assert_eq!(asked_paths(&out).is_some(), at_finish, "{took}");
+        assert!(asked_paths(&out).is_none());
+        g.input(run_of(&out, Err("no".into())));
+        assert_eq!(asked_paths(&g.wait(300)).is_some(), at_finish, "{took}");
     }
+}
+
+/// A run that finished, when it is asked for alone.
+fn asked_run(out: &[Action]) -> Option<Path> {
+    out.iter().find_map(|a| match a {
+        Action::ReadRun { path, .. } => Some(path.clone()),
+        _ => None,
+    })
+}
+
+/// The answer.
+fn run_of(out: &[Action], places: Result<Vec<u16>, String>) -> Input {
+    Input::Run { uid: "uid1".into(), path: asked_run(out).expect("nothing was asked"), took: 15, places }
+}
+
+/// Two routes are known, and reading all the ways took too long.
+fn after_a_long_answer() -> Game {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.input(three_gates(1));
+    let out = g.drive("ann", &[10_000, 20_000, 30_000]);
+    g.input(paths_of(&out, 1, &[("ann", &[1, 2, FINISH])]));
+    g.now += 60;
+    g.pass("bob", 0, 11_000);
+    let out = g.pass("bob", 1, 19_000);
+    g.input(paths_of(&out, 1, &[("bob", &[2, 1, FINISH])]));
+    g.now += 12;
+    let out = g.arrives("bob", 2, 31_000);
+    let Input::Paths { uid, paths, ended, places, .. } = paths_of(&out, 1, &[("bob", &[2, 1, FINISH])]) else {
+        panic!()
+    };
+    g.input(Input::Paths { uid, paths, ended, took: 641, places, full: vec![] });
+    g.now += 400;
+    g
+}
+
+#[test]
+fn a_run_that_finished_is_read_alone_when_all_of_them_take_too_long() {
+    let mut g = after_a_long_answer();
+    g.pass("ann", 0, 9_990);
+    // The best on one of the two routes only.
+    let out = g.pass("ann", 1, 19_600);
+    assert!(asked_paths(&out).is_none() && !said(&out, "New secrec"));
+    let out = g.arrives("ann", 2, 29_800);
+    assert!(asked_paths(&out).is_none() && !said(&out, "New secrec in sector 2"));
+    let path = asked_run(&out).unwrap();
+    assert_eq!((&*path.login, &path.checkpoints[..], path.finished), ("ann", &[9_990, 19_600, 29_800][..], true));
+    let out = g.input(run_of(&out, Ok(vec![1, 2, FINISH])));
+    assert!(said(&out, "New secrec in sector 2: 9.61 (-0.39)."), "{:?}", chat(&out));
+    // The game server only gives the best run of a player, and it was read.
+    g.now += 60;
+    assert!(asked_run(&g.drive("ann", &[9_995, 19_900, 29_900])).is_none());
+    assert!(asked_run(&g.wait(60)).is_none());
+    // Two at once: one after the other. A new route is told.
+    let out = g.drive("ann", &[9_980, 19_500, 29_700]);
+    assert!(asked_run(&g.drive("bob", &[10_900, 18_900, 28_000])).is_none());
+    g.input(run_of(&out, Ok(vec![1, 2, FINISH])));
+    assert!(asked_run(&g.wait(4)).is_none());
+    let out = g.wait(1);
+    assert_eq!(asked_run(&out).unwrap().login, "bob");
+    assert!(asked_run(&g.input(run_of(&out, Ok(vec![2, 1, FINISH])))).is_none());
+    // What was not read waits for the end of the track.
+    g.drive("ann", &[9_970, 19_400, 29_600]);
+    let (paths, ended) = asked_paths(&g.input(Input::MapEnded)).unwrap();
+    let times: Vec<_> = paths.iter().map(|p| p.checkpoints[2]).collect();
+    assert_eq!((times, ended), (vec![29_900, 29_600], 2));
+}
+
+#[test]
+fn runs_are_not_read_alone_when_that_is_long_or_fails() {
+    let run = |g: &mut Game, i: u32| {
+        g.now += 60;
+        g.drive("ann", &[9_900 - i, 19_500 - i, 29_500 - i])
+    };
+    // As long as all of them may be read, that is done instead.
+    let mut g = Game::with(&["ann"]);
+    g.input(three_gates(1));
+    assert!(asked_run(&run(&mut g, 0)).is_none());
+
+    let mut g = after_a_long_answer();
+    let out = run(&mut g, 0);
+    let Input::Run { uid, path, places, .. } = run_of(&out, Ok(vec![1, 2, FINISH])) else { panic!() };
+    g.input(Input::Run { uid, path, took: 301, places });
+    assert!(asked_run(&run(&mut g, 1)).is_none());
+
+    let mut g = after_a_long_answer();
+    for i in 0..3 {
+        let out = run(&mut g, i);
+        g.input(run_of(&out, Err("no".into())));
+    }
+    assert!(asked_run(&run(&mut g, 3)).is_none());
 }
 
 #[test]
