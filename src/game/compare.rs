@@ -98,14 +98,14 @@ impl Target {
         Some(Target::Rank(source, rank))
     }
 
-    /// The rank it stands for among these records.
-    fn rank(self, board: &Leaderboard, login: &str) -> Option<usize> {
+    /// The rank it stands for among these records, where the player has this one.
+    fn rank(self, board: &Leaderboard, own: Option<usize>) -> Option<usize> {
         match self {
             Target::Off => None,
             Target::Main(rank) | Target::Rank(_, rank) => Some(rank),
-            Target::Own => board.of(login).map(|(rank, _)| rank),
+            Target::Own => own,
             // The last one for a newcomer, their own record for the first.
-            Target::Next => Some(board.of(login).map_or(board.all().len(), |(rank, _)| rank - 1).max(1)),
+            Target::Next => Some(own.map_or(board.all().len(), |rank| rank - 1).max(1)),
         }
     }
 
@@ -123,10 +123,10 @@ impl Target {
     }
 
     /// The same among the records of tmrpg.com, when they are part of the choice.
-    pub fn rpg_rank(self, board: &Leaderboard, login: &str) -> Option<usize> {
+    fn rpg_rank(self, board: &Leaderboard, own: Option<usize>) -> Option<usize> {
         match self {
             Target::Rank(source, _) if source != Source::Remote(Remote::Rpg) => None,
-            _ => self.rank(board, login),
+            _ => self.rank(board, own),
         }
     }
 
@@ -187,11 +187,20 @@ impl Session {
         }
     }
 
+    fn own_rank(&self, board: &Leaderboard, login: &str) -> Option<usize> {
+        self.own(board, login).map(|(rank, _)| rank)
+    }
+
+    /// Its rank on tmrpg.com, if that is where the record is.
+    pub(super) fn rpg_rank(&self, target: Target, board: &Leaderboard, login: &str) -> Option<usize> {
+        target.rpg_rank(board, self.own_rank(board, login))
+    }
+
     /// The records this may stand for, the one asked for first.
     fn candidates(&self, login: &str, target: Target) -> Vec<Reference> {
         let make = |&source: &Source| {
             let board = self.source(source)?;
-            let rank = target.rank(board, login)?;
+            let rank = target.rank(board, self.own_rank(board, login))?;
             Some(Reference::new(source, rank, board.all().get(rank - 1)?, &self.map))
         };
         match target {
@@ -225,7 +234,7 @@ impl Session {
     /// The closest record with checkpoint times: ahead of the player first, then behind.
     fn nearest_with_times(&self, login: &str, source: Source) -> Option<Reference> {
         let board = self.source(source)?;
-        let next = Target::Next.rank(board, login)?;
+        let next = Target::Next.rank(board, self.own_rank(board, login))?;
         (1..next)
             .rev()
             .chain(next + 1..=board.all().len())
@@ -472,7 +481,7 @@ impl Session {
         let source = SOURCES.into_iter().chain([Source::Tmx]).find(|s| s.key() == source);
         let found = source.and_then(|s| Some((s, self.source(s)?.of(who)?.0)));
         let Some((source, rank)) = found else { return self.refuse(login, "This record is gone!") };
-        let own = who == login;
+        let own = self.source(source).and_then(|b| self.own(b, login)).is_some_and(|(mine, _)| mine == rank);
         let on = self.compares_with(login, source, who) || own && self.players[login].target == Target::Own;
         // Whoever clicks again while the times are on their way still wants them.
         let on = on && self.players[login].awaits_times.is_none();

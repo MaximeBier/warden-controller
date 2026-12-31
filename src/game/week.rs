@@ -21,6 +21,7 @@ use crate::{
     ui::{Slot, View, WeekPanel},
 };
 use std::{
+    cmp::Reverse,
     collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
 };
@@ -291,8 +292,16 @@ impl Session {
         self.week.current = Some(track);
     }
 
+    /// One time for each player: another account takes no other place, nor its prize.
+    fn weekly_times(&self, uid: &str, monday: i64) -> Vec<Record> {
+        let mut times = self.store.weekly_times(uid, monday);
+        let mut seen = HashSet::new();
+        times.retain(|r| seen.insert(self.accounts.main(&r.login).to_owned()));
+        times
+    }
+
     fn end_week(&mut self, over: &WeeklyTrack) {
-        let best = self.store.weekly_times(&over.uid, over.week);
+        let best = self.weekly_times(&over.uid, over.week);
         // Without any time, the one before stays the winner.
         if let Some(first) = best.first() {
             self.week.winner = Some(first.login.clone());
@@ -315,7 +324,7 @@ impl Session {
     }
 
     pub(super) fn is_weekly_winner(&self, login: &str) -> bool {
-        self.week.winner.as_deref() == Some(login)
+        self.week.winner.as_ref().is_some_and(|winner| self.accounts.same(winner, login))
     }
 
     pub(super) fn with_weekly_title(&self, login: &str, title: &str) -> String {
@@ -547,7 +556,7 @@ impl Session {
     /// When it starts.
     pub(super) fn tell_week(&mut self) {
         let Some(current) = self.week.current.clone().filter(|w| w.uid == self.map.uid) else { return };
-        let best = self.store.weekly_times(&current.uid, current.week).into_iter().next();
+        let best = self.weekly_times(&current.uid, current.week).into_iter().next();
         let best = best.map_or_else(
             || "No time yet.".to_owned(),
             |r| {
@@ -575,10 +584,13 @@ impl Session {
             tab("Leaderboard", "week leaderboard", board),
         ];
         if board {
-            let podiums = self.store.weekly_podiums(&self.settings.key).into_iter().enumerate();
+            let podiums = self.store.weekly_podiums(&self.settings.key);
+            let mut podiums = self.by_player(podiums, |sum, more| (0..3).for_each(|i| sum[i] += more[i]));
+            podiums.sort_by_key(|(_, places)| Reverse(*places));
+            let podiums = podiums.into_iter().enumerate();
             let mut rows: Vec<Row> = podiums
                 .map(|(i, (who, places))| {
-                    let m = if who == login { IN_WINDOW } else { "" };
+                    let m = if self.accounts.same(&who, login) { IN_WINDOW } else { "" };
                     let first = [cell(format!("{m}{}.", i + 1)), Self::player_cell(&self.name_of(&who), &who)];
                     first.into_iter().chain(places.map(|n| cell(format!("{m}{n}")))).collect()
                 })
@@ -606,11 +618,11 @@ impl Session {
             let window = window.wide().heading(&["Week of", "Track", "Winner", "Time"]).tabs(tabs);
             return self.open(login, window);
         }
-        let times = self.store.weekly_times(&current.uid, current.week);
+        let times = self.weekly_times(&current.uid, current.week);
         let prizes = &self.settings.weekly_prizes.coppers;
         let first = times.first().map_or(0, |r| r.time);
         let row = |(i, r): (usize, &Record)| -> Row {
-            let m = if r.login == login { IN_WINDOW } else { "" };
+            let m = if self.accounts.same(&r.login, login) { IN_WINDOW } else { "" };
             let gap = if i == 0 { "--".to_owned() } else { text::gap(i64::from(r.time) - i64::from(first)) };
             vec![
                 cell(format!("{m}{}.", i + 1)),

@@ -39,7 +39,7 @@ impl Session {
     /// `RPG rank: 5/60  Average: 4.2  Tracks: 128`, with the score when it comes from tmrpg.com.
     fn average_line(&self, login: &str, rpg: bool) -> Option<String> {
         if let Some((name, players)) = self.site_ranking().filter(|_| rpg) {
-            let place = players.iter().position(|p| p.login == login)?;
+            let place = players.iter().position(|p| self.accounts.same(&p.login, login))?;
             let (p, all) = (&players[place], players.len());
             return Some(format!(
                 "{name} rank: {HIGHLIGHT}{}/{all}{MESSAGE}  Score: {HIGHLIGHT}{}{MESSAGE}  Average: \
@@ -51,9 +51,9 @@ impl Session {
             ));
         }
         let mut all = self.averages(rpg);
-        let own = all.iter().find(|a| a.login == login)?.clone();
+        let own = all.iter().find(|a| self.accounts.same(&a.login, login))?.clone();
         all.retain(|a| a.tracks >= ENOUGH_TRACKS);
-        let rank = match all.iter().position(|a| a.login == login) {
+        let rank = match all.iter().position(|a| a.login == own.login) {
             Some(i) => format!("{}/{}", i + 1, all.len()),
             None => "None".into(),
         };

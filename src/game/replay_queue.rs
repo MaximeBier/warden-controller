@@ -198,7 +198,7 @@ impl Session {
     /// time says whose they are.
     fn first_to_read<'a>(&self, unread: impl Iterator<Item = &'a Record>) -> Option<(String, u32)> {
         let boards = [Some(&self.local), self.board(Remote::Rpg), self.board(Remote::Dedimania)];
-        let of = |login| boards.iter().flatten().filter_map(move |b| b.of(login)).map(|(_, r)| r.time);
+        let of = |login| boards.iter().flatten().filter_map(move |b| self.own(b, login)).map(|(_, r)| r.time);
         let here: Vec<u32> = self.players.keys().flat_map(|login| of(login)).collect();
         unread.min_by_key(|r| !here.contains(&r.time)).map(|r| (r.login.clone(), r.time))
     }

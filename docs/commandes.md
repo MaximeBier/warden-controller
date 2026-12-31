@@ -147,6 +147,9 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/unfriend` | | Le retire | MasterAdmin | 0.1 |
 | `/mod` | | Donne le rang Moderator | MasterAdmin | 0.1 |
 | `/unmod` | | Le retire | MasterAdmin | 0.1 |
+| `/link` | | Relie un autre compte au compte principal du même joueur : `/link <login> <login principal>`. Voir [Administration](administration.md#comptes-dun-même-joueur-050) | MasterAdmin | 0.50 |
+| `/unlink` | | Sépare un compte relié | MasterAdmin | 0.50 |
+| `/accounts` | | Comptes reliés, avec un bouton pour les séparer | MasterAdmin | 0.50 |
 
 ## Administrer le serveur
 

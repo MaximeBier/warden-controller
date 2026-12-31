@@ -83,16 +83,16 @@ impl Session {
         for there in passages.shown.chunk_by(|a, b| a.checkpoint == b.checkpoint) {
             let best = &there[0];
             let (who, nickname) = &people[best.who];
-            let own = there.iter().find(|p| people[p.who].0 == login).map(|p| p.time);
+            let own = there.iter().find(|p| self.accounts.same(&people[p.who].0, login)).map(|p| p.time);
             let number = self.section_name(best.checkpoint);
-            let mark = if who == login { IN_WINDOW } else { "" };
+            let mark = if self.accounts.same(who, login) { IN_WINDOW } else { "" };
             let row = vec![
                 cell(number.clone()),
                 cell(text::colored(nickname)),
                 cell(format!("{mark}{}", text::time(best.time))),
                 cell(own.map_or_else(|| "--".into(), text::time)),
                 match own {
-                    Some(own) if who != login => gap(i64::from(own) - i64::from(best.time)),
+                    Some(own) if !self.accounts.same(who, login) => gap(i64::from(own) - i64::from(best.time)),
                     _ => cell(""),
                 },
             ];
@@ -126,7 +126,7 @@ impl Session {
         let number = self.section_name(checkpoint);
         let row = |(i, p): (usize, &&Passage)| -> Row {
             let (who, nickname) = &people[p.who];
-            let m = if who == login { IN_WINDOW } else { "" };
+            let m = if self.accounts.same(who, login) { IN_WINDOW } else { "" };
             let mut row: Vec<Cell> = vec![
                 cell(format!("{m}{}.", i + 1)),
                 cell(text::colored(nickname)),

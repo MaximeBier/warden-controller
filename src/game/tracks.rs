@@ -335,7 +335,7 @@ impl Session {
         let mut facts = self.store.map_facts();
         // The map being played may have changed since it was saved.
         if let Some(board) = self.board(Remote::Rpg) {
-            match board.of(login) {
+            match self.own(board, login) {
                 Some((rank, _)) => rpg.insert(self.map.uid.clone(), rank),
                 None => rpg.remove(&self.map.uid),
             };

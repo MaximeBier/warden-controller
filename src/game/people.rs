@@ -155,7 +155,7 @@ impl Session {
             return;
         }
         self.tell_dedimania(vec![Presence::Arrived(info.clone())]);
-        let first_visit = self.store.player(&login).is_none();
+        let first_visit = self.accounts.of(&login).iter().all(|l| self.store.player(l).is_none());
         self.hud.visitors += usize::from(first_visit);
         let player = self.new_player(info);
         self.people_changed.get_or_insert(self.now);
@@ -281,6 +281,7 @@ impl Session {
         }
         self.ranks_at = self.now;
         self.ranks = self.store.ranks();
+        self.share_accounts();
         self.read_names();
         let before = std::mem::replace(&mut self.muted, self.store.mutes().into_iter().collect());
         for login in self.logins() {

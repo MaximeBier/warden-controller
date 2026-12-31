@@ -8,7 +8,7 @@ use super::{
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::{Facts, Placing, Played, Spent};
+use crate::store::{ActivePlayer, Facts, Placing, Played, Spent};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -240,8 +240,8 @@ impl Session {
     }
 
     /// The first ones, with the player below when they are further down.
-    pub(super) fn top(login: &str, mut rows: Vec<(String, Row)>) -> (Vec<Row>, Option<Row>) {
-        let own = rows.iter().position(|(who, _)| who == login).filter(|&i| i >= TOP);
+    pub(super) fn top(&self, login: &str, mut rows: Vec<(String, Row)>) -> (Vec<Row>, Option<Row>) {
+        let own = rows.iter().position(|(who, _)| self.accounts.same(who, login)).filter(|&i| i >= TOP);
         let own = own.map(|i| rows.swap_remove(i).1);
         rows.truncate(TOP);
         (rows.into_iter().map(|(_, row)| row).collect(), own)
@@ -256,12 +256,15 @@ impl Session {
     fn visits(&self, who: Option<&str>, server: Option<&str>) -> HashMap<String, usize> {
         let mut visits = self.store.visits(who, server);
         if server.is_none_or(|s| s == self.settings.key) {
-            for (login, player) in self.players.iter().filter(|(login, _)| who.is_none_or(|w| w == *login)) {
+            for (login, player) in
+                self.players.iter().filter(|(login, _)| who.is_none_or(|w| self.accounts.same(w, login)))
+            {
                 let (count, last) = visits.entry(login.clone()).or_default();
                 *count += usize::from(*last != player.joined_at);
             }
         }
-        visits.into_iter().map(|(login, (count, _))| (login, count)).collect()
+        let visits = visits.into_iter().map(|(login, (count, _))| (login, count)).collect();
+        self.by_player(visits, |sum, more| *sum += more).into_iter().collect()
     }
 
     /// `/active`
@@ -271,9 +274,18 @@ impl Session {
         for p in &mut all {
             p.spent += self.players.get(&p.login).map_or(Spent::default(), |here| self.time_lately(here));
         }
+        let all = all.into_iter().map(|p| (p.login.clone(), p)).collect();
+        let all = self.by_player(all, |sum: &mut ActivePlayer, more| sum.spent += more.spent);
+        let mut all: Vec<ActivePlayer> = all
+            .into_iter()
+            .map(|(login, p)| match login == p.login {
+                true => p,
+                false => ActivePlayer { nickname: self.nickname_of(&login), login, ..p },
+            })
+            .collect();
         all.sort_by_key(|p| Reverse(p.spent.driving + p.spent.watching));
         let rows = all.iter().enumerate().map(|(i, p)| {
-            let m = if p.login == login { IN_WINDOW } else { "" };
+            let m = if self.accounts.same(&p.login, login) { IN_WINDOW } else { "" };
             let time = |seconds| cell(format!("{m}{}", text::duration(seconds)));
             let row = vec![
                 cell(format!("{m}{}.", i + 1)),
@@ -285,7 +297,7 @@ impl Session {
             ];
             (p.login.clone(), row)
         });
-        let (rows, own) = Self::top(login, rows.collect());
+        let (rows, own) = self.top(login, rows.collect());
         let heading = ["Rank", "Player", "Total", "Driving", "Spectating", "Visits"];
         let columns = [0.1, 0.4, 0.2, 0.2, 0.2, 0.12];
         let window = self.statistics(login, "Most Active Players", &columns, &heading, rows).last_row(own);
@@ -435,7 +447,8 @@ impl Session {
         let tracks = self.store.maps_played(Some(who), server, usize::MAX);
         tracks.iter().for_each(|m| spent += m.spent);
         if server.is_none_or(|s| s == self.settings.key) {
-            spent += self.players.get(who).map_or(Spent::default(), |p| self.time_lately(p));
+            let here = self.accounts.of(who).into_iter().filter_map(|login| self.players.get(login));
+            here.for_each(|p| spent += self.time_lately(p));
         }
         let (records, runs) = self.store.finishes(who, server);
         let uids = server.filter(|s| *s != self.settings.key).map(|s| self.store.uids_of(s));
@@ -468,11 +481,15 @@ impl Session {
     /// `/stats bob`
     fn player_stats(&mut self, login: &str, who: &str) {
         let Some(who) = self.somebody(login, who) else { return };
-        let online = match (self.players.get(&who), self.store.player(&who)) {
-            (Some(_), _) => "Now".into(),
-            (_, Some(p)) => text::ago(self.now - p.last_seen),
-            _ => "-".into(),
+        let who = self.accounts.main(&who).to_owned();
+        let accounts = self.accounts.of(&who);
+        let seen = accounts.iter().filter_map(|login| self.store.player(login)).map(|p| p.last_seen).max();
+        let online = match seen {
+            _ if self.is_present(&who) => "Now".into(),
+            Some(at) => text::ago(self.now - at),
+            None => "-".into(),
         };
+        let logins = accounts.join(", ");
         // Several open servers have a column each, and one for everything.
         let open = &self.settings.open_servers;
         let names = self.store.server_names();
@@ -498,7 +515,7 @@ impl Session {
             }
         }
         let several = columns.len() > 1;
-        let mut rows: Vec<Row> = [("Player", self.name_of(&who)), ("Login", who.clone()), ("Last online", online)]
+        let mut rows: Vec<Row> = [("Player", self.name_of(&who)), ("Login", logins), ("Last online", online)]
             .map(|(name, value)| vec![cell(name), cell(value)])
             .into();
         if several {

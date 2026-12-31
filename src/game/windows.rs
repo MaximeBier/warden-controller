@@ -625,13 +625,14 @@ impl Session {
         if rows.is_empty() {
             return self.tell(login, "No records on this track!");
         }
-        let own = board.of(login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
+        let own = self.own(board, login).map_or(0, |(rank, _)| rank - 1).min(rows.len() - 1);
         let title = format!("{name} Records on {}{after}", self.map_link(self.tmrpg_page()));
         let (columns, heading): (&[f32], &[&str]) = match rows[0].len() {
             5 => (&[0.1, 0.42, 0.34, 0.2, 0.16], &["Rank", "Player", "Login", "Time", ""]),
             _ => (&[0.11, 0.43, 0.42, 0.26], &["Rank", "Player", "Login", "Time"]),
         };
-        let here = |(i, r): (usize, &Record)| (r.login != login && self.players.contains_key(&r.login)).then_some(i);
+        let is_here = |r: &Record| !self.accounts.same(&r.login, login) && self.is_present(&r.login);
+        let here = |(i, r): (usize, &Record)| is_here(r).then_some(i);
         let mut window = OpenWindow::new(title, RECORDS_ICON, columns, rows).wide().heading(heading).at_row(own);
         window.marked = board.all().iter().enumerate().filter_map(here).collect();
         self.open(login, window);
@@ -736,7 +737,7 @@ impl Session {
         for player in self.players.values() {
             let lately = self.time_lately(player);
             all += lately;
-            if player.login == login {
+            if self.accounts.same(&player.login, login) {
                 own += lately;
             }
         }
@@ -752,8 +753,8 @@ impl Session {
         }
         let best = self.personal_best(login);
         let rpg = self.board(Remote::Rpg);
-        let rank = rpg.and_then(|b| b.of(login)).map(|(rank, _)| rank.to_string());
-        let first = rpg.and_then(|b| b.best()).filter(|r| r.login != login);
+        let rank = rpg.and_then(|b| self.own(b, login)).map(|(rank, _)| rank.to_string());
+        let first = rpg.and_then(|b| b.best()).filter(|r| !self.accounts.same(&r.login, login));
         let gap = best.zip(first).map(|(own, first)| text::gap(i64::from(own) - i64::from(first.time)));
         rows.extend(left);
         rows.extend([
@@ -790,7 +791,7 @@ impl Session {
 impl Session {
     fn record_rows(&self, board: &Leaderboard, source: Source, login: &str, limit: usize) -> Vec<Row> {
         let row = |(i, r): (usize, &Record)| {
-            let own = r.login == login;
+            let own = self.accounts.same(&r.login, login);
             let compared = self.compares_with(login, source, &r.login);
             let mark = if compared {
                 COMPARED

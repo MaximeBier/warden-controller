@@ -11,6 +11,7 @@ use crate::{
     game::{Action, BillResult, REFUSED},
     store::Write,
 };
+use std::cmp::Reverse;
 
 /// Less is lost in the fees of Nadeo.
 const LEAST: u32 = 10;
@@ -90,8 +91,10 @@ impl Session {
     /// `/topdons`
     pub(super) fn top_donators(&mut self, login: &str) {
         let mut rows: Vec<Row> = Vec::new();
-        for (i, (who, coppers)) in self.store.donators(100).into_iter().enumerate() {
-            let mark = if who == login { IN_WINDOW } else { "" };
+        let mut all = self.by_player(self.store.donators(100), |sum, more| *sum += more);
+        all.sort_by_key(|(_, coppers)| Reverse(*coppers));
+        for (i, (who, coppers)) in all.into_iter().enumerate() {
+            let mark = if self.accounts.same(&who, login) { IN_WINDOW } else { "" };
             rows.push(vec![
                 cell(format!("{mark}{}.", i + 1)),
                 Self::player_cell(&self.name_of(&who), &who),
