@@ -48,6 +48,8 @@ pub struct Home {
     pub reads: bool,
     /// The role that shows the channels of each server, by its key.
     pub roles: Mutex<BTreeMap<String, String>>,
+    /// The role of those who are called for the track of the week.
+    pub week: Mutex<Option<String>>,
     pub emojis: Mutex<Arc<Emojis>>,
     /// The commands and the questions that had their answer: Discord may tell of
     /// one twice.
@@ -142,6 +144,9 @@ pub struct Known {
     /// Whether members write in the chats.
     #[serde(default)]
     pub written: bool,
+    /// The role of the track of the week.
+    #[serde(default)]
+    pub week: Option<String>,
     /// Whether only those with a role see the channels of a server.
     #[serde(default)]
     pub closed: bool,
@@ -270,6 +275,7 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
         rooms,
         reads,
         roles: Mutex::default(),
+        week: Mutex::default(),
         emojis: Mutex::default(),
         done: Mutex::default(),
     };

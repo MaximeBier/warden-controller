@@ -69,6 +69,8 @@ struct FakeDiscord {
     /// Whether it may manage roles.
     roles: Arc<AtomicBool>,
     rights: Arc<Mutex<Rights>>,
+    /// Roles and channels that somebody made by hand.
+    by_hand: Arc<Mutex<(Vec<Value>, Vec<Value>)>>,
     /// What bots say on the open connection.
     heard: Arc<Mutex<Vec<Value>>>,
     say: broadcast::Sender<Message>,
@@ -85,6 +87,8 @@ impl FakeDiscord {
         let rights = Arc::new(Mutex::new(Rights::new()));
         let (all_rights, parents) = (rights.clone(), Mutex::new(HashMap::new()));
         let topics = Mutex::new(HashMap::new());
+        let by_hand = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+        let others = by_hand.clone();
         let (api, requests) = web_with_bodies(move |request, body, _| {
             let body: Value = serde_json::from_slice(body).unwrap_or_default();
             let both = |o: &Value| {
@@ -119,6 +123,7 @@ impl FakeDiscord {
                             json!({ "id": id.to_string(), "name": name(id), "topic": topics.lock().unwrap().get(&id.to_string()),
                                 "permission_overwrites": of(id.to_string()) })
                         })
+                        .chain(others.lock().unwrap().1.clone())
                         .collect()
                 }
                 "POST /guilds/11/channels" => {
@@ -144,7 +149,7 @@ impl FakeDiscord {
                     // Everybody may see, write, and write in threads.
                     let everybody = json!({ "id": "11", "permissions": EVERYBODY.to_string() });
                     let made = (500..given.load(Ordering::SeqCst)).map(|id| json!({ "id": id.to_string() }));
-                    [everybody].into_iter().chain(made).collect()
+                    [everybody].into_iter().chain(others.lock().unwrap().0.clone()).chain(made).collect()
                 }
                 r if (r.contains("/roles") || r.contains("/permissions/")) && !may.load(Ordering::SeqCst) => {
                     return (403, br#"{"message":"Missing Permissions"}"#.to_vec());
@@ -162,6 +167,9 @@ impl FakeDiscord {
                     rights.insert((channel, who), both(&body));
                     return (204, vec![]);
                 }
+                // This one is above the bot.
+                r if r.contains("/members/2/roles/601") => return (403, br#"{"message":"Missing Permissions"}"#.to_vec()),
+                r if r.starts_with("PATCH /guilds/11/roles/") => json!({}),
                 r if r.contains("/members/") => return (204, vec![]),
                 r if r.starts_with("PUT /applications/1/guilds/11/commands") => json!([]),
                 r if r.starts_with("POST /interactions/") => return (204, vec![]),
@@ -178,7 +186,7 @@ impl FakeDiscord {
         .await;
         let heard = Arc::new(Mutex::new(Vec::new()));
         let say = broadcast::channel(100).0;
-        let fake = Self { api, requests, status, reading, roles, rights, heard, say };
+        let fake = Self { api, requests, status, reading, roles, rights, by_hand, heard, say };
         let accept = fake.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -730,6 +738,96 @@ async fn members_choose_the_servers_they_see() {
     let hidden = |c: &str| fake.rights.lock().unwrap()[&right(c, "11")] == (0, VIEW | SEND | WRITE_IN_THREADS);
     until("repaired", || ["101", "102", "103"].into_iter().all(hidden)).await;
     warden.stop().await;
+}
+
+#[tokio::test]
+async fn members_choose_to_be_called_for_the_track_of_the_week() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let one = FakeServer::start(dir.path().to_owned()).await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let without = config(dir.path(), &fake.api, &[(&one, "")]).replace("[discord]\n", "[discord]\nroles = true\n");
+    let text = without.replace("[discord]\n", "[discord]\ntrack_of_the_week = true\n");
+    assert!(Config::parse(&text.replace("roles = true\n", "")).is_err(), "nowhere for the button");
+
+    let warden = Running::start(&text);
+    until("the buttons", || !fake.asked("POST /channels/107/messages").is_empty()).await;
+    let role = json!({ "name": "Track of the Week", "permissions": "0", "mentionable": false });
+    assert_eq!(fake.asked("POST /guilds/11/roles").iter().filter(|r| **r == role).count(), 1);
+    let made = fake.asked("POST /guilds/11/channels");
+    let channel = made.iter().find(|c| c["name"] == "track-of-the-week").unwrap();
+    assert!(channel["parent_id"].is_null());
+    let (reads, no) = (VIEW.to_string(), (SEND | WRITE_IN_THREADS).to_string());
+    assert_eq!(
+        channel["permission_overwrites"],
+        json!([
+            { "id": "42", "type": 1, "allow": (VIEW | SEND).to_string() },
+            { "id": "11", "type": 0, "allow": reads, "deny": no }
+        ]),
+        "everybody reads, only the owner writes"
+    );
+    let message = fake.asked("POST /channels/107/messages")[0].clone();
+    assert!(message["content"].as_str().unwrap().contains("<#106>"));
+    assert_eq!(message["components"][1]["components"][0]["custom_id"], "call:week");
+
+    let press = |id: &str, roles: Value| {
+        let event = json!({ "op": 0, "s": 7, "t": "INTERACTION_CREATE", "d": {
+            "id": id, "token": "answers", "type": 3, "guild_id": "11",
+            "member": { "user": { "id": "77" }, "roles": roles }, "data": { "custom_id": "call:week" }
+        }});
+        fake.say.send(Message::text(event.to_string())).unwrap();
+    };
+    until("closed", || std::fs::read_to_string(dir.path().join("discord.json")).unwrap().contains("\"closed\": true"))
+        .await;
+    press("b1", json!(["9"]));
+    until("called", || fake.answers().last().is_some_and(|a| a.starts_with("You will be mentioned"))).await;
+    press("b2", json!(["9", "500"]));
+    until("quiet", || fake.answers().last().is_some_and(|a| a.starts_with("You are not mentioned any more"))).await;
+    let of = |what: &str| fake.asked(&format!("{what} /guilds/11/members/77/roles/500")).len();
+    assert_eq!((of("PUT"), of("DELETE")), (1, 1));
+    assert!(fake.lines(106).is_empty(), "the owner tells it, not Warden");
+    warden.stop().await;
+
+    // Nothing is made twice. Without the setting only the button goes.
+    let count = || (fake.asked("POST /guilds/").len(), fake.asked("DELETE /channels/").len());
+    let before = count();
+    let buttons =
+        || fake.asked("PATCH /channels/107/messages/").last().map(|m| m["components"].as_array().unwrap().len());
+    let warden = Running::start(&text);
+    until("both rows", || buttons() == Some(2)).await;
+    warden.stop().await;
+    let warden = Running::start(&without);
+    until("one row", || buttons() == Some(1)).await;
+    warden.stop().await;
+    assert_eq!(count(), before);
+    assert!(fake.asked("DELETE /guilds/11/roles").is_empty());
+}
+
+#[tokio::test]
+async fn a_channel_and_a_role_made_by_hand_are_kept() {
+    // The rights of the role, its number, and whether Warden takes it.
+    for (rights, number, taken) in [("1024", "600", true), ("8", "600", false), ("0", "601", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+        let one = FakeServer::start(dir.path().to_owned()).await;
+        let fake = FakeDiscord::start(Reading::Asked).await;
+        *fake.by_hand.lock().unwrap() = (
+            vec![json!({ "id": number, "name": "track of the week", "permissions": rights, "mentionable": true })],
+            vec![json!({ "id": "700", "name": "track-of-the-week", "type": 0, "permission_overwrites": [] })],
+        );
+        let text = config(dir.path(), &fake.api, &[(&one, "")])
+            .replace("[discord]\n", "[discord]\nroles = true\ntrack_of_the_week = true\n");
+        let warden = Running::start(&text);
+        until("the buttons", || !fake.asked("POST /channels/106/messages").is_empty()).await;
+        assert!(fake.asked("POST /guilds/11/channels").iter().all(|c| c["name"] != "track-of-the-week"));
+        let of = |who: &str| fake.rights.lock().unwrap()[&("700".to_owned(), who.to_owned())];
+        assert_eq!((of("11"), of("42")), ((VIEW, SEND | WRITE_IN_THREADS), (VIEW | SEND, 0)));
+        let made = fake.asked("POST /guilds/11/roles").iter().filter(|r| r["name"] == "Track of the Week").count();
+        let quiet = fake.asked(&format!("PATCH /guilds/11/roles/{number}"));
+        assert_eq!((made, quiet.len()), if taken { (0, 1) } else { (1, 0) }, "{rights} {number}");
+        assert!(quiet.iter().all(|r| *r == json!({ "permissions": "0", "mentionable": false })));
+        warden.stop().await;
+    }
 }
 
 #[tokio::test]

@@ -41,6 +41,16 @@ Le réglage `discord` de chaque serveur :
 - Le bot a besoin d'un droit de plus, « Gérer les rôles ». Tant qu'il manque, rien n'est caché et le journal donne la page qui l'accorde.
 - Sans ce réglage, tout le monde revoit tous les salons à la relance de Warden.
 
+### Être mentionné pour le circuit de la semaine
+
+*(0.50)* Avec `track_of_the_week = true`, en plus de `roles`, Warden crée un salon `track-of-the-week` et un rôle « Track of the Week ».
+
+- Tout le monde lit ce salon, avec ou sans le rôle. Seul le propriétaire y écrit : Warden n'y envoie rien.
+- Un bouton de plus dans le salon `roles` donne le rôle ou le reprend. Il sert seulement à être mentionné et ne donne aucun droit.
+- Un salon ou un rôle de ce nom déjà présent est repris. Le salon passe en lecture seule. Un rôle qui donne des droits, ou placé au-dessus de celui du bot, est laissé tel quel, et Warden crée le sien.
+- Les membres ne peuvent pas mentionner ce rôle, sauf si @everyone a le droit Discord de mentionner tous les rôles. Le journal prévient dans ce cas.
+- Sans ce réglage, le bouton disparaît. Le salon et le rôle restent.
+
 `silent = true` envoie les arrivées, les records et le chat sans notification : le salon passe seulement en non lu.
 
 ## Écrire dans le jeu

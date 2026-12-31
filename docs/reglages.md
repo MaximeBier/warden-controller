@@ -41,6 +41,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `roles` | `true` : chacun [choisit les serveurs qu'il voit](discord.md#choisir-ses-serveurs) | 0.15 |
 | `silent` | `true` : arrivées, records et chat sans notification. `logs` n'est pas concerné | 0.15 |
 | `members_write` | `true` : tous ceux qui voient le chat d'un serveur sur Discord [écrivent dans le jeu](discord.md#écrire-dans-le-jeu), pas seulement le propriétaire | 0.47 |
+| `track_of_the_week` | `true` : un salon et un rôle pour [être mentionné](discord.md#être-mentionné-pour-le-circuit-de-la-semaine) à chaque circuit de la semaine. Demande `roles` | 0.50 |
 
 ## `[log]`
 
