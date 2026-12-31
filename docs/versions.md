@@ -57,6 +57,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.49.0
 
+- `/leaderboard` : l'attente des podiums de tmrpg.com est dite plus simplement, « Top 3 available in 1h 31min. »
 - La base ne change pas.
 
 ## 0.48.0
