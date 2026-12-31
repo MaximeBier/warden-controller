@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.50.0 | 30 | Rien |
+| 0.50.0 | 30 | `track_of_the_week` dans `[discord]`, facultatif |
 | 0.49.0 | 29 | Rien |
 | 0.48.0 | 29 | Rien |
 | 0.47.0 | 29 | `members_write` dans `[discord]`, facultatif |
@@ -59,6 +59,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.50.0
 
 - `warden visits` reprend le nombre de visites de chacun sur un serveur avant Warden, depuis une sauvegarde de XAseco. `/stats`, `/active` et Server > Totals les comptent. Voir [Installation](installation.md#commandes-du-programme).
+- Discord : avec `track_of_the_week = true`, un salon pour le circuit de la semaine, et un rôle que chacun prend ou non pour y être mentionné. Voir [Discord](discord.md#être-mentionné-pour-le-circuit-de-la-semaine).
 - La base passe au numéro 30. `src/store/back-30.sql` la ramène au 29 : seules les visites reprises sont perdues, et `warden visits` les reprend de nouveau.
 
 ## 0.49.0

@@ -1,7 +1,7 @@
 //! Each member chooses the game servers whose channels they see, with one button
 //! for each. The bot makes a role for each server, which gives no right by
-//! itself, and gives or takes no other role. The rights to write in the chats are
-//! here too.
+//! itself, and gives or takes no other role but the one of the track of the week,
+//! for those who want to be called. The rights to write in the chats are here too.
 
 use super::{
     LOOK_AGAIN, PRIVATE, Room, SILENT, Said,
@@ -27,10 +27,16 @@ const TEXT: &str = "**Choose what you see here**\n\
     or hold it on a phone, then choose **Mute Category**.";
 /// After it, when members write in the chats.
 const TALK: &str = "\n\n💬 What you write in the chat channel of a server goes to the game.";
+/// The channel where the owner tells the track of the week, and its role.
+const WEEK: &str = "track-of-the-week";
+const WEEK_ROLE: &str = "Track of the Week";
+/// The button that gives this role, or takes it back.
+const CALL_ME: &str = "call:week";
 /// Before the key of a server, in a button.
 const SEE: &str = "see:";
-/// Discord shows no more, in rows of five, with no longer names.
-const BUTTONS: usize = 25;
+/// Discord shows five rows of five, with no longer names. The last one is for
+/// the track of the week.
+const BUTTONS: usize = 20;
 const ROW: usize = 5;
 const LONGEST: usize = 80;
 /// To open threads, public or private, and to write in them. Otherwise, whoever
@@ -57,6 +63,7 @@ pub async fn keep(shared: &Shared, home: &Home) -> Infallible {
     let mut done = None;
     let mut said = Said::default();
     let (mut written, mut said_of_chats) = (false, Said::default());
+    let (mut weekly, mut said_of_week) = (!tells_week(shared), Said::default());
     let mut wait = SOON;
     loop {
         sleep(wait).await;
@@ -71,13 +78,24 @@ pub async fn keep(shared: &Shared, home: &Home) -> Infallible {
                 Err(Trouble::Setup(why) | Trouble::NotInvited(why)) => said_of_chats.warn(why),
             }
         }
+        if !weekly {
+            match week(shared, home).await {
+                Ok(()) => weekly = true,
+                Err(Trouble::Problem(e)) => said_of_week.warn(format!(
+                    "the channel or the role of the track of the week is not ready: {e}. The bot needs to manage roles, allowed with {}",
+                    invitation(&home.application, true)
+                )),
+                Err(Trouble::Setup(why) | Trouble::NotInvited(why)) => said_of_week.warn(why),
+            }
+        }
         let servers = if wanted { servers(shared) } else { Vec::new() };
-        if done.as_ref() == Some(&servers) || wanted && servers.is_empty() {
+        // The buttons change when the one of the track of the week comes.
+        if done.as_ref() == Some(&(servers.clone(), weekly)) || wanted && servers.is_empty() {
             continue;
         }
         let end = if wanted { close(shared, home, &servers).await } else { open(shared, home).await };
         match end {
-            Ok(()) => done = Some(servers),
+            Ok(()) => done = Some((servers, weekly)),
             Err(Trouble::Problem(e)) => said.warn(format!("the choice of channels is not ready: {e}")),
             Err(Trouble::Setup(why) | Trouble::NotInvited(why)) => said.warn(why),
         }
@@ -142,6 +160,96 @@ async fn write(shared: &Shared, home: &Home) -> Result<(), Trouble> {
     Ok(())
 }
 
+fn tells_week(shared: &Shared) -> bool {
+    shared.config.discord.as_ref().is_some_and(|d| d.track_of_the_week)
+}
+
+/// Finds or makes the channel and the role of the track of the week. What
+/// somebody changes there later stays.
+async fn week(shared: &Shared, home: &Home) -> Result<(), Trouble> {
+    let path = Known::path(&shared.config.database);
+    let mut known = Known::load(&path)?;
+    let guild = &home.guild;
+
+    let roles = home.rest.get(&format!("/guilds/{guild}/roles")).await?;
+    let everybody = everybody(&roles, guild);
+    if known.week.as_ref().is_none_or(|role| missing(&roles, role)) {
+        let role = match theirs(home, &roles, everybody).await? {
+            Some(role) => role,
+            None => {
+                let role = json!({ "name": WEEK_ROLE, "permissions": "0", "mentionable": false });
+                id(&call(home, Method::POST, &format!("/guilds/{guild}/roles"), Some(&role)).await?["id"])?
+            }
+        };
+        known.week = Some(role);
+        known.save(&path)?;
+    }
+    if everybody & CALL_EVERYBODY != 0 {
+        tracing::warn!(
+            "Discord: every member may call the role {WEEK_ROLE}, as @everyone may mention all roles in this server"
+        );
+    }
+
+    let there = home.rest.get(&format!("/guilds/{guild}/channels")).await?;
+    if known.channels.get(WEEK).is_none_or(|c| missing(&there, c)) {
+        let threads = everybody & THREADS;
+        // Written by hand, or made by a Warden that forgot it.
+        let same = |c: &&Value| c["name"] == WEEK && [0, 5].iter().any(|kind| c["type"] == *kind);
+        let channel = match there.as_array().into_iter().flatten().find(same) {
+            Some(channel) => {
+                let channel = id(&channel["id"])?;
+                allow(home, &there, &channel, &home.owner, MEMBER, VIEW | SEND, 0).await?;
+                match allow(home, &there, &channel, guild, ROLE, VIEW, SEND | threads).await {
+                    Err(Problem::Refused(403, _)) => allow(home, &there, &channel, guild, ROLE, VIEW, SEND).await?,
+                    done => done?,
+                }
+                channel
+            }
+            None => {
+                let channel = json!({
+                    "name": WEEK,
+                    "type": 0,
+                    "topic": "The track of each week, and who won the last one.",
+                    "position": 1,
+                    "permission_overwrites": [
+                        { "id": home.owner, "type": MEMBER, "allow": (VIEW | SEND).to_string() },
+                        { "id": guild, "type": ROLE, "allow": VIEW.to_string(), "deny": (SEND | threads).to_string() },
+                    ],
+                });
+                id(&call(home, Method::POST, &format!("/guilds/{guild}/channels"), Some(&channel)).await?["id"])?
+            }
+        };
+        known.channels.insert(WEEK.to_owned(), channel);
+        known.save(&path)?;
+    }
+    Ok(())
+}
+
+/// The role with this name that is there already, when the bot can give it and
+/// it gives no right that members do not have.
+async fn theirs(home: &Home, roles: &Value, everybody: u64) -> Result<Option<String>, Problem> {
+    let same = |r: &&Value| r["name"].as_str().is_some_and(|n| n.trim().eq_ignore_ascii_case(WEEK_ROLE));
+    let Some(role) = roles.as_array().into_iter().flatten().find(same) else { return Ok(None) };
+    let rights = role["permissions"].as_str().and_then(|p| p.parse::<u64>().ok());
+    if role["managed"] == true || rights.is_none_or(|r| r & !everybody != 0) {
+        tracing::warn!("Discord: the role {WEEK_ROLE} that is there gives other rights, Warden makes its own");
+        return Ok(None);
+    }
+    let role = id(&role["id"])?;
+    let own = format!("/guilds/{}/members/{}/roles/{role}", home.guild, home.bot);
+    match call(home, Method::PUT, &own, None).await {
+        Err(Problem::Refused(403, _)) => {
+            tracing::warn!("Discord: the bot may not give the role {WEEK_ROLE} that is there, Warden makes its own");
+            return Ok(None);
+        }
+        done => done?,
+    };
+    call(home, Method::DELETE, &own, None).await?;
+    let quiet = json!({ "permissions": "0", "mentionable": false });
+    call(home, Method::PATCH, &format!("/guilds/{}/roles/{role}", home.guild), Some(&quiet)).await?;
+    Ok(Some(role))
+}
+
 /// Only those with the role of a server see its channels.
 async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Result<(), Trouble> {
     let path = Known::path(&shared.config.database);
@@ -200,7 +308,8 @@ async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Re
             channel
         }
     };
-    let message = message(servers, shared.config.discord.as_ref().is_some_and(|d| d.members_write));
+    let week = known.week.as_ref().and_then(|_| known.channels.get(WEEK)).filter(|_| tells_week(shared));
+    let message = message(servers, shared.config.discord.as_ref().is_some_and(|d| d.members_write), week);
     let messages = format!("/channels/{doors}/messages");
     let kept = match &known.buttons {
         Some(old) => match call(home, Method::PATCH, &format!("{messages}/{old}"), Some(&message)).await {
@@ -218,6 +327,9 @@ async fn close(shared: &Shared, home: &Home, servers: &[(String, String)]) -> Re
     known.save(&path)?;
     if let Ok(mut roles) = home.roles.lock() {
         roles.clone_from(&known.roles);
+    }
+    if let Ok(mut role) = home.week.lock() {
+        *role = known.week.clone().filter(|_| tells_week(shared));
     }
 
     for (key, _) in servers {
@@ -304,12 +416,24 @@ async fn allow(
     }
 }
 
-fn message(servers: &[(String, String)], talk: bool) -> Value {
+/// `week` is the channel of the track of the week.
+fn message(servers: &[(String, String)], talk: bool, week: Option<&String>) -> Value {
     let button = |(key, name): &(String, String)| json!({ "type": 2, "style": 2, "label": name, "custom_id": format!("{SEE}{key}") });
     let row = |row: &[(String, String)]| json!({ "type": 1, "components": row.iter().map(button).collect::<Vec<_>>() });
+    let mut rows: Vec<_> = servers.chunks(ROW).map(row).collect();
+    let mut text = format!("{TEXT}{}", if talk { TALK } else { "" });
+    if let Some(channel) = week {
+        text += &format!(
+            "\n\n🔔 **{WEEK_ROLE}**: press its button to be mentioned in <#{channel}> when there is a new track. \
+             Press it again to stop. Everybody sees that channel."
+        );
+        let button =
+            json!({ "type": 2, "style": 2, "label": WEEK_ROLE, "custom_id": CALL_ME, "emoji": { "name": "🔔" } });
+        rows.push(json!({ "type": 1, "components": [button] }));
+    }
     json!({
-        "content": format!("{TEXT}{}", if talk { TALK } else { "" }),
-        "components": servers.chunks(ROW).map(row).collect::<Vec<_>>(),
+        "content": text,
+        "components": rows,
         "allowed_mentions": { "parse": [] },
         "flags": SILENT,
     })
@@ -336,32 +460,40 @@ async fn choose(shared: &Shared, home: &Home, interaction: &Value) -> String {
     if !shared.config.discord.as_ref().is_some_and(|d| d.roles) {
         return "Everybody sees all channels now.".into();
     }
-    let member = &interaction["member"];
-    let key = interaction["data"]["custom_id"].as_str().and_then(|b| b.strip_prefix(SEE)).unwrap_or_default();
-    let server = servers(shared).into_iter().find(|(k, _)| k == key);
-    let role = home.roles.lock().ok().and_then(|roles| roles.get(key).cloned());
-    let (Some((_, name)), Some(role), Ok(user)) = (server, role, id(&member["user"]["id"])) else {
-        return "Not ready yet, try again in a minute!".into();
-    };
     if interaction["guild_id"] != home.guild.as_str() {
         return "Not possible here!".into();
     }
+    let member = &interaction["member"];
+    let button = interaction["data"]["custom_id"].as_str().unwrap_or_default();
+    let key = button.strip_prefix(SEE).unwrap_or_default();
+    // The name of the server, or none for the track of the week.
+    let (server, role) = if button == CALL_ME {
+        (None, home.week.lock().ok().and_then(|role| role.clone()))
+    } else {
+        let server = servers(shared).into_iter().find(|(k, _)| k == key).map(|(_, name)| name);
+        let role = home.roles.lock().ok().and_then(|roles| roles.get(key).cloned()).filter(|_| server.is_some());
+        (server, role)
+    };
+    let (Some(role), Ok(user)) = (role, id(&member["user"]["id"])) else {
+        return "Not ready yet, try again in a minute!".into();
+    };
     let has = member["roles"].as_array().is_some_and(|roles| roles.iter().any(|r| *r == role));
     let method = if has { Method::DELETE } else { Method::PUT };
     let path = format!("/guilds/{}/members/{user}/roles/{role}", home.guild);
-    let done = call(home, method, &path, None).await;
-    if done.is_ok() {
-        tracing::info!("a member of Discord now {} the channels of {key}", if has { "hides" } else { "sees" });
+    if let Err(e) = call(home, method, &path, None).await {
+        tracing::warn!("Discord: a role was not changed: {e}");
+        return "That did not work, try again later!".into();
     }
-    match done {
-        Ok(_) if has => format!("The channels of **{}** are hidden now.", safe(&name)),
-        Ok(_) => format!(
-            "You now see the channels of **{}**. They are very busy: mute them if it gets too much.",
-            safe(&name)
-        ),
-        Err(e) => {
-            tracing::warn!("Discord: a role was not changed: {e}");
-            "That did not work, try again later!".into()
+    match server.map(|name| safe(&name)) {
+        Some(name) => {
+            tracing::info!("a member of Discord now {} the channels of {key}", if has { "hides" } else { "sees" });
+            if has {
+                format!("The channels of **{name}** are hidden now.")
+            } else {
+                format!("You now see the channels of **{name}**. They are very busy: mute them if it gets too much.")
+            }
         }
+        None if has => format!("You are not mentioned any more for the **{WEEK_ROLE}**."),
+        None => format!("You will be mentioned for each **{WEEK_ROLE}**. Press the button again to stop."),
     }
 }

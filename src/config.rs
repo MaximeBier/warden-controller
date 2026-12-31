@@ -77,6 +77,10 @@ pub struct Discord {
     /// Needs the right to manage roles.
     #[serde(default)]
     pub members_write: bool,
+    /// A channel for the track of the week, where only the owner writes, and a
+    /// role that members take to be called there. Goes with `roles`.
+    #[serde(default)]
+    pub track_of_the_week: bool,
     #[serde(default = "default_discord")]
     pub api: String,
 }
@@ -421,6 +425,8 @@ impl Config {
         keys.sort_unstable();
         keys.dedup();
         ensure!(keys.len() == config.servers.len(), "two servers have the same key");
+        let alone = config.discord.as_ref().is_some_and(|d| d.track_of_the_week && !d.roles);
+        ensure!(!alone, "[discord] track_of_the_week needs roles = true, for its button");
         ensure!(config.sections.hide <= 100, "[sections] needs hide <= 100");
         let http = config.theme_pictures.as_ref().is_none_or(|a| a.starts_with("http://"));
         ensure!(http, "theme_pictures starts with http://, the game cannot read https");
