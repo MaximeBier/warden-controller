@@ -80,6 +80,17 @@ enum Paying {
     Sent(Prize, i64),
 }
 
+/// What the player reads in the game when the coppers come.
+pub(super) fn prize_label(place: usize) -> String {
+    let place = match place {
+        1 => "1st".to_owned(),
+        2 => "2nd".to_owned(),
+        3 => "3rd".to_owned(),
+        n => format!("{n}th"),
+    };
+    format!("Track of the Week: {place} place")
+}
+
 /// The Monday of this moment, in days since 1970, which was a Thursday.
 fn monday(local: i64) -> i64 {
     let day = local.div_euclid(DAY);
@@ -404,7 +415,7 @@ impl Session {
             Err(e) => {
                 self.week.pay_at = self.now + PAY_AGAIN;
                 if !std::mem::replace(&mut self.week.unread, true) {
-                    self.keep(Kind::Warden, "", "The coppers of the server, for the weekly prize", &e);
+                    self.keep(Kind::Warden, "", "Could not read the coppers of the server for the weekly prize", &e);
                 }
                 return tracing::warn!("GetServerCoppers: {e}");
             }
@@ -426,7 +437,7 @@ impl Session {
         self.save(Write::PrizeState { server, week, place, state: "sent", why: String::new() });
         self.keep(Kind::Warden, &prize.login, &format!("Prize of {} coppers sent, place {place}", prize.coppers), "");
         self.week.paying = Some(Paying::Sent(prize.clone(), before));
-        self.act(Action::Pay { prize, label: format!("Track of the Week: {place}. place") });
+        self.act(Action::Pay { prize, label: prize_label(place) });
     }
 
     pub(super) fn prize_paid(&mut self, prize: &Prize, result: BillResult) {
@@ -472,7 +483,7 @@ impl Session {
         let (server, week, place) = (self.settings.key.clone(), prize.week, prize.place);
         let state = if unclear { "sent" } else { "failed" };
         self.save(Write::PrizeState { server, week, place, state, why: why.to_owned() });
-        let what = if unclear { "Perhaps not paid, look before paying by hand" } else { "To pay by hand" };
+        let what = if unclear { "Perhaps not paid, check before paying by hand" } else { "To pay by hand" };
         let what = format!("{what}: {} coppers, place {place} of the week of {}", prize.coppers, text::date(week));
         self.alert(&prize.login, &what, why);
         let name = self.name_of(&prize.login);
@@ -493,7 +504,7 @@ impl Session {
             let Some(Prize { week, place, login: winner, coppers }) =
                 which.and_then(|(week, place)| self.open_prize(week, place)).map(|o| o.prize.clone())
             else {
-                return self.refuse(login, "This prize is not to pay!");
+                return self.refuse(login, "There is no such prize to pay!");
             };
             if step == "pay" {
                 return self.pay_prize(login, Prize { week, place, login: winner, coppers });

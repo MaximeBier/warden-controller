@@ -83,16 +83,16 @@ pub fn list(shared: &Shared) -> Value {
         }
         match command.wants {
             Wants::Track => options.push(json!({
-                "type": 3, "name": "track", "description": "A part of its name, or auto",
+                "type": 3, "name": "track", "description": "Part of its name, or auto",
                 "required": true, "autocomplete": true
             })),
             Wants::Player => options.extend([
                 json!({
-                    "type": 3, "name": "player", "description": "A part of the name, or the login",
+                    "type": 3, "name": "player", "description": "Part of the name, or the login",
                     "required": true, "autocomplete": true
                 }),
                 json!({
-                    "type": 3, "name": "reason", "description": "What the player reads", "max_length": LONGEST_REASON
+                    "type": 3, "name": "reason", "description": "Shown to the player", "max_length": LONGEST_REASON
                 }),
             ]),
             Wants::Nothing | Wants::NoServer => {}
@@ -251,7 +251,7 @@ pub async fn answer(shared: Arc<Shared>, home: Arc<Home>, interaction: Value) {
         return;
     }
     let (Some(command), Some(server)) = (command, server) else {
-        return tell(&home, &interaction, "This command is not known any more!", None).await;
+        return tell(&home, &interaction, "This command no longer exists!", None).await;
     };
     let argument = match command.wants {
         Wants::Track => track(&shared, &server, command, option("track").unwrap_or_default()).await,
@@ -289,7 +289,7 @@ pub async fn confirm(shared: Arc<Shared>, home: Arc<Home>, interaction: Value) {
     let asked = interaction["data"]["custom_id"].as_str().and_then(|b| b.strip_prefix(DO)?.split_once(':'));
     let known = asked.filter(|(server, _)| shared.config.servers.iter().any(|s| s.key == *server));
     let Some((server, line)) = known else {
-        return tell(&home, &interaction, "This command is not known any more!", None).await;
+        return tell(&home, &interaction, "This command no longer exists!", None).await;
     };
     let late = match (made_at(question), made_at(&interaction["id"])) {
         (Some(asked), Some(answered)) => answered.saturating_sub(asked) > TIME_TO_ANSWER * 1000,
@@ -363,7 +363,7 @@ async fn track(shared: &Arc<Shared>, server: &str, command: &Command, typed: Str
     match &find(shared, search, server.to_owned(), typed).await[..] {
         [] => Err(NOT_FOUND),
         [(uid, _)] => Ok(format!("uid:{uid}")),
-        [..] => Err("Several tracks have these words. Choose one in the list!"),
+        [..] => Err("Several tracks match. Choose one from the list!"),
     }
 }
 
@@ -378,6 +378,6 @@ async fn player(shared: &Arc<Shared>, server: &str, typed: String) -> Result<Str
     match &find(shared, players, server.to_owned(), typed).await[..] {
         [] => Err("This player is not on the server!"),
         [(login, _)] => Ok(login.clone()),
-        [..] => Err("Several players have this name. Choose one in the list!"),
+        [..] => Err("Several players have this name. Choose one from the list!"),
     }
 }

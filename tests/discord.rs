@@ -498,7 +498,7 @@ async fn an_evening_on_discord() {
     until("answers", || fake.lines(103).matches("Not sent: ").count() == 3).await;
     let said = fake.lines(103).replace(&before, "");
     let refusals = [
-        "Not sent: Commands are not possible in the chat of Discord!",
+        "Not sent: Commands do not work in the Discord chat!",
         "Not sent: only text goes to the game.",
         "Not sent: 300 characters at most.",
     ];
@@ -795,7 +795,7 @@ async fn members_write_in_the_chats_they_see() {
     until("refusals", || fake.lines(103).contains("too many messages")).await;
     let refused = "Not sent, \\[$f00Leo\\]: ";
     let told = fake.lines(103);
-    assert_eq!(told.matches("Commands are not possible").count(), 4, "{told}");
+    assert_eq!(told.matches("Commands do not work").count(), 4, "{told}");
     assert_eq!((told.matches(refused).count(), told.matches("too many").count()), (5, 1), "{told}");
     // Somebody else still writes, and the owner too.
     fake.writes("103", "79", "me too", json!({ "author": { "id": "79", "username": "max.7" } }));
@@ -878,13 +878,13 @@ async fn the_owner_runs_the_servers() {
     fake.command("k3", "42", 2, "kick", on("s1", player("nobody")));
     assert_eq!(answered(3).await, "This player is not on the server!");
     fake.command("k4", "42", 2, "kick", player("login:ann"));
-    assert!(answered(4).await.contains("not known"), "which server?");
+    assert!(answered(4).await.contains("no longer exists"), "which server?");
     assert_eq!((one.count("Kick", "bob"), one.count("Kick", ""), two.count("Kick", "")), (1, 1, 0));
     until("in the logs", || fake.lines(109).contains("(Discord)")).await;
 
     // Skipping a track asks first, says yes once, and only for a while.
     fake.command("n1", "42", 2, "next", on("s1", json!([])));
-    assert_eq!(answered(5).await, "Mini: Skip this track? Everybody there loses their run.");
+    assert_eq!(answered(5).await, "Mini: Skip this track? Everybody on the track will lose their run.");
     fake.press_last("666", 5, 1);
     until("refusal", || fake.asked("POST /interactions/").iter().filter(|b| b["type"] == 4).count() == 5).await;
     fake.press_last("42", 90, 2);
@@ -900,7 +900,7 @@ async fn the_owner_runs_the_servers() {
     assert!(answered(8).await.contains("boss"));
     assert_eq!(fake.asked("PATCH /webhooks/1/").pop().unwrap()["components"], json!([]), "no button any more");
     fake.command("s1", "42", 2, "restart", on("s0", json!([])));
-    assert_eq!(answered(9).await, "Long RPG: Restart this track? Everybody there loses their run.");
+    assert_eq!(answered(9).await, "Long RPG: Restart this track? Everybody on the track will lose their run.");
     assert_eq!((one.count("NextChallenge", ""), two.count("NextChallenge", "")), (0, 1));
 
     // Its answer leaves before Warden does.

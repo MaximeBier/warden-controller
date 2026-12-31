@@ -90,7 +90,7 @@ pub(super) static PAGES: [(&str, &[Page]); 5] = [
             page("unfinished", "Never finished", "Tracks never finished", |l| l.unfinished()).personal(),
             page("progress", "Progress", "Progress", |l| l.progress()).personal(),
             page("latest", "Last finishes", "Last finishes", |l| l.last_finishes()).personal(),
-            page("quits", "Give ups", "Give ups", |l| l.own_give_ups()).personal(),
+            page("quits", "Give-ups", "Give-ups", |l| l.own_give_ups()).personal(),
             page("days", "Days played", "Days played", |l| l.days_played()).personal(),
             page("rivals", "Rivals", "Rivals", |l| l.rivals()).personal(),
         ],
@@ -104,7 +104,7 @@ pub(super) static PAGES: [(&str, &[Page]); 5] = [
             page("finishes", "Finishes", "Most Finishes", |l| l.most_finishes()).periods(),
             page("finished", "Tracks finished", "Most Tracks Finished", |l| l.most_tracks()).periods(),
             page("taken", "1st places taken", "Most 1st Places Taken", |l| l.most_taken()).periods(),
-            page("improved", "Own bests beaten", "Most Own Bests Beaten", |l| l.most_improved()).periods(),
+            page("improved", "PBs beaten", "Most PBs Beaten", |l| l.most_improved()).periods(),
             page("success", "Success rate", "Success Rate", |l| l.success_of_players()),
             page("stubborn", "Longest on a track", "Longest on One Track", |l| l.stubborn()),
             page("regulars", "Days played", "Most Days Played", |l| l.regulars()),
@@ -124,7 +124,7 @@ pub(super) static PAGES: [(&str, &[Page]); 5] = [
             page("rated", "Karma", "Track Karma", |l| l.rated()).sides("Best", "Worst"),
             page("disputed", "Most disputed", "Most Disputed 1st Places", |l| l.disputed()),
             page("age", "Record age", "1st Places by Age", |l| l.record_age()).sides("Oldest", "Latest"),
-            page("leads", "Lead of the 1st", "Lead of the 1st Place", |l| l.leads()).sides("Smallest", "Biggest"),
+            page("leads", "1st place lead", "1st Places by Lead", |l| l.leads()).sides("Smallest", "Biggest"),
             page("stars", "By stars", "Tracks by Stars", |l| l.by_stars()),
             page("authors", "Authors", "Track Authors", |l| l.authors()),
         ],
@@ -137,7 +137,7 @@ pub(super) static PAGES: [(&str, &[Page]); 5] = [
             page("drivers", "Finishes", "Finishes on This Track", |l| l.finishes_here()),
             page("time", "Time spent", "Time Spent on This Track", |l| l.time_here()),
             page("runs", "Your finishes", "Your Finishes on This Track", |l| l.own_runs_here()),
-            page("stops", "Give ups by CP", "Give Ups by Checkpoint", |l| l.give_ups_here()),
+            page("stops", "Give-ups by CP", "Give-Ups by Checkpoint", |l| l.give_ups_here()),
             page("secrecs", "Sector records", "", |l| l.any_finish()).by("secrecs"),
         ],
     ),
@@ -359,7 +359,7 @@ impl<'a> Look<'a> {
         boards
     }
 
-    /// Give ups are only known since then.
+    /// Give-ups are only known since then.
     fn since_give_ups(&self) -> Option<i64> {
         self.facts.gave_up.iter().map(|g| g.at).min()
     }
@@ -490,7 +490,7 @@ impl<'a> Look<'a> {
             let finishes = self.of_player().filter(|f| f.map == map && f.at >= since).count();
             (map, vec![cell(count.to_string()), cell(finishes.to_string()), cell(format!("CP {most}"))])
         });
-        self.tracks(&[0.52, 0.18, 0.18, 0.24], &["Give ups", "Finishes", "Mostly after"], rows)
+        self.tracks(&[0.52, 0.18, 0.18, 0.24], &["Give-ups", "Finishes", "Mostly after"], rows)
     }
 
     fn days_played(&self) -> Table {
@@ -598,7 +598,7 @@ impl<'a> Look<'a> {
         let rows = all.into_iter().map(|(p, (done, not))| {
             (p, vec![self.value(p, percent(done, done + not)), self.value(p, done), self.value(p, not)])
         });
-        self.players(&[0.52, 0.2, 0.2, 0.2], &["Success", "Finishes", "Give ups"], rows)
+        self.players(&[0.52, 0.2, 0.2, 0.2], &["Success", "Finishes", "Give-ups"], rows)
     }
 
     fn stubborn(&self) -> Table {
@@ -622,7 +622,7 @@ impl<'a> Look<'a> {
         let rows = all.into_iter().map(|(p, days, (longest, now), _)| {
             (p, vec![self.value(p, days), self.value(p, longest), self.value(p, now)])
         });
-        self.players(&[0.44, 0.17, 0.27, 0.24], &["Days", "Longest streak", "Streak now"], rows)
+        self.players(&[0.44, 0.17, 0.27, 0.24], &["Days", "Longest streak", "Current"], rows)
     }
 
     fn longest_visits(&self) -> Table {
@@ -693,7 +693,7 @@ impl<'a> Look<'a> {
         let rows = all.into_iter().map(|(map, (done, not))| {
             (map, vec![cell(percent(done, done + not)), cell(done.to_string()), cell(not.to_string())])
         });
-        self.tracks(&[0.52, 0.2, 0.2, 0.2], &["Success", "Finishes", "Give ups"], rows)
+        self.tracks(&[0.52, 0.2, 0.2, 0.2], &["Success", "Finishes", "Give-ups"], rows)
     }
 
     fn nobody_finished(&self) -> Table {
@@ -873,7 +873,7 @@ impl<'a> Look<'a> {
         let rows = by_cp.into_iter().map(|(cp, (n, players))| {
             [cp.to_string(), n.to_string(), percent(n, all), players.len().to_string()].map(cell).to_vec()
         });
-        Table::new(&[0.3, 0.3, 0.3, 0.32], &["After CP", "Give ups", "Share", "Players"], rows.collect())
+        Table::new(&[0.3, 0.3, 0.3, 0.32], &["After CP", "Give-ups", "Share", "Players"], rows.collect())
     }
 
     // ---- server -----------------------------------------------------------

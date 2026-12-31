@@ -40,7 +40,7 @@ impl Session {
             return self.refuse(login, "That is too much!");
         }
         if self.donating.get(login).is_some_and(|asked| self.now - asked < FORGOTTEN) {
-            return self.refuse(login, "Answer the first question of the game!");
+            return self.refuse(login, "Answer the last donation request first!");
         }
         self.donating.insert(login.to_owned(), self.now);
         let label = format!("Donate {coppers} coppers");

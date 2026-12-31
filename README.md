@@ -21,7 +21,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 **Tracks**
 
 - No time limit by default: the track changes only by a vote, or when somebody with the right to do so asks for it. With `time_limit`, it lasts that many minutes, and `/extend` asks for more.
-- `/list` and `/juke`: the tracks and the queue, open to everybody. `/skip` starts a vote, F5 and F6 answer it.
+- `/list` and `/juke`: the tracks and the queue, open to everybody. `/skip` starts a vote, answered with F5 and F6.
 - `/week`: a track of the week, with its own ranking and winners.
 - `/karma`: votes for the track, shared with ManiaKarma if you want.
 
@@ -29,18 +29,18 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 
 - The panels and windows players know from XAseco, in the theme they choose with `/w theme`. `/w edit` moves, resizes or hides each of them, for good or only while driving, and F7 hides them all.
 - Checkpoints Live shows where everybody is on the track, and Gap History the last gaps of the driver you watch. Server switch leads to the other open servers.
-- `/help` lists every command in sub-menus. A click runs it, after asking for the player, the track or the text it needs.
+- `/help` lists every command in sub-menus. Click one to run it: it asks for the player, the track or the text it needs.
 
 **For the admins**
 
 - Three ranks: master admin, moderator and friend. `/kick` is the same as `/admin kick`, and `/admin help` shows each of them what they may do.
-- `/logs`: commands, votes, arrivals, changes of track and problems of the last 30 days, or as many as you set. Private messages and passwords are never kept.
+- `/logs`: commands, votes, arrivals, changes of track and problems of the last 30 days, or as many days as you set. Private messages and passwords are never kept.
 - Several game servers in one process, with the same players and records.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for a site stay on disk until they are delivered.
 - A private web page to follow the servers and look after them from afar: see [`dashboard/`](dashboard/README.md).
-- `/shuffle` puts the tracks in a random order, once.
+- `/shuffle` puts the tracks in a new random order.
 - A Discord bot, off by default.
-- Donations in coppers with `/donate`, off by default. Payments with `/pay`, after a question.
+- Donations in coppers with `/donate`, off by default. Payments with `/pay`, which asks before it sends anything.
 - Import of an XAseco or PyXaseco database, and a copy of the database every day.
 
 ## Use
@@ -76,7 +76,7 @@ To send replays to tmrpg.com, Warden must run on the machine of the game server 
 | `deploy` | systemd service, daily copy to a Windows computer, token of the bot |
 | `tools` | Scripts for studies made beside the game, not needed to run Warden |
 | `docs` | What Warden does, for players and admins, in French |
-| `guide` | How to create a game server, and how it and its services behave, for who writes a controller, in English. Nothing in it is about Warden |
+| `guide` | How to create a game server, and how it and its services behave, for anyone who writes a controller, in English. Nothing in it is about Warden |
 
 `cargo test` plays the rules alone (`tests/rules.rs`), then the whole program against a stand-in for the game server, the sites (`tests/server.rs`) and Discord (`tests/discord.rs`).
 
@@ -97,13 +97,13 @@ To go back, put the program of the version before in place. When the number of t
 
 ## Discord
 
-The bot tells the arrivals, the personal bests and the chat in channels of their own for each server, and everything else in a hidden one. Its owner writes in the game from the channel of the chat, and with `members_write` so does everybody who sees it, always as words and never as a command. Commands of the bot, for its owner alone, change the track, restart it, kick a player or relaunch Warden. The game never waits for it.
+The bot posts the arrivals, the personal bests and the chat of each server in their own channels, and everything else in a hidden one. Its owner can write in the game from the chat channel, and with `members_write` so can everybody who sees it. What they write is always a message, never a command. The bot also has commands, for its owner alone, to change the track, restart it, kick a player or relaunch Warden. The game never waits for it.
 
 1. Make an application on https://discord.com/developers/applications. On its page "Bot", take the token with "Reset Token".
 2. Add `[discord]` to the configuration, see `warden.example.toml`, and restart Warden.
 3. Run `deploy/warden-discord-token FILE` with the `token_file` of the configuration, then open the page it shows to add the bot to a server you own. Warden makes its channels there.
 
-The bot may see, write in and make channels. With `roles`, where members choose the servers they see, or `members_write`, it also needs "Manage Roles". Nothing more. If the log says that Discord refuses the right to read messages, switch on "Message Content Intent" on the page "Bot", then restart Warden.
+The bot may see, write in and make channels. With `roles`, which lets members choose the servers they see, or `members_write`, it also needs "Manage Roles". Nothing more. If the log says that Discord refuses the right to read messages, switch on "Message Content Intent" on the page "Bot", then restart Warden.
 
 The rest is in [`docs/discord.md`](docs/discord.md).
 

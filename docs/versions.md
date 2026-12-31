@@ -59,6 +59,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - `/leaderboard` : l'attente des podiums de tmrpg.com est dite plus simplement, « Top 3 available in 1h 31min. »
 - Le nombre de visites de chacun : sur la fiche d'un joueur (`/stats`), dans `/active`, et le total dans Server > Totals. Voir [Statistiques](statistiques.md).
+- Textes anglais relus dans le jeu, sur Discord et sur le tableau de bord. Seuls changent ceux qui étaient faux ou peu naturels. Dans `/stats`, « PBs beaten » remplace « Own bests beaten », et dans `/list`, l'ordre « Longest unplayed first » remplace « Not played for long ».
 - La base ne change pas.
 
 ## 0.48.0

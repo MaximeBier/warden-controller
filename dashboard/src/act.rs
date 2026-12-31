@@ -25,9 +25,9 @@ pub const COMMANDS: [(&str, &str); 26] = [
     ("/timeleft", "<time>, like 45, 1h30 or 90s"),
     ("/timelimit", "<minutes> [extension], for every track"),
     ("/skip", "Next track, without a vote"),
-    ("/previous", "Back to the track before"),
-    ("/replay", "This track again after this one"),
-    ("/restart", "This track from the start"),
+    ("/previous", "Back to the previous track"),
+    ("/replay", "Play this track again next"),
+    ("/restart", "Restart this track"),
     ("/pass", "Accept the vote"),
     ("/cancel", "Stop the vote"),
     ("/list", "[words], tracks with their numbers"),
@@ -35,7 +35,7 @@ pub const COMMANDS: [(&str, &str); 26] = [
     ("/clearqueue", "Empty the queue"),
     ("/add", "<TMX id>"),
     ("/shuffle", "Put the tracks in a random order"),
-    ("/players", "Who is there"),
+    ("/players", "Who is online"),
     ("/warn", "<login>"),
     ("/kick", "<login> [reason]"),
     ("/mute", "<login>"),
@@ -125,13 +125,13 @@ impl Asked {
             !what.is_empty() && what.len() <= 100 && !what.contains(|c: char| c.is_whitespace() || c.is_control());
         let text = line(&self.text, 200);
         match self.r#do.as_str() {
-            "say" | "run" | "timeleft" if text.is_empty() => Err("Nothing was written."),
+            "say" | "run" | "timeleft" if text.is_empty() => Err("Write something first."),
             // Typed like in the game, or the answer to a question.
             "run" => Ok(text),
             verb @ ("say" | "timeleft") => Ok(format!("{verb} {text}")),
             "add" => match tmx_id(what) {
                 Some(id) => Ok(format!("add {id}")),
-                None => Err("This is not the number or the address of a track of tmnf.exchange."),
+                None => Err("This is not a track number or link from tmnf.exchange."),
             },
             verb @ ("extend" | "relaunch") => Ok(verb.to_owned()),
             // The page has asked before.
@@ -176,9 +176,9 @@ impl Asked {
             Ok(Ok(answer)) => answer,
             Ok(Err(e)) => {
                 eprintln!("Warden did not answer: {e:#}");
-                Answer::failed("Warden does not answer. Look at the logs to know if it was done.")
+                Answer::failed("Warden does not answer. Check the logs to see if it was done.")
             }
-            Err(_) => Answer::failed("Warden takes too long. Look at the logs to know if it was done."),
+            Err(_) => Answer::failed("Warden takes too long. Check the logs to see if it was done."),
         }
     }
 }

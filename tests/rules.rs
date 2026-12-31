@@ -2654,8 +2654,8 @@ fn the_window_of_the_map_tells_the_story_of_the_player_there() {
     for row in [
         "Released|25/06/2021",
         "TMX awards|12",
-        "Driven by all|2h 00min",
-        "Spectated by all|2h 00min",
+        "Total driving|2h 00min",
+        "Total spectating|2h 00min",
         "Your RPG rank|2",
         "Gap to RPG 1|+2.00",
         "Your finishes|1",
@@ -6325,7 +6325,7 @@ fn every_page_of_the_statistics_leads_back_to_the_menu() {
     // Nothing happened yet: only what is there is in the menu.
     let menu = g.chat("ann", "/stats");
     assert_eq!((window(&menu).title.as_str(), window(&menu).back), ("Statistics", false));
-    assert!(!texts(&menu).join("|").contains("Give ups"));
+    assert!(!texts(&menu).join("|").contains("Give-ups"));
 
     g.drive("ann", &[9_000, 19_000, 32_000]);
     g.drive("bob", &[9_000, 19_000, 31_000]);
@@ -6840,7 +6840,7 @@ fn the_name_of_the_server_changes_by_itself() {
     // Chosen in the game, for every server.
     assert!(said(&told.chat("ann", "/names 5"), "You don't have the required admin rights to do that!"));
     assert!(said(&told.chat("boss", "/w names"), "Server name changes: every 15 minutes."));
-    assert!(said(&told.chat("boss", "/names 0"), "You must include minutes from 1 to 1440, or off!"));
+    assert!(said(&told.chat("boss", "/names 0"), "You must include a number of minutes from 1 to 1440, or off!"));
     let reply = from_dashboard(&mut told, "boss", "/w names 5").1.unwrap();
     assert_eq!(reply.text, ["Server name changes: every 5 minutes."]);
     let kept = (0..300).filter(|_| {
@@ -7640,7 +7640,7 @@ fn a_track_ends_unless_a_vote_extends_it() {
     let out = g.wait(1);
     assert!(said(&out, "This track ends in 10 minutes. /extend to stay longer."));
     // Alone, the vote passes at once.
-    assert!(said(&g.chat("ann", "/extend"), "This track lasts 1 hour longer."));
+    assert!(said(&g.chat("ann", "/extend"), "This track will last 1 hour longer."));
     assert!(!said(&g.wait(600), "ends in"));
     // As often as they want, also after the 4 hours of the game server.
     g.wait(3_000);
@@ -7806,7 +7806,7 @@ fn a_track_can_be_extended_at_any_time() {
     g.chat("boss", "/admin unfriend bob");
     let out = g.chat("bob", "/extend");
     assert!(said(&out, "bob is requesting to extend this track") && !said(&out, "longer"), "{:?}", chat(&out));
-    assert!(said(&g.chat("ann", "/y"), "This track lasts 1 hour longer."));
+    assert!(said(&g.chat("ann", "/y"), "This track will last 1 hour longer."));
     assert!(said(&g.chat("bob", "/skip"), "Spectators not allowed"));
     // Six hours in all, whatever the relaunch.
     g.store.flush();
@@ -7821,7 +7821,7 @@ fn the_time_limit_is_changed_in_the_game() {
     let mut g = Game::with(&["ann", "boss"]);
     g.input(Input::Racing(true));
     assert!(!said(&g.chat("ann", "/timelimit 60"), "sets the time limit"));
-    assert!(said(&g.chat("boss", "/timelimit x"), "You must include minutes"));
+    assert!(said(&g.chat("boss", "/timelimit x"), "You must include a number of minutes"));
     assert!(said(&g.chat("boss", "/timelimit 60 90"), "MasterAdmin boss sets the time limit to 1 hour."));
     assert!(said(&g.wait(3_000), "ends in 10 minutes"));
     g.store.flush();
@@ -7895,7 +7895,7 @@ fn words_a_command_does_not_know_are_errors() {
 fn points_of_rounds_are_written_by_hand() {
     let mut g = Game::with(&["boss"]);
     let out = g.chat("boss", "/mode rounds points write");
-    assert!(window(&out).title.contains("Points of a round"));
+    assert!(window(&out).title.contains("Points per round"));
     let out = g.chat("boss", "/ 12 9 7,5 3 1");
     assert!(texts(&out).iter().any(|t| t.contains("12, 9, 7, 5, 3, 1")), "{:?}", texts(&out));
     assert!(texts(&g.chat("boss", "/mode rounds limit 85")).iter().any(|t| t.contains("85")));
@@ -8087,7 +8087,7 @@ fn a_vote_to_extend_may_be_passed() {
     g.chat("ann", "/extend");
     let out = g.chat("boss", "/pass");
     assert!(calls(&out).is_empty(), "the track goes on");
-    assert!(said(&out, "passes vote!") && said(&out, "This track lasts 30 minutes longer."));
+    assert!(said(&out, "passes vote!") && said(&out, "This track will last 30 minutes longer."));
     assert!(said(&g.chat("boss", "/pass"), "There is no vote right now!"));
 }
 
@@ -8738,7 +8738,7 @@ fn a_prize_the_server_cannot_pay_is_for_the_owner() {
     assert!(said(&out, "Weekly prize paid: 1500 coppers to ann.") && only_for(&out, "boss"));
     assert_eq!(g.prize(1).as_deref(), Some("paid"));
     assert!(said(&g.chat("boss", "/prizes"), "No weekly prize to pay by hand."));
-    assert!(said(&g.chat("boss", "/prizes paid 20808 1"), "This prize is not to pay!"));
+    assert!(said(&g.chat("boss", "/prizes paid 20808 1"), "There is no such prize to pay!"));
     g.settings_of_prizes(&[1_500, 500], 2_000);
     assert!(!said(&g.start(&["boss"]), "by hand"));
     assert!(g.store.reader().unwrap().setting("test", "prize 20808 1").is_none());
@@ -8746,7 +8746,7 @@ fn a_prize_the_server_cannot_pay_is_for_the_owner() {
 
 #[test]
 fn a_prize_without_a_clear_answer_is_never_sent_again() {
-    let unclear = "Perhaps not paid, look before paying by hand: 1500 coppers, place 1 of the week of 21/12/2026";
+    let unclear = "Perhaps not paid, check before paying by hand: 1500 coppers, place 1 of the week of 21/12/2026";
     let sent = || {
         let mut g = prizes(&[1_500], &[("ann", 29_000)]);
         g.wait(60);
@@ -8869,7 +8869,7 @@ fn a_payment_leaves_once_after_its_question() {
     g.start(&["boss", "ann"]);
     let (out, lines) = question(&mut g, "/pay ann 5", 2_200);
     assert!(sends(&out).is_empty() && paying(&g).is_none(), "nothing leaves before the button");
-    for line in ["Coppers: 5", "Fees, at most: 3", "The server has: 2200", "It keeps, at least: 2192"] {
+    for line in ["Coppers: 5", "Fees, at most: 3", "The server has: 2200", "Left, at least: 2192"] {
         assert!(lines.contains(line), "{line}: {lines}");
     }
     assert!(lines.contains("ann") && !lines.contains("Nobody came") && !lines.contains("weekly"), "{lines}");
@@ -8891,11 +8891,11 @@ fn a_payment_leaves_once_after_its_question() {
 
     // The game takes its fees later: nothing is said of them now.
     let out = g.input(ended(&payment, BillResult::Paid));
-    assert!(said(&out, "Paid 5 coppers to ann. The game takes its fees some minutes later."));
+    assert!(said(&out, "Paid 5 coppers to ann. The game takes its fees a few minutes later."));
     assert!(only_for(&out, "boss") && alerts(&out).is_empty());
     assert!(paying(&g).is_none());
     assert_eq!(asked(&g.click("boss", pay)), 0);
-    assert!(said(&g.chat("boss", &format!("/pay yes {}", payment.number)), "This question is over, start again!"));
+    assert!(said(&g.chat("boss", &format!("/pay yes {}", payment.number)), "This question has expired, start again!"));
 }
 
 #[test]
@@ -9008,7 +9008,7 @@ fn a_payment_needs_an_owner_in_the_game_and_enough_coppers() {
 
     // A login that never came may be a mistake.
     let (_, lines) = question(&mut g, "/pay an 5", 100);
-    assert!(lines.contains("Nobody came here with this login: check it."), "{lines}");
+    assert!(lines.contains("Nobody with this login has been here: check it."), "{lines}");
     // A question from before a relaunch says nothing any more.
     let (out, _) = question(&mut g, "/pay ann 5", 100);
     let pay = button(&out, "Pay");
@@ -9020,7 +9020,7 @@ fn a_payment_needs_an_owner_in_the_game_and_enough_coppers() {
 
 #[test]
 fn a_payment_without_a_clear_answer_is_for_the_owner() {
-    let what = "Perhaps not paid, look before paying again: 5 coppers";
+    let what = "Perhaps not paid, check before paying again: 5 coppers";
     let set = || Settings { news: true, activity_days: 30, ..settings() };
     let begin = || {
         let mut g = Game::new(set());
@@ -9037,7 +9037,7 @@ fn a_payment_without_a_clear_answer_is_for_the_owner() {
     let (mut g, payment) = begin();
     let out = g.input(ended(&payment, BillResult::Unknown("timeout".into())));
     only(&g, &out, "no clear answer of the game: timeout");
-    assert!(said(&out, "5 coppers to ann may not have been paid: look before paying again."));
+    assert!(said(&out, "5 coppers to ann may not have been paid: check before paying again."));
 
     // Warden stops before the answer.
     let (mut g, _) = begin();
@@ -9114,7 +9114,7 @@ fn a_weekly_prize_is_paid_from_its_list() {
     pay(&mut g, &list);
     g.chat("boss", "/prizes paid 20808 2");
     let out = g.chat("boss", &format!("/pay yes {}", g.now.max(payment.number + 1)));
-    assert!(said(&out, "This prize is not to pay!") && asked(&out) == 0);
+    assert!(said(&out, "There is no such prize to pay!") && asked(&out) == 0);
 }
 
 #[test]
@@ -9240,7 +9240,7 @@ fn a_donation_counts_once_and_only_when_it_is_paid() {
 
     // Back again, Warden asks how it ended, and the player gets no second question meanwhile.
     assert_eq!(watched(&g.start(&["ann", "bob"])), [7]);
-    assert!(said(&g.chat("ann", "/donate 50"), "Answer the first question of the game!"));
+    assert!(said(&g.chat("ann", "/donate 50"), "Answer the last donation request first!"));
     g.input(bill_end(7, "ann", 50, BillResult::Paid));
     g.input(bill_end(7, "ann", 50, BillResult::Paid));
     assert_eq!(g.reader().donators(10), [("ann".to_owned(), 50)], "told twice, counted once");
@@ -9260,7 +9260,7 @@ fn a_donation_counts_once_and_only_when_it_is_paid() {
     g.chat("bob", "/donate 20");
     bill(&g, 10, "bob", 20);
     g.now += 299;
-    assert!(said(&g.chat("bob", "/donate 30"), "Answer the first question of the game!"));
+    assert!(said(&g.chat("bob", "/donate 30"), "Answer the last donation request first!"));
     g.now += 1;
     assert!(g.chat("bob", "/donate 30").iter().any(|a| matches!(a, Action::AskCoppers { .. })));
     bill(&g, 11, "bob", 30);

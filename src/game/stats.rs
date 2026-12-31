@@ -211,7 +211,7 @@ impl Session {
             if page.personal { format!("{} of {}", page.title, self.plain_name(who)) } else { page.title.into() };
         let mut rows = table.rows;
         if rows.is_empty() {
-            rows.push(vec![cell("Nothing in this time.")]);
+            rows.push(vec![cell("Nothing in this period.")]);
         }
         let window = OpenWindow::new(title, ICON, &table.columns, rows)
             .wide()

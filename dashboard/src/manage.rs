@@ -109,11 +109,11 @@ pub fn on_server(server: &Server, choice: &Choice) -> Markup {
                     button.main { "Change" }
                 }))
                 (careful(choice, &server.key, "next", "", "Skip", html! {
-                    p { "Everybody there loses their run." }
+                    p { "Everybody on the track will lose their run." }
                     button.main { "Skip this track" }
                 }))
                 (careful(choice, &server.key, "restart", "", "Restart", html! {
-                    p { "Everybody there loses their run." }
+                    p { "Everybody on the track will lose their run." }
                     button.main { "Restart this track" }
                 }))
             }
@@ -196,7 +196,7 @@ fn search(choice: &Choice, view: &str, title: &str) -> Markup {
 
 pub fn tracks(page: &Page, choice: &Choice) -> Markup {
     let Some(tracks) = &page.tracks else {
-        return html! { p.empty { "This version of Warden does not tell its tracks." } };
+        return html! { p.empty { "This version of Warden does not share its tracks." } };
     };
     let server = page.servers.iter().find(|s| s.id == tracks.room);
     let on = server.filter(|s| s.state == State::Online);
@@ -266,7 +266,7 @@ pub fn players(page: &Page, choice: &Choice) -> Markup {
         div.tools { (search(choice, "players", "Nickname or login")) }
         div #list {
             @if let Some(person) = &people.chosen { (card(person, page, choice)) }
-            @else if !choice.filter.player.is_empty() { p.empty { "Nobody is known with this login." } }
+            @else if !choice.filter.player.is_empty() { p.empty { "There is no player with this login." } }
             @else if looking { (group("Found", &people.found, choice, seen)) }
             @else {
                 (group("Banned", &people.banned, choice, |p| html! { (banned(p)) }))
@@ -366,9 +366,9 @@ fn acts(p: &Person, here: bool, server: &str, choice: &Choice) -> Markup {
         }
         div.acts {
             @match p.rank {
-                2 => (sure("unmod", "Remove moderator", "Take the rank away")),
+                2 => (sure("unmod", "Remove moderator", "Remove this rank")),
                 1 => {
-                    (sure("unfriend", "Remove friend", "Take the rank away"))
+                    (sure("unfriend", "Remove friend", "Remove this rank"))
                     (sure("mod", "Make moderator", "Give this rank"))
                 }
                 _ => {

@@ -38,7 +38,7 @@ impl Session {
         rows.extend(self.discord_link().map(|link| vec![button("/discord", "discord"), link]));
         if self.players.get(login).is_some_and(|p| !p.knows_commands) {
             rows.push(vec![]);
-            rows.push(vec![cell("$cccUse any command and this window stops opening by itself.")]);
+            rows.push(vec![cell("$cccUse any command to stop this window opening by itself.")]);
         }
         let title = match text::plain(&self.hud.server.name) {
             name if name.trim().is_empty() => "Welcome!".to_owned(),

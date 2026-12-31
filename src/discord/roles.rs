@@ -361,7 +361,7 @@ async fn choose(shared: &Shared, home: &Home, interaction: &Value) -> String {
         ),
         Err(e) => {
             tracing::warn!("Discord: a role was not changed: {e}");
-            "This did not work, try again later!".into()
+            "That did not work, try again later!".into()
         }
     }
 }
