@@ -70,6 +70,11 @@ impl Leaderboard {
         Some(Improvement { rank: index + 1, previous })
     }
 
+    /// Everybody's login and time, best first.
+    pub fn times(&self) -> Vec<(String, u32)> {
+        self.records.iter().map(|r| (r.login.clone(), r.time)).collect()
+    }
+
     /// Adds the times a service will only show later.
     pub fn catch_up(&mut self, sent: Vec<Record>) {
         for record in sent {

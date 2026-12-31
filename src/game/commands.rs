@@ -207,13 +207,18 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             player(&["nextmap"], "", "Shows which track comes next", |s, l, _| s.ask_next_map(l)),
             player(
                 &["list", "l", "maps"],
-                "[nofin|finished|new] [words]",
+                "[nofin|finished|new|notcleared] [words]",
                 "Lists tracks currently on the server",
                 Session::tracks,
             )
             .asks(&[choose(
                 "Words",
-                Pick::List(&[("Not finished", "nofin"), ("Finished", "finished"), ("Never played", "new")]),
+                Pick::List(&[
+                    ("Not finished", "nofin"),
+                    ("Finished", "finished"),
+                    ("Never played", "new"),
+                    ("Not cleared", "notcleared"),
+                ]),
             )
             .or("All tracks")
             .or_write("short rpg")]),
@@ -272,7 +277,7 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
             .or_write("login")]),
             player(
                 &["leaderboard", "lb", "top100"],
-                "[local] [points|average|top3|tracks]",
+                "[local] [points|average|top3|tracks|cleared]",
                 "Displays the best players",
                 Session::leaderboard,
             )

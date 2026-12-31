@@ -139,6 +139,7 @@ impl Session {
             dedimania: best(self.board(Remote::Dedimania)),
             tmx: self.replays.best,
             rpg: best(self.board(Remote::Rpg)),
+            clear: self.clearing_here(login).and_then(|c| Some((c.target?, c.cleared?))),
         };
         let lists = Panel::LISTS.map(|panel| {
             let place = player.place(panel);

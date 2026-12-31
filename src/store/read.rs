@@ -98,6 +98,17 @@ pub struct MapFacts {
     pub numbered: bool,
 }
 
+/// A map tmrpg.com has, and how far a player is on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnSite {
+    pub uid: String,
+    pub part: Option<Ranking>,
+    /// The best time there. No time is known where ranks were read before times were kept.
+    pub record: Option<u32>,
+    pub rank: Option<usize>,
+    pub time: Option<u32>,
+}
+
 /// When the ranks of a map on tmrpg.com were read, 0 if nobody knows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RanksRead {
@@ -584,6 +595,28 @@ impl Reader {
         )
         .into_iter()
         .collect()
+    }
+
+    /// Every map of tmrpg.com, for the player with this main account. One with several accounts there
+    /// has a line for each, the best last.
+    pub fn site_times(&self, main: &str) -> Vec<OnSite> {
+        self.list(
+            "SELECT m.uid, m.part, b.time, r.rank, r.time FROM maps m
+             LEFT JOIN rpg_ranks b ON b.map_id = m.id AND b.rank = 1
+             LEFT JOIN rpg_ranks r ON r.map_id = m.id
+                  AND r.login IN (SELECT ?1 UNION ALL SELECT login FROM accounts WHERE main = ?1)
+             WHERE m.on_tmrpg = 1 ORDER BY r.rank DESC",
+            [main],
+            |r| {
+                Ok(OnSite {
+                    uid: r.get(0)?,
+                    part: r.get::<_, Option<String>>(1)?.as_deref().and_then(Ranking::from_key),
+                    record: r.get(2)?,
+                    rank: r.get::<_, Option<i64>>(3)?.map(|rank| rank as usize),
+                    time: r.get(4)?,
+                })
+            },
+        )
     }
 
     /// UIDs of the maps this player drove on.

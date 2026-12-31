@@ -11,6 +11,7 @@ mod characters;
 mod chatlog;
 mod checkpoints;
 mod clear;
+mod cleared;
 mod commands;
 mod compare;
 pub mod dashboard;

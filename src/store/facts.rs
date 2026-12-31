@@ -4,7 +4,10 @@
 //! that thousands of runs stay small.
 
 use super::Reader;
-use crate::game::sections::{Limits, expected};
+use crate::{
+    config::Ranking,
+    game::sections::{Limits, expected},
+};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -25,6 +28,9 @@ pub struct Track {
     pub name: String,
     pub author: String,
     pub stars: Option<i64>,
+    /// tmrpg.com has it, in this part.
+    pub on_site: bool,
+    pub part: Option<Ranking>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,13 +73,22 @@ pub struct Visit {
     pub watching: i64,
 }
 
+/// Somebody's place on a map at tmrpg.com.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SiteRank {
+    pub map: u32,
+    pub who: u32,
+    pub rank: u32,
+    /// Unknown when it was read before times were kept.
+    pub time: Option<u32>,
+}
+
 /// The ranks of tmrpg.com. Most of these players never came here.
 #[derive(Debug, Default, PartialEq)]
 pub struct Site {
     /// Login and nickname.
     pub people: Vec<(String, String)>,
-    /// Map, person and rank.
-    pub ranks: Vec<(u32, u32, u32)>,
+    pub ranks: Vec<SiteRank>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -173,8 +188,15 @@ impl Reader {
                 known.last_seen = known.last_seen.max(person.last_seen);
             }
         }
-        let all = self.list("SELECT id, uid, name, author, stars FROM maps", [], |r| {
-            let track = Track { uid: r.get(1)?, name: r.get(2)?, author: r.get(3)?, stars: r.get(4)? };
+        let all = self.list("SELECT id, uid, name, author, stars, on_tmrpg IS 1, part FROM maps", [], |r| {
+            let track = Track {
+                uid: r.get(1)?,
+                name: r.get(2)?,
+                author: r.get(3)?,
+                stars: r.get(4)?,
+                on_site: r.get(5)?,
+                part: r.get::<_, Option<String>>(6)?.as_deref().and_then(Ranking::from_key),
+            };
             Ok((r.get::<_, i64>(0)?, track))
         });
         for (id, track) in all {
@@ -227,7 +249,7 @@ impl Reader {
             .collect();
         let mut site = Site::default();
         let mut places: HashMap<String, u32> = HashMap::new();
-        site.ranks = self.list("SELECT map_id, login, rank FROM rpg_ranks", [], |r| {
+        site.ranks = self.list("SELECT map_id, login, rank, time FROM rpg_ranks", [], |r| {
             let login = r.get_ref(1)?.as_str()?;
             let person = match places.get(login) {
                 Some(person) => *person,
@@ -239,12 +261,12 @@ impl Reader {
                     person
                 }
             };
-            Ok((which(r.get(0)?) as u32, person, r.get::<_, i64>(2)?.max(1) as u32))
+            let (map, rank) = (which(r.get(0)?) as u32, r.get::<_, i64>(2)?.max(1) as u32);
+            Ok(SiteRank { map, who: person, rank, time: r.get(3)? })
         });
         let known: Vec<Option<usize>> = site.people.iter().map(|(login, _)| logins.get(login).copied()).collect();
         let ranks = site.ranks.iter();
-        facts.rpg =
-            ranks.filter_map(|&(map, who, rank)| Some((map as usize, known[who as usize]?, rank as usize))).collect();
+        facts.rpg = ranks.filter_map(|r| Some((r.map as usize, known[r.who as usize]?, r.rank as usize))).collect();
         if !accounts.is_empty() {
             facts.rpg.sort_unstable();
             facts.rpg.dedup_by_key(|(map, who, _)| (*map, *who));

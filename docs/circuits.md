@@ -52,6 +52,7 @@ Sans mot, tous les circuits sont là.
 | `nofin` | Les circuits qu'on n'a jamais finis |
 | `finished` | Ceux qu'on a finis |
 | `new` | Ceux qu'on n'a jamais joués |
+| `notcleared` | Ceux qu'on n'a pas encore validés, avec le temps à battre, voir [plus bas](#circuits-validés-051) *(0.51)* |
 | `stars:3` | Ceux de trois étoiles |
 | `len:5-10` | Ceux dont le temps de l'auteur va de 5 à moins de 10 minutes |
 | `karma:60` | Ceux d'au moins 60 de karma |
@@ -73,6 +74,23 @@ Les mots se combinent : `/list nofin stars:3 by:shortest`.
 `/list best` et `/list worst` sont des raccourcis. *(0.4)*
 
 Les numéros suivent les étoiles, de la plus haute à la plus basse, et ne changent pas quand on trie. *(0.10)*
+
+## Circuits validés *(0.51)*
+
+Un objectif de longue haleine : valider tous les circuits du serveur. Un circuit est validé quand son temps sur tmrpg.com est assez proche du record du monde.
+
+| Partie du site | Record / temps du joueur | Record de 10:00.00 | Record de 1:00.00 |
+|---|---|---|---|
+| RPG | 90 % au moins | 11:06.66 | 1:06.66 |
+| Mini RPG | 97 % au moins | 10:18.55 | 1:01.85 |
+
+C'est le « % of max » de tmrpg.com. Tous les temps du site comptent, où qu'ils aient été faits.
+
+- **Rien n'est acquis.** Quand le record du monde tombe, le temps à battre baisse aussi, et le circuit peut être à valider de nouveau.
+- En course, la ligne « Clear » de Best times donne le temps à battre. Elle est verte quand le circuit est validé. Un clic ouvre `/list notcleared`.
+- `/list notcleared`, ou le bouton « Not cleared » de `/list`, montre les circuits qui restent, les plus proches d'abord. Le titre compte ceux qui sont validés.
+- L'onglet « Cleared » de `/leaderboard` classe les joueurs par nombre de circuits validés, voir [Statistiques](statistiques.md#classement-des-joueurs-047).
+- Le décompte vient des temps lus sur tmrpg.com, circuit par circuit. Après le passage à la 0.51, il est incomplet : chaque circuit compte une fois ses records relus. Avec `refresh_ranks`, il faut environ trois semaines. Un circuit à 1 étoile n'est relu que s'il est joué, ou si un record y est annoncé. D'ici là, seule une première place est comptée. Le titre dit combien de circuits sont connus.
 
 « Not loaded » veut dire que les rangs de tmrpg.com ne sont pas encore lus pour ce circuit. Voir `fill_ranks` dans les [réglages](reglages.md).
 
