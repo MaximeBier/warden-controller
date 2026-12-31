@@ -21,7 +21,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
-    sync::{Semaphore, mpsc, oneshot},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot},
     time::{sleep, timeout},
 };
 
@@ -76,6 +76,16 @@ impl Desks {
         }
     }
 
+    /// Whether this server is there to take requests.
+    pub fn is_open(&self, server: &str) -> bool {
+        self.open.lock().unwrap().get(server).is_some_and(|desk| !desk.is_closed())
+    }
+
+    /// Warden waits a moment for whoever has this before it stops.
+    pub fn hold(&self) -> Option<OwnedSemaphorePermit> {
+        self.places.clone().try_acquire_owned().ok()
+    }
+
     /// Lets the last answers leave before Warden stops.
     pub async fn finish(&self) {
         let _ = timeout(Duration::from_secs(1), self.places.acquire_many(PLACES)).await;
@@ -99,7 +109,7 @@ pub async fn listen(shared: Arc<Shared>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
-                let Ok(place) = shared.desks.places.clone().try_acquire_owned() else { continue };
+                let Some(place) = shared.desks.hold() else { continue };
                 let shared = shared.clone();
                 tokio::spawn(async move {
                     if let Err(e) = serve(&shared, stream).await {

@@ -40,6 +40,7 @@ Copier `warden.example.toml` en `warden.toml`, puis l'adapter. Ce fichier contie
 | `owner` | Numéro du propriétaire. Utile seulement si une autre personne a créé le bot | 0.6 |
 | `roles` | `true` : chacun [choisit les serveurs qu'il voit](discord.md#choisir-ses-serveurs) | 0.15 |
 | `silent` | `true` : arrivées, records et chat sans notification. `logs` n'est pas concerné | 0.15 |
+| `members_write` | `true` : tous ceux qui voient le chat d'un serveur sur Discord [écrivent dans le jeu](discord.md#écrire-dans-le-jeu), pas seulement le propriétaire | 0.47 |
 
 ## `[log]`
 

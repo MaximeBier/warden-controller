@@ -9107,7 +9107,73 @@ fn words_from_discord_are_only_words() {
 }
 
 #[test]
-fn discord_only_chooses_the_track_of_the_week() {
+fn members_of_discord_only_talk() {
+    let mut g = Game::new(Settings { news: true, keep_chat: true, activity_days: 30, ..settings() });
+    g.start(&["ann"]);
+    let mut write = |name: &str, words: &str| {
+        let out = g.input(Input::Member { id: 7, name: name.into(), words: words.into() });
+        let reply =
+            out.iter().find_map(|a| if let Action::Reply { reply, .. } = a { Some(reply.clone()) } else { None });
+        (out, reply.unwrap())
+    };
+    let sent = |out: &[Action]| {
+        let text = |a: &Action| if let Action::Chat { text, .. } = a { Some(text.clone()) } else { None };
+        out.iter().filter_map(text).collect::<Vec<_>>()
+    };
+    let (out, reply) = write("$f00leo", "gg $l[http://example.org]here$l 5$.");
+    assert!(reply.ok && news(&out).is_empty(), "Discord has it already");
+    assert_eq!(sent(&out), ["$z$s[Discord] [$$f00leo$z$s] gg $$l[http://example.org]here$$l 5$$."]);
+    // Nobody passes for somebody else, even a master admin or a player.
+    let (out, _) = write("x] [ann", "hi.");
+    assert_eq!(sent(&out), ["$z$s[Discord] [x) (ann$z$s] hi."]);
+    let (out, _) = write("boss", "say hello.");
+    assert_eq!(sent(&out), ["$z$s[Discord] [boss$z$s] say hello."]);
+    for words in ["/admin next", "/kick ann", "  /relaunch", "//", "", " "] {
+        let (out, reply) = write("boss", words);
+        assert!(!reply.ok && sent(&out).is_empty() && calls(&out).is_empty(), "{words}");
+        assert!(!out.contains(&Action::Restart));
+    }
+    assert!(texts(&g.chat("ann", "/chatlog")).iter().any(|r| r.contains("gg $$l[http://example.org]")));
+}
+
+#[test]
+fn the_owner_runs_the_server_from_discord() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.wait(60);
+    let ask = |g: &mut Game, by: &str, command: &str| {
+        let out = g.input(Input::Discord { id: 7, by: by.into(), command: command.into() });
+        let reply =
+            out.iter().find_map(|a| if let Action::Reply { reply, .. } = a { Some(reply.clone()) } else { None });
+        (out, reply.unwrap())
+    };
+    for command in ["next", "restart", "relaunch"] {
+        let (out, reply) = ask(&mut g, "ann", command);
+        assert!(!reply.ok && reply.confirm.is_none() && chat(&out).is_empty(), "{command}: not a master admin");
+        let (out, reply) = ask(&mut g, "boss", command);
+        assert!(!reply.ok && chat(&out).is_empty() && calls(&out).is_empty(), "{command}");
+        assert!(!out.contains(&Action::Restart));
+        assert_eq!(reply.confirm.unwrap().command, format!("{command} confirm"));
+    }
+    let (out, reply) = ask(&mut g, "boss", "relaunch confirm");
+    assert!(reply.ok && out.contains(&Action::Restart));
+    let (out, reply) = ask(&mut g, "boss", "kick ann being rude");
+    assert!(reply.ok && said(&out, "boss kicked ann!"), "{reply:?}");
+    assert_eq!(calls(&out), ["Kick ann"]);
+    let (_, reply) = ask(&mut g, "boss", "kick nobody");
+    assert!(!reply.ok);
+    let (out, reply) = ask(&mut g, "boss", "next confirm");
+    assert!(reply.ok && !calls(&out).is_empty());
+
+    // Nobody loses anything, but Warden still asks.
+    let mut g = Game::with(&[]);
+    let (_, reply) = ask(&mut g, "boss", "restart");
+    assert!(reply.confirm.is_none());
+    let (out, reply) = ask(&mut g, "boss", "relaunch");
+    assert!(reply.confirm.is_some() && !out.contains(&Action::Restart));
+}
+
+#[test]
+fn discord_only_has_some_commands() {
     let mut g = weekly(&["ann"]);
     g.wait(60);
     let mut ask = |by: &str, command: &str| {
@@ -9124,8 +9190,10 @@ fn discord_only_chooses_the_track_of_the_week() {
         ("ann", "thisweek uid:uid1"),
         ("boss", "thisweek uid:nothing"),
         ("boss", "thisweek 1"),
-        ("boss", "kick ann"),
-        ("boss", "next"),
+        ("boss", "ban ann"),
+        ("boss", "mode laps now"),
+        ("boss", "previous"),
+        ("ann", "kick ann"),
         ("ann", "say hello"),
         ("boss", "say /kick ann"),
         ("boss", "say"),
