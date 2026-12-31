@@ -53,7 +53,7 @@ const FROM_DISCORD: [&str; 6] = ["next", "restart", "kick", "relaunch", "nextwee
 const OF_THE_WEEK: [&str; 2] = ["nextweek", "thisweek"];
 /// What helps the players of a server without being there. The others only
 /// change the screen of the one who writes them, and expect them in the game.
-const FROM_DASHBOARD: [&str; 41] = [
+const FROM_DASHBOARD: [&str; 42] = [
     "extend",
     "timeleft",
     "timelimit",
@@ -69,6 +69,7 @@ const FROM_DASHBOARD: [&str; 41] = [
     "clearqueue",
     "add",
     "remove",
+    "shuffle",
     "nextweek",
     "thisweek",
     "prizes",

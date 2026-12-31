@@ -16,7 +16,10 @@ use crate::{
     store::Write,
     ui::Panel,
 };
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 /// The automatic return to a map is not tried more often than this.
 const HOLD_PAUSE: i64 = 5 * 60;
@@ -296,11 +299,15 @@ impl Session {
         self.queue.iter().find_map(|q| self.find_map(&q.uid))
     }
 
+    /// Whether Warden asked for another track, and it is not there yet.
+    pub(super) fn is_changing(&self) -> bool {
+        self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW)
+    }
+
     /// The map that comes next, when Warden is the one who chooses it. A change
     /// that is under way no longer looks at the jukebox.
     fn chosen_next(&self) -> Option<&MapInfo> {
-        let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
-        if !changing && !self.ending && self.waiting.is_empty() {
+        if !self.is_changing() && !self.ending && self.waiting.is_empty() {
             return self.first_queued();
         }
         let file = self.change_to.as_ref()?;
@@ -405,9 +412,8 @@ impl Session {
 
     /// No run is lost, and the game server counts from zero again.
     pub(super) fn stay_on_map(&mut self) {
-        let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
         let long = self.now - self.race_since >= LONGEST_RACE;
-        let free = self.racing && !changing && self.mode() == Mode::TimeAttack;
+        let free = self.racing && !self.is_changing() && self.mode() == Mode::TimeAttack;
         if self.settings.hold_map && long && free && self.players.values().all(|p| p.spectator) {
             // Tried again later if the game server refuses.
             self.race_since += HOLD_PAUSE;
@@ -460,6 +466,36 @@ impl Session {
     pub(super) fn restart_match(&mut self) {
         self.end_vote();
         self.request_change(vec![Call::new("ChallengeRestart", vec![])]);
+    }
+
+    /// `/shuffle`. The tracks only move, so none can be lost. Their numbers in
+    /// `/list` stay the same.
+    pub(super) fn shuffle_maps(&mut self, login: &str, arguments: &str) {
+        // The next track is already chosen then, and would no longer be the next one.
+        if !self.racing || self.is_changing() {
+            return self.refuse(login, "The track is changing, try again in a moment!");
+        }
+        let others = self.maps.iter().filter(|m| m.uid != self.map.uid);
+        let mut others: Vec<(&str, &str)> = others.map(|m| (m.uid.as_str(), m.file.as_str())).collect();
+        if others.len() < 2 {
+            return self.refuse(login, "There are not enough tracks to shuffle!");
+        }
+        if arguments != "confirm" {
+            let question = format!("Shuffle the {} tracks of the server", self.maps.len());
+            let warning = Some("Their current order will be lost!");
+            return self.ask_warned(login, &question, warning, "Shuffle", "admin shuffle confirm".into());
+        }
+        others.sort_by_cached_key(|(uid, _)| {
+            let mut dice = DefaultHasher::new();
+            (self.now, &self.settings.key, uid).hash(&mut dice);
+            dice.finish()
+        });
+        let files: Vec<Value> = others.into_iter().map(|(_, file)| file.into()).collect();
+        self.close_window(login);
+        self.call("ChooseNextChallengeList", vec![files.into()]);
+        self.save_map_list();
+        let who = self.signed(login);
+        self.say(format!("{who} shuffles the tracks!"));
     }
 
     /// For the dashboard.

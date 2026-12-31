@@ -31,6 +31,8 @@ How long a change takes, on three servers with players: **V** 2026-12-30
 
 - `ChooseNextChallenge(file)` puts a track of the list right after the current one, then `NextChallenge()` goes there. **V** 2026-12-27
 - The server **moves** the track inside its list when you choose or insert it. Never keep an index as an identity. **V** 2026-12-28
+- `ChooseNextChallengeList([files])` does the same for many tracks at once: they go right after the current one, in the order of the array, and the first of them is the next track. With all the others in the array, it gives the whole list a new order while the race goes on: same tracks, none twice, and the current one comes first. 13 ms for 816 tracks, 17 ms for 1125. A file that is not in the list is skipped without a fault, and the answer is the number of tracks found. Not tested during a change of track. **V** 2026-12-31
+- `SaveMatchSettings` writes the tracks in the order of the moment, and the place of the current one in `<startindex>`. **V** 2026-12-31
 - `ChallengeRestart()` plays the current one again. In Cup, a parameter `true` keeps the scores. ([methods])
 - A controller with its own queue should choose the next track at the end of the current one, not before, so that votes and changes still count. **A**
 

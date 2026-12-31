@@ -89,3 +89,13 @@ Réservé aux modérateurs.
 - `/add <numéro TMX>` télécharge le circuit. S'il n'est pas sur tmrpg.com, Warden demande confirmation.
 - `/remove` retire le circuit en cours, `/remove 12` le numéro 12. Warden demande confirmation, avec un avertissement en rouge si le circuit est sur tmrpg.com. Les temps restent dans la base : ils reviennent si le circuit revient.
 - Le dernier circuit du serveur ne peut pas être retiré.
+
+## Mélanger les circuits *(0.48)*
+
+`/shuffle` met les circuits du serveur dans un ordre au hasard, une seule fois. Réservé aux modérateurs, dans le jeu ou depuis le tableau de bord. Warden demande confirmation : l'ordre d'avant est perdu.
+
+- Le circuit en cours continue, et personne ne perd sa course. Le nouvel ordre commence au circuit suivant.
+- Les circuits de la file passent toujours en premier.
+- Les numéros de `/list` ne changent pas : ils suivent les étoiles, pas l'ordre de passage. `/nextmap` dit quel circuit vient ensuite.
+- L'ordre est écrit dans le fichier `match_settings`, et reste après un redémarrage.
+- Pendant un changement de circuit, la commande est refusée : il faut réessayer quand la course a repris.

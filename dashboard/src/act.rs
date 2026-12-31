@@ -20,7 +20,7 @@ pub const LENGTHS: [(&str, &str); 6] =
     [("1", "1 hour"), ("3", "3 hours"), ("24", "1 day"), ("168", "1 week"), ("720", "30 days"), ("forever", "Forever")];
 
 /// What the command line proposes. Warden decides what it takes.
-pub const COMMANDS: [(&str, &str); 25] = [
+pub const COMMANDS: [(&str, &str); 26] = [
     ("/extend", "More time on this track"),
     ("/timeleft", "<time>, like 45, 1h30 or 90s"),
     ("/timelimit", "<minutes> [extension], for every track"),
@@ -34,6 +34,7 @@ pub const COMMANDS: [(&str, &str); 25] = [
     ("/juke", "<number or name>"),
     ("/clearqueue", "Empty the queue"),
     ("/add", "<TMX id>"),
+    ("/shuffle", "Put the tracks in a random order"),
     ("/players", "Who is there"),
     ("/warn", "<login>"),
     ("/kick", "<login> [reason]"),

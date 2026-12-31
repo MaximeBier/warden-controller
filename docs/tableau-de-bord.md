@@ -46,7 +46,7 @@ Players permet d'avertir, renvoyer, rendre muet ou interdire un joueur, et de do
 
 - Une liste revient en texte, 40 lignes au plus : `/list rpg`, `/players`, `/bans`, `/ranks`.
 - `/skip` passe le circuit sans vote.
-- `/skip`, `/previous`, `/restart`, `/endround`, `/clearqueue` et `/mode … now` demandent d'abord s'il y a des joueurs. `/remove`, `/delrec` et `/add` demandent comme dans le jeu.
+- `/skip`, `/previous`, `/restart`, `/endround`, `/clearqueue` et `/mode … now` demandent d'abord s'il y a des joueurs. `/remove`, `/shuffle`, `/delrec` et `/add` demandent comme dans le jeu.
 - Restent dans le jeu : les mots de passe, les messages privés, les votes et tout ce qui n'agit que sur l'écran d'un joueur, comme `/recs` ou `/w`. La page le dit.
 - Un emoji est retiré, le jeu ne sait pas l'afficher.
 

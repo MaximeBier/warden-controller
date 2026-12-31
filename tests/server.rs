@@ -441,6 +441,27 @@ async fn a_removed_map_does_not_come_back() {
 }
 
 #[tokio::test]
+async fn shuffled_tracks_are_all_still_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, _) = web(no_site).await;
+    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+    until("start", || game.count("GetCurrentRanking", "") > 0).await;
+    game.join("boss");
+    game.expect("ChatSendServerMessage", "boss joined").await;
+    let read = game.count("GetChallengeList", "");
+    game.chat("boss", "/shuffle confirm");
+    game.expect("ChatSendServerMessage", "boss shuffles the tracks!").await;
+    game.expect("SaveMatchSettings", "MatchSettings/warden.txt").await;
+    until("the list", || game.count("GetChallengeList", "") > read).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(game.count("ChooseNextChallengeList", ""), 1);
+    assert_eq!(game.count("NextChallenge", ""), 0, "the race goes on");
+    assert_eq!(tracks_of(&warden.store, dir.path()), [1, 2, 3]);
+    warden.stop().await;
+}
+
+#[tokio::test]
 async fn a_list_that_changes_while_it_is_read_is_read_again() {
     // With 500 tracks, the list becomes shorter than what is asked next.
     for (count, leaving) in [(1_000, vec![700, 5]), (500, vec![5])] {
