@@ -6416,9 +6416,11 @@ fn statistics_count_the_visits_of_everybody() {
     assert_eq!(card(&mut g, "ann"), "1");
     g.wait(400);
     assert_eq!((card(&mut g, "ann"), active(&mut g)), ("1".into(), vec!["$ffc1".into()]));
-    // Bob comes twice, and goes.
-    for _ in 0..2 {
-        g.input(Input::Joined(person("bob")));
+    // Bob comes twice, and goes. The second time, everybody reads it.
+    for visits in ["42", "42  Visits: 2"] {
+        let out = g.input(Input::Joined(person("bob")));
+        let line = format!("bob joined  Zone: France  Ladder: {visits}");
+        assert!(chat(&out).iter().any(|(_, l)| l.ends_with(&line)), "{line} in {:?}", chat(&out));
         g.wait(400);
         g.input(Input::Left { login: "bob".into() });
         g.wait(10);
@@ -6450,6 +6452,11 @@ fn statistics_count_the_visits_of_everybody() {
     g.store.write(Write::Player { login: "old".into(), nickname: "Old".into(), zone: String::new(), at: 1 });
     g.store.flush();
     assert_eq!(card(&mut g, "old"), "-");
+    // Coming from another server is a first visit here.
+    let before = g.now - 3_600;
+    other(&mut g, "cleo", before);
+    let out = g.input(Input::Joined(person("cleo")));
+    assert!(said(&out, "Player: cleo joined") && !said(&out, "Visits"), "{:?}", chat(&out));
 }
 
 #[test]

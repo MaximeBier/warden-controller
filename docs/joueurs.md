@@ -2,7 +2,7 @@
 
 ## Arrivée
 
-Un message annonce chaque arrivée avec le rang, la région et la place au classement du jeu. Un autre annonce les départs avec la durée de la visite. Une nouvelle personne est annoncée comme « New Player ».
+Un message annonce chaque arrivée avec le rang, la région et la place au classement du jeu. Un autre annonce les départs avec la durée de la visite. Une nouvelle personne est annoncée comme « New Player ». À partir de la deuxième visite, l'arrivée dit aussi combien de fois le joueur est venu sur ce serveur, « Visits: 12 ». *(0.50)*
 
 Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)* Elle donne aussi le lien du Discord *(0.26)* et celui qui ajoute le serveur aux favoris *(0.29)*, quand ils sont réglés.
 
