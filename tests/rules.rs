@@ -1648,7 +1648,7 @@ fn the_chat_leaves_the_screen_when_asked_for() {
     g.finish("ann", 0);
     let window = g.chat("ann", "/w");
     let out = g.click("ann", button(&window, "Hide chat while driving"));
-    assert!(said(&out, "you may miss messages"), "{:?}", self::chat(&out));
+    assert!(said(&out, "will hide while you drive"), "{:?}", self::chat(&out));
     assert_eq!(chat(&g.wait(30)), None, "not at the start");
     assert_eq!(chat(&g.pass("ann", 0, 10_000)), Some(false));
     assert_eq!(chat(&g.pass("ann", 1, 20_000)), None, "told once");
@@ -1738,7 +1738,7 @@ fn the_cross_of_the_chat_is_there_without_the_editor() {
     g.now += 10;
     assert_eq!(look(&mut seen, &started), shown);
     // Hidden while they drive: only they are told, and the chat is still there.
-    let warning = "from the first checkpoint on";
+    let warning = "The chat will hide while you drive.";
     let out = g.click("ann", Edit::Chat(Chat::Driving).action());
     assert_eq!(look(&mut seen, &out), (Some(Chat::Driving), true));
     let told: Vec<_> = chat(&out).into_iter().filter(|(_, text)| text.contains(warning)).map(|(to, _)| to).collect();

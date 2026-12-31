@@ -178,10 +178,9 @@ impl Session {
             self.keep_clearing(login);
         }
         self.show_game(login);
-        // After a click too: nothing leaves the screen yet, and they must know what they lose.
+        // After a click too: nothing leaves the screen yet.
         if clears && before != chat {
-            let text = "from the first checkpoint on: you may miss messages.";
-            self.tell(login, format!("The chat will be {HIGHLIGHT}hidden{MESSAGE} while you drive, {text}"));
+            self.tell(login, format!("The chat will {HIGHLIGHT}hide{MESSAGE} while you drive."));
         }
     }
 

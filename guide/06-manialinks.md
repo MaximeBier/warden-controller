@@ -121,7 +121,7 @@ The most reliable button is a label on top of the drawing, with a text of one sp
 | Part | What we saw |
 |---|---|
 | `challenge_info` | the box with the track name. Can be hidden. **V** 2026-12-27 |
-| `chat` | can be hidden. **V** 2026-12-27 |
+| `chat` | can be hidden. **V** 2026-12-27. The player can write nothing meanwhile, and finds the messages that came once it is back. **V** 2026-12-31 |
 | `net_infos` | no visible effect in a Time Attack race: Prev / Best stays (V 2026-12-27, sent values confirmed in the log). An earlier note said hidden, but that was the intent, not a check |
 | `checkpoint_list` | the list of who passed a checkpoint first, between the time and the speed, says the configuration of Records-Eyepiece, a plugin of XAseco. No change seen on 2026-12-27, but the list only comes when several players pass the same checkpoint. To be seen in the game (**A**) |
 | `notice`, `round_scores` | no visible change in Time Attack. **V** 2026-12-27. Probably useful in Rounds (**A**) |
