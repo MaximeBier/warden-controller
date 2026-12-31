@@ -1,7 +1,9 @@
 //! Finds the Discord server of the owner, and makes the channels there.
 
 use super::{
-    Room, commands, name_of, named, names,
+    Room, commands,
+    emojis::Emojis,
+    name_of, named, names,
     rest::{Problem, Rest},
     with_key,
 };
@@ -16,7 +18,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::time::sleep;
@@ -46,6 +48,7 @@ pub struct Home {
     pub reads: bool,
     /// The role that shows the channels of each server, by its key.
     pub roles: Mutex<BTreeMap<String, String>>,
+    pub emojis: Mutex<Arc<Emojis>>,
 }
 
 pub const CANNOT_READ: &str =
@@ -252,7 +255,8 @@ pub async fn find(shared: &Shared, config: &config::Discord, rest: Rest) -> Resu
     }
     let rooms = rooms.into_iter().filter_map(|r| Some((r, known.channels.get(&name(r))?.clone()))).collect();
 
-    let home = Home { rest, application, bot, guild, owner, rooms, reads, roles: Mutex::default() };
+    let home =
+        Home { rest, application, bot, guild, owner, rooms, reads, roles: Mutex::default(), emojis: Mutex::default() };
     commands::offer(&home, &commands::list(shared)).await?;
     Ok(home)
 }
