@@ -31,7 +31,7 @@ Toutes les commandes s'écrivent dans le chat. `/help` les montre dans le jeu, r
 | `/map` | `/track` | Fiche du circuit en cours | 0.1 |
 | `/playtime` | | Depuis combien de temps le circuit en cours est joué | 0.27 |
 | `/nextmap` | | Le prochain circuit : le premier de la file, sinon le suivant de la liste du serveur | 0.40 |
-| `/list` | `/l`, `/maps` | Circuits du serveur. Accepte `nofin`, `finished`, `new`, des mots, et [d'autres filtres](circuits.md#la-liste-des-circuits) | 0.1 |
+| `/list` | `/l`, `/maps` | Circuits du serveur. Accepte `nofin`, `finished`, `new`, `notcleared` *(0.51)*, des mots, et [d'autres filtres](circuits.md#la-liste-des-circuits) | 0.1 |
 | `/juke` | `/j`, `/jukebox` | Met un circuit dans la file, par son numéro ou son nom. Sans rien, montre la file | 0.1 |
 | `/drop` | | Retire son circuit de la file | 0.1 |
 | `/skip` | | Lance un vote pour passer le circuit | 0.1 |
@@ -72,7 +72,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `/stats` | `/laston` | Menu des statistiques, ou fiche d'un joueur | 0.1 |
 | `/active` | | Joueurs les plus présents | 0.1 |
 | `/avg` | `/rank` | Son rang moyen, ou celui d'un joueur | 0.2 |
-| `/leaderboard` | `/lb`, `/top100` | Classement des joueurs : points, rang moyen, podiums ou circuits finis, sur tmrpg.com ou sur les records du serveur. `/lb local average` ouvre tout de suite un onglet. `/top100` date de la 0.2 | 0.47 |
+| `/leaderboard` | `/lb`, `/top100` | Classement des joueurs : points, rang moyen, podiums, circuits finis ou circuits validés *(0.51)*, sur tmrpg.com ou sur les records du serveur. `/lb local average` ouvre tout de suite un onglet. `/top100` date de la 0.2 | 0.47 |
 | `/week` | | Circuit de la semaine. `winners` : gagnants. `leaderboard` : classement cumulé | 0.3 |
 | `/topsums` | | Le même classement, par places dans les trois premiers. S'ouvre sur tmrpg.com *(0.47)*. `local` : sur les records du serveur | 0.1 |
 | `/toprecs` | | Le même classement, par nombre de circuits finis. S'ouvre sur tmrpg.com *(0.47)*. `local` : sur les records du serveur | 0.1 |

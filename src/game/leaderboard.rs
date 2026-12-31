@@ -53,10 +53,11 @@ enum Order {
     Average,
     Top3,
     Tracks,
+    Cleared,
 }
 
 impl Order {
-    const ALL: [Self; 4] = [Self::Points, Self::Average, Self::Top3, Self::Tracks];
+    const ALL: [Self; 5] = [Self::Points, Self::Average, Self::Top3, Self::Tracks, Self::Cleared];
 
     fn name(self) -> &'static str {
         match self {
@@ -64,6 +65,7 @@ impl Order {
             Self::Average => "Average",
             Self::Top3 => "Top 3",
             Self::Tracks => "Tracks",
+            Self::Cleared => "Cleared",
         }
     }
 
@@ -74,6 +76,7 @@ impl Order {
             Self::Points => "points",
             Self::Average => "average",
             Self::Tracks => "tracks",
+            Self::Cleared => "cleared",
         }
     }
 }
@@ -144,7 +147,7 @@ impl Session {
         sources
     }
 
-    /// `/leaderboard [rpg|mini|local] [points|average|top3|tracks]`
+    /// `/leaderboard [rpg|mini|local] [points|average|top3|tracks|cleared]`
     pub(super) fn leaderboard(&mut self, login: &str, arguments: &str) {
         self.ranked_players(login, arguments, Order::Points);
     }
@@ -177,9 +180,14 @@ impl Session {
             Source::Counted => self.site_placings(all).into_iter().map(Line::from).collect(),
             Source::Local => self.local_placings(all, usize::MAX).into_iter().map(Line::from).collect(),
         };
-        // Only the site gives points.
+        // Only the site gives points, and only its times clear a track.
         let site = matches!(source, Source::Site(_));
-        let orders: Vec<Order> = Order::ALL.into_iter().filter(|&o| site || o != Order::Points).collect();
+        let orders = Order::ALL.into_iter().filter(|&o| match o {
+            Order::Points => site,
+            Order::Cleared => source != Source::Local,
+            _ => true,
+        });
+        let orders: Vec<Order> = orders.collect();
         // Another source may still have what the player wanted.
         let order = if orders.contains(&wanted) { wanted } else { orders[0] };
 
@@ -196,6 +204,8 @@ impl Session {
                 lines.sort_by_key(|l| Reverse(l.medals));
             }
             Order::Tracks => lines.sort_by_key(|l| Reverse((l.tracks, l.medals))),
+            // It has its own list.
+            Order::Cleared => lines.clear(),
         }
 
         let mut columns = vec![("Rank", 0.09), ("Player", 0.0)];
@@ -220,6 +230,28 @@ impl Session {
         let (mut rows, mut own) = self.top(login, rows.collect());
         // An older version did not keep the medals: they come with the next reading.
         let unread = lines.iter().any(|l| l.medals.is_none());
+        let mut part = if source == Source::Counted { self.tracks_counted(login) } else { String::new() };
+        if order == Order::Cleared {
+            let game = if let Source::Site(game) = source { Some(game) } else { None };
+            let counts = self.cleared_counts(all, game);
+            let list = counts.players.iter().zip(1..).map(|(p, rank)| {
+                let m = if self.accounts.same(&p.login, login) { IN_WINDOW } else { "" };
+                let row = vec![
+                    cell(format!("{m}{rank}.")),
+                    Self::player_cell(&p.nickname, &p.login),
+                    cell(format!("{m}{}/{}", p.cleared, counts.tracks)),
+                    cell(format!("{m}{}%", p.cleared * 100 / counts.tracks.max(1))),
+                ];
+                (p.login.clone(), row)
+            });
+            (rows, own) = self.top(login, list.collect());
+            (heading, widths) = (vec!["Rank", "Player", "Cleared", ""], vec![0.09, 0.77, 0.18, 0.12]);
+            part = if counts.known < counts.tracks {
+                format!(" ({} of {} tracks)", counts.known, counts.tracks)
+            } else {
+                String::new()
+            };
+        }
         if let Source::Site(game) = source
             && order == Order::Top3
             && unread
@@ -238,7 +270,6 @@ impl Session {
         let choices = sources.iter().filter(|_| sources.len() > 1);
         let choices = choices.map(|&s| tab(s.name(), s, wanted, s == source)).collect();
         let orders = orders.iter().map(|&o| tab(o.name(), source, o, o == order)).collect();
-        let part = if source == Source::Counted { self.tracks_counted(login) } else { String::new() };
         tracing::debug!("{login} reads the leaderboard: {}, {}, {} rows", source.name(), order.name(), rows.len());
         self.read_facts();
         let window = OpenWindow::new(format!("Leaderboard: {}{part}", source.name()), RECORDS_ICON, &widths, rows)

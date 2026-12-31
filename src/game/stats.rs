@@ -8,7 +8,7 @@ use super::{
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::{ActivePlayer, Facts, Placing, Played, Spent};
+use crate::store::{ActivePlayer, Facts, Placing, Played, SiteRank, Spent};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -314,7 +314,7 @@ impl Session {
     pub(super) fn tracks_counted(&self, login: &str) -> String {
         let Some(facts) = &self.facts else { return String::new() };
         let all = self.wants_all(login);
-        let ranked: HashSet<u32> = facts.site.ranks.iter().map(|r| r.0).collect();
+        let ranked: HashSet<u32> = facts.site.ranks.iter().map(|r| r.map).collect();
         let ranked: HashSet<&str> = ranked.into_iter().map(|map| facts.tracks[map as usize].uid.as_str()).collect();
         let (some, count) = if all {
             (ranked.len(), facts.tracks.len())
@@ -330,7 +330,7 @@ impl Session {
         let here: HashSet<&str> = self.maps.iter().map(|m| m.uid.as_str()).collect();
         let there: Vec<bool> = facts.tracks.iter().map(|t| all || here.contains(t.uid.as_str())).collect();
         let mut sums = vec![([0; 3], 0, 0); facts.site.people.len()];
-        for &(_, who, rank) in facts.site.ranks.iter().filter(|r| there[r.0 as usize]) {
+        for &SiteRank { who, rank, .. } in facts.site.ranks.iter().filter(|r| there[r.map as usize]) {
             let (medals, ranked, ranks): &mut ([usize; 3], usize, usize) = &mut sums[who as usize];
             *ranked += 1;
             *ranks += rank as usize;

@@ -297,10 +297,10 @@ fn an_old_list_of_the_site_does_not_undo_a_new_time() {
     let old = || vec![record("x", &[9_000, 18_000, 27_000]), record("ann", &[11_000, 22_000, 33_000])];
     let ranks = |out: &[Action]| -> Vec<(String, u32)> {
         let board = out.iter().rev().find_map(|a| match a {
-            Action::Save(Write::RpgRanks { logins, .. }) => Some(logins.clone()),
+            Action::Save(Write::RpgRanks { records, .. }) => Some(records.clone()),
             _ => None,
         });
-        board.unwrap().into_iter().zip(1..).collect()
+        board.unwrap().into_iter().map(|(login, _)| login).zip(1..).collect()
     };
     let first = |login: &str, other: &str| vec![(login.to_owned(), 1), (other.to_owned(), 2)];
 
@@ -2908,7 +2908,8 @@ fn a_list_is_sorted_by_rank() {
     let mut g = Game::with(&["bob"]);
     let ranks = |n: u32, logins: &[&str]| Write::RpgRanks {
         uid: map(n).uid,
-        logins: logins.iter().map(|l| (*l).to_owned()).collect(),
+        records: logins.iter().map(|l| ((*l).to_owned(), 0)).collect(),
+        part: None,
     };
     // Bob is second here, third on map 2, and nobody asked about map 3.
     let records = vec![remote_record("x", 1, &[]), remote_record("bob", 2, &[])];
@@ -6323,9 +6324,8 @@ fn statistics_show_who_plays_and_who_wins() {
 fn another_account_shows_the_records_of_the_main_one() {
     let mut g = Game::with(&["boss", "ann2", "bob"]);
     // The main account never came here: only tmrpg.com knows it.
-    let logins = |all: &[&str]| all.iter().map(|l| l.to_string()).collect();
-    g.store.write(Write::RpgRanks { uid: map(1).uid, logins: logins(&["ann", "x", "ann2"]) });
-    g.store.write(Write::RpgRanks { uid: map(2).uid, logins: logins(&["x", "ann"]) });
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("ann", 29_000), ("x", 30_000), ("ann2", 31_000)]);
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("x", 30_000), ("ann", 40_000)]);
     let (login, nickname) = ("ann".to_owned(), "$00fAnn".to_owned());
     let players = vec![Ranked { login, nickname, points: 5_162, average: 1.5, finished: 2, medals: None }];
     g.store.write(Write::Ranking { game: Ranking::Rpg, players });
@@ -6703,7 +6703,7 @@ fn ranks_read_for_another_server_are_not_read_again() {
     };
     let first = asked(g.wait(1));
     let other = if first == ["uid2"] { "uid3" } else { "uid2" };
-    g.store.write(Write::RpgRanks { uid: other.into(), logins: vec!["ann".into()] });
+    g.store.write(Write::RpgRanks { uid: other.into(), records: vec![("ann".into(), 1)], part: None });
     g.store.flush();
     assert!(asked(g.wait(600)).is_empty());
 }
@@ -7587,7 +7587,7 @@ fn the_leaderboard_has_an_order_and_a_source() {
         window.tabs().map(|t| if t.selected { format!("[{}]", t.text) } else { t.text.clone() }).collect()
     };
     // Nothing of the site yet.
-    assert_eq!(chosen(&g.chat("ann", "/lb")), ["[RPG]", "Local", "[Average]", "Top 3", "Tracks"]);
+    assert_eq!(chosen(&g.chat("ann", "/lb")), ["[RPG]", "Local", "[Average]", "Top 3", "Tracks", "Cleared"]);
 
     let ranked = |login: &str, points, average, finished, medals| Ranked {
         login: login.into(),
@@ -7608,7 +7608,7 @@ fn the_leaderboard_has_an_order_and_a_source() {
     g.store.flush();
     // This server has no ranking of its own: it shows those of the others.
     let out = g.chat("ann", "/leaderboard");
-    assert_eq!(chosen(&out), ["[RPG]", "Mini RPG", "Local", "[Points]", "Average", "Top 3", "Tracks"]);
+    assert_eq!(chosen(&out), ["[RPG]", "Mini RPG", "Local", "[Points]", "Average", "Top 3", "Tracks", "Cleared"]);
     let ranks = |out: &[Action]| -> Vec<String> {
         let first = |row: &String| row.replace("$ffc", "").split('|').take(2).collect::<Vec<_>>().join("");
         texts(out).iter().map(first).collect()
@@ -7621,7 +7621,7 @@ fn the_leaderboard_has_an_order_and_a_source() {
 
     // The medals are not there yet, and the tab tells when they come.
     let mini = g.chat("ann", "/topsums mini");
-    assert_eq!(chosen(&mini), ["RPG", "[Mini RPG]", "Local", "Points", "Average", "[Top 3]", "Tracks"]);
+    assert_eq!(chosen(&mini), ["RPG", "[Mini RPG]", "Local", "Points", "Average", "[Top 3]", "Tracks", "Cleared"]);
     assert_eq!(texts(&mini), ["Top 3 available soon."]);
     g.store.write(Write::RankingAsked { game: Ranking::Mini, at: g.now - 3_600 });
     g.store.flush();
@@ -7637,6 +7637,148 @@ fn the_leaderboard_has_an_order_and_a_source() {
     let out = g.click("ann", rpg);
     assert_eq!((chosen(&out)[3].as_str(), window(&out).back), ("[Points]", false));
     assert!(said(&g.chat("ann", "/lb nothing"), "Use /lb"));
+}
+
+/// On tmrpg.com, with the part of the site that has the track.
+fn on_the_site(g: &mut Game, n: u32, part: Ranking, records: &[(&str, u32)]) {
+    let records = records.iter().map(|(login, time)| ((*login).to_owned(), *time)).collect();
+    g.store.write(Write::RpgRanks { uid: map(n).uid, records, part: Some(part) });
+    g.store.write(Write::MapOnRpg { uid: map(n).uid, known: true });
+}
+
+#[test]
+fn a_track_is_cleared_near_the_record_until_the_record_falls() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
+    g.start(&["ann"]);
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("x", 27_000), ("ann", 33_000)]);
+    // 90 percent: up to 100 s for a record of 90 s.
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("x", 90_000), ("ann", 100_000), ("y", 100_010)]);
+    on_the_site(&mut g, 3, Ranking::Rpg, &[("y", 50_000), ("x", 80_000)]);
+    let clear = |out: &[Action]| {
+        let times = out.iter().rev().find_map(|a| match a {
+            Action::Show { view: View::Times(times), .. } => Some(times.clear),
+            _ => None,
+        });
+        times.unwrap()
+    };
+    let cleared = |g: &mut Game| {
+        g.store.flush();
+        g.reads_again();
+        texts(&g.chat("ann", "/lb cleared"))
+    };
+    assert_eq!(cleared(&mut g), ["1.|x|2/3|66%", "$ffc2.|$0F0ann|$ffc1/3|$ffc33%", "3.|y|1/3|33%"]);
+
+    let out =
+        g.remote(Remote::Rpg, vec![record("x", &[9_000, 18_000, 27_000]), record("ann", &[11_000, 22_000, 33_000])]);
+    assert_eq!(clear(&out), Some((30_000, false)));
+    let list = |g: &mut Game| {
+        let out = g.chat("ann", "/list notcleared");
+        (window(&out).title.clone(), texts(&out))
+    };
+    let (title, rows) = list(&mut g);
+    assert_eq!(title, "Not cleared: 2 (1/3 cleared)");
+    // Those almost there first.
+    assert_eq!(rows, ["1|$F00Map 1|--|81.8%|33.00|30.00", "3|$F00Map 3|--|--|--|55.55"]);
+
+    assert_eq!(clear(&g.drive("ann", &[10_000, 20_000, 30_000])), Some((30_000, true)));
+    assert_eq!(list(&mut g).0, "Not cleared: 1 (2/3 cleared)");
+    assert_eq!(cleared(&mut g)[..2], ["$ffc1.|$0F0ann|$ffc2/3|$ffc66%", "2.|x|2/3|66%"]);
+
+    // Somebody drives a better record: it is there to clear again.
+    let better = vec![record("y", &[8_000, 16_000, 24_000]), record("ann", &[10_000, 20_000, 30_000])];
+    assert_eq!(clear(&g.remote(Remote::Rpg, better)), Some((26_660, false)));
+    assert_eq!(list(&mut g).0, "Not cleared: 2 (1/3 cleared)");
+    assert_eq!(cleared(&mut g)[0], "1.|y|2/3|66%");
+}
+
+#[test]
+fn a_new_time_does_not_pass_for_a_reading_of_the_site() {
+    let mut g = Game::with(&["ann"]);
+    let old = vec![record("x", &[9_000, 18_000, 27_000]), record("ann", &[11_000, 22_000, 33_000])];
+    g.remote(Remote::Rpg, old);
+    // Read again since, for another server.
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("x", 27_000), ("y", 29_000), ("z", 31_000), ("ann", 33_000)]);
+    g.store.flush();
+    let db = rusqlite::Connection::open(g._dir.path().join("w.db")).unwrap();
+    db.execute("UPDATE maps SET ranks_at = 100 WHERE uid = 'uid1'", []).unwrap();
+    let stored = |g: &Game| {
+        g.store.flush();
+        let mut list = db.prepare("SELECT login, rank, time FROM rpg_ranks ORDER BY rank").unwrap();
+        let rows = list.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        rows.map(Result::unwrap).collect::<Vec<(String, u32, u32)>>()
+    };
+    let rows = |all: [(&str, u32, u32); 4]| all.map(|(login, rank, time)| (login.to_owned(), rank, time));
+
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    assert_eq!(stored(&g), rows([("x", 1, 27_000), ("y", 2, 29_000), ("ann", 3, 30_000), ("z", 4, 31_000)]));
+    g.drive("ann", &[8_000, 16_000, 26_000]);
+    assert_eq!(stored(&g), rows([("ann", 1, 26_000), ("x", 2, 27_000), ("y", 3, 29_000), ("z", 4, 31_000)]));
+    // Records made elsewhere before that are still to be read.
+    let read_at = db.query_row("SELECT ranks_at FROM maps WHERE uid = 'uid1'", [], |r| r.get::<_, i64>(0));
+    assert_eq!(read_at, Ok(100));
+}
+
+#[test]
+fn a_track_cleared_by_two_accounts_of_a_player_counts_once() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
+    g.start(&["boss", "ann2", "ann"]);
+    // Both accounts cleared the first, one only the second, and none the third.
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("x", 27_000), ("ann2", 28_000), ("ann", 29_000)]);
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("x", 90_000), ("ann2", 95_000), ("ann", 130_000)]);
+    on_the_site(&mut g, 3, Ranking::Rpg, &[("x", 50_000), ("ann", 80_000), ("ann2", 90_000)]);
+    g.chat("boss", "/link ann2 ann");
+    g.reads_again();
+    for login in ["ann", "ann2"] {
+        assert_eq!(texts(&g.chat(login, "/lb cleared")), ["1.|x|3/3|100%", "$ffc2.|$0F0ann|$ffc2/3|$ffc66%"]);
+        let out = g.chat(login, "/list notcleared");
+        assert_eq!(window(&out).title, "Not cleared: 1 (2/3 cleared)");
+        assert_eq!(texts(&out), ["3|$F00Map 3|--|62.5%|1:20.00|55.55"]);
+    }
+}
+
+#[test]
+fn each_part_of_the_site_has_its_own_percentage() {
+    let server = |key: &str, game| (key.to_owned(), Some(game));
+    let open_servers = vec![server("a", Ranking::Rpg), server("b", Ranking::Mini)];
+    let mut g = Game::new(Settings { open_servers, ..settings() });
+    g.start(&["ann"]);
+    let ranked = |login: &str| Ranked {
+        login: login.into(),
+        nickname: login.into(),
+        points: 9,
+        average: 1.0,
+        finished: 1,
+        medals: None,
+    };
+    for game in [Ranking::Rpg, Ranking::Mini] {
+        g.store.write(Write::Ranking { game, players: vec![ranked("x")] });
+    }
+    on_the_site(&mut g, 1, Ranking::Mini, &[("x", 97_000), ("ann", 100_010)]);
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("x", 90_000), ("ann", 100_000)]);
+    // Read before the times were kept: only the first place is sure.
+    let old = Write::RpgRanks {
+        uid: map(3).uid,
+        records: vec![("x".into(), 0), ("ann".into(), 0)],
+        part: Some(Ranking::Rpg),
+    };
+    g.store.write(old);
+    g.store.write(Write::MapOnRpg { uid: map(3).uid, known: true });
+    g.store.flush();
+    let db = rusqlite::Connection::open(g._dir.path().join("w.db")).unwrap();
+    db.execute("UPDATE rpg_ranks SET time = NULL WHERE time = 0", []).unwrap();
+    g.reads_again();
+    let mini = g.chat("ann", "/lb mini cleared");
+    assert_eq!(
+        (window(&mini).title.as_str(), texts(&mini)),
+        ("Leaderboard: Mini RPG", vec!["1.|x|1/1|100%".to_owned()])
+    );
+    let rpg = g.chat("ann", "/lb cleared");
+    assert_eq!(window(&rpg).title, "Leaderboard: RPG (1 of 2 tracks)");
+    assert_eq!(texts(&rpg), ["1.|x|2/2|100%", "$ffc2.|$0F0ann|$ffc1/2|$ffc50%"]);
+    let list = g.chat("ann", "/list notcleared");
+    assert_eq!(window(&list).title, "Not cleared: 1 (1/3 cleared, 1 not loaded)");
+    // The times of the server alone say nothing.
+    assert!(!window(&g.chat("ann", "/lb local cleared")).tabs().any(|t| t.text == "Cleared"));
 }
 
 #[test]
@@ -7709,8 +7851,8 @@ fn averages_only_count_the_tracks_a_player_finished() {
     let mut g = Game::with(&["ann", "bob"]);
     assert!(said(&g.chat("ann", "/avg"), "No records on this server yet!"));
     for (n, logins) in [(1, vec!["ann", "bob"]), (2, vec!["x", "bob", "ann"]), (3, vec!["bob", "x", "y", "ann"])] {
-        let logins = logins.into_iter().map(String::from).collect();
-        g.store.write(Write::RpgRanks { uid: map(n).uid, logins });
+        let records = logins.into_iter().map(|l| (l.to_owned(), 0)).collect();
+        g.store.write(Write::RpgRanks { uid: map(n).uid, records, part: None });
     }
     g.store.flush();
     g.reads_again();
@@ -7740,8 +7882,8 @@ fn averages_only_count_the_tracks_a_player_finished() {
     assert!(said(&g.chat("ann", "/avg bob"), "bob  RPG rank: 1/2  Average: 1.7"));
 
     // One good track is not enough for a rank.
-    let logins = vec!["x".into(), "y".into(), "ann".into()];
-    g.store.write(Write::RpgRanks { uid: map(3).uid, logins });
+    let records = ["x", "y", "ann"].map(|l| (l.to_owned(), 0)).into();
+    g.store.write(Write::RpgRanks { uid: map(3).uid, records, part: None });
     g.store.flush();
     g.reads_again();
     let rows = texts(&g.chat("ann", "/top100"));

@@ -46,9 +46,17 @@ pub struct WeeklyPlace {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Write {
     Map(MapInfo),
+    /// Logins and times on tmrpg.com, best first, and the part of the site with the map.
     RpgRanks {
         uid: String,
-        logins: Vec<String>,
+        records: Vec<(String, u32)>,
+        part: Option<Ranking>,
+    },
+    /// A better record, driven here since the ranks were read.
+    RpgRecord {
+        uid: String,
+        login: String,
+        time: u32,
     },
     /// tmrpg.com has the replay of this record.
     SiteReplay {
@@ -405,15 +413,39 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::SharedSetting { name, value } => {
             db.execute("INSERT OR REPLACE INTO settings SELECT id, ?1, ?2 FROM servers", params![name, value])?;
         }
-        // Everybody on tmrpg.com, best first.
-        Write::RpgRanks { uid, logins } => {
+        Write::RpgRanks { uid, records, part } => {
             let map = map_id(db, uid)?;
-            db.execute("UPDATE maps SET ranks_at = unixepoch() WHERE id = ?1", [map])?;
+            db.execute(
+                "UPDATE maps SET ranks_at = unixepoch(), part = coalesce(?2, part) WHERE id = ?1",
+                params![map, part.map(Ranking::key)],
+            )?;
             db.execute("DELETE FROM rpg_ranks WHERE map_id = ?1", [map])?;
-            let mut insert = db.prepare_cached("INSERT OR IGNORE INTO rpg_ranks VALUES (?1, ?2, ?3)")?;
-            for (login, rank) in logins.iter().zip(1i64..) {
-                insert.execute(params![map, login, rank])?;
+            let mut insert = db.prepare_cached("INSERT OR IGNORE INTO rpg_ranks VALUES (?1, ?2, ?3, ?4)")?;
+            for ((login, time), rank) in records.iter().zip(1i64..) {
+                insert.execute(params![map, login, rank, time])?;
             }
+        }
+        // `ranks_at` stays: records made elsewhere since then are still to be read.
+        Write::RpgRecord { uid, login, time } => {
+            let map = map_id(db, uid)?;
+            let known = db
+                .prepare_cached("SELECT rank, time FROM rpg_ranks WHERE map_id = ?1 AND login = ?2")?
+                .query_row(params![map, login], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<u32>>(1)?)))
+                .optional()?;
+            if known.is_some_and(|(_, own)| own.is_some_and(|own| own <= *time)) {
+                return Ok(());
+            }
+            let before = known.map_or(i64::MAX, |(rank, _)| rank);
+            let rank: i64 = db.query_row(
+                "SELECT count(*) + 1 FROM rpg_ranks WHERE map_id = ?1 AND login <> ?2 AND time <= ?3",
+                params![map, login, time],
+                |r| r.get(0),
+            )?;
+            db.execute(
+                "UPDATE rpg_ranks SET rank = rank + 1 WHERE map_id = ?1 AND rank >= ?2 AND rank < ?3",
+                params![map, rank, before],
+            )?;
+            db.execute("INSERT OR REPLACE INTO rpg_ranks VALUES (?1, ?2, ?3, ?4)", params![map, login, rank, time])?;
         }
         Write::SiteReplay { uid, login, time } => {
             db.execute(

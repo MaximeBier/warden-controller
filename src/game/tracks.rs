@@ -6,6 +6,7 @@
 
 use super::{
     MapInfo, Remote,
+    cleared::Clearing,
     rank::Right,
     session::Session,
     text,
@@ -41,12 +42,15 @@ enum Progress {
     NotFinished,
     /// Never drove on it.
     NeverPlayed,
+    /// Without a time on tmrpg.com close enough to the record.
+    NotCleared,
 }
 
-const PROGRESS: [(Progress, &str, &str); 3] = [
+const PROGRESS: [(Progress, &str, &str); 4] = [
     (Progress::Finished, "finished", "Finished"),
     (Progress::NotFinished, "nofin", "Not finished"),
     (Progress::NeverPlayed, "new", "Never played"),
+    (Progress::NotCleared, "notcleared", "Not cleared"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -198,6 +202,8 @@ impl Query {
             Some(Progress::Finished) => finished,
             Some(Progress::NotFinished) => !finished,
             Some(Progress::NeverPlayed) => !finished && !driven,
+            // `tracks_window` knows which ones.
+            Some(Progress::NotCleared) => true,
         };
         progress
             && (self.length.is_empty() || minutes.is_some_and(|m| (from..to).contains(&m)))
@@ -354,6 +360,10 @@ impl Session {
             .filter(|(_, m, f)| query.accepts(m, f, done.contains(&m.uid), driven.contains(&m.uid)))
             .collect();
         query.order.sort(&mut found, &ranks);
+        if query.progress == Some(Progress::NotCleared) {
+            let window = self.not_cleared(login, query, &found);
+            return self.open(login, window);
+        }
         let of_local = matches!(query.order, Order::WorstLocal | Order::BestLocal);
         let place = |map: &MapInfo, facts: &MapFacts| {
             let ranks = if of_local { &ranks.local } else { &ranks.rpg };
@@ -386,15 +396,29 @@ impl Session {
         if rows.is_empty() {
             rows.push(vec![cell("No tracks found!")]);
         }
+        let columns: &[f32] =
+            if remover { &[0.07, 0.45, 0.28, 0.1, 0.17, 0.2] } else { &[0.07, 0.56, 0.34, 0.1, 0.19] };
+        let title = format!("Tracks: {}", found.len());
+        let rank = if of_local { "Local rank" } else { "RPG rank" };
+        let window =
+            OpenWindow::new(title, ICON, columns, rows).wide().heading(&["", "Track", "Author", "Stars", rank]);
+        self.open(login, self.with_choices(window, query));
+    }
+
+    /// The buttons above the list.
+    fn with_choices(&self, window: OpenWindow, query: &Query) -> OpenWindow {
         let pick = |what: &str| query.command().replacen("list", &format!("list pick:{what}"), 1);
         let tab = |text: &str, command, selected| Tab { text: text.into(), command, selected };
         let progress =
             |text, wanted| tab(text, Query { progress: wanted, ..query.clone() }.command(), query.progress == wanted);
-        let shown = vec![
+        let mut shown = vec![
             progress("All", None),
             progress("Not finished", Some(Progress::NotFinished)),
             progress("Finished", Some(Progress::Finished)),
         ];
+        if self.settings.rpg {
+            shown.push(progress("Not cleared", Some(Progress::NotCleared)));
+        }
         let narrow = [("Filter", "filter"), ("Sort", "order"), ("Search", "words")];
         let narrow = narrow.map(|(text, what)| tab(text, pick(what), false)).to_vec();
         let chosen: Vec<Tab> = query
@@ -403,18 +427,44 @@ impl Session {
             .map(|(text, without)| tab(&format!("{CHOSEN}{text}  $f44x"), without.command(), false))
             .collect();
         let clear = if chosen.is_empty() { vec![] } else { vec![tab("Clear all", "list".into(), false)] };
-        let columns: &[f32] =
-            if remover { &[0.07, 0.45, 0.28, 0.1, 0.17, 0.2] } else { &[0.07, 0.56, 0.34, 0.1, 0.19] };
-        let title = format!("Tracks: {}", found.len());
-        let rank = if of_local { "Local rank" } else { "RPG rank" };
-        let window = OpenWindow::new(title, ICON, columns, rows)
+        window.tabs(shown).actions(narrow).below(chosen).below(clear)
+    }
+
+    /// `/list notcleared`: the time to beat on each track, those almost there first.
+    fn not_cleared(&self, login: &str, query: &Query, found: &[Track]) -> OpenWindow {
+        let clearings = self.clearings(login);
+        let count = |wanted| clearings.values().filter(|c| c.cleared == wanted).count();
+        let (cleared, unknown) = (count(Some(true)), count(None));
+        let mut left: Vec<(&Track, Clearing)> = found
+            .iter()
+            .filter_map(|track| Some((track, *clearings.get(&track.1.uid)?)))
+            .filter(|(_, c)| c.cleared == Some(false))
+            .collect();
+        if query.order == Order::Number {
+            left.sort_by(|(_, a), (_, b)| b.percent.unwrap_or(0.0).total_cmp(&a.percent.unwrap_or(0.0)));
+        }
+        let time = |time: Option<u32>| time.map_or_else(|| "--".to_owned(), text::time);
+        let row = |((number, m, facts), c): &(&Track, Clearing)| {
+            vec![
+                cell(number.to_string()),
+                button(text::colored(&m.name), format!("juke uid:{}", m.uid)),
+                cell(facts.stars.map_or_else(|| "--".to_owned(), |n| n.to_string())),
+                // Not rounded up to what clears the track.
+                cell(c.percent.map_or_else(|| "--".to_owned(), |p| format!("{:.1}%", (p * 10.0).floor() / 10.0))),
+                cell(time(c.own)),
+                cell(time(c.target)),
+            ]
+        };
+        let mut rows: Vec<Row> = left.iter().map(row).collect();
+        if rows.is_empty() {
+            rows.push(vec![cell("No tracks found!")]);
+        }
+        let unknown = if unknown > 0 { format!(", {unknown} not loaded") } else { String::new() };
+        let title = format!("Not cleared: {} ({cleared}/{} cleared{unknown})", left.len(), clearings.len());
+        let window = OpenWindow::new(title, ICON, &[0.07, 0.5, 0.1, 0.16, 0.16, 0.17], rows)
             .wide()
-            .heading(&["", "Track", "Author", "Stars", rank])
-            .tabs(shown)
-            .actions(narrow)
-            .below(chosen)
-            .below(clear);
-        self.open(login, window);
+            .heading(&["", "Track", "Stars", "% of WR", "PB", "To beat"]);
+        self.with_choices(window, query)
     }
 
     fn pick_filter(&mut self, login: &str, query: &Query) {
@@ -443,7 +493,8 @@ impl Session {
             vec![choice("Any", query.karma.is_empty(), karma(""))],
             vec![choice("Any", query.author.is_empty(), author(""))],
         ];
-        columns[0].extend(PROGRESS.map(|(p, _, text)| choice(text, query.progress == Some(p), progress(Some(p)))));
+        let played = PROGRESS.iter().filter(|(p, ..)| self.settings.rpg || *p != Progress::NotCleared);
+        columns[0].extend(played.map(|&(p, _, text)| choice(text, query.progress == Some(p), progress(Some(p)))));
         columns[1].extend(LENGTHS.map(|(text, v)| choice(text, query.length == v, length(v))));
         columns[2].extend(known_stars.iter().map(|n| {
             let v = n.to_string();

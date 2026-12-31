@@ -176,12 +176,16 @@ fn records(skin: Dress, panel: &RecordsPanel) -> String {
 }
 
 fn best_times(skin: Dress, panel: &BestTimes) -> String {
-    let rows = [
+    let mut rows = vec![
         ("PB:", panel.personal, Some(action::OWN_BEST)),
         ("Dedi:", panel.dedimania, Some(action::DEDIMANIA_RECORDS)),
         ("TMX:", panel.tmx, Some(action::TMX_RECORDS)),
         ("RPG:", panel.rpg, Some(action::RPG_RECORDS)),
     ];
+    // One more line, in the same room.
+    let y = |i: usize| if panel.clear.is_some() { -((3 + 165 * i / 10) as f32) / 10.0 } else { row_y(i) };
+    let cleared = panel.clear.is_some_and(|(_, cleared)| cleared);
+    rows.extend(panel.clear.map(|(time, _)| ("Clear:", Some(time), Some(action::CLEAR))));
     let mut page = Page::dressed(Slot::Times, skin);
     page.open("frame", &[("posn", &"53.5 -32.7 0")]);
     let bare = skin.is_some_and(|s| s.bare);
@@ -200,12 +204,13 @@ fn best_times(skin: Dress, panel: &BestTimes) -> String {
     };
     page.add("format", &[("textsize", &1), ("textcolor", &"dddf")]);
     for (i, (name, ..)) in rows.iter().enumerate() {
-        label(&mut page, 4.5, row_y(i), "right", &format!("{shadow}{name}"), None);
+        label(&mut page, 4.5, y(i), "right", &format!("{shadow}{name}"), None);
     }
     page.add("format", &[("textsize", &1), ("textcolor", &"ffff")]);
     for (i, (_, time, action)) in rows.iter().enumerate() {
         let time = time.map_or_else(|| "   --.--".to_owned(), text::time);
-        label(&mut page, 5.0, row_y(i), "left", &format!("{shadow}{time}"), *action);
+        let green = if cleared && i == rows.len() - 1 { "$0f0" } else { "" };
+        label(&mut page, 5.0, y(i), "left", &format!("{shadow}{green}{time}"), *action);
     }
     page.close("frame");
     page.finish()

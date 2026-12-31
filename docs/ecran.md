@@ -7,7 +7,7 @@ Chaque joueur règle son écran. Ses choix sont gardés d'une visite à l'autre 
 | Panneau | Contenu | Au départ |
 |---|---|---|
 | Current Track | Nom, auteur et durée du circuit | Montré |
-| Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com | Montré |
+| Best times | Son record, et les meilleurs de Dedimania, TMX et tmrpg.com. La ligne « Clear » donne le temps qui valide le circuit, en vert quand c'est fait *(0.51)*, voir [Circuits validés](circuits.md#circuits-validés-051) | Montré |
 | Best CPs | Bouton qui ouvre `/best-cps`, juste au-dessus de Secrecs. Au départ, il prend la place et la taille choisies pour Secrecs, et reste caché si Secrecs l'est *(0.45)* | Montré |
 | Secrecs | Bouton qui ouvre `/secrecs`, au-dessus de Best times. Un panneau à part *(0.37)* | Montré |
 | Time left | Temps qui reste sur le circuit, en heures, minutes et secondes *(0.13)*, sous ManiaKarma. Absent sans limite de temps, et les listes remontent *(0.12)* | Montré |

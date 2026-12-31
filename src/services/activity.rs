@@ -94,9 +94,8 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
                 }
                 let mut board = Leaderboard::new(found.records);
                 board.catch_up(store.sent_times(Remote::Rpg.key(), &uid, now() - tmrpg::SLOWEST_UPDATE));
-                let logins: Vec<_> = board.all().iter().map(|r| r.login.clone()).collect();
-                tracing::debug!("RPG ranks of {uid} read again: {} players", logins.len());
-                shared.store.write(Write::RpgRanks { uid, logins });
+                tracing::debug!("RPG ranks of {uid} read again: {} players", board.all().len());
+                shared.store.write(Write::RpgRanks { uid, records: board.times(), part: found.part });
             }
             Err(e) => {
                 tracing::warn!("RPG ranks of {uid} stay as they were: {e:#}");

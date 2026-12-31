@@ -151,8 +151,7 @@ impl Session {
                 // Another track, but its ranks are worth keeping.
                 Ok(Some(found)) if remote == Remote::Rpg => {
                     let board = self.with_sent_times(remote, uid, found.records);
-                    let logins = board.all().iter().map(|r| r.login.clone()).collect();
-                    self.save(Write::RpgRanks { uid: uid.into(), logins });
+                    self.save(Write::RpgRanks { uid: uid.into(), records: board.times(), part: found.part });
                 }
                 Err(e) if remote == Remote::Rpg => {
                     tracing::warn!("{} ranks of {uid} unavailable: {e}", remote.name());
@@ -181,8 +180,7 @@ impl Session {
         if remote == Remote::Rpg
             && let Some(board) = self.board(remote)
         {
-            let logins = board.all().iter().map(|r| r.login.clone()).collect();
-            self.save(Write::RpgRanks { uid: uid.into(), logins });
+            self.save(Write::RpgRanks { uid: uid.into(), records: board.times(), part: self.part_here() });
         }
         if remote == Remote::Rpg {
             self.keep_track_page();

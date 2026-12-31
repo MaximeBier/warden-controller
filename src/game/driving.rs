@@ -295,6 +295,10 @@ impl Session {
             if let Some(moved) = moved {
                 self.save(moved);
             }
+            if gain && remote == Remote::Rpg && self.board(remote).is_some() {
+                let (uid, login) = (self.map.uid.clone(), record.login.clone());
+                self.save(Write::RpgRecord { uid, login, time: record.time });
+            }
             if gain {
                 self.deliver(remote, &record, first);
             }

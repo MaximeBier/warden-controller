@@ -599,12 +599,10 @@ impl Session {
     /// The game only opens addresses in http.
     pub(super) fn tmrpg_page(&self) -> Option<String> {
         let track = self.replays.track?;
-        let part = match self.remote.get(&Remote::Rpg) {
-            Some(RemoteState::UnknownMap) => return None,
-            Some(RemoteState::Ready { part, .. }) => *part,
-            _ => None,
-        };
-        let part = part.or(self.settings.ranking).unwrap_or(Ranking::Rpg);
+        if matches!(self.remote.get(&Remote::Rpg), Some(RemoteState::UnknownMap)) {
+            return None;
+        }
+        let part = self.part_here().unwrap_or(Ranking::Rpg);
         Some(format!("http://tmrpg.com/maps?game={}&map={}", part.key(), track.id))
     }
 

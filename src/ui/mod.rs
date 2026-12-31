@@ -57,6 +57,7 @@ pub mod action {
     pub const SERVERS: i64 = 46;
     pub const WEEK: i64 = 47;
     pub const CLOSE_WEEK: i64 = 48;
+    pub const CLEAR: i64 = 49;
     /// Plus the number of the server to go to.
     pub const JOIN: std::ops::Range<i64> = 60..70;
     pub const TOGGLE_PANELS: i64 = 90;
@@ -369,6 +370,8 @@ pub struct BestTimes {
     pub dedimania: Option<u32>,
     pub tmx: Option<u32>,
     pub rpg: Option<u32>,
+    /// The time that clears the track, and whether the player has one as good.
+    pub clear: Option<(u32, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
