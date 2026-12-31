@@ -73,6 +73,10 @@ pub struct Discord {
     /// Arrivals, records and the chat call nobody's attention.
     #[serde(default)]
     pub silent: bool,
+    /// Whoever sees the chat of a server writes in the game, not only the owner.
+    /// Needs the right to manage roles.
+    #[serde(default)]
+    pub members_write: bool,
     #[serde(default = "default_discord")]
     pub api: String,
 }

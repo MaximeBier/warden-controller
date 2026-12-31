@@ -194,6 +194,12 @@ pub enum Input {
         by: String,
         command: String,
     },
+    /// Somebody of the Discord server talks to the players.
+    Member {
+        id: u64,
+        name: String,
+        words: String,
+    },
     Tick,
     /// Warden is about to stop.
     Stopping,
@@ -269,6 +275,7 @@ impl Input {
             Input::Discord { by, command, .. } => {
                 format!("{} of {by} from Discord", command.split_whitespace().next().unwrap_or("nothing"))
             }
+            Input::Member { .. } => "words of a member of Discord".into(),
             Input::Tick => "tick".into(),
             Input::Stopping => "stopping".into(),
         }
@@ -428,7 +435,7 @@ pub enum Action {
     /// Who is on this server, for the others.
     TellOthers(Crowd),
     Restart,
-    /// Answer to [`Input::Dashboard`] or [`Input::Discord`], once everything is saved.
+    /// Answer to [`Input::Dashboard`], [`Input::Discord`] or [`Input::Member`], once everything is saved.
     Reply {
         id: u64,
         reply: Reply,

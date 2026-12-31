@@ -1,5 +1,5 @@
-//! Tells a Discord server what happens in the game, and lets the owner of the
-//! bot choose the track of the week and write in the game from there.
+//! Tells a Discord server what happens in the game. The owner of the bot runs
+//! some commands from there, and members may write in the game.
 //!
 //! The game never waits for it: news are dropped rather than kept too long.
 //! Warden makes the channels itself, and finds them again by their numbers.
@@ -99,10 +99,12 @@ impl Room {
         self.server(servers).map_or_else(|| kind.to_owned(), |s| named(kind, s))
     }
 
-    fn topic(self) -> &'static str {
+    /// `open` is whether members write in the chats.
+    fn topic(self, open: bool) -> &'static str {
         match self {
             Room::Joins(_) => "Who joins the server.",
             Room::Records(_) => "New personal bests.",
+            Room::Chat(_) if open => "The chat of the game. What you write here goes there too.",
             Room::Chat(_) => "The chat of the game. What the owner writes here goes there too.",
             Room::Logs => "Everything that happens. Nobody else sees this channel.",
         }

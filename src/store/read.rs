@@ -373,6 +373,13 @@ impl Reader {
         )
     }
 
+    /// Login and nickname of who is on a server now.
+    pub fn players_there(&self, server: &str) -> Vec<(String, String)> {
+        let sql = "SELECT p.login, p.nickname FROM live_players p JOIN servers s ON s.id = p.server_id
+                   WHERE s.key = ?1 ORDER BY p.joined_at, p.login";
+        self.list(sql, [server], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
     /// The names of the servers in the game, by key.
     pub fn server_names(&self) -> HashMap<String, String> {
         let sql = "SELECT s.key, l.name FROM live_servers l JOIN servers s ON s.id = l.server_id";

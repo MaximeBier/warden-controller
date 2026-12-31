@@ -54,6 +54,9 @@ chat_days = 30
 # roles = true
 # Arrivals, records and the chat call nobody's attention.
 # silent = true
+# Whoever sees the chat of a server there writes in the game, not only the owner
+# of the bot. Never a command. The bot needs the right to manage roles.
+# members_write = true
 
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.

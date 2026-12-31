@@ -36,17 +36,40 @@ Le réglage `discord` de chaque serveur :
 - Le message prévient que ces salons sont très actifs, et comment les rendre silencieux.
 - Sans aucun rôle, on voit tout le reste du Discord. Seuls les salons des serveurs de jeu sont cachés, avec leur catégorie.
 - Warden crée un rôle par serveur. Ces rôles ne donnent aucun autre droit, et Warden n'en donne pas d'autre.
-- On ne peut plus ouvrir de fil dans ces salons, qui restent en lecture seule.
+- On ne peut plus ouvrir de fil dans ces salons. Ils restent en lecture seule, sauf le chat avec [`members_write`](#écrire-dans-le-jeu).
 - Le propriétaire voit toujours tout.
 - Le bot a besoin d'un droit de plus, « Gérer les rôles ». Tant qu'il manque, rien n'est caché et le journal donne la page qui l'accorde.
 - Sans ce réglage, tout le monde revoit tous les salons à la relance de Warden.
 
 `silent = true` envoie les arrivées, les records et le chat sans notification : le salon passe seulement en non lu.
 
-## Écrire et agir
+## Écrire dans le jeu
 
-- Le propriétaire du bot écrit dans le jeu depuis le salon du chat. Son message arrive avec `[Discord]` et son nom. C'est toujours du texte, jamais une commande. Les messages des autres ne sont pas lus.
-- `/thisweek` et `/nextweek` choisissent le [circuit de la semaine](semaine.md), pour le propriétaire seul.
+Le propriétaire du bot écrit dans le jeu depuis le salon du chat. Avec `members_write = true`, tous ceux qui voient ce salon le font aussi. *(0.47)* Sinon, les messages des autres ne sont pas lus.
+
+- Le message arrive avec `[Discord]` et le nom que la personne a sur Discord. Un membre ne peut pas passer pour un joueur, ni pour Warden.
+- C'est toujours du texte, jamais une commande. Les codes `$`, dans le message ou le nom, s'écrivent sans agir.
+- 300 caractères au plus, sur une ligne. Chaque membre envoie au plus 5 messages en 10 secondes. Les robots ne sont pas lus.
+- Un membre refusé lit pourquoi dans le salon.
+- Le salon d'un serveur `hidden` n'existe pas : personne n'y écrit.
+- Seul le salon du chat s'ouvre, et ceux qui ne le voyaient pas ne le voient toujours pas. Le bot a besoin du droit « Gérer les rôles », comme pour `roles`.
+
+Pour faire taire quelqu'un, l'exclure temporairement sur Discord (« Exclure temporairement ») : il lit encore, mais n'écrit plus. `/mute` et `/ban` n'agissent que dans le jeu, car Warden ne sait pas quel joueur est derrière un compte Discord.
+
+## Commandes
+
+Ces commandes du bot sont réservées à son propriétaire. Discord ne les montre qu'aux administrateurs, et Warden vérifie à chaque fois qui demande. Lui seul lit la réponse. Quand il y a plusieurs serveurs, Discord demande lequel.
+
+| Commande | Effet | Depuis |
+|---|---|---|
+| `/thisweek`, `/nextweek` | Choisissent le [circuit de la semaine](semaine.md) | 0.6 |
+| `/next` | Passe au circuit suivant | 0.47 |
+| `/restart` | Recommence le circuit | 0.47 |
+| `/kick` | Expulse un joueur, choisi dans la liste de ceux qui sont là, avec une raison facultative | 0.47 |
+| `/relaunch` | Relance Warden pour tous les serveurs, pas le jeu | 0.47 |
+
+- `/next` et `/restart` demandent d'abord confirmation s'il y a des joueurs, `/relaunch` toujours. Le bouton sert une fois, pendant une minute.
+- Chaque commande est notée dans `/logs`, avec « (Discord) ».
 
 ## Emojis *(0.46)*
 
@@ -60,6 +83,6 @@ Cela marche aussi avec ceux qu'on a ajoutés à ce serveur Discord, fixes ou ani
 2. Ajouter `[discord]` à `warden.toml`, puis relancer Warden.
 3. Lancer `deploy/warden-discord-token FICHIER` sur la machine, avec le fichier de `token_file`. Coller le jeton : il ne s'affiche pas. Le script donne ensuite la page qui ajoute le bot au serveur Discord.
 
-Le jeton ne doit être écrit nulle part ailleurs. Le bot peut voir, écrire et créer des salons. Avec `roles`, il gère aussi les rôles placés sous le sien. Rien de plus.
+Le jeton ne doit être écrit nulle part ailleurs. Le bot peut voir, écrire et créer des salons. Avec `roles`, ou `members_write`, il gère aussi les rôles placés sous le sien. Rien de plus.
 
 Si Discord refuse le droit de lire les messages, activer « Message Content Intent » dans la page « Bot », puis relancer Warden.
