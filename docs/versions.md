@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.47.0 | 28 | Rien |
+| 0.47.0 | 29 | Rien |
 | 0.46.0 | 28 | Rien |
 | 0.45.0 | 28 | `send_during_map` et `tell_players` dans `[servers.dedimania]`, facultatifs |
 | 0.44.0 | 27 | Rien |
@@ -55,7 +55,9 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.47.0
 
-- La base ne change pas.
+- `/leaderboard` ou `/lb` : le classement des joueurs sur une seule page, avec le choix entre tmrpg.com et les records du serveur, et l'ordre : points, rang moyen, podiums ou circuits finis. `/top100`, `/topsums` et `/toprecs` ouvrent cette page, et montrent d'abord tmrpg.com. Voir [Classement des joueurs](statistiques.md#classement-des-joueurs-047).
+- Un serveur sans `ranking` y montre les classements des autres serveurs ouverts.
+- La base passe en version 29, pour les podiums de tmrpg.com. Ils arrivent avec la lecture suivante du classement.
 
 ## 0.46.0
 

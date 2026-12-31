@@ -6143,8 +6143,9 @@ fn statistics_show_who_plays_and_who_wins() {
     let out = g.chat("ann", "/active");
     assert_eq!(window(&out).title, "Most Active Players");
     assert_eq!(texts(&out), ["$ffc1.|$0F0ann|$ffc1h 00min|$ffc1h 00min|$ffc0min", "2.|$0F0bob|1h 00min|0min|1h 00min"]);
-    assert_eq!(texts(&g.chat("ann", "/topsums")), ["$ffc1.|$0F0ann|$ffc1|$ffc0|$ffc0", "2.|$0F0bob|0|1|0"]);
-    assert_eq!(texts(&g.chat("ann", "/toprecs")), ["$ffc1.|$0F0ann|$ffc1", "2.|$0F0bob|1"]);
+    let local = ["$ffc1.|$0F0ann|$ffc1.0|$ffc1|$ffc0|$ffc0|$ffc1", "2.|$0F0bob|2.0|0|1|0|1"];
+    assert_eq!(texts(&g.chat("ann", "/topsums local")), local);
+    assert_eq!(texts(&g.chat("ann", "/toprecs local")), local);
     assert_eq!(texts(&g.chat("ann", "/topplayed")), ["1.|$F00Map 1|1h 00min|1h 00min|1"]);
     let lines = texts(&g.chat("ann", "/stats ann"));
     for line in ["Last online|Now", "Time driving|1h 00min", "Tracks finished|1", "Local 1st / 2nd / 3rd|1 / 0 / 0"] {
@@ -6154,7 +6155,7 @@ fn statistics_show_who_plays_and_who_wins() {
     assert!(said(&g.chat("ann", "/stats nobody"), "nobody"));
     g.reads_again();
     let out = g.chat("ann", "/topsums rpg");
-    assert_eq!((texts(&out).len(), &*window(&out).title), (2, "Top 3 Record Holders (1 of 3 tracks)"));
+    assert_eq!((texts(&out).len(), &*window(&out).title), (2, "Leaderboard: RPG (1 of 3 tracks)"));
 }
 
 #[test]
@@ -7159,7 +7160,7 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
     assert!(said(&g.chat("ann", "/avg"), "No records on this server yet!"));
     let ranked = |login: &str, points, average, finished| {
         let (login, nickname) = (login.to_owned(), format!("$f00{login}"));
-        Ranked { login, nickname, points, average, finished }
+        Ranked { login, nickname, points, average, finished, medals: Some([finished / 2, 3, 6]) }
     };
     let players = vec![ranked("x", 9_000, 1.5, 300), ranked("ann", 5_162, 1.18, 101)];
     g.store.write(Write::Ranking { game: Ranking::Mini, players });
@@ -7168,13 +7169,7 @@ fn the_ranking_of_tmrpg_is_shown_once_it_was_read() {
     assert!(said(&g.chat("ann", "/avg"), line));
     assert_eq!(
         texts(&g.chat("ann", "/top100")),
-        ["1.|$F00x|9000|1.50|300", "$ffc2.|$F00ann|$ffc5162|$ffc1.18|$ffc101"]
-    );
-    // Records are counted by the site.
-    let out = g.chat("ann", "/toprecs rpg");
-    assert_eq!(
-        (texts(&out), &*window(&out).title),
-        (vec!["1.|$F00x|300".into(), "$ffc2.|$F00ann|$ffc101".into()], "Ranked Record Holders")
+        ["1.|$F00x|9000|1.50|150|3|6|300", "$ffc2.|$F00ann|$ffc5162|$ffc1.18|$ffc50|$ffc3|$ffc6|$ffc101"]
     );
     let rows = texts(&g.chat("ann", "/stats ann"));
     assert_eq!(rows.last().unwrap(), "RPG points|5162 (rank 2)");
@@ -7213,6 +7208,63 @@ fn only_records_with_a_replay_have_the_button() {
 }
 
 #[test]
+fn the_leaderboard_has_an_order_and_a_source() {
+    let server = |key: &str, game| (key.to_owned(), game);
+    let open_servers = vec![server("test", None), server("a", Some(Ranking::Rpg)), server("b", Some(Ranking::Mini))];
+    let mut g = Game::new(Settings { open_servers, ..settings() });
+    g.start(&["ann"]);
+    let chosen = |out: &[Action]| -> Vec<String> {
+        let window = window(out);
+        window.tabs().map(|t| if t.selected { format!("[{}]", t.text) } else { t.text.clone() }).collect()
+    };
+    // Nothing of the site yet.
+    assert_eq!(chosen(&g.chat("ann", "/lb")), ["[RPG]", "Local", "[Average]", "Top 3", "Tracks"]);
+
+    let ranked = |login: &str, points, average, finished, medals| Ranked {
+        login: login.into(),
+        nickname: login.into(),
+        points,
+        average,
+        finished,
+        medals,
+    };
+    let rpg = vec![
+        ranked("x", 900, 3.0, 90, Some([1, 9, 9])),
+        ranked("ann", 500, 2.0, 40, Some([4, 0, 0])),
+        ranked("y", 100, 1.0, 29, Some([0, 0, 0])),
+    ];
+    g.store.write(Write::Ranking { game: Ranking::Rpg, players: rpg });
+    // Read by an older version, which did not keep the medals.
+    g.store.write(Write::Ranking { game: Ranking::Mini, players: vec![ranked("z", 7, 5.0, 3, None)] });
+    g.store.flush();
+    // This server has no ranking of its own: it shows those of the others.
+    let out = g.chat("ann", "/leaderboard");
+    assert_eq!(chosen(&out), ["[RPG]", "Mini RPG", "Local", "[Points]", "Average", "Top 3", "Tracks"]);
+    let ranks = |out: &[Action]| -> Vec<String> {
+        let first = |row: &String| row.replace("$ffc", "").split('|').take(2).collect::<Vec<_>>().join("");
+        texts(out).iter().map(first).collect()
+    };
+    assert_eq!(ranks(&out), ["1.x", "2.ann", "3.y"]);
+    // A few good tracks are not enough.
+    assert_eq!(ranks(&g.chat("ann", "/lb average")), ["1.ann", "2.x", "-y"]);
+    assert_eq!(ranks(&g.chat("ann", "/topsums")), ["1.ann", "2.x"]);
+    assert_eq!(ranks(&g.chat("ann", "/toprecs")), ["1.x", "2.ann", "3.y"]);
+
+    let mini = g.chat("ann", "/topsums mini");
+    assert_eq!(chosen(&mini), ["RPG", "[Mini RPG]", "Local", "[Points]", "Average", "Tracks"]);
+    assert_eq!(texts(&mini), ["1.|z|7|5.00|3"]);
+
+    // Without points here, but they are back with the ranking that has some.
+    g.chat("ann", "/lb");
+    let out = g.chat("ann", "/lb local points");
+    assert_eq!(chosen(&out), ["RPG", "Mini RPG", "[Local]", "[Average]", "Top 3", "Tracks"]);
+    let rpg = window(&out).tabs().next().unwrap().action;
+    let out = g.click("ann", rpg);
+    assert_eq!((chosen(&out)[3].as_str(), window(&out).back), ("[Points]", false));
+    assert!(said(&g.chat("ann", "/lb nothing"), "Use /lb"));
+}
+
+#[test]
 fn a_new_record_moves_the_averages_of_tmrpg() {
     let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
     g.start(&["ann"]);
@@ -7222,6 +7274,7 @@ fn a_new_record_moves_the_averages_of_tmrpg() {
         points: 100,
         average,
         finished,
+        medals: Some([2, 1, 0]),
     };
     let players = vec![ranked("x", 2.0, 4), ranked("ann", 4.0, 9), ranked("y", 3.0, 2), ranked("z", 5.0, 1)];
     g.store.write(Write::Ranking { game: Ranking::Rpg, players });
@@ -7239,6 +7292,9 @@ fn a_new_record_moves_the_averages_of_tmrpg() {
     g.input(Input::Finish { login: "ann".into(), time: 0 });
     g.drive("ann", &[10_000, 20_000, 30_000]);
     assert_eq!(averages(&g), [(2.0, 4), (3.8, 10), (3.5, 2), (6.0, 1)]);
+    // Ann won a second place, y went from second to third, and z lost a third it did not have.
+    let medals: Vec<_> = g.store.reader().unwrap().ranking(Ranking::Rpg).iter().map(|p| p.medals.unwrap()).collect();
+    assert_eq!(medals, [[2, 1, 0], [2, 2, 0], [2, 0, 1], [2, 1, 0]]);
 }
 
 #[test]
@@ -7253,11 +7309,24 @@ fn averages_only_count_the_tracks_a_player_finished() {
     g.reads_again();
     // The site has more players than those who came here.
     let out = g.chat("ann", "/top100");
-    assert_eq!(texts(&out), ["1.|$0F0bob|1.7|3", "$ffc2.|$0F0ann|$ffc2.7|$ffc3", "-|x|1.5|2", "-|y|3.0|1"]);
-    assert_eq!(window(&out).title, "Top 100 Average Ranks (3 of 3 tracks)");
+    assert_eq!(
+        texts(&out),
+        [
+            "1.|$0F0bob|1.7|1|2|0|3",
+            "$ffc2.|$0F0ann|$ffc2.7|$ffc1|$ffc0|$ffc1|$ffc3",
+            "-|x|1.5|1|1|0|2",
+            "-|y|3.0|0|0|1|1"
+        ]
+    );
+    assert_eq!(window(&out).title, "Leaderboard: RPG (3 of 3 tracks)");
     assert_eq!(
         texts(&g.chat("ann", "/topsums rpg")),
-        ["1.|$0F0bob|1|2|0", "2.|x|1|1|0", "$ffc3.|$0F0ann|$ffc1|$ffc0|$ffc1", "4.|y|0|0|1"]
+        [
+            "1.|$0F0bob|1.7|1|2|0|3",
+            "2.|x|1.5|1|1|0|2",
+            "$ffc3.|$0F0ann|$ffc2.7|$ffc1|$ffc0|$ffc1|$ffc3",
+            "4.|y|3.0|0|0|1|1"
+        ]
     );
     assert_eq!(texts(&g.chat("ann", "/toprecs rpg")).len(), 4);
     assert!(said(&g.chat("ann", "/avg"), "RPG rank: 2/2  Average: 2.7  Tracks: 3"));
@@ -7269,7 +7338,10 @@ fn averages_only_count_the_tracks_a_player_finished() {
     g.store.flush();
     g.reads_again();
     let rows = texts(&g.chat("ann", "/top100"));
-    assert_eq!((&*rows[0], rows.contains(&"-|$0F0bob|2.0|2".into())), ("$ffc1.|$0F0ann|$ffc2.3|$ffc3", true));
+    assert_eq!(
+        (&*rows[0], rows.contains(&"-|$0F0bob|2.0|0|2|0|2".into())),
+        ("$ffc1.|$0F0ann|$ffc2.3|$ffc1|$ffc0|$ffc2|$ffc3", true)
+    );
     assert!(said(&g.chat("bob", "/avg"), "RPG rank: None  Average: 2.0  Tracks: 2"));
 
     g.input(Input::Left { login: "ann".into() });
@@ -7592,7 +7664,7 @@ fn a_player_has_statistics_for_each_open_server() {
     g.start(&["ann"]);
     g.store.write(Write::ServerMaps { server: "mini".into(), uids: vec!["uid2".into()] });
     let (login, nickname) = ("ann".to_owned(), "ann".to_owned());
-    let players = vec![Ranked { login, nickname, points: 40_120, average: 3.1, finished: 390 }];
+    let players = vec![Ranked { login, nickname, points: 40_120, average: 3.1, finished: 390, medals: None }];
     g.store.write(Write::Ranking { game: Ranking::Rpg, players });
     g.drive("ann", &[9_000, 20_000, 30_000]);
     g.store.flush();

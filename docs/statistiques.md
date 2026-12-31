@@ -30,9 +30,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 | Page | Contenu |
 |---|---|
 | Most active | Temps de présence (`/active`) |
-| Average rank | Meilleurs rangs moyens (`/top100`) |
-| Top 3 records | Places dans les trois premiers (`/topsums`) |
-| Records | Nombre de records (`/toprecs`) |
+| Leaderboard | Classement des joueurs (`/leaderboard`), voir [plus bas](#classement-des-joueurs-047) |
 | Sector records | Meilleurs temps de section |
 | Finishes | Nombre d'arrivées |
 | Tracks finished | Nombre de circuits finis |
@@ -82,16 +80,31 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 | By hour | Par heure ou par jour de la semaine |
 | Latest 1st places | Dernières premières places |
 
+## Classement des joueurs *(0.47)*
+
+`/leaderboard`, ou `/lb`, réunit sur une page ce que `/top100`, `/topsums` et `/toprecs` montraient à part. Ces commandes ouvrent la même page, chacune sur son onglet.
+
+À gauche, d'où viennent les nombres :
+
+- **RPG** ou **Mini RPG** : tous les joueurs de tmrpg.com, avec les nombres du site, lus une fois par jour. Un serveur montre le classement de son réglage `ranking`. Sans ce réglage, il montre ceux des autres serveurs ouverts par le même Warden.
+- **Local** : les records du serveur.
+
+À droite, l'ordre. Les colonnes restent les mêmes :
+
+| Onglet | Ordre |
+|---|---|
+| Points | Points de tmrpg.com. N'existe pas en local |
+| Average | Rang moyen sur les circuits finis. Il faut 30 circuits finis pour être classé sur tmrpg.com, 3 en local. Les autres sont à la fin, avec « - » |
+| Top 3 | Premières places, puis deuxièmes, puis troisièmes |
+| Tracks | Circuits finis |
+
+- Son propre rang est toujours en bas, au-delà des 100 premiers.
+- Entre deux lectures du site, un nouveau record corrige le rang moyen, les podiums et le nombre de circuits, pas les points.
+- Après le passage à la 0.47, les podiums de tmrpg.com et l'onglet Top 3 arrivent avec la lecture suivante, un jour après au plus.
+- Si aucun classement du site n'a été lu, la partie RPG est comptée sur les circuits dont les records ont été lus. Le titre dit combien.
+
 ## Rang moyen
 
-`/avg` et `/top100` *(0.2)* font la moyenne de ses rangs sur les circuits finis. Il faut en avoir fini trois pour être classé. Un circuit non fini ne compte pas, à la différence de XAseco : le nombre de circuits est donc écrit à côté.
+`/avg` *(0.2)* fait la moyenne de ses rangs sur les circuits finis. Il faut en avoir fini trois pour être classé. Un circuit non fini ne compte pas, à la différence de XAseco : le nombre de circuits est donc écrit à côté.
 
-Avec le réglage `ranking` *(0.17)*, la partie RPG vient du classement de tmrpg.com, qui connaît tous les circuits : place, score, rang moyen et circuits finis.
-
-## Listes RPG
-
-`/topsums rpg` et `/toprecs rpg` comptent tous les joueurs de tmrpg.com, même ceux qui ne sont jamais venus ici. *(0.31)*
-
-- `/toprecs rpg` reprend les nombres du site, avec `ranking`.
-- Le reste est compté sur les circuits dont le classement a été lu. Le titre dit combien.
-- Sur un serveur sans `ranking`, `/top100` et `/avg` font de même.
+Avec le réglage `ranking` *(0.17)*, la partie RPG vient du classement de tmrpg.com, qui connaît tous les circuits : place, score, rang moyen et circuits finis. Sans lui, elle est comptée sur les circuits du serveur dont les records ont été lus.

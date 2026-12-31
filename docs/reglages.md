@@ -111,7 +111,7 @@ Un bloc par serveur de jeu.
 | `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |
 | `discord` | selon `access` | Ce que tout le monde lit sur [Discord](discord.md#qui-voit-quoi) | 0.6 |
 | `plain_name` | nom du serveur | Nom hors du jeu : Discord, tableau de bord et statistiques. Il s'appelait `discord_name`, qui marche encore | 0.10 |
-| `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/top100` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |
+| `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/leaderboard` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |
 | `tmrpg_send` | comme `[tmrpg]` | Autre choix que `send` pour ce serveur | 0.1 |
 
 ## `[servers.dedimania]`

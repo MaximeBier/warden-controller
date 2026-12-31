@@ -258,7 +258,7 @@ pub struct Server {
     pub vote_needs_finish: bool,
     #[serde(default = "default_match_settings")]
     pub match_settings: String,
-    /// The ranking of tmrpg.com that `/avg` and `/top100` show, read once a day.
+    /// The ranking of tmrpg.com that `/avg` and `/leaderboard` show, read once a day.
     /// Ask the owner of the site first. Without it, Warden counts from the records it knows.
     pub ranking: Option<Ranking>,
     /// Send to tmrpg.com from this server. Without it, `[tmrpg] send` decides.
