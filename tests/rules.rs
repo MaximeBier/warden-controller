@@ -7408,9 +7408,15 @@ fn the_leaderboard_has_an_order_and_a_source() {
     assert_eq!(ranks(&g.chat("ann", "/topsums")), ["1.ann", "2.x"]);
     assert_eq!(ranks(&g.chat("ann", "/toprecs")), ["1.x", "2.ann", "3.y"]);
 
+    // The medals are not there yet, and the tab tells when they come.
     let mini = g.chat("ann", "/topsums mini");
-    assert_eq!(chosen(&mini), ["RPG", "[Mini RPG]", "Local", "[Points]", "Average", "Tracks"]);
-    assert_eq!(texts(&mini), ["1.|z|7|5.00|3"]);
+    assert_eq!(chosen(&mini), ["RPG", "[Mini RPG]", "Local", "Points", "Average", "[Top 3]", "Tracks"]);
+    assert_eq!(texts(&mini), ["The top 3 come with the next reading of tmrpg.com, soon."]);
+    g.store.write(Write::RankingAsked { game: Ranking::Mini, at: g.now - 3_600 });
+    g.store.flush();
+    let mini = g.chat("ann", "/topsums mini");
+    assert_eq!(texts(&mini), ["The top 3 come with the next reading of tmrpg.com, in 23h 00min."]);
+    assert_eq!(texts(&g.chat("ann", "/lb mini")), ["1.|z|7|5.00|-|-|-|3"]);
 
     // Without points here, but they are back with the ranking that has some.
     g.chat("ann", "/lb");
@@ -7420,6 +7426,38 @@ fn the_leaderboard_has_an_order_and_a_source() {
     let out = g.click("ann", rpg);
     assert_eq!((chosen(&out)[3].as_str(), window(&out).back), ("[Points]", false));
     assert!(said(&g.chat("ann", "/lb nothing"), "Use /lb"));
+}
+
+#[test]
+fn the_top_3_counts_first_places_then_second_then_third() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
+    g.start(&["ann"]);
+    let medals = [("a", [2, 0, 9]), ("b", [1, 9, 9]), ("c", [2, 1, 0]), ("d", [2, 0, 10]), ("e", [0, 0, 0])];
+    let ranked = |(login, medals): (&str, [i64; 3])| Ranked {
+        login: login.into(),
+        nickname: login.into(),
+        points: 100,
+        average: 2.0,
+        finished: 50,
+        medals: Some(medals),
+    };
+    g.store.write(Write::Ranking { game: Ranking::Rpg, players: medals.into_iter().map(ranked).collect() });
+    // The same way with the ranks of the server.
+    for (n, order) in [(1, ["y", "x", "z"]), (2, ["x", "z", "y"]), (3, ["w", "y", "z"])] {
+        for (login, time) in order.into_iter().zip([30_000, 31_000, 32_000]) {
+            let (server, uid, login) = ("test".into(), map(n).uid, login.into());
+            g.store.write(Write::Run { server, uid, login, time, checkpoints: vec![time], at: g.now });
+        }
+    }
+    g.store.flush();
+    let shown = texts(&g.chat("ann", "/topsums"));
+    assert_eq!(
+        shown,
+        ["1.|c|100|2.00|2|1|0|50", "2.|d|100|2.00|2|0|10|50", "3.|a|100|2.00|2|0|9|50", "4.|b|100|2.00|1|9|9|50"]
+    );
+    let local = texts(&g.chat("ann", "/topsums local"));
+    let local: Vec<&str> = local.iter().map(|row| row.split_once('|').unwrap().1).collect();
+    assert_eq!(local, ["y|2.0|1|1|1|3", "x|1.5|1|1|0|2", "w|1.0|1|0|0|1", "z|2.7|0|1|2|3"]);
 }
 
 #[test]

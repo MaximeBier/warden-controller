@@ -5,10 +5,13 @@ use super::{
     Session,
     averages::ENOUGH_TRACKS,
     stats::Placings,
-    text::color::IN_WINDOW,
+    text::{self, color::IN_WINDOW},
     windows::{OpenWindow, RECORDS_ICON, Row, Tab, cell},
 };
-use crate::{config::Ranking, services::ranking::Ranked};
+use crate::{
+    config::Ranking,
+    services::ranking::{DAY, Ranked},
+};
 use std::cmp::Reverse;
 
 /// On all tracks of the site, a few good ones say as little as on a server.
@@ -156,6 +159,13 @@ impl Session {
         self.ranked_players(login, arguments, Order::Tracks);
     }
 
+    /// When the ranking of tmrpg.com is read again.
+    fn next_reading(&self, game: Ranking) -> String {
+        let left = (self.store.ranking_asked(game) + DAY).max(self.store.site_rest()) - self.now;
+        let when = if left < 60 { "soon".into() } else { format!("in {}", text::duration(left)) };
+        format!("The top 3 come with the next reading of tmrpg.com, {when}.")
+    }
+
     fn ranked_players(&mut self, login: &str, arguments: &str, order: Order) {
         let said = |word: &str| arguments.split_whitespace().any(|w| w.eq_ignore_ascii_case(word));
         let sources = self.leaderboards();
@@ -167,15 +177,9 @@ impl Session {
             Source::Counted => self.site_placings(all).into_iter().map(Line::from).collect(),
             Source::Local => self.local_placings(all, usize::MAX).into_iter().map(Line::from).collect(),
         };
-        // Only the site gives points, and the medals come with its next reading.
+        // Only the site gives points.
         let site = matches!(source, Source::Site(_));
-        let medals = lines.iter().all(|l| l.medals.is_some());
-        let orders = Order::ALL.into_iter().filter(|o| match o {
-            Order::Points => site,
-            Order::Top3 => medals,
-            _ => true,
-        });
-        let orders: Vec<Order> = orders.collect();
+        let orders: Vec<Order> = Order::ALL.into_iter().filter(|&o| site || o != Order::Points).collect();
         // Another source may still have what the player wanted.
         let order = if orders.contains(&wanted) { wanted } else { orders[0] };
 
@@ -197,10 +201,10 @@ impl Session {
         let mut columns = vec![("Rank", 0.09), ("Player", 0.0)];
         columns.extend(site.then_some(("Points", 0.14)));
         columns.push(("Average", 0.14));
-        columns.extend([("1st", 0.09), ("2nd", 0.09), ("3rd", 0.09)].into_iter().filter(|_| medals));
+        columns.extend([("1st", 0.09), ("2nd", 0.09), ("3rd", 0.09)]);
         columns.push(("Tracks", 0.12));
         columns[1].1 = WIDTH - columns.iter().map(|c| c.1).sum::<f32>();
-        let (heading, widths): (Vec<&str>, Vec<f32>) = columns.into_iter().unzip();
+        let (mut heading, mut widths): (Vec<&str>, Vec<f32>) = columns.into_iter().unzip();
 
         let rows = lines.iter().enumerate().map(|(i, l)| {
             let m = if l.login == login { IN_WINDOW } else { "" };
@@ -208,12 +212,21 @@ impl Session {
             let mut row: Row = vec![cell(format!("{m}{rank}")), Self::player_cell(&l.nickname, &l.login)];
             row.extend(l.points.map(|n| cell(format!("{m}{n}"))));
             row.push(cell(if site { format!("{m}{:.2}", l.average) } else { format!("{m}{:.1}", l.average) }));
-            row.extend(l.medals.filter(|_| medals).into_iter().flatten().map(|n| cell(format!("{m}{n}"))));
+            let medals = l.medals.map_or(["-"; 3].map(String::from), |medals| medals.map(|n| n.to_string()));
+            row.extend(medals.map(|n| cell(format!("{m}{n}"))));
             row.push(cell(format!("{m}{}", l.tracks)));
             (l.login.clone(), row)
         });
-        let (mut rows, own) = Self::top(login, rows.collect());
-        if rows.is_empty() {
+        let (mut rows, mut own) = Self::top(login, rows.collect());
+        // An older version did not keep the medals: they come with the next reading.
+        let unread = lines.iter().any(|l| l.medals.is_none());
+        if let Source::Site(game) = source
+            && order == Order::Top3
+            && unread
+        {
+            (heading, widths, own) = (Vec::new(), vec![WIDTH], None);
+            rows = vec![vec![cell(self.next_reading(game))]];
+        } else if rows.is_empty() {
             rows.push(vec![cell(""), cell("No records yet.")]);
         }
 

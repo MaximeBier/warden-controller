@@ -13,7 +13,7 @@ use anyhow::{Context, Result, ensure};
 use std::{sync::Arc, time::Duration};
 use tokio::time::sleep;
 
-const DAY: i64 = 24 * 3600;
+pub const DAY: i64 = 24 * 3600;
 /// Between the two pages, and before looking whether a day is over.
 const PAUSE: Duration = Duration::from_secs(60);
 const MAX_PAGE: usize = 32 * 1024 * 1024;

@@ -100,7 +100,7 @@ Les visites sont comptées depuis l'arrivée de Warden. Les temps de jeu et les 
 
 - Son propre rang est toujours en bas, au-delà des 100 premiers.
 - Entre deux lectures du site, un nouveau record corrige le rang moyen, les podiums et le nombre de circuits, pas les points.
-- Après le passage à la 0.47, les podiums de tmrpg.com et l'onglet Top 3 arrivent avec la lecture suivante, un jour après au plus.
+- Après le passage à la 0.47, les podiums de tmrpg.com arrivent avec la lecture suivante, un jour après au plus. D'ici là, l'onglet Top 3 dit dans combien de temps. *(0.48)*
 - Si aucun classement du site n'a été lu, la partie RPG est comptée sur les circuits dont les records ont été lus. Le titre dit combien.
 
 ## Rang moyen
