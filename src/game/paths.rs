@@ -5,7 +5,8 @@
 //! server does nothing else meanwhile. So it is only asked when a time may be
 //! the best of its section, or tell something else that is new, and not again
 //! at once. When that takes too long, it is asked one last time at the end of
-//! the track.
+//! the track. Until then, a run that finished may be asked for alone, which is
+//! short: the game server only gives the best one of a player.
 
 use super::{
     checkpoints::ALL_SOURCES,
@@ -17,7 +18,7 @@ use super::{
 };
 use crate::store::Write;
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -77,6 +78,8 @@ pub(super) struct Course {
     /// So many of its sections were compared with the best ones. The next ones wait until the way
     /// is read, so that they are told in their order.
     compared: usize,
+    /// Those of them that may be the best on their route, while nothing could tell which one it is.
+    unsure: Vec<usize>,
     /// Whether it left the route of the record, and the player was told.
     pub left: Leaves,
     pub over: bool,
@@ -102,6 +105,14 @@ pub(super) struct Paths {
     /// A question that comes too early waits until then.
     due: Option<i64>,
     failures: u32,
+    /// Finished runs that wait to be read alone, by their player.
+    alone: BTreeMap<String, Path>,
+    /// The best time of each player since the track began: the game server gives no other run.
+    fastest: HashMap<String, u32>,
+    /// Runs could not be read alone, so many times in a row.
+    alone_failed: u32,
+    /// How long the last one took, in milliseconds.
+    alone_took: u32,
     /// Player and section: told once that they may have missed a checkpoint there.
     pub warned: HashSet<(String, usize)>,
     /// Told once on this track that they left the route of the record, also when it begins again.
@@ -256,6 +267,7 @@ impl Session {
                 start,
                 way: vec![],
                 compared: index,
+                unsure: vec![],
                 left: Leaves::No,
                 over: false,
                 to_read: None,
@@ -339,8 +351,12 @@ impl Session {
             tracing::debug!("section {} of {login} in {time} waits until their way is known", section + 1);
             return may_beat || tells;
         }
+        let unsure = may_ask && may_beat && (doubtful || beaten.is_none());
         if let Some(course) = self.paths.course_going_on(login) {
             course.compared = section + 1;
+            if unsure {
+                course.unsure.push(section);
+            }
         }
         if let Some(best) = beaten.filter(|_| !doubtful) {
             let who = self.who(login);
@@ -376,10 +392,12 @@ impl Session {
         let Some(course) = self.paths.course_of(path) else { return };
         let (from, way) = (course.compared, course.way.clone());
         course.compared = from.max(way.len());
+        let mut sections = std::mem::take(&mut course.unsure);
+        sections.extend(from..way.len());
         if !self.players.contains_key(&path.login) {
             return;
         }
-        for section in from..way.len().min(path.checkpoints.len()) {
+        for section in sections.into_iter().filter(|s| *s < way.len().min(path.checkpoints.len())) {
             let end = path.checkpoints[section];
             let time = end - section.checked_sub(1).map_or(0, |before| path.checkpoints[before]);
             let places = self.drives().places_left(&way, section);
@@ -464,14 +482,73 @@ impl Session {
             return;
         }
         let checkpoints = checkpoints.to_vec();
-        course.to_read = Some(Path { login: login.to_owned(), start: course.start, checkpoints, finished });
+        let path = Path { login: login.to_owned(), start: course.start, checkpoints, finished };
+        course.to_read = Some(path.clone());
         let way = course.way.clone();
-        if finished {
-            self.keep_paths_to_read();
+        if !finished {
+            return;
         }
-        // Only a finished run makes a route.
-        if finished && (self.paths.unplaced || self.drives().is_new(&way)) {
+        self.keep_paths_to_read();
+        if self.may_read_alone(&path) {
+            self.paths.alone.insert(path.login.clone(), path);
+            self.read_alone();
+        } else if self.tells_a_route(&way) {
             self.look_at_paths(true);
+        }
+    }
+
+    /// Whether the way of a run that finished has to be read. Only such a run makes a route.
+    fn tells_a_route(&mut self, way: &[u16]) -> bool {
+        self.paths.unplaced || self.drives().is_new(way)
+    }
+
+    /// Whether this run, which just finished, is better asked for without all the others: they would
+    /// take too long, and the game server has it.
+    fn may_read_alone(&mut self, path: &Path) -> bool {
+        let time = path.checkpoints.last().copied().unwrap_or(0);
+        let before = self.paths.fastest.get(&path.login).copied();
+        if before.is_some_and(|before| before <= time) {
+            return false;
+        }
+        self.paths.fastest.insert(path.login.clone(), time);
+        let short = self.paths.alone_took <= self.settings.section_limits.pause;
+        short && self.paths.alone_failed < PATIENCE && self.gates().is_some() && !self.may_ask_now()
+    }
+
+    /// The next one of them, not at once after another question.
+    fn read_alone(&mut self) {
+        if self.paths.asked || self.ending || self.now < self.paths.asked_at + REST {
+            return;
+        }
+        let Some(gates) = self.gates() else { return };
+        let Some((_, path)) = self.paths.alone.pop_first() else { return };
+        (self.paths.asked, self.paths.asked_at) = (true, self.now);
+        self.act(Action::ReadRun { uid: self.map.uid.clone(), gates, path });
+    }
+
+    /// `took` is in milliseconds.
+    pub(super) fn run_read(&mut self, uid: &str, path: Path, took: u32, places: Result<Vec<u16>, String>) {
+        let here = uid == self.map.uid;
+        if here {
+            (self.paths.asked, self.paths.alone_took) = (false, took);
+        }
+        match places {
+            Ok(gates) => {
+                tracing::info!("{}: read the way of one run in {took} ms", self.settings.key);
+                self.paths.alone_failed = 0;
+                self.ways_known(uid, here, &[path], &[gates], 1);
+            }
+            Err(e) => {
+                tracing::info!("{}: the way of a run was not read alone: {e}", self.settings.key);
+                if !here {
+                    return;
+                }
+                self.paths.alone_failed += 1;
+                let way = self.paths.course_of(&path).map(|c| c.way.clone()).unwrap_or_default();
+                if !self.ending && (self.paths.waiting || self.tells_a_route(&way)) {
+                    self.look_at_paths(true);
+                }
+            }
         }
     }
 
@@ -510,6 +587,7 @@ impl Session {
                 start,
                 way: vec![],
                 compared: path.checkpoints.len(),
+                unsure: vec![],
                 left: Leaves::Yes,
                 over: true,
                 to_read: Some(path),
@@ -653,8 +731,13 @@ impl Session {
             paths.len(),
             all - unknown
         );
+        self.ways_known(uid, here, paths, &places, ended);
+    }
+
+    /// The checkpoints of these runs, the first `ended` of which were over. `here`: on this track.
+    fn ways_known(&mut self, uid: &str, here: bool, paths: &[Path], places: &[Vec<u16>], ended: usize) {
         let mut found = Vec::new();
-        for (number, (path, gates)) in paths.iter().zip(&places).enumerate() {
+        for (number, (path, gates)) in paths.iter().zip(places).enumerate() {
             if let Some(course) = self.paths.course_of(path).filter(|_| here) {
                 course.way.clone_from(gates);
                 if number < ended {
@@ -743,6 +826,7 @@ impl Session {
                 self.ask_if_short();
             }
         }
+        self.read_alone();
     }
 }
 

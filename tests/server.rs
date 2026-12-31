@@ -10,7 +10,7 @@ use std::{
     },
     time::Duration,
 };
-use support::{FakeServer, track_file, way_of, ways_file, web};
+use support::{FakeServer, replay_file, track_file, way_of, ways_file, web};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     sync::{mpsc, watch},
@@ -184,6 +184,16 @@ async fn the_map_is_held() {
 
 #[tokio::test]
 async fn the_ways_of_the_cars_tell_their_checkpoints() {
+    ways_are_read("", ["SaveCurrentReplay", "SaveBestGhostsReplay"]).await;
+}
+
+#[tokio::test]
+async fn a_run_that_finished_is_read_alone_when_all_of_them_take_too_long() {
+    ways_are_read("[sections]\npause = 1\n", ["SaveBestGhostsReplay", "SaveCurrentReplay"]).await;
+}
+
+/// The first of these calls is used, and not the other one.
+async fn ways_are_read(more: &str, [used, other]: [&str; 2]) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("Challenges")).unwrap();
     std::fs::write(dir.path().join("Challenges/1.Challenge.Gbx"), track_file()).unwrap();
@@ -192,6 +202,7 @@ async fn the_ways_of_the_cars_tell_their_checkpoints() {
     if let Value::Struct(m) = &mut map {
         m.iter_mut().find(|(k, _)| k == "NbCheckpoints").unwrap().1 = 4.into();
     }
+    let times = [400, 800, 1_200, 1_600];
     // The second and the third checkpoint come first. The race is as long as the test.
     let places = [
         (0, [300.0, 30.0, 720.0]),
@@ -217,26 +228,30 @@ async fn the_ways_of_the_cars_tell_their_checkpoints() {
         let mut state = game.state.lock().unwrap();
         state.maps[0] = map;
         state.ways = ways_file(&[way_of("ann", &points, 17)]);
+        // Its clock begins with the run.
+        let run: Vec<_> = points.iter().map(|(t, place)| (t - 5_000, *place)).collect();
+        state.best = Some([replay_file("uid1", "ann", &times, false), way_of("ann", &run, 17)].concat());
     }
 
     let (site, _) = web(no_site).await;
-    let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "");
+    let warden = Running::start(&config(dir.path(), &site, &[&game], more), "");
     until("start", || game.count("GetCurrentRanking", "") > 0).await;
     game.join("ann");
     game.expect("ChatSendServerMessage", "ann joined").await;
-    let times = [400, 800, 1_200, 1_600];
     let start = tokio::time::Instant::now();
     for (i, time) in times.into_iter().enumerate() {
         tokio::time::sleep_until(start + Duration::from_millis(time as u64)).await;
-        game.checkpoint("ann", i as i32, time);
+        game.checkpoint("ann", i as i32, time as i32);
     }
-    game.finish("ann", &times);
+    game.finish("ann", &times.map(|t| t as i32));
     let reader = warden.store.reader().unwrap();
     until("route", || !reader.drives("uid1").routes.is_empty()).await;
     let routes = reader.drives("uid1").routes;
     assert_eq!((routes[0].gates.as_slice(), routes[0].time), (&[2, 3, 1, u16::MAX][..], Some(1_600)));
-    let left = std::fs::read_dir(dir.path().join("Replays/My server/Autosaves")).unwrap().count();
-    assert_eq!(left, 0, "the files do not pile up");
+    assert!(game.count(used, "") > 0 && game.count(other, "") == 0);
+    let folder = if used == "SaveCurrentReplay" { "Replays/My server/Autosaves" } else { "Replays" };
+    let files = std::fs::read_dir(dir.path().join(folder)).unwrap().flatten().filter(|f| f.path().is_file());
+    assert_eq!(files.count(), 0, "the files do not pile up");
     warden.stop().await;
 }
 
