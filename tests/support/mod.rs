@@ -247,6 +247,22 @@ impl FakeServer {
                 s.next = Some(find(&s, text(0)).ok_or("Challenge not found.")?);
                 true.into()
             }
+            // Those of the list go right after the current one, in this order.
+            "ChooseNextChallengeList" => {
+                let current = s.maps[s.current].clone();
+                let mut chosen: Vec<Value> = Vec::new();
+                for file in call.params[0].items() {
+                    if let Some(at) = find(&s, file.str()) {
+                        chosen.push(s.maps.remove(at));
+                    }
+                }
+                let file = current.get("FileName").str();
+                s.current = find(&s, file).ok_or("The current one moved.")?;
+                s.next = None;
+                let (after, count) = (s.current + 1, chosen.len() as i32);
+                s.maps.splice(after..after, chosen);
+                count.into()
+            }
             "AddChallenge" => {
                 if !s.tracks.join(text(0)).is_file() {
                     return Err("Challenge not found.".into());

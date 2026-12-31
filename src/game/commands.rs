@@ -331,9 +331,16 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
             .sure("Clear the jukebox"),
             admin(&["add"], "<TMX id>", "Adds a track from TMX", Right::ManageMaps, Session::add_map)
                 .asks(&[write("TMX id", "1234567")]),
-            // This one and the deletion of a record ask by themselves.
+            // These two and the deletion of a record ask by themselves.
             admin(&["remove"], "[number]", "Removes a track from rotation", Right::ManageMaps, Session::remove_map)
                 .asks(&[choose("Track", Pick::Tracks).or("This track")]),
+            admin(
+                &["shuffle", "shufflemaps"],
+                "",
+                "Randomizes the order of the tracks",
+                Right::ManageMaps,
+                |s, l, a| s.shuffle_maps(l, a),
+            ),
             admin(
                 &["nextweek"],
                 "[number|auto]",

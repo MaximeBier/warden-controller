@@ -8,7 +8,7 @@ use super::{
     commands::split,
     mode::Mode,
     rank::Right,
-    session::{CHANGE_WINDOW, Session},
+    session::Session,
     text::{self, color::*},
 };
 use crate::store::{Reader, Write};
@@ -144,8 +144,7 @@ impl Session {
 
     /// Every second.
     pub(super) fn check_limit(&mut self) {
-        let changing = self.change_asked.is_some_and(|at| self.now - at <= CHANGE_WINDOW);
-        let Some(left) = self.time_left().filter(|_| self.racing && !changing) else { return };
+        let Some(left) = self.time_left().filter(|_| self.racing && !self.is_changing()) else { return };
         if left <= 0 {
             // Those who want to stay may still win their vote.
             if self.vote.as_ref().is_none_or(|v| !v.extends) {

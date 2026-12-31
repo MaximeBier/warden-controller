@@ -123,6 +123,7 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/clearqueue` | `/cjb` | Vide la file | Moderator | 0.1 |
 | `/add` | | Ajoute un circuit de TMX : `/add <numéro TMX>`. Il entre dans la file | Moderator | 0.1 |
 | `/remove` | | Retire un circuit du serveur, après confirmation. Les temps restent | Moderator | 0.1 |
+| `/shuffle` | `/shufflemaps` | Mélange l'ordre des circuits, après confirmation. Voir [Mélanger](circuits.md#mélanger-les-circuits-048) | Moderator | 0.48 |
 | `/nextweek` | | Choisit le prochain circuit de la semaine. `auto` : au hasard *(0.10)* | MasterAdmin | 0.3 |
 | `/thisweek` | | Change celui de cette semaine. `auto` : au hasard *(0.10)*. `off` : plus de circuit de la semaine *(0.11)* | MasterAdmin | 0.3 |
 | `/prizes` | | Liste les prix de la semaine à payer à la main. « Pay » les paie avec `/pay` *(0.43)*, « Paid » dit que c'est fait | MasterAdmin | 0.42 |

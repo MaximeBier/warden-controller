@@ -2730,6 +2730,69 @@ fn a_map_can_be_removed_from_the_list_by_admins() {
 }
 
 #[test]
+fn the_tracks_can_be_shuffled_by_admins() {
+    let mut g = Game::with(&["ann", "mod", "boss"]);
+    g.chat("boss", "/mod mod");
+    let list = |maps: Vec<MapInfo>| Input::MapList(maps);
+    let shuffled = |out: &[Action]| -> Option<Vec<String>> {
+        out.iter().find_map(|a| match a {
+            Action::Call(c) if c.method == "ChooseNextChallengeList" => {
+                Some(c.params[0].items().iter().map(|f| f.str().to_owned()).collect())
+            }
+            _ => None,
+        })
+    };
+    assert!(said(&g.chat("ann", "/shuffle confirm"), "required admin rights"));
+
+    // Nobody would see the difference with the only other track.
+    g.input(list(vec![map(1), map(2)]));
+    assert!(said(&g.chat("mod", "/shuffle"), "not enough tracks"));
+
+    let all = |order: &[u32]| order.iter().map(|&n| map(n)).collect::<Vec<_>>();
+    let numbers: Vec<u32> = (1..=40).collect();
+    g.input(list(all(&numbers)));
+    g.chat("ann", "/juke 7");
+    let numbered = texts(&g.chat("ann", "/list"));
+    let ask = g.chat("mod", "/shuffle");
+    assert!(calls(&ask).is_empty());
+    assert!(texts(&ask)[0].contains("Shuffle the 40 tracks"));
+    let out = clicks(&mut g, "mod", ask, &["Shuffle"]);
+    assert_eq!(calls(&out), ["ChooseNextChallengeList", "SaveMatchSettings MatchSettings/warden.txt"]);
+    assert!(said(&out, "Moderator mod shuffles the tracks!"));
+    assert!(out.contains(&Action::ReadMapList));
+
+    // All of them but the one being played, each of them once.
+    let first = shuffled(&out).unwrap();
+    let in_order: Vec<String> = numbers[1..].iter().map(|&n| map(n).file).collect();
+    let mut sorted = first.clone();
+    sorted.sort_by_key(|file| in_order.iter().position(|f| f == file));
+    assert_eq!(sorted, in_order);
+    assert_ne!(first, in_order);
+
+    // The numbers of the list and the jukebox stay as they were.
+    let mut moved = vec![map(1)];
+    moved.extend(first.iter().map(|file| map(numbers[1 + in_order.iter().position(|f| f == file).unwrap()])));
+    g.input(list(moved));
+    assert_eq!(texts(&g.chat("ann", "/list")), numbered);
+    assert!(said(&g.chat("ann", "/nextmap"), "The next track will be Map 7."));
+
+    // Another time, another order.
+    g.tick();
+    assert_ne!(shuffled(&g.chat("mod", "/shufflemaps confirm")).unwrap(), first);
+
+    // The track that comes next is already chosen, and stays the next one.
+    assert!(calls(&g.chat("boss", "/next")).contains(&"NextChallenge".into()));
+    for step in [Input::MapEnded, Input::MapBegan(map(7))] {
+        let out = g.chat("mod", "/shuffle confirm");
+        assert!(calls(&out).is_empty() && said(&out, "The track is changing, try again in a moment!"));
+        g.input(step);
+    }
+    assert!(calls(&g.chat("mod", "/shuffle confirm")).is_empty());
+    g.input(Input::Racing(true));
+    assert!(!shuffled(&g.chat("mod", "/shuffle confirm")).unwrap().contains(&map(7).file));
+}
+
+#[test]
 fn the_other_looks_of_the_gap_are_gone() {
     use warden::ui::{Edit, Place};
     let mut g = Game::with(&["bob"]);
@@ -3025,7 +3088,9 @@ fn the_master_admin_chooses_the_buttons_of_admins() {
     assert!(said(&g.chat("ann", "/buttons"), "required admin rights"));
 
     let list = g.chat("boss", "/buttons");
-    let out = clicks(&mut g, "boss", list, &["Remove", "Add", "/kick"]);
+    clicks(&mut g, "boss", list, &["Remove", "Add"]);
+    let players = g.click("boss", action::NEXT_PAGE);
+    let out = clicks(&mut g, "boss", players, &["/kick"]);
     assert_eq!(window(&out).title, "Admin buttons");
     let shown = bar(&out, "boss").unwrap();
     assert_eq!((shown.len(), shown[5]), (6, (("Icons64x64_1", "ClipRewind"), action::ADMIN_BUTTONS)));
@@ -7729,6 +7794,12 @@ fn the_dashboard_acts_for_a_master_admin_who_is_away() {
     assert!(calls(&out).is_empty() && !reply.ok);
     let question = reply.confirm.unwrap();
     assert_eq!(question.yes, "Remove");
+    assert!(ask(&mut g, &question.command).1.ok);
+    g.input(Input::MapBegan(map(1)));
+    g.input(Input::Racing(true));
+    g.input(Input::MapList(vec![map(1), map(2), map(3)]));
+    let question = ask(&mut g, "shuffle").1.confirm.unwrap();
+    assert_eq!(question.warning, "Their current order will be lost!");
     assert!(ask(&mut g, &question.command).1.ok);
 
     // Everything is in the logs, with where it came from.
