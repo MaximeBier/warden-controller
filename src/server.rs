@@ -972,6 +972,7 @@ impl Runner {
             tracing::info!("{key}: the replay of a run of {time} ms was asked in {} ms", start.elapsed().as_millis());
             match reply {
                 Ok(Ok(_)) if wait_for_file(&file).await => {
+                    look_for_times(file.clone(), time).await;
                     let subject = format!("{uid}/{login}");
                     let payload = tmrpg::Delivery { file, uid, login, time };
                     store.write(Write::Deliver {
@@ -1286,6 +1287,18 @@ async fn add_from_tmx(
 }
 
 /// Logins may hold characters that file systems refuse.
+/// Some replays left without the times of their checkpoints, and nobody knows why yet.
+async fn look_for_times(file: PathBuf, time: u32) {
+    let look = move || {
+        let file = std::fs::read(&file).ok()?;
+        let saved = replay::read(&file).ok()?;
+        let (count, found) = (saved.checkpoints.len(), replay::describe_times(&file));
+        tracing::debug!("the replay of a run of {time} ms for tmrpg.com has {count} times: {found}");
+        Some(())
+    };
+    let _ = tokio::task::spawn_blocking(look).await;
+}
+
 fn replay_name(uid: &str, login: &str, time: u32) -> String {
     let safe = |s: &str| -> String {
         s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_".contains(c) { c } else { '.' }).collect()
@@ -1365,14 +1378,12 @@ async fn read_run(client: &Client, tracks: &Path, gates: Arc<Vec<Gate>>, run: ro
         let time = run.checkpoints.last().copied().unwrap_or(0);
         anyhow::ensure!(saved.time == time, "the game server gave a run of {} ms and not of {time} ms", saved.time);
         // The run was asked for by its player, and the times of the game server are known already: what
-        // the file says of both is only good to know. The car still has to be there at these times.
-        let (named, same) = (saved.login.eq_ignore_ascii_case(&run.login), saved.checkpoints == run.checkpoints);
-        if !named || !same {
+        // the file says of both is only good to know: often it has no times of checkpoints.
+        // The car still has to be there at these times.
+        if !saved.login.eq_ignore_ascii_case(&run.login) || saved.checkpoints != run.checkpoints {
             let (all, count) = (run.checkpoints.len(), saved.checkpoints.len());
-            let alike = saved.checkpoints.iter().zip(&run.checkpoints).filter(|(a, b)| a == b).count();
-            tracing::info!(
-                "the replay of a run of {time} ms has {count} times for {all}, {alike} of them alike, and its player: {named}"
-            );
+            let found = replay::describe_times(&file);
+            tracing::debug!("the replay of a run of {time} ms has {count} times for {all}: {found}");
         }
         let known = Replay { login: run.login, checkpoints: run.checkpoints, ..saved };
         let order = replay::order(&file, &known, &gates);
