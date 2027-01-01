@@ -103,10 +103,21 @@ pub struct MapFacts {
 pub struct OnSite {
     pub uid: String,
     pub part: Option<Ranking>,
-    /// The best time there. No time is known where ranks were read before times were kept.
+    /// The best time there, or the last one known where ranks were read before times were kept.
     pub record: Option<u32>,
     pub rank: Option<usize>,
+    /// Not known there either.
     pub time: Option<u32>,
+    /// The best time of the player that is known here, on all their accounts.
+    pub driven: Option<u32>,
+}
+
+/// A map of tmrpg.com.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Numbered {
+    pub uid: String,
+    pub name: String,
+    pub tmx_id: Option<i64>,
 }
 
 /// When the ranks of a map on tmrpg.com were read, 0 if nobody knows.
@@ -579,8 +590,8 @@ impl Reader {
 
     /// The rank of a player on tmrpg.com, by map UID, as last seen.
     pub fn maps_with_ranks(&self) -> HashSet<String> {
-        let sql =
-            "SELECT uid FROM maps m WHERE on_tmrpg = 0 OR EXISTS (SELECT 1 FROM rpg_ranks r WHERE r.map_id = m.id)";
+        let sql = "SELECT uid FROM maps m WHERE on_tmrpg = 0 OR ranks_at > 0
+                 OR (SELECT count(*) FROM rpg_ranks r WHERE r.map_id = m.id) > 1";
         self.list(sql, [], |r| r.get(0)).into_iter().collect()
     }
 
@@ -602,12 +613,24 @@ impl Reader {
     /// those that tell whether the player cleared the track.
     pub fn site_times(&self, main: &str, records: bool) -> Vec<OnSite> {
         self.list(
-            "SELECT m.uid, m.part,
-                    CASE WHEN ?2 OR r.rank > 1
-                         THEN (SELECT time FROM rpg_ranks b WHERE b.map_id = m.id AND b.rank = 1) END,
-                    r.rank, r.time FROM maps m
+            "WITH logins(login) AS (SELECT ?1 UNION SELECT login FROM accounts WHERE main = ?1),
+                  driven(map_id, time) AS (
+                      SELECT map_id, min(time) FROM (
+                          SELECT map_id, time FROM records
+                          WHERE player_id IN (SELECT id FROM players WHERE login IN logins)
+                          UNION ALL SELECT r.map_id, s.time FROM rpg_ranks r JOIN site_replays s USING (map_id, login)
+                          WHERE r.login IN logins
+                          UNION ALL SELECT r.map_id, s.time FROM rpg_ranks r JOIN replay_times s USING (map_id, login)
+                          WHERE r.login IN logins
+                      ) GROUP BY map_id)
+             SELECT m.uid, m.part,
+                    CASE WHEN ?2 OR r.rank IS NOT NULL OR d.time IS NOT NULL
+                         THEN (SELECT min(time) FROM (
+                             SELECT b.time FROM rpg_ranks b WHERE b.map_id = m.id AND b.rank = 1
+                             UNION ALL SELECT m.listed_record)) END,
+                    r.rank, r.time, d.time FROM maps m LEFT JOIN driven d ON d.map_id = m.id
              LEFT JOIN rpg_ranks r ON r.map_id = m.id
-                  AND r.login IN (SELECT ?1 UNION ALL SELECT login FROM accounts WHERE main = ?1)
+                  AND r.login IN logins
              WHERE m.on_tmrpg = 1 ORDER BY r.rank DESC",
             params![main, records],
             |r| {
@@ -617,6 +640,7 @@ impl Reader {
                     record: r.get(2)?,
                     rank: r.get::<_, Option<i64>>(3)?.map(|rank| rank as usize),
                     time: r.get(4)?,
+                    driven: r.get(5)?,
                 })
             },
         )
@@ -994,6 +1018,24 @@ impl Reader {
     pub fn oldest_ranks(&self) -> Vec<String> {
         let sql = "SELECT uid FROM maps WHERE on_tmrpg = 1 AND stars IS NOT 1 ORDER BY ranks_at, id LIMIT 50";
         self.list(sql, [], |r| r.get(0))
+    }
+
+    /// Every map of tmrpg.com, with its number on TMX.
+    pub fn numbered_maps(&self) -> Vec<Numbered> {
+        self.list("SELECT uid, name, tmx_id FROM maps WHERE on_tmrpg = 1", [], |r| {
+            Ok(Numbered { uid: r.get(0)?, name: r.get(1)?, tmx_id: r.get(2)? })
+        })
+    }
+
+    /// When the page of a player on tmrpg.com was last asked for.
+    pub fn page_asked(&self, game: Ranking, login: &str) -> i64 {
+        let sql = "SELECT asked_at FROM site_pages WHERE game = ?1 AND login = ?2";
+        self.one(sql, [game.key(), login], |r| r.get(0)).unwrap_or(0)
+    }
+
+    pub fn pages_asked_since(&self, since: i64) -> usize {
+        let sql = "SELECT count(*) FROM site_pages WHERE asked_at > ?1";
+        self.one(sql, [since], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
     }
 
     /// How many maps a player finished, and how often in all.

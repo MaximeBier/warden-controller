@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.52.0 | 32 | Rien |
+| 0.52.0 | 33 | `player_pages` dans `[tmrpg]`, avec l'accord du site, facultatif |
 | 0.51.0 | 32 | `chat_prefix`, facultatif, montre maintenant le nombre de circuits validés. Le service doit avoir la ligne `ExecStopPost` de `deploy/warden.service` |
 | 0.50.0 | 31 | `track_of_the_week` dans `[discord]`, facultatif |
 | 0.49.0 | 29 | Rien |
@@ -60,7 +60,11 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.52.0
 
-- La base ne change pas.
+- `/cleared` ne s'ouvre plus toute seule. La fenêtre de bienvenue garde sa ligne, qui y mène.
+- Le nombre de circuits validés était trop bas, car la plupart des temps du site n'étaient pas encore lus. Avec `player_pages = true`, Warden lit la page d'un joueur sur tmrpg.com quand il est là : tous ses temps y sont. Les temps faits sur les serveurs comptent aussi, tout de suite. Voir [Circuits](circuits.md#circuits-validés-051).
+- `warden numbers FICHIER` donne leur numéro TMX aux circuits qui n'en ont pas, pour les reconnaître sur ces pages. Voir [Installation](installation.md#commandes-du-programme).
+- D'ici à ce que tous les temps soient lus, l'onglet « Cleared » de `/leaderboard` montre les joueurs dont la page est lue, et son titre le dit.
+- La base passe au numéro 33, pour garder les records du monde de ces pages et leur date de lecture. `src/store/back-33.sql` la ramène au 32 : seuls eux sont perdus.
 
 ## 0.51.0
 

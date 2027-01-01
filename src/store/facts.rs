@@ -31,6 +31,8 @@ pub struct Track {
     /// tmrpg.com has it, in this part.
     pub on_site: bool,
     pub part: Option<Ranking>,
+    /// The world record, from the page of a player, unless the ranks were read since.
+    pub listed_record: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,6 +91,10 @@ pub struct Site {
     /// Login and nickname.
     pub people: Vec<(String, String)>,
     pub ranks: Vec<SiteRank>,
+    /// Map, login and best known replay of those whose time is not known.
+    pub replays: Vec<(usize, String, u32)>,
+    /// The players whose page was read.
+    pub pages: Vec<(Ranking, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -188,17 +194,19 @@ impl Reader {
                 known.last_seen = known.last_seen.max(person.last_seen);
             }
         }
-        let all = self.list("SELECT id, uid, name, author, stars, on_tmrpg IS 1, part FROM maps", [], |r| {
-            let track = Track {
-                uid: r.get(1)?,
-                name: r.get(2)?,
-                author: r.get(3)?,
-                stars: r.get(4)?,
-                on_site: r.get(5)?,
-                part: r.get::<_, Option<String>>(6)?.as_deref().and_then(Ranking::from_key),
-            };
-            Ok((r.get::<_, i64>(0)?, track))
-        });
+        let all =
+            self.list("SELECT id, uid, name, author, stars, on_tmrpg IS 1, part, listed_record FROM maps", [], |r| {
+                let track = Track {
+                    uid: r.get(1)?,
+                    name: r.get(2)?,
+                    author: r.get(3)?,
+                    stars: r.get(4)?,
+                    on_site: r.get(5)?,
+                    part: r.get::<_, Option<String>>(6)?.as_deref().and_then(Ranking::from_key),
+                    listed_record: r.get(7)?,
+                };
+                Ok((r.get::<_, i64>(0)?, track))
+            });
         for (id, track) in all {
             tracks.insert(id, facts.tracks.len());
             facts.tracks.push(track);
@@ -264,6 +272,17 @@ impl Reader {
             let (map, rank) = (which(r.get(0)?) as u32, r.get::<_, i64>(2)?.max(1) as u32);
             Ok(SiteRank { map, who: person, rank, time: r.get(3)? })
         });
+        site.replays = self.list(
+            "SELECT r.map_id, r.login, min(t.time) FROM (SELECT map_id, login, time FROM site_replays
+                 UNION ALL SELECT map_id, login, time FROM replay_times) t JOIN rpg_ranks r USING (map_id, login)
+             WHERE r.time IS NULL GROUP BY r.map_id, r.login",
+            [],
+            |r| Ok((which(r.get(0)?), r.get(1)?, r.get(2)?)),
+        );
+        let pages = self.list("SELECT game, login FROM site_pages WHERE read_at > 0", [], |r| {
+            Ok((Ranking::from_key(&r.get::<_, String>(0)?), r.get(1)?))
+        });
+        site.pages = pages.into_iter().filter_map(|(game, login)| Some((game?, login))).collect();
         let known: Vec<Option<usize>> = site.people.iter().map(|(login, _)| logins.get(login).copied()).collect();
         let ranks = site.ranks.iter();
         facts.rpg = ranks.filter_map(|r| Some((r.map as usize, known[r.who as usize]?, r.rank as usize))).collect();

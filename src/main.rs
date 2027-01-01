@@ -32,6 +32,7 @@ Commands:
                     Import how often everybody came to a server before Warden, from the same dump
   blacklist FILE    Import a shared TrackMania blacklist
   stars FILE        Import the stars of the maps, one \"uid;stars\" per line
+  numbers FILE      Import the numbers of the maps on TMX, one \"uid;number\" per line, where they are missing
   routes REPLAY TRACK [save]
                     Show the routes of the runs in a replay made by SaveCurrentReplay. With save, keep them";
 
@@ -117,6 +118,13 @@ fn main() -> Result<()> {
             println!("{lines} lines read, stars given to {maps} maps of this server.");
             Ok(())
         }
+        ["numbers", file] => {
+            let text = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+            let mut db = store::open(&config.database)?;
+            let (lines, maps) = import::import_numbers(&mut db, &String::from_utf8_lossy(&text))?;
+            println!("{lines} lines read, {maps} maps of this server got their number.");
+            Ok(())
+        }
         ["routes", replay, track, ref save @ ..] if matches!(save, [] | ["save"]) => {
             let read = |file: &str| std::fs::read(file).with_context(|| format!("cannot read {file}"));
             let reader = store::read(&config.database)?;
@@ -159,6 +167,7 @@ async fn run(config: Config, path: &Path, log: &Logger) -> Result<()> {
     tokio::spawn(discord::run(shared.clone()));
     tokio::spawn(services::ranking::keep(shared.clone()));
     tokio::spawn(services::activity::keep(shared.clone()));
+    tokio::spawn(services::pages::keep(shared.clone()));
     tokio::spawn(forget_old(shared.store.clone(), i64::from(config.activity_days), i64::from(config.chat_days)));
     if config.activity_days > 0 {
         tokio::spawn(keep_problems(shared.clone()));

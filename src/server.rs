@@ -2,7 +2,7 @@
 //! and carries out the actions.
 
 use crate::{
-    config::{self, Access, Config},
+    config::{self, Access, Config, Ranking},
     dashboard::Desks,
     discord::Discord,
     game::{
@@ -27,7 +27,7 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -144,6 +144,8 @@ pub struct Shared {
     ranks_read: Mutex<HashSet<String>>,
     /// When a replay was last read without hurry.
     replay_clock: Arc<ReplayClock>,
+    /// Players whose page on tmrpg.com is to be read.
+    pages: Mutex<VecDeque<(Ranking, String)>>,
 }
 
 impl Shared {
@@ -160,7 +162,20 @@ impl Shared {
             crowds: watch::Sender::default(),
             ranks_read: Mutex::default(),
             replay_clock: Arc::default(),
+            pages: Mutex::default(),
         })
+    }
+
+    pub fn want_page(&self, game: Ranking, login: String) {
+        let mut pages = self.pages.lock().unwrap();
+        let page = (game, login);
+        if self.config.tmrpg.player_pages && !pages.contains(&page) {
+            pages.push_back(page);
+        }
+    }
+
+    pub fn next_page(&self) -> Option<(Ranking, String)> {
+        self.pages.lock().unwrap().pop_front()
     }
 }
 
@@ -934,6 +949,9 @@ impl Runner {
             }
             Action::TellOthers(crowd) => {
                 self.shared.crowds.send_modify(|crowds| _ = crowds.insert(self.server.key.clone(), crowd));
+            }
+            Action::ReadPages { game, logins } => {
+                logins.into_iter().for_each(|login| self.shared.want_page(game, login));
             }
             Action::Restart => {
                 let _ = self.restart.try_send(());
