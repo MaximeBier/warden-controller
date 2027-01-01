@@ -64,6 +64,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.55.0
 
 - Quand le serveur de jeu donne un replay sans les temps des checkpoints, Warden le redemande une fois avant de l'envoyer à tmrpg.com. Le journal dit si le second les a.
+- Un record n'est plus perdu pour tmrpg.com quand le serveur de jeu refuse d'abord le replay : Warden le redemande deux fois, et n'envoie que celui de la même course.
+- Le replay qui part pour tmrpg.com sert aussi à lire le parcours de la course, au lieu de deux demandes au même moment.
 - La base ne change pas.
 
 ## 0.54.0

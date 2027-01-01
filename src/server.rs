@@ -50,6 +50,8 @@ const DEDIMANIA_UPDATE: Duration = Duration::from_secs(240);
 const EARLY_PAUSE: i64 = 5 * 60;
 /// Folder of Warden inside the replays of the game server.
 const REPLAYS: &str = "Warden";
+/// Before a replay that was not saved is asked for again.
+const SAVE_AGAIN: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
@@ -732,7 +734,7 @@ impl Runner {
                 let (client, tracks) = (client.clone(), self.tracks.clone());
                 self.answer(async move {
                     let (took, places) = match tracks {
-                        Some(tracks) => read_run(&client, &tracks, gates, path.clone()).await,
+                        Some(tracks) => read_run(&client, &tracks, &uid, gates, path.clone()).await,
                         None => (0, Err(anyhow!("the game server is on another machine"))),
                     };
                     Some(Input::Run { uid, path, took, places: places.map_err(|e| format!("{e:#}")) })
@@ -982,29 +984,38 @@ impl Runner {
         let name = format!("{REPLAYS}/{}", replay_name(&uid, &login, time));
         let file = tracks.join("Replays").join(&name);
         let start = Instant::now();
-        let reply = client.send(&Call::new("SaveBestGhostsReplay", vec![login.as_str().into(), name.into()]));
+        let reply = client.send(&Call::new("SaveBestGhostsReplay", vec![login.as_str().into(), name.as_str().into()]));
         let (store, key) = (self.shared.store.clone(), self.server.key.clone());
         let (client, tracks) = (client.clone(), tracks.clone());
         tokio::spawn(async move {
             let reply = reply.await;
             // The game server may do nothing else meanwhile, as when it saves the ways of the cars.
             tracing::info!("{key}: the replay of a run of {time} ms was asked in {} ms", start.elapsed().as_millis());
-            match reply {
-                Ok(Ok(_)) if wait_for_file(&file).await => {
-                    let subject = format!("{uid}/{login}");
-                    let payload = tmrpg::Delivery { file, uid, login, time };
-                    complete_times(&client, &tracks, &payload).await;
-                    store.write(Write::Deliver {
-                        server: key,
-                        service: Remote::Rpg.key().into(),
-                        subject,
-                        payload: serde_json::to_string(&payload).unwrap_or_default(),
-                        at: now(),
-                    });
-                }
-                Ok(Err(e)) => tracing::error!("the replay of {login} was not saved: {e}"),
-                _ => tracing::error!("the replay of {login} was not saved"),
+            let run = tmrpg::Delivery { file, uid, login, time };
+            let mut saved = match reply {
+                Ok(Ok(_)) if wait_for_file(&run.file).await => Ok(()),
+                Ok(Err(e)) => Err(e.to_string()),
+                _ => Err("no file".to_owned()),
+            };
+            // "No new replay": the game server may not be done with a run that just ended.
+            for wait in SAVE_AGAIN {
+                let Err(e) = &saved else { break };
+                tracing::warn!("{key}: the replay of a run of {time} ms was not saved, it is asked again: {e}");
+                sleep(wait).await;
+                saved = save_again(&client, &name, &run).await;
             }
+            if let Err(e) = saved {
+                tracing::error!("the replay of {} was not saved: {e}", run.login);
+                return;
+            }
+            complete_times(&client, &tracks, &run).await;
+            store.write(Write::Deliver {
+                server: key,
+                service: Remote::Rpg.key().into(),
+                subject: format!("{}/{}", run.uid, run.login),
+                payload: serde_json::to_string(&run).unwrap_or_default(),
+                at: now(),
+            });
         });
     }
 
@@ -1305,6 +1316,20 @@ async fn add_from_tmx(
     Ok(TmxResult::Added(map))
 }
 
+/// The track may have changed meanwhile, or the player: only the same run counts.
+async fn save_again(client: &Client, name: &str, run: &tmrpg::Delivery) -> Result<(), String> {
+    let reply = client.call("SaveBestGhostsReplay", vec![run.login.as_str().into(), name.into()]).await;
+    reply.map_err(|e| e.to_string())?;
+    if !wait_for_file(&run.file).await {
+        return Err("no file".into());
+    }
+    if times_in(&run.file, run).await.is_some_and(|(same, _)| same) {
+        return Ok(());
+    }
+    let _ = tokio::fs::remove_file(&run.file).await;
+    Err("the game server gave another run".into())
+}
+
 /// The game server often writes the best run of a player without the times of its checkpoints. The
 /// one file that had them was asked for a second time, so that is done here when they are missing.
 /// The new file takes the place of the first one only when it is the same run and has them.
@@ -1323,8 +1348,11 @@ async fn complete_times(client: &Client, tracks: &Path, run: &tmrpg::Delivery) {
         tracing::info!("the replay of a run of {} ms was not saved again: {e}", run.time);
         return;
     }
-    let found = if wait_for_file(&file).await { times_in(&file, run).await } else { None };
-    let (same, count) = found.unwrap_or((false, 0));
+    if !wait_for_file(&file).await {
+        tracing::info!("the replay of a run of {} ms was not saved again: no file", run.time);
+        return;
+    }
+    let (same, count) = times_in(&file, run).await.unwrap_or((false, 0));
     tracing::info!(
         "the replay of a run of {} ms was asked again in {took} ms: {count} times, the same run: {same}",
         run.time
@@ -1409,25 +1437,25 @@ async fn read_paths(
 }
 
 /// The same for the best run of a player since the track began, when it is this one.
-async fn read_run(client: &Client, tracks: &Path, gates: Arc<Vec<Gate>>, run: route::Path) -> (u32, Result<Vec<u16>>) {
-    let name = format!("{REPLAYS}-{}-run.Replay.Gbx", milliseconds());
-    let start = Instant::now();
-    let reply = client.call("SaveBestGhostsReplay", vec![run.login.as_str().into(), name.as_str().into()]).await;
-    let took = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
-    let path = tracks.join("Replays").join(&name);
-    if let Err(e) = reply {
-        return (took, Err(e.into()));
-    }
-    let complete = wait_for_file(&path).await;
+async fn read_run(
+    client: &Client,
+    tracks: &Path,
+    uid: &str,
+    gates: Arc<Vec<Gate>>,
+    run: route::Path,
+) -> (u32, Result<Vec<u16>>) {
+    let time = run.checkpoints.last().copied().unwrap_or(0);
+    // It may be on its way to tmrpg.com. That file is enough then: two calls at once both failed.
+    sleep(Duration::from_millis(300)).await;
+    let sent = tracks.join("Replays").join(REPLAYS).join(replay_name(uid, &run.login, time));
+    let sent = tokio::fs::read(sent).await.ok().filter(|f| replay::read(f).is_ok());
+    let (file, took) = match sent {
+        Some(file) => (Ok(file), 0),
+        None => own_replay(client, tracks, &run.login).await,
+    };
     let read = move || {
-        let file = std::fs::read(&path);
-        if let Err(e) = std::fs::remove_file(&path) {
-            tracing::info!("{} stays there: {e}", path.display());
-        }
-        anyhow::ensure!(complete, "the game server did not write the file");
         let file = file?;
         let saved = replay::read(&file)?;
-        let time = run.checkpoints.last().copied().unwrap_or(0);
         anyhow::ensure!(saved.time == time, "the game server gave a run of {} ms and not of {time} ms", saved.time);
         // The run was asked for by its player, and the times of the game server are known already: what
         // the file says of both is only good to know: often it has no times of checkpoints.
@@ -1443,6 +1471,28 @@ async fn read_run(client: &Client, tracks: &Path, gates: Arc<Vec<Gate>>, run: ro
         Ok(order)
     };
     (took, tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.into())))
+}
+
+/// The replay of the best run of a player since the track began, which does not stay on the disk, and
+/// how long the game server took.
+async fn own_replay(client: &Client, tracks: &Path, login: &str) -> (Result<Vec<u8>>, u32) {
+    let name = format!("{REPLAYS}-{}-run.Replay.Gbx", milliseconds());
+    let start = Instant::now();
+    let reply = client.call("SaveBestGhostsReplay", vec![login.into(), name.as_str().into()]).await;
+    let took = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
+    if let Err(e) = reply {
+        return (Err(e.into()), took);
+    }
+    let path = tracks.join("Replays").join(&name);
+    let complete = wait_for_file(&path).await;
+    let file = tokio::fs::read(&path).await;
+    if let Err(e) = tokio::fs::remove_file(&path).await {
+        tracing::info!("{} stays there: {e}", path.display());
+    }
+    if !complete {
+        return (Err(anyhow::anyhow!("the game server did not write the file")), took);
+    }
+    (file.map_err(Into::into), took)
 }
 
 /// The game server puts it in a folder with its own name, which may have just changed.

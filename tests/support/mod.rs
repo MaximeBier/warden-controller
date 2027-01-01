@@ -37,6 +37,8 @@ pub struct State {
     pub best: Option<Vec<u8>>,
     /// The same from the second time on.
     pub best_again: Option<Vec<u8>>,
+    /// How many times it refuses before it writes.
+    pub refusals: usize,
     /// What `GetBillState` says.
     pub bill: &'static str,
     pub coppers: i32,
@@ -83,6 +85,7 @@ impl FakeServer {
             ways: vec![],
             best: None,
             best_again: None,
+            refusals: 0,
             bill: "Payed",
             coppers: 5_000,
             dies: false,
@@ -298,6 +301,10 @@ impl FakeServer {
                 self.emit("EndChallenge", vec![]);
                 self.change_to(map);
                 true.into()
+            }
+            "SaveBestGhostsReplay" if s.refusals > 0 => {
+                s.refusals -= 1;
+                return Err("No new replay.".into());
             }
             "SaveBestGhostsReplay" => {
                 let path = s.tracks.join("Replays").join(text(1));
