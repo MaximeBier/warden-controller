@@ -441,7 +441,13 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 Session::unlink_account,
             )
             .asks(&[choose("Login", Pick::Linked)]),
-            admin(&["accounts"], "", "Displays linked accounts", Right::ManageRanks, |s, l, _| s.accounts_window(l)),
+            admin(
+                &["accounts"],
+                "[check]",
+                "Displays linked accounts, or those to check",
+                Right::ManageRanks,
+                Session::accounts_window,
+            ),
         ],
     },
     Group {
