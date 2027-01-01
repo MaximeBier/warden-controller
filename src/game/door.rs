@@ -48,6 +48,10 @@ impl Session {
         self.call("ForceSpectator", vec![login.into(), 1.into()]);
     }
 
+    pub(super) fn nickname_at_door(&self, login: &str) -> Option<&String> {
+        self.door.get(login).map(|waiting| &waiting.info.nickname)
+    }
+
     pub(super) fn door_window(&mut self, login: &str) {
         let servers = self.settings.join_servers.clone();
         let view = View::Door(Door { servers, others: self.settings.other_servers.clone() });

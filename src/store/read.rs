@@ -598,15 +598,18 @@ impl Reader {
     }
 
     /// Every map of tmrpg.com, for the player with this main account. One with several accounts there
-    /// has a line for each, the best last.
-    pub fn site_times(&self, main: &str) -> Vec<OnSite> {
+    /// has a line for each, the best last. Finding each record takes time: without `records`, only
+    /// those that tell whether the player cleared the track.
+    pub fn site_times(&self, main: &str, records: bool) -> Vec<OnSite> {
         self.list(
-            "SELECT m.uid, m.part, b.time, r.rank, r.time FROM maps m
-             LEFT JOIN rpg_ranks b ON b.map_id = m.id AND b.rank = 1
+            "SELECT m.uid, m.part,
+                    CASE WHEN ?2 OR r.rank > 1
+                         THEN (SELECT time FROM rpg_ranks b WHERE b.map_id = m.id AND b.rank = 1) END,
+                    r.rank, r.time FROM maps m
              LEFT JOIN rpg_ranks r ON r.map_id = m.id
                   AND r.login IN (SELECT ?1 UNION ALL SELECT login FROM accounts WHERE main = ?1)
              WHERE m.on_tmrpg = 1 ORDER BY r.rank DESC",
-            [main],
+            params![main, records],
             |r| {
                 Ok(OnSite {
                     uid: r.get(0)?,

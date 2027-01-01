@@ -252,7 +252,7 @@ pub struct Server {
     /// Players may give coppers to the game server.
     #[serde(default)]
     pub donations: bool,
-    /// A symbol for the rank of players before their name in the chat.
+    /// The number of tracks cleared before the name of a player in the chat.
     #[serde(default)]
     pub chat_prefix: bool,
     /// Without it, `all` for an open server, `hidden` for one of members.

@@ -4,7 +4,7 @@
 
 Un message annonce chaque arrivée avec le rang, la région et la place au classement du jeu. Un autre annonce les départs avec la durée de la visite. Une nouvelle personne est annoncée comme « New Player ».
 
-Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)* Elle donne aussi le lien du Discord *(0.26)* et celui qui ajoute le serveur aux favoris *(0.29)*, quand ils sont réglés.
+Une fenêtre de bienvenue présente les commandes utiles. *(0.5)* Elle revient à chaque arrivée tant que le joueur n'a utilisé aucune commande de Warden, écrite ou d'un clic. *(0.12)* `/welcome` la rouvre. *(0.10)* Elle dit combien de circuits le joueur a validés, et mène à l'explication. *(0.51)* Elle donne aussi le lien du Discord *(0.26)* et celui qui ajoute le serveur aux favoris *(0.29)*, quand ils sont réglés.
 
 Un joueur immobile reste en piste : Warden ne l'envoie plus parmi les spectateurs. *(0.24)*
 
@@ -36,7 +36,8 @@ Avant la 0.21, il était expulsé.
 - `/pm <login> <message>` envoie un message privé, `/r <message>` répond au dernier. Ils ne sont écrits dans aucun journal.
 - `/afk` prévient tout le monde qu'on s'absente et passe en spectateur. On revient jouer quand on veut. *(0.11)*
 - `/chatlog` montre les derniers messages publics.
-- Avec `chat_prefix`, un signe précède chaque nom : anneau rouge pour un MasterAdmin, vert pour un Moderator, cyan pour un Friend, signe doré pour le gagnant de la semaine. *(0.4)*
+- Avec `chat_prefix`, le nombre de [circuits validés](circuits.md#circuits-validés-051) du joueur précède son pseudo, en vert. Rien devant celui qui n'en a aucun. Il remplace les signes du rang et du gagnant de la semaine. *(0.51)*
+- Le jeu ne sait pas ajouter ce nombre : avec `chat_prefix`, tout le chat passe par Warden. Le serveur de jeu le reprend quand Warden s'arrête, même brutalement, si le service a la ligne `ExecStopPost` de `deploy/warden.service`.
 
 ## Karma
 

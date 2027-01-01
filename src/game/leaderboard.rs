@@ -233,7 +233,7 @@ impl Session {
         let mut part = if source == Source::Counted { self.tracks_counted(login) } else { String::new() };
         if order == Order::Cleared {
             let game = if let Source::Site(game) = source { Some(game) } else { None };
-            let counts = self.cleared_counts(all, game);
+            let counts = self.cleared_counts(game);
             let list = counts.players.iter().zip(1..).map(|(p, rank)| {
                 let m = if self.accounts.same(&p.login, login) { IN_WINDOW } else { "" };
                 let row = vec![
@@ -272,11 +272,16 @@ impl Session {
         let orders = orders.iter().map(|&o| tab(o.name(), source, o, o == order)).collect();
         tracing::debug!("{login} reads the leaderboard: {}, {}, {} rows", source.name(), order.name(), rows.len());
         self.read_facts();
+        let mut about = Vec::new();
+        if order == Order::Cleared {
+            about.push(Tab { text: "What is a cleared track?".into(), command: "cleared".into(), selected: false });
+        }
         let window = OpenWindow::new(format!("Leaderboard: {}{part}", source.name()), RECORDS_ICON, &widths, rows)
             .wide()
             .heading(&heading)
             .tabs(choices)
             .tabs(orders)
+            .below(about)
             .last_row(own);
         self.open(login, window);
     }

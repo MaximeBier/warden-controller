@@ -32,6 +32,7 @@ impl Session {
         let row = |(command, what): (&str, &str)| -> Row { vec![button(format!("/{command}"), command), cell(what)] };
         let mut rows: Vec<Row> = vec![vec![cell("This server runs Warden, a new controller.")], vec![]];
         rows.extend(self.week_in_words().map(|week| vec![button("/week", "week"), cell(week)]));
+        rows.extend(self.cleared_in_words(login));
         rows.extend(SPECIAL.into_iter().map(row));
         rows.extend([vec![], vec![cell("Click a record to compare your run with it.")], vec![]]);
         rows.extend(COMMANDS.into_iter().map(row));

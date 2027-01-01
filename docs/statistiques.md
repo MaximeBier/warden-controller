@@ -98,7 +98,7 @@ Les visites sont comptées depuis l'arrivée de Warden, une à chaque connexion.
 | Average | Rang moyen sur les circuits finis. Il faut 30 circuits finis pour être classé sur tmrpg.com, 3 en local. Les autres sont à la fin, avec « - » |
 | Top 3 | Premières places, puis deuxièmes, puis troisièmes |
 | Tracks | Circuits finis |
-| Cleared | Circuits validés, sur ceux du serveur que tmrpg.com connaît, voir [Circuits validés](circuits.md#circuits-validés-051). N'existe pas en local *(0.51)* |
+| Cleared | Circuits validés, sur ceux des serveurs ouverts que tmrpg.com connaît, voir [Circuits validés](circuits.md#circuits-validés-051). N'existe pas en local *(0.51)* |
 
 - Son propre rang est toujours en bas, au-delà des 100 premiers.
 - Entre deux lectures du site, un nouveau record corrige le rang moyen, les podiums et le nombre de circuits, pas les points.

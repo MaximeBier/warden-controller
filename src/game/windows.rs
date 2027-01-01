@@ -660,7 +660,8 @@ impl Session {
             .map(|p| {
                 let status = if p.spectator { " (spec)" } else { "" };
                 let mut row = vec![
-                    cell(format!("{}$z{status}", p.name())),
+                    // As in the chat.
+                    cell(format!("{}{}$z{status}", self.number_of(&p.login), p.name())),
                     cell(&*p.login),
                     cell(self.with_weekly_title(&p.login, p.rank.title())),
                 ];
