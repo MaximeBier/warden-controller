@@ -67,16 +67,23 @@ pub(super) enum Target {
     /// The record just ahead of the player's own. New players start with this.
     #[default]
     Next,
+    /// The best of the player in all lists, among those with checkpoint times.
     Own,
+    /// The player's own in this list, and never that of another one.
+    OwnIn(Source),
     /// A rank on tmrpg.com, or on Dedimania as long as only that one has checkpoint times.
     Main(usize),
     Rank(Source, usize),
 }
 
 impl Target {
-    /// Reads `1`, `rpg 3`, `dedi`, `me`, `next`, `off`, like `/ztrack` did.
+    /// Reads `1`, `rpg 3`, `dedi`, `me`, `me rpg`, `next`, `off`, like `/ztrack` did.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.to_lowercase();
+        if let Some(list) = text.strip_prefix("me ") {
+            // Nobody has a login on TMX.
+            return SOURCES.into_iter().find(|s| s.key() == list.trim()).map(Target::OwnIn);
+        }
         // `dedi1` is the same as `dedi 1`.
         let digits = text.find(|c: char| c.is_ascii_digit()).unwrap_or(text.len());
         let (word, rank) = text.split_at(digits);
@@ -103,9 +110,17 @@ impl Target {
         match self {
             Target::Off => None,
             Target::Main(rank) | Target::Rank(_, rank) => Some(rank),
-            Target::Own => own,
+            Target::Own | Target::OwnIn(_) => own,
             // The last one for a newcomer, their own record for the first.
             Target::Next => Some(own.map_or(board.all().len(), |rank| rank - 1).max(1)),
+        }
+    }
+
+    /// The only list it may be taken from.
+    pub fn source(self) -> Option<Source> {
+        match self {
+            Target::OwnIn(source) | Target::Rank(source, _) => Some(source),
+            Target::Off | Target::Next | Target::Own | Target::Main(_) => None,
         }
     }
 
@@ -119,15 +134,13 @@ impl Target {
 
     /// Whether a record of tmrpg.com was asked for, before any other.
     pub fn asks_rpg(self) -> bool {
-        matches!(self, Target::Main(_) | Target::Rank(Source::Remote(Remote::Rpg), _))
+        matches!(self, Target::Main(_)) || self.source() == Some(Source::Remote(Remote::Rpg))
     }
 
     /// The same among the records of tmrpg.com, when they are part of the choice.
     fn rpg_rank(self, board: &Leaderboard, own: Option<usize>) -> Option<usize> {
-        match self {
-            Target::Rank(source, _) if source != Source::Remote(Remote::Rpg) => None,
-            _ => self.rank(board, own),
-        }
+        let elsewhere = self.source().is_some_and(|source| source != Source::Remote(Remote::Rpg));
+        if elsewhere { None } else { self.rank(board, own) }
     }
 
     /// The words [`Target::parse`] understands.
@@ -136,6 +149,7 @@ impl Target {
             Target::Off => "off".into(),
             Target::Next => "next".into(),
             Target::Own => "me".into(),
+            Target::OwnIn(source) => format!("me {}", source.key()),
             Target::Main(rank) => rank.to_string(),
             Target::Rank(source, rank) => format!("{} {rank}", source.key()),
         }
@@ -205,7 +219,7 @@ impl Session {
         };
         match target {
             Target::Off => Vec::new(),
-            Target::Rank(source, _) => make(&source).into_iter().collect(),
+            Target::OwnIn(source) | Target::Rank(source, _) => make(&source).into_iter().collect(),
             // Not Dedimania before it is sure that the RPG times will not come.
             Target::Main(_) if self.may_come(login, target) => make(&SOURCES[0]).into_iter().collect(),
             Target::Main(_) => SOURCES[..2].iter().filter_map(make).collect(),
@@ -392,9 +406,9 @@ impl Session {
             return self.show_sector_gap(login, arguments == "sector on");
         }
         let Some(target) = Target::parse(arguments) else {
-            return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, tmx 1, me, next or off");
+            return self.refuse(login, "Use /c 1, rpg 1, dedi 1, local 1, tmx 1, me, me rpg, next or off");
         };
-        if let Target::Rank(source, rank) = target {
+        if let Some(source) = target.source() {
             let name = source.label();
             if source == Source::Tmx && !self.settings.tmx_replays {
                 return self.refuse(login, "TMX records are disabled on this server!");
@@ -411,8 +425,14 @@ impl Session {
                     _ => {}
                 }
             }
-            if self.source(source).is_some_and(|b| b.all().len() < rank) {
+            let board = self.source(source);
+            if let Target::Rank(_, rank) = target
+                && board.is_some_and(|b| b.all().len() < rank)
+            {
                 return self.refuse(login, format!("No record {name} {rank} on this track!"));
+            }
+            if matches!(target, Target::OwnIn(_)) && board.is_some_and(|b| self.own(b, login).is_none()) {
+                return self.refuse(login, format!("You have no {name} record on this track!"));
             }
         }
         let loaded = !self.is_loading(Remote::Rpg) && !self.is_loading(Remote::Dedimania);
@@ -477,19 +497,20 @@ impl Session {
 
     /// A click on a record: it is found again by its player, because ranks may
     /// have changed since it was drawn. A second click ends the comparison.
+    /// The player's own stays theirs when its rank changes.
     fn compare_with(&mut self, login: &str, source: &str, who: &str) {
         let source = SOURCES.into_iter().chain([Source::Tmx]).find(|s| s.key() == source);
         let found = source.and_then(|s| Some((s, self.source(s)?.of(who)?.0)));
         let Some((source, rank)) = found else { return self.refuse(login, "This record is gone!") };
         let own = self.source(source).and_then(|b| self.own(b, login)).is_some_and(|(mine, _)| mine == rank);
-        let on = self.compares_with(login, source, who) || own && self.players[login].target == Target::Own;
+        let on = self.compares_with(login, source, who);
         // Whoever clicks again while the times are on their way still wants them.
         let on = on && self.players[login].awaits_times.is_none();
         // Nor does whoever looks for a record from the window want none.
         let on = on && Self::came_from_compare(&self.players[login]).is_none();
         let target = match (on, own) {
             (true, _) => Target::Off,
-            (_, true) => Target::Own,
+            (_, true) => Target::OwnIn(source),
             _ => Target::Rank(source, rank),
         };
         self.compare(login, &target.words());
@@ -508,10 +529,11 @@ impl Session {
 
     pub(super) fn tell_reference(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };
-        if let Target::Main(rank) | Target::Rank(Source::Remote(Remote::Rpg), rank) = player.target
+        if player.target.asks_rpg()
             && !player.reference.as_ref().is_some_and(|r| r.label.starts_with("RPG") && !r.checkpoints.is_empty())
         {
-            tracing::info!("{login} asked for RPG {rank}, without checkpoints: {}", self.why_not_rpg(rank));
+            let (words, why) = (player.target.words(), self.why_not_rpg(login, player.target));
+            tracing::info!("{login} asked for {words}, without checkpoints: {why}");
         }
         // Another record took the place of the one asked for: never in silence.
         let asked = match player.target {
@@ -576,7 +598,7 @@ impl Session {
         let mut choices = vec![("Next".to_owned(), Target::Next), ("PB".to_owned(), Target::Own)];
         choices.extend(first.map(|label| (label, Target::Main(1))));
         choices.push(("Off".to_owned(), Target::Off));
-        let ranked = matches!(target, Target::Main(_) | Target::Rank(..));
+        let ranked = matches!(target, Target::Main(_)) || target.source().is_some();
         let tab = |(text, t): (String, Target)| Tab {
             command: format!("compare {}", t.words()),
             selected: t == target || ranked && t == Target::Main(1) && shown.as_ref() == Some(&text),
@@ -683,12 +705,14 @@ mod tests {
             ("tmx 2", Target::Rank(Source::Tmx, 2)),
             ("auto", Target::Next),
             ("pb", Target::Own),
+            ("me rpg", Target::OwnIn(Source::Remote(Remote::Rpg))),
+            ("me local", Target::OwnIn(Source::Local)),
             ("off", Target::Off),
         ] {
             assert_eq!(Target::parse(text), Some(target));
             assert_eq!(Target::parse(&target.words()), Some(target));
         }
-        for wrong in ["", "0", "rpg 0", "rpg x", "rpg -1", "somebody"] {
+        for wrong in ["", "0", "rpg 0", "rpg x", "rpg -1", "me tmx", "somebody"] {
             assert_eq!(Target::parse(wrong), None);
         }
     }

@@ -369,7 +369,7 @@ impl Session {
                 return true;
             }
         }
-        if matches!(target, Target::Rank(Source::Remote(remote), _) if self.is_loading(remote)) {
+        if matches!(target.source(), Some(Source::Remote(remote)) if self.is_loading(remote)) {
             return true;
         }
         if self.wanted_of_site(login, target).is_some() {
@@ -380,7 +380,7 @@ impl Session {
     }
 
     /// Why an RPG record has no checkpoints, for the log.
-    pub(super) fn why_not_rpg(&self, rank: usize) -> String {
+    pub(super) fn why_not_rpg(&self, login: &str, target: Target) -> String {
         let board = match self.remote.get(&Remote::Rpg) {
             None => return "no RPG records on this server".into(),
             Some(RemoteState::Waiting | RemoteState::Loading) => return "RPG records are not there yet".into(),
@@ -388,7 +388,10 @@ impl Session {
             Some(RemoteState::UnknownMap) => return "tmrpg.com does not know the map".into(),
             Some(RemoteState::Ready { board, .. }) => board,
         };
-        let Some(record) = board.all().get(rank - 1) else { return "no RPG record at this rank".into() };
+        let rank = self.rpg_rank(target, board, login);
+        let Some(record) = rank.and_then(|rank| board.all().get(rank - 1)) else {
+            return "no RPG record at this rank".into();
+        };
         let run = format!("{} in {}", record.login, record.time);
         match (self.replays.known.get(&(record.login.clone(), record.time)), &self.replays.list) {
             (Some(times), _) if times.is_empty() => format!("TMX has no usable replay of {run}"),

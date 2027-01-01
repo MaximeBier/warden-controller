@@ -1107,6 +1107,71 @@ fn a_click_on_a_record_compares_with_it() {
 }
 
 #[test]
+fn a_click_on_an_own_record_takes_that_one_and_no_other() {
+    let begins = || {
+        let mut g = Game::new(Settings { rpg_replays: true, tmx_replays: false, ..settings() });
+        g.start(&["ann", "bob"]);
+        g.drive("ann", &[10_000, 20_000, 31_000]);
+        g.input(loaded(Remote::Rpg, vec![remote_record("x", 27_000, &[]), remote_record("ann", 28_000, &[])]));
+        g.input(loaded(Remote::Dedimania, vec![remote_record("ann", 30_000, &[9_500, 19_500, 30_000])]));
+        g
+    };
+    let marked =
+        |g: &mut Game, list: &str| window(&g.chat("ann", list)).rows.iter().any(|r| r[0].text.starts_with("$ff0"));
+    let click = |g: &mut Game, list: &str| {
+        let out = g.chat("ann", list);
+        let line = button(&out, "ann");
+        g.input(Input::Answer { login: "ann".into(), answer: line })
+    };
+    let answer =
+        |result| Input::RpgReplay { uid: "uid1".into(), login: "ann".into(), time: 28_000, result: Ok(result) };
+
+    // Its checkpoints are read, although others of the player are known.
+    let mut g = begins();
+    let out = click(&mut g, "/rpgrecs");
+    assert!(said(&out, "Getting RPG 2 checkpoint times"));
+    assert!(!said(&out, "Comparing with"));
+    let line = compared(&out, "ann").unwrap();
+    assert_eq!((line.reference.as_str(), line.comparison), ("RPG 2", Comparison::Loading));
+    let asks = |a: &Action| matches!(a, Action::ReadRpgReplay { login, time: 28_000, .. } if login == "ann");
+    g.wait(1);
+    let out = g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+    assert!(out.into_iter().chain(g.wait(5)).any(|a| asks(&a)));
+    let out = g.input(answer(Some((Upload::Tmrpg, vec![9_000, 19_000, 28_000], vec![]))));
+    assert!(said(&out, "Comparing with RPG 2: ann 28.00"));
+
+    // Nobody has them: said, and nothing else takes its place.
+    let mut g = begins();
+    click(&mut g, "/rpgrecs");
+    g.wait(1);
+    g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });
+    g.wait(5);
+    let out = g.input(answer(None));
+    assert_eq!(chat(&out), [("ann".into(), "> No checkpoint times for RPG 2.".into())]);
+    assert_eq!(compared(&out, "ann").unwrap().reference, "RPG 2");
+
+    // The other lists too, with the line that is marked. A second click ends it.
+    for (list, label) in [("/recs", "Local 1: ann 31.00"), ("/dedirecs", "Dedi 1: ann 30.00")] {
+        g.chat("ann", "/c off");
+        assert!(said(&click(&mut g, list), &format!("Comparing with {label}")));
+        assert!(marked(&mut g, list));
+        assert!(!marked(&mut g, "/rpgrecs"));
+        assert!(said(&click(&mut g, list), "Comparison off."));
+    }
+    // From the best time of all lists, a click on another one is no second click.
+    assert!(said(&g.chat("ann", "/c me"), "Comparing with Dedi 1"));
+    assert!(said(&click(&mut g, "/recs"), "Comparing with Local 1"));
+    assert!(said(&g.chat("ann", "/c me dedi"), "Comparing with Dedi 1"));
+
+    // It stays the player's own when its rank changes.
+    let more = [("y", 29_000), ("ann", 30_000)].map(|(l, t)| remote_record(l, t, &[9_500, 19_500, t]));
+    g.input(loaded(Remote::Dedimania, more.into()));
+    let out = g.input(Input::Checkpoint { login: "ann".into(), time: 10_000, index: 0 });
+    assert_eq!(compared(&out, "ann").unwrap().reference, "Dedi 2");
+    assert!(said(&g.chat("bob", "/c me dedi"), "You have no Dedi record on this track!"));
+}
+
+#[test]
 fn the_players_who_are_there_are_marked_in_the_records() {
     let mut g = Game::with(&["ann", "bob"]);
     let times = |t: u32| [9_000, 19_000, t];
@@ -3302,8 +3367,7 @@ fn a_record_that_stands_for_another_is_announced() {
     g.input(loaded(Remote::Rpg, vec![remote_record("ann", 28_000, &[])]));
     g.input(loaded(Remote::Dedimania, vec![remote_record("ann", 28_300, &[9_000, 19_000, 28_300])]));
     // Uploaded by hand on the site: nobody else knows this run.
-    let recs = g.chat("ann", "/rpgrecs");
-    let out = g.input(Input::Answer { login: "ann".into(), answer: button(&recs, "ann") });
+    let out = g.chat("ann", "/c me");
     assert!(said(&out, "Getting RPG 1 checkpoint times"));
     g.wait(1);
     let out = g.input(Input::RoundsRecords { uid: "uid1".into(), result: Ok(vec![]) });

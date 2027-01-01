@@ -65,6 +65,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 - Sur un serveur sans `ranking`, ce nombre additionne RPG et Mini RPG. Il ne change plus avec le circuit en cours.
 - `/cleared` est plus court : le nombre du joueur, la règle, et à quoi elle sert.
 - `top_pages` lit peu à peu les pages des premiers de chaque classement de tmrpg.com, pour l'onglet « Cleared » de `/leaderboard`. Voir [Circuits](circuits.md#circuits-validés-051).
+- Un clic sur son propre record compare avec celui-là. Avant, un autre de ses temps pouvait le remplacer, par exemple un record local moins bon que le record RPG cliqué. Voir [Records](records.md#comparer-sa-course).
 - La base ne change pas.
 
 ## 0.52.0
