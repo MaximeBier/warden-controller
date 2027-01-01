@@ -33,7 +33,7 @@ pub fn safe(words: &str) -> String {
 }
 
 /// The same, with the emojis of the Discord server too.
-fn with_emojis(words: &str, emojis: &Emojis) -> String {
+pub fn with_emojis(words: &str, emojis: &Emojis) -> String {
     let mut out = String::with_capacity(words.len() + 8);
     let words = letters::on_their_letters(words);
     let mut rest = &words[..];

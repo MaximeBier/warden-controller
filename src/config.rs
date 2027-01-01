@@ -77,10 +77,13 @@ pub struct Discord {
     /// Needs the right to manage roles.
     #[serde(default)]
     pub members_write: bool,
-    /// A channel for the track of the week, where only the owner writes, and a
-    /// role that members take to be called there. Goes with `roles`.
+    /// A channel for the track of the week, where only the owner and
+    /// Warden write, and a role that members take to be called there. Goes with `roles`.
     #[serde(default)]
     pub track_of_the_week: bool,
+    /// Warden writes there when a new week begins, and mentions this role.
+    #[serde(default = "yes")]
+    pub announce_week: bool,
     #[serde(default = "default_discord")]
     pub api: String,
 }

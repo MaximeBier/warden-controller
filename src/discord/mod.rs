@@ -4,6 +4,7 @@
 //! The game never waits for it: news are dropped rather than kept too long.
 //! Warden makes the channels itself, and finds them again by their numbers.
 
+mod announce;
 mod commands;
 mod emojis;
 mod gateway;
@@ -183,6 +184,7 @@ pub async fn run(shared: Arc<Shared>) {
         Ok(http) => http,
         Err(e) => return tracing::error!("Discord cannot be used: {e:#}"),
     };
+    announce::begin(&shared);
     let (home, at_home) = watch::channel(None);
     tokio::join!(settle(&shared, &config, &http, &home), post(&shared, inbox, at_home));
 }
@@ -248,6 +250,7 @@ async fn settle(
                     never = commands::keep(shared, &home) => match never {},
                     never = roles::keep(shared, &home) => match never {},
                     never = emojis::keep(&home) => match never {},
+                    never = announce::keep(shared, &home) => match never {},
                 };
                 at_home.send_replace(None);
                 said.warn(format!("the token was refused, {why}"));

@@ -4,7 +4,7 @@
 //! for those who want to be called. The rights to write in the chats are here too.
 
 use super::{
-    LOOK_AGAIN, PRIVATE, Room, SILENT, Said,
+    LOOK_AGAIN, PRIVATE, Room, SILENT, Said, announce,
     home::{CATEGORY, Home, Known, SEND, Trouble, VIEW, id, invitation, missing},
     lines::safe,
     named, names,
@@ -19,7 +19,7 @@ use tokio::time::sleep;
 /// By then, Warden has met the game servers that run.
 const SOON: Duration = Duration::from_secs(5);
 /// The channel with the buttons.
-const DOORS: &str = "roles";
+pub const DOORS: &str = "roles";
 const TEXT: &str = "**Choose what you see here**\n\
     Press a button to see the channels of a server: who joins, new records and the game chat. \
     Press it again to hide them.\n\n\
@@ -28,8 +28,8 @@ const TEXT: &str = "**Choose what you see here**\n\
 /// After it, when members write in the chats.
 const TALK: &str = "\n\n💬 What you write in the chat channel of a server goes to the game.";
 /// The channel where the owner tells the track of the week, and its role.
-const WEEK: &str = "track-of-the-week";
-const WEEK_ROLE: &str = "Track of the Week";
+pub const WEEK: &str = "track-of-the-week";
+pub const WEEK_ROLE: &str = "Track of the Week";
 /// The button that gives this role, or takes it back.
 const CALL_ME: &str = "call:week";
 /// Before the key of a server, in a button.
@@ -165,7 +165,7 @@ fn tells_week(shared: &Shared) -> bool {
 }
 
 /// Finds or makes the channel and the role of the track of the week. What
-/// somebody changes there later stays.
+/// somebody changes there later stays, but members never mention the role.
 async fn week(shared: &Shared, home: &Home) -> Result<(), Trouble> {
     let path = Known::path(&shared.config.database);
     let mut known = Known::load(&path)?;
@@ -183,6 +183,13 @@ async fn week(shared: &Shared, home: &Home) -> Result<(), Trouble> {
         };
         known.week = Some(role);
         known.save(&path)?;
+    } else if let Some(role) = &known.week {
+        // It was for a moment, when Warden stopped.
+        let loud = |r: &Value| r["id"] == role.as_str() && r["mentionable"] == true;
+        if roles.as_array().into_iter().flatten().any(loud) {
+            let body = json!({ "mentionable": false });
+            call(home, Method::PATCH, &format!("/guilds/{guild}/roles/{role}"), Some(&body)).await?;
+        }
     }
     if everybody & CALL_EVERYBODY != 0 {
         tracing::warn!(
@@ -213,6 +220,7 @@ async fn week(shared: &Shared, home: &Home) -> Result<(), Trouble> {
                     "position": 1,
                     "permission_overwrites": [
                         { "id": home.owner, "type": MEMBER, "allow": (VIEW | SEND).to_string() },
+                        { "id": home.bot, "type": MEMBER, "allow": (VIEW | SEND).to_string() },
                         { "id": guild, "type": ROLE, "allow": VIEW.to_string(), "deny": (SEND | threads).to_string() },
                     ],
                 });
@@ -221,6 +229,9 @@ async fn week(shared: &Shared, home: &Home) -> Result<(), Trouble> {
         };
         known.channels.insert(WEEK.to_owned(), channel);
         known.save(&path)?;
+    }
+    if let Some(channel) = known.channels.get(WEEK).filter(|_| announce::wanted(shared)) {
+        allow(home, &there, channel, &home.bot, MEMBER, VIEW | SEND, 0).await?;
     }
     Ok(())
 }

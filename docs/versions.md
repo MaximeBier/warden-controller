@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.54.0 | 33 | Rien |
+| 0.54.0 | 33 | Rien. `announce_week = false` dans `[discord]` éteint l'annonce du circuit de la semaine |
 | 0.53.0 | 33 | `top_pages` dans `[tmrpg]`, avec l'accord du site, facultatif |
 | 0.52.0 | 33 | `player_pages` dans `[tmrpg]`, avec l'accord du site, facultatif |
 | 0.51.0 | 32 | `chat_prefix`, facultatif, montre maintenant le nombre de circuits validés. Le service doit avoir la ligne `ExecStopPost` de `deploy/warden.service` |
@@ -62,6 +62,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.54.0
 
+- Discord : avec `track_of_the_week`, Warden annonce chaque lundi le nouveau circuit de la semaine et les deux premiers de la précédente, et mentionne le rôle. Voir [Discord](discord.md#être-mentionné-pour-le-circuit-de-la-semaine).
 - La base ne change pas.
 
 ## 0.53.0
