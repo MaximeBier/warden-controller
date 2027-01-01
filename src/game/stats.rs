@@ -112,7 +112,7 @@ impl Session {
         }
     }
 
-    fn known_facts(&mut self, login: &str) -> Option<Arc<Facts>> {
+    pub(super) fn known_facts(&mut self, login: &str) -> Option<Arc<Facts>> {
         self.read_facts();
         if self.facts.is_none() {
             self.tell(login, "The statistics are not ready yet!");

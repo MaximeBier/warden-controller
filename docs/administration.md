@@ -32,6 +32,10 @@ Un joueur qui vient avec un autre compte n'y retrouve rien : pour Warden, un com
 - Rien n'est déplacé ni effacé : `/unlink <login>`, ou le bouton de `/accounts`, rend à chacun ce qu'il avait.
 - Le lien vaut sur tous les serveurs de Warden.
 
+Un replay mis sur TMX compte parfois, sur tmrpg.com, pour un autre compte que celui qui l'a roulé. La même course y est alors deux fois, l'une sous l'autre, avec le même temps. La liste montrée dans le jeu reste celle du site, avec les deux lignes.
+
+L'onglet « To check » de `/accounts` *(0.51)* donne les comptes dans ce cas : même temps côte à côte sur trois circuits au moins. Là où Warden ne connaît que les rangs, pas encore les temps, il en faut cinq, et presque tous leurs circuits communs. C'est un indice, pas une preuve : rien n'est relié sans le bouton « Link ». Aucune demande de plus n'est faite au site.
+
 ## Renvois et interdictions
 
 `/ban <login>` demande une durée : 1 heure, 3 heures, 1 jour, 1 semaine, 30 jours ou pour toujours. En écrivant la commande, toute durée jusqu'à un an est acceptée.

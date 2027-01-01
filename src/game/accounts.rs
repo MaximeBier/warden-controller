@@ -8,11 +8,15 @@ use super::{
     commands::{not_a_player, split},
     records::{Leaderboard, Record},
     session::Session,
-    text::color::*,
-    windows::{OpenWindow, Row, button, cell},
+    text::{self, color::*},
+    windows::{OpenWindow, Row, Tab, button, cell},
 };
-use crate::store::Write;
-use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+use crate::store::{SiteRank, Write};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map::Entry};
+
+/// How the titles of `/accounts` start.
+const ACCOUNTS: &str = "Accounts: ";
+const CHECK: &str = "check";
 
 /// Each other account, with the main one of the same player.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -43,6 +47,61 @@ impl Accounts {
         self.main(one) == self.main(other)
     }
 }
+
+/// Two accounts on tmrpg.com that may be of one player: a replay on TMX can count there for another
+/// account than the one that drove it, so the same run is there twice, one below the other.
+#[derive(Debug, PartialEq)]
+struct Twins {
+    /// The one with more tracks.
+    main: u32,
+    other: u32,
+    /// The tracks where they are one below the other, with the same time if it is known.
+    beside: usize,
+    /// The tracks with both.
+    both: usize,
+}
+
+/// Those that look most like it come first.
+fn twins(ranks: &[SiteRank]) -> Vec<Twins> {
+    let mut ranks = ranks.to_vec();
+    ranks.sort_unstable_by_key(|r| (r.map, r.rank, r.who));
+    // Where they are beside each other, and how often the time proves it.
+    let mut pairs: HashMap<(u32, u32), (usize, usize)> = HashMap::new();
+    for two in ranks.windows(2) {
+        let (a, b) = (two[0], two[1]);
+        let proven = a.time.is_some() && a.time == b.time;
+        if a.map == b.map && a.who != b.who && (proven || a.time.is_none() || b.time.is_none()) {
+            let pair = pairs.entry((a.who.min(b.who), a.who.max(b.who))).or_default();
+            pair.0 += 1;
+            pair.1 += usize::from(proven);
+        }
+    }
+    pairs.retain(|_, (beside, _)| *beside >= FEW);
+    let mut tracks: HashMap<u32, HashSet<u32>> =
+        pairs.keys().flat_map(|&(a, b)| [a, b]).map(|w| (w, HashSet::new())).collect();
+    for r in &ranks {
+        if let Some(tracks) = tracks.get_mut(&r.who) {
+            tracks.insert(r.map);
+        }
+    }
+    let mut found: Vec<Twins> = Vec::new();
+    for ((a, b), (beside, proven)) in pairs {
+        let both = tracks[&a].intersection(&tracks[&b]).count();
+        // Without the times, two players of the same strength may be neighbours now and then.
+        if proven < FEW && (beside < MANY || beside * 10 < both * 9) {
+            continue;
+        }
+        let (main, other) = if tracks[&a].len() >= tracks[&b].len() { (a, b) } else { (b, a) };
+        found.push(Twins { main, other, beside, both });
+    }
+    found.sort_by_key(|t| (std::cmp::Reverse(t.beside), t.main, t.other));
+    found
+}
+
+/// Tracks with the same time that are no chance any more.
+const FEW: usize = 3;
+/// The same when only the ranks are known.
+const MANY: usize = 5;
 
 impl Session {
     /// Rank and record of a player, the best of their accounts.
@@ -146,7 +205,14 @@ impl Session {
         self.ranks_at = self.now;
         self.accounts_changed = true;
         self.refresh_records_panels();
-        self.close_window(login);
+        let open = self.players.get(login).and_then(|p| p.window.as_ref()).map(|w| w.title.clone());
+        match open.as_deref().and_then(|title| title.strip_prefix(ACCOUNTS)) {
+            Some(list) => {
+                let check = list != "linked";
+                self.refresh_window(login, |_| true, |s, _| s.accounts_list(check));
+            }
+            None => self.close_window(login),
+        }
     }
 
     /// Those that `/unlink` may take.
@@ -154,8 +220,39 @@ impl Session {
         self.accounts.0.iter()
     }
 
-    /// `/accounts`
-    pub(super) fn accounts_window(&mut self, login: &str) {
+    /// `/accounts`, and `/accounts check` for those that may be of one player.
+    pub(super) fn accounts_window(&mut self, login: &str, arguments: &str) {
+        let check = arguments == CHECK;
+        if check && self.known_facts(login).is_none() {
+            return;
+        }
+        let window = self.accounts_list(check);
+        self.open(login, window);
+    }
+
+    fn accounts_list(&self, check: bool) -> OpenWindow {
+        let tab = |text: &str, command: &str, selected| Tab { text: text.into(), command: command.into(), selected };
+        let tabs = vec![tab("Linked", "accounts", !check), tab("To check", "accounts check", check)];
+        let (widths, heading, mut rows): (&[f32], &[&str], Vec<Row>) = if check {
+            (
+                &[0.21, 0.21, 0.21, 0.21, 0.19, 0.11],
+                &["Main login", "Player", "Other login", "Player", "Side by side", ""],
+                self.likely_rows(),
+            )
+        } else {
+            (&[0.36, 0.33, 0.33, 0.12], &["Player", "Main login", "Other login", ""], self.linked_rows())
+        };
+        if rows.is_empty() {
+            rows.push(vec![cell(if check { "Nothing to check." } else { "No linked accounts." })]);
+        }
+        let title = if check { "to check" } else { "linked" };
+        OpenWindow::new(format!("{ACCOUNTS}{title}"), ("Icons128x128_1", "Buddies"), widths, rows)
+            .wide()
+            .heading(heading)
+            .tabs(tabs)
+    }
+
+    fn linked_rows(&self) -> Vec<Row> {
         let mut links: Vec<_> = self.linked_accounts().collect();
         links.sort_by_key(|(other, main)| (*main, *other));
         let row = |(other, main): (&String, &String)| -> Row {
@@ -166,12 +263,26 @@ impl Session {
                 button("Unlink", format!("admin unlink {other}")),
             ]
         };
-        let rows: Vec<Row> = links.into_iter().map(row).collect();
-        if rows.is_empty() {
-            return self.tell(login, "No linked accounts!");
-        }
-        let window = OpenWindow::new("Linked accounts", ("Icons128x128_1", "Buddies"), &[0.36, 0.26, 0.26, 0.12], rows);
-        self.open(login, window.wide().heading(&["Player", "Main login", "Other login", ""]));
+        links.into_iter().map(row).collect()
+    }
+
+    fn likely_rows(&self) -> Vec<Row> {
+        let Some(facts) = &self.facts else { return Vec::new() };
+        let site = &facts.site;
+        let person = |who: u32| &site.people[who as usize];
+        let new = |t: &Twins| !self.accounts.same(&person(t.main).0, &person(t.other).0);
+        let row = |t: Twins| -> Row {
+            let ((main, name), (other, other_name)) = (person(t.main), person(t.other));
+            vec![
+                cell(main),
+                cell(text::colored(name)),
+                cell(other),
+                cell(text::colored(other_name)),
+                cell(format!("{} of {}", t.beside, t.both)),
+                button("Link", format!("admin link {other} {main}")),
+            ]
+        };
+        twins(&site.ranks).into_iter().filter(new).map(row).collect()
     }
 
     pub(super) fn nickname_of(&self, login: &str) -> String {
@@ -196,5 +307,23 @@ mod tests {
         }
         assert_eq!(accounts.of("cid"), ["cid"]);
         assert!(accounts.same("ann2", "ann3") && !accounts.same("ann2", "bob2"));
+    }
+
+    #[test]
+    fn neighbours_are_twins_when_it_happens_too_often() {
+        let rank = |map, who, rank, time| SiteRank { map, who, rank, time };
+        // Without the times: 1 and 2 are always neighbours, others on half of the tracks.
+        let mut ranks: Vec<SiteRank> = Vec::new();
+        for map in 0..10 {
+            let all = if map % 2 == 0 { [1, 2, 3, 4] } else { [3, 1, 2, 4] }.into_iter().zip(1..);
+            ranks.extend(all.map(|(who, place)| rank(map, who, place, None)));
+        }
+        assert_eq!(twins(&ranks), [Twins { main: 1, other: 2, beside: 10, both: 10 }]);
+        assert!(twins(&ranks[..4 * 4]).is_empty(), "too few tracks to tell");
+        // Times that differ say no.
+        for r in &mut ranks {
+            r.time = Some(r.rank * 1_000);
+        }
+        assert!(twins(&ranks).is_empty());
     }
 }

@@ -6432,6 +6432,38 @@ fn accounts_linked_to_an_account_follow_it() {
 }
 
 #[test]
+fn accounts_that_share_their_times_on_the_site_are_to_check() {
+    let mut g = Game::with(&["boss", "ann"]);
+    let board = |n: u32, all: &[(&str, Option<u32>)]| {
+        let (uid, map) = (format!("s{n}"), MapInfo { uid: format!("s{n}"), ..map(1) });
+        let records = all.iter().map(|(login, time)| ((*login).to_owned(), time.unwrap_or(0))).collect();
+        [Write::Map(map), Write::RpgRanks { uid, records, part: None }]
+    };
+    for n in 1..=4 {
+        let time = Some(30_000 + n);
+        // The run of ann counts for tmxann too, except on the last track. Bob and cid are close twice.
+        let twin = if n == 4 { Some(90_000) } else { time };
+        let cid = if n < 3 { Some(40_000) } else { Some(41_000) };
+        let all = [("x", Some(20_000)), ("ann", time), ("tmxann", twin), ("bob", Some(40_000)), ("cid", cid)];
+        board(n, &all).into_iter().for_each(|w| g.store.write(w));
+    }
+    board(5, &[("ann", Some(1))]).into_iter().for_each(|w| g.store.write(w));
+    g.reads_again();
+    assert!(said(&g.chat("ann", "/accounts check"), "admin rights"));
+    assert_eq!(texts(&g.chat("boss", "/accounts")), ["No linked accounts."]);
+    let out = g.chat("boss", "/accounts check");
+    assert_eq!(texts(&out), ["ann|$0F0ann|tmxann|tmxann|3 of 4|Link"]);
+    // The list stays open, without the one just linked.
+    let out = g.click("boss", button(&out, "Link"));
+    assert!(said(&out, "tmxann is linked to ann."));
+    assert_eq!(texts(&out), ["Nothing to check."]);
+    // What the site shows does not change: both are on it.
+    let records = vec![remote_record("ann", 30_000, &[]), remote_record("tmxann", 30_000, &[])];
+    g.input(loaded(Remote::Rpg, records));
+    assert_eq!(texts(&g.chat("ann", "/rpgrecs")).len(), 2);
+}
+
+#[test]
 fn two_accounts_do_not_take_two_places_of_a_week() {
     let mut g = weekly(&["boss", "ann", "ann2", "bob"]);
     g.wait(60);

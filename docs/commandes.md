@@ -149,7 +149,7 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/unmod` | | Le retire | MasterAdmin | 0.1 |
 | `/link` | | Relie un autre compte au compte principal du même joueur : `/link <login> <login principal>`. Voir [Administration](administration.md#comptes-dun-même-joueur-050) | MasterAdmin | 0.50 |
 | `/unlink` | | Sépare un compte relié | MasterAdmin | 0.50 |
-| `/accounts` | | Comptes reliés, avec un bouton pour les séparer | MasterAdmin | 0.50 |
+| `/accounts` | | Comptes reliés, avec un bouton pour les séparer. `/accounts check` *(0.51)* : ceux qui sont peut-être au même joueur, avec un bouton pour les relier | MasterAdmin | 0.50 |
 
 ## Administrer le serveur
 
