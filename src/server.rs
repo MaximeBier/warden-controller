@@ -1286,7 +1286,6 @@ async fn add_from_tmx(
     Ok(TmxResult::Added(map))
 }
 
-/// Logins may hold characters that file systems refuse.
 /// Some replays left without the times of their checkpoints, and nobody knows why yet.
 async fn look_for_times(file: PathBuf, time: u32) {
     let look = move || {
@@ -1299,6 +1298,7 @@ async fn look_for_times(file: PathBuf, time: u32) {
     let _ = tokio::task::spawn_blocking(look).await;
 }
 
+/// Logins may hold characters that file systems refuse.
 fn replay_name(uid: &str, login: &str, time: u32) -> String {
     let safe = |s: &str| -> String {
         s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_".contains(c) { c } else { '.' }).collect()
