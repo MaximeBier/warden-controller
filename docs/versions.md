@@ -62,6 +62,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 - `/cleared` ne s'ouvre plus toute seule. La fenêtre de bienvenue garde sa ligne, qui y mène.
 - Le nombre de circuits validés était trop bas, car la plupart des temps du site n'étaient pas encore lus. Avec `player_pages = true`, Warden lit la page d'un joueur sur tmrpg.com quand il est là : tous ses temps y sont. Les temps faits sur les serveurs comptent aussi, tout de suite. Voir [Circuits](circuits.md#circuits-validés-051).
+- `warden numbers FICHIER` donne leur numéro TMX aux circuits qui n'en ont pas, pour les reconnaître sur ces pages. Voir [Installation](installation.md#commandes-du-programme).
 - D'ici à ce que tous les temps soient lus, l'onglet « Cleared » de `/leaderboard` montre les joueurs dont la page est lue, et son titre le dit.
 - La base passe au numéro 33, pour garder les records du monde de ces pages et leur date de lecture. `src/store/back-33.sql` la ramène au 32 : seuls eux sont perdus.
 

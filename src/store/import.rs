@@ -432,6 +432,25 @@ pub fn import_stars(db: &mut Connection, text: &str) -> Result<(usize, usize)> {
     Ok((lines, maps))
 }
 
+/// Reads lines of `uid;number`, the numbers on TMX, for the maps already known whose number is not.
+/// Returns how many lines and how many maps that is.
+pub fn import_numbers(db: &mut Connection, text: &str) -> Result<(usize, usize)> {
+    let tx = db.transaction()?;
+    let (mut lines, mut maps) = (0, 0);
+    let read = |line: &str| -> Option<(String, i64)> {
+        let (uid, number) = line.trim().trim_start_matches('\u{feff}').split_once(';')?;
+        Some((uid.trim().to_owned(), number.trim().parse().ok().filter(|&n| n > 0)?))
+    };
+    for (uid, number) in text.lines().filter_map(read) {
+        lines += 1;
+        maps += tx
+            .prepare_cached("UPDATE maps SET tmx_id = ?2 WHERE uid = ?1 AND tmx_id IS NULL")?
+            .execute(params![uid, number])?;
+    }
+    tx.commit()?;
+    Ok((lines, maps))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,6 +464,16 @@ mod tests {
         assert_eq!(import_stars(&mut db, text).unwrap(), (3, 2));
         let stars: i64 = db.query_row("SELECT stars FROM maps WHERE uid = 'a'", [], |r| r.get(0)).unwrap();
         assert_eq!(stars, 3);
+    }
+
+    #[test]
+    fn numbers_go_to_the_maps_without_one() {
+        let mut db = crate::store::open(Path::new(":memory:")).unwrap();
+        db.execute("INSERT INTO maps(uid, tmx_id) VALUES ('a', NULL), ('b', 5)", []).unwrap();
+        let text = "\u{feff}uid;tmx\r\na;12\r\nb;13\r\nc;14\r\nd;\r\n";
+        assert_eq!(import_numbers(&mut db, text).unwrap(), (3, 1));
+        let numbers = db.query_row("SELECT min(tmx_id), max(tmx_id) FROM maps", [], |r| Ok((r.get(0)?, r.get(1)?)));
+        assert_eq!(numbers.unwrap(), (5, 12));
     }
 
     const DUMP: &str = r"-- made-up data

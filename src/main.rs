@@ -32,6 +32,7 @@ Commands:
                     Import how often everybody came to a server before Warden, from the same dump
   blacklist FILE    Import a shared TrackMania blacklist
   stars FILE        Import the stars of the maps, one \"uid;stars\" per line
+  numbers FILE      Import the numbers of the maps on TMX, one \"uid;number\" per line, where they are missing
   routes REPLAY TRACK [save]
                     Show the routes of the runs in a replay made by SaveCurrentReplay. With save, keep them";
 
@@ -115,6 +116,13 @@ fn main() -> Result<()> {
             let mut db = store::open(&config.database)?;
             let (lines, maps) = import::import_stars(&mut db, &String::from_utf8_lossy(&text))?;
             println!("{lines} lines read, stars given to {maps} maps of this server.");
+            Ok(())
+        }
+        ["numbers", file] => {
+            let text = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+            let mut db = store::open(&config.database)?;
+            let (lines, maps) = import::import_numbers(&mut db, &String::from_utf8_lossy(&text))?;
+            println!("{lines} lines read, {maps} maps of this server got their number.");
             Ok(())
         }
         ["routes", replay, track, ref save @ ..] if matches!(save, [] | ["save"]) => {
