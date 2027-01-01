@@ -57,9 +57,12 @@ chat_days = 30
 # Whoever sees the chat of a server there writes in the game, not only the owner
 # of the bot. Never a command. The bot needs the right to manage roles.
 # members_write = true
-# A channel for the track of the week, where only the owner writes, and a role
+# A channel for the track of the week, where only the owner and Warden write, and a role
 # that members take with a button to be mentioned there. Needs roles.
 # track_of_the_week = true
+# Warden writes there when a new week begins, and mentions this role. Turn it off
+# with:
+# announce_week = false
 
 # The detailed log, next to the database: at most max_mb x files.
 # After a change of level, send SIGHUP to Warden, without a restart.

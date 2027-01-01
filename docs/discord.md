@@ -45,11 +45,22 @@ Le réglage `discord` de chaque serveur :
 
 *(0.50)* Avec `track_of_the_week = true`, en plus de `roles`, Warden crée un salon `track-of-the-week` et un rôle « Track of the Week ».
 
-- Tout le monde lit ce salon, avec ou sans le rôle. Seul le propriétaire y écrit : Warden n'y envoie rien.
+- Tout le monde lit ce salon, avec ou sans le rôle. Seuls le propriétaire et Warden y écrivent.
 - Un bouton de plus dans le salon `roles` donne le rôle ou le reprend. Il sert seulement à être mentionné et ne donne aucun droit.
 - Un salon ou un rôle de ce nom déjà présent est repris. Le salon passe en lecture seule. Un rôle qui donne des droits, ou placé au-dessus de celui du bot, est laissé tel quel, et Warden crée le sien.
 - Les membres ne peuvent pas mentionner ce rôle, sauf si @everyone a le droit Discord de mentionner tous les rôles. Le journal prévient dans ce cas.
 - Sans ce réglage, le bouton disparaît. Le salon et le rôle restent.
+
+*(0.54)* Au [changement de semaine](semaine.md), Warden y annonce le nouveau circuit, en mentionnant ce rôle et personne d'autre :
+
+- les deux premiers de la semaine finie, sauf si personne n'a roulé ;
+- le circuit, avec un lien vers sa page sur tmrpg.com, ou sur TMX si tmrpg.com ne l'a pas ;
+- le début et la fin, que Discord montre à chacun dans son fuseau horaire ;
+- les prix de `weekly_prizes`, s'il y en a.
+
+Chaque serveur ouvert qui a un circuit de la semaine a son message, une seule fois. Si Warden ou Discord était arrêté, il part en retard, tant que la semaine n'est pas finie. La semaine en cours quand ce réglage arrive n'est pas annoncée. Un changement avec `/thisweek` après le message ne le corrige pas.
+
+Le rôle devient mentionnable par tous un instant, le temps de l'envoi : sans cela, il faudrait donner au bot le droit de mentionner @everyone. `announce_week = false` éteint l'annonce.
 
 `silent = true` envoie les arrivées, les records et le chat sans notification : le salon passe seulement en non lu.
 

@@ -93,7 +93,7 @@ pub(super) fn prize_label(place: usize) -> String {
 }
 
 /// The Monday of this moment, in days since 1970, which was a Thursday.
-fn monday(local: i64) -> i64 {
+pub fn monday(local: i64) -> i64 {
     let day = local.div_euclid(DAY);
     day - (day + 3).rem_euclid(7)
 }

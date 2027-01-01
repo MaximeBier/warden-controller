@@ -25,7 +25,7 @@ use warden::{
     discord,
     game::News,
     server::{self, Shared},
-    store::Store,
+    store::{Store, WeeklyPlace, WeeklyTrack, Write},
 };
 
 const TOKEN: &str = "very.secret.token";
@@ -89,6 +89,7 @@ impl FakeDiscord {
         let topics = Mutex::new(HashMap::new());
         let by_hand = Arc::new(Mutex::new((Vec::new(), Vec::new())));
         let others = by_hand.clone();
+        let written = Mutex::new(Vec::new());
         let (api, requests) = web_with_bodies(move |request, body, _| {
             let body: Value = serde_json::from_slice(body).unwrap_or_default();
             let both = |o: &Value| {
@@ -139,8 +140,13 @@ impl FakeDiscord {
                     json!({ "id": id })
                 }
                 "GET /gateway/bot" => json!({ "url": gateway }),
+                r if r.starts_with("GET /channels/") => json!(*written.lock().unwrap()),
                 r if r.starts_with("POST /channels/") => match failing.load(Ordering::SeqCst) as u16 {
-                    0 => json!({ "id": "9" }),
+                    0 => {
+                        let said = json!({ "author": { "id": "2" }, "content": body["content"] });
+                        written.lock().unwrap().push(said);
+                        json!({ "id": "9" })
+                    }
                     429 => return (429, br#"{"retry_after":0.3,"message":"slow down"}"#.to_vec()),
                     status => return (status, vec![]),
                 },
@@ -762,9 +768,10 @@ async fn members_choose_to_be_called_for_the_track_of_the_week() {
         channel["permission_overwrites"],
         json!([
             { "id": "42", "type": 1, "allow": (VIEW | SEND).to_string() },
+            { "id": "2", "type": 1, "allow": (VIEW | SEND).to_string() },
             { "id": "11", "type": 0, "allow": reads, "deny": no }
         ]),
-        "everybody reads, only the owner writes"
+        "everybody reads, only the owner and Warden write"
     );
     let message = fake.asked("POST /channels/107/messages")[0].clone();
     assert!(message["content"].as_str().unwrap().contains("<#106>"));
@@ -785,7 +792,7 @@ async fn members_choose_to_be_called_for_the_track_of_the_week() {
     until("quiet", || fake.answers().last().is_some_and(|a| a.starts_with("You are not mentioned any more"))).await;
     let of = |what: &str| fake.asked(&format!("{what} /guilds/11/members/77/roles/500")).len();
     assert_eq!((of("PUT"), of("DELETE")), (1, 1));
-    assert!(fake.lines(106).is_empty(), "the owner tells it, not Warden");
+    assert!(fake.lines(106).is_empty(), "this week is told already");
     warden.stop().await;
 
     // Nothing is made twice. Without the setting only the button goes.
@@ -801,6 +808,90 @@ async fn members_choose_to_be_called_for_the_track_of_the_week() {
     warden.stop().await;
     assert_eq!(count(), before);
     assert!(fake.asked("DELETE /guilds/11/roles").is_empty());
+}
+
+#[tokio::test]
+async fn a_new_week_is_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let (one, two) = (FakeServer::start(dir.path().to_owned()).await, FakeServer::start(dir.path().to_owned()).await);
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let prizes = "plain_name = \"Long RPG\"\nweekly_prizes = { coppers = [70, 30], weekly_limit = 100 }";
+    let servers = [(&one, prizes), (&two, "weekly_track = false")];
+    let text = config(dir.path(), &fake.api, &servers)
+        .replace("[discord]\n", "[discord]\nroles = true\ntrack_of_the_week = true\n");
+
+    // The one that runs when the setting comes is not told.
+    let warden = Running::start(&text);
+    let store = warden.shared.store.clone();
+    let reader = store.reader().unwrap();
+    until("a week", || !reader.weekly_tracks("s0", 1).is_empty()).await;
+    until("the buttons", || !fake.asked("POST /channels/111/messages").is_empty()).await;
+    one.join("ann");
+    one.join("bob");
+    until("the players", || reader.player("ann").is_some() && reader.player("bob").is_some()).await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let told = || fake.asked("POST /channels/110/messages");
+    assert!(told().is_empty());
+    warden.stop().await;
+
+    // A new one is, even late, with who won the last one.
+    let WeeklyTrack { week, uid, name, .. } = reader.weekly_tracks("s0", 1).remove(0);
+    store.write(Write::MapTmxId { uid: uid.clone(), tmx_id: 12 });
+    store.write(Write::MapOnRpg { uid, known: true });
+    let name = warden::game::text::plain(&name);
+    let link = format!("**This week**: [{name}](https://tmrpg.com/maps?game=tmnf&map=12)\n**Start**: <t:");
+    let forget = || {
+        let (server, name) = ("s0".to_owned(), "week told on Discord".to_owned());
+        store.write(Write::Setting { server, name, value: (week - 7).to_string() });
+        store.flush();
+    };
+    let last = WeeklyTrack { week: week - 7, uid: "uid1".into(), name: String::new(), winner: None };
+    store.write(Write::WeeklyTrack { server: "s0".into(), track: last });
+    let place = |login: &str, time| WeeklyPlace { login: login.into(), time, coppers: None };
+    let places = vec![place("ann", 61_230), place("bob", 62_000)];
+    store.write(Write::WeeklyPlaces { server: "s0".into(), week: week - 7, places });
+    forget();
+    fake.status.store(503, Ordering::SeqCst);
+    let warden = Running::start(&text);
+    until("a try", || !told().is_empty()).await;
+    fake.status.store(0, Ordering::SeqCst);
+    until("told", || reader.setting("s0", "week told on Discord") == Some(week.to_string())).await;
+    assert!(told().len() >= 2);
+    let sent = told().len();
+    let message = told().pop().unwrap();
+    assert_eq!(message["nonce"], told()[0]["nonce"]);
+    assert_eq!(message["allowed_mentions"], json!({ "parse": [], "roles": ["500"] }));
+    let words = message["content"].as_str().unwrap();
+    for part in [
+        "<@&500>\n\n**Track of the Week on Long RPG**\n\n",
+        "**Last week**: ann won on Map 1 & co in 1:01.23. GG!\n**2nd**: bob in 1:02.00\n\n**This week**: ",
+        ":R>)\n\n1st: 70 coppers\n2nd: 30 coppers\n\nOnly times driven on Long RPG",
+        "role in <#111>.",
+        &link,
+    ] {
+        assert!(words.contains(part), "{part} in {words}");
+    }
+    // The role can be mentioned for this message only.
+    let all: Vec<_> = fake.requests.lock().unwrap().iter().map(|(r, _)| r.clone()).collect();
+    let at = all.iter().rposition(|r| r == "POST /channels/110/messages").unwrap();
+    assert!([at - 1, at + 1].iter().all(|i| all[*i] == "PATCH /guilds/11/roles/500"));
+    let allowed: Vec<_> = fake.asked("PATCH /guilds/11/roles/500").iter().map(|r| r["mentionable"].clone()).collect();
+    assert_eq!(allowed, [true, false].repeat(sent));
+    warden.stop().await;
+
+    // Warden stopped before it wrote it down: the channel knows.
+    forget();
+    let warden = Running::start(&text);
+    until("found", || reader.setting("s0", "week told on Discord") == Some(week.to_string())).await;
+    warden.stop().await;
+    // Nothing without the setting.
+    forget();
+    let warden = Running::start(&text.replace("roles = true\n", "roles = true\nannounce_week = false\n"));
+    until("ready", || fake.count(2) == 4).await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    assert_eq!(told().len(), sent);
+    warden.stop().await;
 }
 
 #[tokio::test]
@@ -822,6 +913,7 @@ async fn a_channel_and_a_role_made_by_hand_are_kept() {
         assert!(fake.asked("POST /guilds/11/channels").iter().all(|c| c["name"] != "track-of-the-week"));
         let of = |who: &str| fake.rights.lock().unwrap()[&("700".to_owned(), who.to_owned())];
         assert_eq!((of("11"), of("42")), ((VIEW, SEND | WRITE_IN_THREADS), (VIEW | SEND, 0)));
+        assert_eq!(of("2"), (VIEW | SEND, 0), "Warden writes there");
         let made = fake.asked("POST /guilds/11/roles").iter().filter(|r| r["name"] == "Track of the Week").count();
         let quiet = fake.asked(&format!("PATCH /guilds/11/roles/{number}"));
         assert_eq!((made, quiet.len()), if taken { (0, 1) } else { (1, 0) }, "{rights} {number}");

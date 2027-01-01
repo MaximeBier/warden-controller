@@ -63,7 +63,7 @@ pub use news::News;
 pub use others::{Crowd, Crowds};
 pub use pay::{Order, PAYMENT, Payment};
 pub use session::{Session, Settings};
-pub use week::NOT_SAVED;
+pub use week::{NOT_SAVED, monday};
 
 use crate::{config::Ranking, rpc::Value};
 use records::Record;

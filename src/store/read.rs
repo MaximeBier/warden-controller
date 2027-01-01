@@ -785,6 +785,25 @@ impl Reader {
         )
     }
 
+    /// The first ones of a week that is over, by their nickname, with their time.
+    pub fn weekly_places(&self, server: &str, week: i64) -> Vec<(String, u32)> {
+        self.list(
+            "SELECT p.nickname, w.time FROM weekly_places w JOIN players p ON p.id = w.player_id
+             JOIN servers s ON s.id = w.server_id WHERE s.key = ?1 AND w.week = ?2 ORDER BY w.place",
+            params![server, week],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    /// The number of a map on TMX, whether tmrpg.com has it, and in which ranking.
+    pub fn numbers(&self, uid: &str) -> Option<(i64, bool, Option<Ranking>)> {
+        let sql = "SELECT tmx_id, on_tmrpg IS 1, part FROM maps WHERE uid = ?1 AND tmx_id > 0";
+        self.one(sql, [uid], |r| {
+            let part = r.get::<_, Option<String>>(2)?.as_deref().and_then(Ranking::from_key);
+            Ok((r.get(0)?, r.get(1)?, part))
+        })
+    }
+
     /// How often each player was first, second and third of a week, the best first.
     pub fn weekly_podiums(&self, server: &str) -> Vec<(String, [usize; 3])> {
         self.list(
