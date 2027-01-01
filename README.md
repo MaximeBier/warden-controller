@@ -15,7 +15,8 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 - `/cptms`: all records with their checkpoints in one table, as times, sectors or gaps.
 - `/secrecs` (`/s`): the best time of each sector, unfinished runs included, for each route of the track. A player hides their own times, a moderator those of anybody, and nothing is deleted.
 - `/best-cps` (`/bcp`): how soon each player reached each checkpoint, unfinished runs included, for each route of the track.
-- `/leaderboard` (`/lb`): the players by points, average rank, top 3 or tracks finished, on tmrpg.com or on the server.
+- `/leaderboard` (`/lb`): the players by points, average rank, top 3, tracks finished or tracks cleared, on tmrpg.com or on the server.
+- `/cleared`: the tracks where a player is close enough to the world record of tmrpg.com, a goal for the long run. `/list notcleared` shows those that are left.
 - `/stats`: more than 40 statistics about you, the players, the tracks and the server.
 
 **Tracks**
@@ -34,6 +35,7 @@ The full documentation, in French, is in [`docs/`](docs/README.md), with an inde
 **For the admins**
 
 - Three ranks: master admin, moderator and friend. `/kick` is the same as `/admin kick`, and `/admin help` shows each of them what they may do.
+- `/link`: several accounts of one player count as one in the records and statistics. Nothing is merged, and `/unlink` takes it back.
 - `/logs`: commands, votes, arrivals, changes of track and problems of the last 30 days, or as many days as you set. Private messages and passwords are never kept.
 - Several game servers in one process, with the same players and records.
 - Nothing is lost when Warden restarts: runs in progress go on, and times waiting for a site stay on disk until they are delivered.
