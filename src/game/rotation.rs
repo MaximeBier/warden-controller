@@ -38,6 +38,7 @@ impl Session {
         self.save(Write::Map(map.clone()));
         self.local = Leaderboard::new(self.store.records(&map.uid));
         self.map = map;
+        self.forget_tallies();
         self.map_since = self.now;
         self.played_since = self.now;
         // Nobody played while the scoreboard was there.
@@ -177,6 +178,7 @@ impl Session {
             }
         };
         self.remote.insert(remote, state);
+        self.forget_tallies();
         if remote == Remote::Rpg
             && let Some(board) = self.board(remote)
         {

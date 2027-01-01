@@ -37,6 +37,8 @@ pub(super) struct Player {
     pub all_stats: bool,
     /// Used a command once, so the welcome window stays away.
     pub knows_commands: bool,
+    /// Saw once what the number of tracks cleared is.
+    pub knows_cleared: bool,
     pub panels_hidden: bool,
     /// Panels they do not want while they drive.
     pub(super) clearing: Clearing,

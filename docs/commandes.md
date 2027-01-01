@@ -57,7 +57,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 
 | Commande | Autres noms | Effet | Depuis |
 |---|---|---|---|
-| `/players` | | Joueurs présents, avec leur login | 0.1 |
+| `/players` | | Joueurs présents, avec leur login et leur nombre de circuits validés *(0.51)* | 0.1 |
 | `/pm` | | Message privé : `/pm <login> <message>` | 0.1 |
 | `/reply` | `/r` | Répond au dernier message privé | 0.1 |
 | `/donate` | | Donne des coppers au serveur, si le serveur l'accepte | 0.5 |
@@ -73,6 +73,7 @@ La note du circuit. La barre `/` est facultative : écrire `++` suffit.
 | `/active` | | Joueurs les plus présents | 0.1 |
 | `/avg` | `/rank` | Son rang moyen, ou celui d'un joueur | 0.2 |
 | `/leaderboard` | `/lb`, `/top100` | Classement des joueurs : points, rang moyen, podiums, circuits finis ou circuits validés *(0.51)*, sur tmrpg.com ou sur les records du serveur. `/lb local average` ouvre tout de suite un onglet. `/top100` date de la 0.2 | 0.47 |
+| `/cleared` | | Explique ce qu'est un [circuit validé](circuits.md#circuits-validés-051), et compte les siens | 0.51 |
 | `/week` | | Circuit de la semaine. `winners` : gagnants. `leaderboard` : classement cumulé | 0.3 |
 | `/topsums` | | Le même classement, par places dans les trois premiers. S'ouvre sur tmrpg.com *(0.47)*. `local` : sur les records du serveur | 0.1 |
 | `/toprecs` | | Le même classement, par nombre de circuits finis. S'ouvre sur tmrpg.com *(0.47)*. `local` : sur les records du serveur | 0.1 |

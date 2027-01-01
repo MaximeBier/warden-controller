@@ -298,6 +298,7 @@ impl Session {
             if gain && remote == Remote::Rpg && self.board(remote).is_some() {
                 let (uid, login) = (self.map.uid.clone(), record.login.clone());
                 self.save(Write::RpgRecord { uid, login, time: record.time });
+                self.forget_tallies();
             }
             if gain {
                 self.deliver(remote, &record, first);
