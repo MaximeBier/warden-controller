@@ -128,6 +128,27 @@ pub fn order(file: &[u8], run: &Replay, gates: &[Gate]) -> Vec<u16> {
     if order.iter().filter(|g| **g == UNKNOWN).count() * 4 > order.len() { vec![] } else { order }
 }
 
+/// For the log, when a replay has no times of checkpoints: what stands where they are expected.
+/// Nothing about the player.
+pub fn describe_times(file: &[u8]) -> String {
+    let body = match gbx::body(file) {
+        Ok(body) => body,
+        Err(e) => return format!("{e:#}"),
+    };
+    let mark = GHOST_CHECKPOINTS.to_le_bytes();
+    let parts = (0..body.len().saturating_sub(mark.len())).filter(|&i| body[i..].starts_with(&mark)).take(5);
+    let words: Vec<String> = parts
+        .map(|i| {
+            let mut rest = Bytes(&body[i + mark.len()..]);
+            let mut next = || rest.u32().map_or_else(|_| "-".to_owned(), |n| n.to_string());
+            // Skip mark, size, count, then a time and a score for each.
+            let first: Vec<String> = (0..9).map(|_| next()).collect();
+            format!("[{}]", first.join(" "))
+        })
+        .collect();
+    if words.is_empty() { "no such part".into() } else { words.join(" ") }
+}
+
 /// The rest of the file is of no use here, so the part is looked for by its
 /// mark. The time tells whether it is the right one.
 fn checkpoints(body: &[u8], time: u32) -> Vec<u32> {
@@ -191,11 +212,22 @@ mod tests {
     }
 
     #[test]
+    fn what_stands_in_place_of_the_times_is_told() {
+        let file = replay_file("Uid_1", "ann", &[1000, 4000], true);
+        // The skip mark, the size, the count, then the times and their scores. What follows is another part.
+        let told = describe_times(&file);
+        assert!(told.starts_with("[1397442896 20 2 5 0 4010 0 ") && told.contains("] [1397442896 20 2 1000 0 4000 0 "));
+        assert!(!told.contains("ann"));
+        assert_eq!(describe_times(&gbx_files::ways_file(&[])), "no such part");
+        assert!(!describe_times(b"no").is_empty());
+    }
+
+    #[test]
     fn a_damaged_file_is_only_an_error() {
         for packed in [false, true] {
             let whole = replay_file("Uid_1", "ann", &[1000, 2500, 4000], packed);
             for length in 0..whole.len() {
-                let _ = read(&whole[..length]);
+                let _ = (read(&whole[..length]), describe_times(&whole[..length]));
             }
             for i in 0..whole.len() {
                 let mut wrong = whole.clone();

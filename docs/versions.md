@@ -60,6 +60,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.51.0
 
 - Circuits validés : ceux dont le record du monde fait au moins 90 % du temps du joueur sur Warden RPG, 97 % sur Mini RPG, d'après tmrpg.com. Le temps à battre est sous Best times, le nombre de circuits validés dans l'onglet « Cleared » de `/leaderboard`, et ceux qui restent dans `/list notcleared`. Quand le record tombe, le circuit peut être à valider de nouveau. Voir [Circuits](circuits.md#circuits-validés-051).
+- Le journal détaillé dit ce que contiennent les replays envoyés à tmrpg.com : certains partent sans les temps des checkpoints.
 - La base passe au numéro 32, pour garder les temps de tmrpg.com et plus seulement les rangs. Ils arrivent peu à peu, sans demande de plus au site : le décompte est complet après environ trois semaines. `src/store/back-32.sql` la ramène au 31 : seuls ces temps sont perdus.
 
 ## 0.50.0
