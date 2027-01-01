@@ -19,7 +19,7 @@ const NONE: u32 = u32::MAX;
 const MAX_BODY: usize = 256 * 1024 * 1024;
 
 /// The content of a file, unpacked.
-fn body(file: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn body(file: &[u8]) -> Result<Vec<u8>> {
     let mut file = Bytes(file);
     ensure!(file.take(3)? == b"GBX", "this is not a file of the game");
     file.take(2)?;
