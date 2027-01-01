@@ -1,6 +1,6 @@
 [package]
 name = "warden-controller"
-version = "0.53.0"
+version = "0.54.0"
 edition = "2024"
 description = "Server controller for TrackMania Nations Forever, built for RPG maps"
 license = "GPL-3.0-or-later"
