@@ -464,7 +464,8 @@ impl Session {
         let window = OpenWindow::new(title, ICON, &[0.07, 0.5, 0.1, 0.16, 0.16, 0.17], rows)
             .wide()
             .heading(&["", "Track", "Stars", "% of WR", "PB", "To beat"]);
-        self.with_choices(window, query)
+        let about = Tab { text: "What is a cleared track?".into(), command: "cleared".into(), selected: false };
+        self.with_choices(window.below(vec![about]), query)
     }
 
     fn pick_filter(&mut self, login: &str, query: &Query) {

@@ -110,7 +110,7 @@ Un bloc par serveur de jeu.
 | `weekly_prizes` | absent | Coppers des premiers : `coppers`, la liste des prix, et `weekly_limit`, le maximum d'une semaine. Absent : aucun paiement. Voir [Prix en coppers](semaine.md#prix-en-coppers) | 0.3 |
 | `settings_from` | absent | Partage les boutons, les modes et les caractères d'un autre serveur, donné par sa `key` | 0.9 |
 | `donations` | `false` | Accepte `/donate` et `/topdons`. Le serveur de jeu doit avoir un compte United avec quelques coppers, car le jeu peut refuser la demande s'il n'en a pas. Pour les premiers, un joueur les envoie au login du serveur par la messagerie du jeu | 0.5 |
-| `chat_prefix` | `false` | Signe du rang devant les noms du chat | 0.4 |
+| `chat_prefix` | `false` | Nombre de [circuits validés](circuits.md#circuits-validés-051) devant les pseudos du chat *(0.51, le signe du rang avant)*. Tout le chat passe alors par Warden : le service doit avoir la ligne `ExecStopPost` de `deploy/warden.service` | 0.4 |
 | `discord` | selon `access` | Ce que tout le monde lit sur [Discord](discord.md#qui-voit-quoi) | 0.6 |
 | `plain_name` | nom du serveur | Nom hors du jeu : Discord, tableau de bord et statistiques. Il s'appelait `discord_name`, qui marche encore | 0.10 |
 | `ranking` | aucun | `rpg` ou `mini` : classement de tmrpg.com pour `/avg`, `/leaderboard` et l'arrivée, lu une fois par jour. Demander l'accord du site | 0.17 |

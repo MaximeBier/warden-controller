@@ -7,6 +7,7 @@ use super::{
     buttons::BarButton,
     chatlog::ChatLine,
     clear::Moving,
+    cleared::Tallies,
     compare::RecordButtons,
     dashboard::{Asked, Awaited, Origin},
     door::Waiting,
@@ -99,7 +100,7 @@ pub struct Settings {
     pub settings_from: Option<String>,
     /// Several servers have the same: another one may change them.
     pub settings_shared: bool,
-    /// A symbol for the rank before each name in the chat.
+    /// The number of tracks cleared before each name in the chat.
     pub chat_prefix: bool,
     pub weekly_prizes: WeeklyPrizes,
     /// Players may give coppers to the game server.
@@ -170,6 +171,7 @@ pub struct Session {
     pub(super) begun: bool,
     /// Filled while the panels are drawn.
     pub(super) record_buttons: RefCell<RecordButtons>,
+    pub(super) tallies: RefCell<Tallies>,
     pub(super) map: MapInfo,
     /// Buttons below the chat.
     pub(super) bar: Vec<BarButton>,
@@ -298,6 +300,7 @@ impl Session {
             change_reason: None,
             begun: false,
             record_buttons: RefCell::default(),
+            tallies: RefCell::default(),
             settings,
             store,
             queue,
@@ -385,10 +388,8 @@ impl Session {
             Input::Server(details) => self.server_details(details),
             Input::Others(crowds) => self.others_changed(crowds),
             Input::Joined(info) => self.joined(info),
-            Input::Chat { login, .. }
-            | Input::Answer { login, .. }
-            | Input::Checkpoint { login, .. }
-            | Input::Finish { login, .. }
+            Input::Chat { login, text } if self.door.contains_key(&login) => self.forward_from_door(&login, &text),
+            Input::Answer { login, .. } | Input::Checkpoint { login, .. } | Input::Finish { login, .. }
                 if self.door.contains_key(&login) => {}
             Input::Changed { login, nickname, spectator, watching } if self.door.contains_key(&login) => {
                 self.door_changed(&login, nickname, spectator, watching);
@@ -797,7 +798,7 @@ impl Session {
             action::WARDEN => self.command(login, "warden"),
             action::MAP => self.command(login, "map"),
             action::SECTIONS => self.command(login, "secrecs"),
-            action::CLEAR => self.command(login, "list notcleared"),
+            action::CLEAR => self.command(login, "cleared"),
             action::BEST_CPS => self.command(login, "best-cps"),
             action::KARMA => self.karma_window(login, "details"),
             n if action::KARMA_VOTES.contains(&n) => {

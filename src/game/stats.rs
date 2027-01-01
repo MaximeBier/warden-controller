@@ -518,6 +518,10 @@ impl Session {
         let mut rows: Vec<Row> = [("Player", self.name_of(&who)), ("Login", logins), ("Last online", online)]
             .map(|(name, value)| vec![cell(name), cell(value)])
             .into();
+        // The same number on all servers.
+        if let Some(t) = self.tally(&who) {
+            rows.push(vec![cell("Tracks cleared"), button(format!("{} of {}", t.cleared, t.tracks), "cleared")]);
+        }
         if several {
             rows.iter_mut().for_each(|row| row.resize(columns.len() + 1, cell("")));
             let names = columns.iter().map(|(name, _)| cell(format!("$ff0{name}")));

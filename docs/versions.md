@@ -6,7 +6,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
-| 0.51.0 | 32 | Rien |
+| 0.51.0 | 32 | `chat_prefix`, facultatif, montre maintenant le nombre de circuits validés. Le service doit avoir la ligne `ExecStopPost` de `deploy/warden.service` |
 | 0.50.0 | 31 | `track_of_the_week` dans `[discord]`, facultatif |
 | 0.49.0 | 29 | Rien |
 | 0.48.0 | 29 | Rien |
@@ -60,6 +60,8 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.51.0
 
 - Circuits validés : ceux dont le record du monde fait au moins 90 % du temps du joueur sur Warden RPG, 97 % sur Mini RPG, d'après tmrpg.com. Le temps à battre est sous Best times, le nombre de circuits validés dans l'onglet « Cleared » de `/leaderboard`, et ceux qui restent dans `/list notcleared`. Quand le record tombe, le circuit peut être à valider de nouveau. Voir [Circuits](circuits.md#circuits-validés-051).
+- `/cleared` explique ce qu'est un circuit validé, avec le nombre du joueur. On y va depuis la fenêtre de bienvenue, la ligne « Clear », l'onglet « Cleared » et la liste « Not cleared ». La page s'ouvre seule une fois pour ceux qui connaissent déjà Warden.
+- Le nombre de circuits validés est devant chaque pseudo dans `/players`, sur la fiche d'un joueur, et dans le chat avec `chat_prefix = true`. Les signes du rang et du gagnant de la semaine n'existent plus dans le chat. Voir [Messages](joueurs.md#messages).
 - `/accounts check` montre les comptes qui sont peut-être au même joueur, car ils ont le même temps côte à côte sur plusieurs circuits de tmrpg.com, avec un bouton pour les relier. Voir [Administration](administration.md#comptes-dun-même-joueur-050).
 - Le journal détaillé dit ce que contiennent les replays envoyés à tmrpg.com : certains partent sans les temps des checkpoints.
 - La base passe au numéro 32, pour garder les temps de tmrpg.com et plus seulement les rangs. Ils arrivent peu à peu, sans demande de plus au site : le décompte est complet après environ trois semaines. `src/store/back-32.sql` la ramène au 31 : seuls ces temps sont perdus.

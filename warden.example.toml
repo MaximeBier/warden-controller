@@ -173,8 +173,8 @@ weekly_track = true
 # sends them to its login with the messages of the game.
 # donations = true
 
-# A symbol before each name in the chat, for the rank and the winner of the
-# week. All messages then pass through Warden: use deploy/warden.service, which
+# The number of tracks cleared before each name in the chat, as /cleared counts
+# them. All messages then pass through Warden: use deploy/warden.service, which
 # gives the chat back to the game server if Warden ends in any way.
 # chat_prefix = true
 

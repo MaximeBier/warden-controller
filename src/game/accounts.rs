@@ -143,6 +143,7 @@ impl Session {
             return;
         }
         self.accounts = accounts;
+        self.forget_tallies();
         // A run that just ended may not be there yet.
         let before = std::mem::replace(&mut self.local, Leaderboard::new(self.store.records(&self.map.uid)));
         for record in before.all() {

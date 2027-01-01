@@ -9488,25 +9488,86 @@ fn a_reset_keeps_what_was_added_and_reset_all_does_not() {
 }
 
 #[test]
-fn names_have_a_symbol_in_the_chat_when_configured() {
-    let mut g = Game::new(Settings { chat_prefix: true, ..settings() });
+fn names_have_their_number_of_cleared_tracks_in_the_chat_when_configured() {
+    let servers = vec![("test".into(), None), ("mini".into(), Some(Ranking::Mini))];
+    let mut g = Game::new(Settings { chat_prefix: true, open_servers: servers, ..settings() });
     let start = g.start(&["ann", "bob", "boss"]);
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("ann", 90_000), ("bob", 100_010)]);
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("x", 90_000), ("ann", 100_000)]);
+    // A track of another server, which says what part it is.
+    g.store.write(Write::ServerMaps { server: "mini".into(), uids: vec!["uid9".into()] });
+    g.store.write(Write::Map(map(9)));
+    g.store.write(Write::RpgRanks { uid: "uid9".into(), records: vec![("bob".into(), 60_000)], part: None });
+    g.store.write(Write::MapOnRpg { uid: "uid9".into(), known: true });
+    g.store.flush();
     let full = |out: &[Action]| -> Vec<String> {
         let texts = out.iter().filter_map(|a| if let Action::Call(c) = a { Some(c) } else { None });
-        let words =
-            |c: &warden::rpc::Call| c.params.iter().map(|p| warden::game::text::plain(p.str())).collect::<Vec<_>>();
+        let words = |c: &warden::rpc::Call| c.params.iter().map(|p| p.str().to_owned()).collect::<Vec<_>>();
         texts.filter(|c| c.method.starts_with("Chat")).map(|c| format!("{} {}", c.method, words(c).join("|"))).collect()
     };
     assert_eq!(calls(&start).iter().filter(|c| c.starts_with("ChatEnableManualRouting")).count(), 1);
     assert!(g.session.chat_is_routed());
-    g.chat("boss", "/friend ann");
-    let line = |who: &str| format!("ChatSendServerMessageToLogin {who} hello|ann,bob,boss");
-    assert_eq!(full(&g.chat("ann", "hello")), [line("๏ [ann]")]);
-    assert_eq!(full(&g.chat("bob", "hello")), [line("[bob]")]);
-    assert_eq!(full(&g.chat("boss", "hello")), [line("๏ [boss]")]);
+    let line = |who: &str| format!("ChatSendServerMessageToLogin $z$s{who}$z$s$ff0] $f00hello|ann,bob,boss");
+    assert_eq!(full(&g.chat("ann", "$f00hello")), [line("$0f02$fff $ff0[$fff$0F0ann")]);
+    assert_eq!(full(&g.chat("bob", "$f00hello")), [line("$ff0[$fff$0F0bob")], "none in this part of the site");
     assert!(full(&g.chat("ann", "/pb")).is_empty(), "commands stay private");
+    assert!(full(&g.chat("ann", "/pm bob hi")).is_empty());
     g.chat("boss", "/mute bob");
     assert!(full(&g.chat("bob", "hello")).is_empty());
+    assert!(texts(&g.chat("bob", "/players"))[0].starts_with("$0f02$fff $0F0ann"));
+
+    // The part of the site changes with the track.
+    g.input(Input::MapEnded);
+    g.input(Input::MapBegan(map(9)));
+    g.chat("boss", "/unmute bob");
+    assert_eq!(full(&g.chat("bob", "$f00hello")), [line("$0f01$fff $ff0[$fff$0F0bob")]);
+    assert_eq!(full(&g.chat("ann", "$f00hello")), [line("$ff0[$fff$0F0ann")]);
+}
+
+#[test]
+fn a_stranger_at_the_door_still_reads_and_writes_in_a_chat_that_passes_through_warden() {
+    let mut g = Game::new(Settings { chat_prefix: true, members_only: true, ..settings() });
+    g.start(&[]);
+    g.input(Input::Joined(person("eve")));
+    g.input(Input::Joined(person("dan")));
+    let sent = |out: &[Action]| -> Vec<String> {
+        let calls = out.iter().filter_map(|a| if let Action::Call(c) = a { Some(c) } else { None });
+        let sent = calls.filter(|c| c.method == "ChatSendServerMessageToLogin");
+        sent.map(|c| format!("{} to {}", warden::game::text::plain(c.params[0].str()), c.params[1].str())).collect()
+    };
+    assert_eq!(sent(&g.chat("eve", "hello")), ["[eve] hello to dan,eve"]);
+    assert!(sent(&g.chat("eve", "/list")).is_empty());
+}
+
+#[test]
+fn what_a_cleared_track_is_opens_once_by_itself() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
+    g.start(&["ann"]);
+    on_the_site(&mut g, 1, Ranking::Rpg, &[("x", 27_000), ("ann", 33_000)]);
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("x", 90_000), ("ann", 100_000)]);
+    let visit = |g: &mut Game| {
+        g.store.flush();
+        g.input(Input::Left { login: "ann".into() });
+        g.input(Input::Joined(person("ann")))
+    };
+    let welcome = visit(&mut g);
+    assert!(window(&welcome).title.starts_with("Welcome"));
+    let row = texts(&welcome).into_iter().find(|r| r.starts_with("/cleared")).unwrap();
+    assert_eq!(row, "/cleared|You have cleared 1 of 2 tracks. See what it means");
+    g.chat("ann", "/list");
+    let out = visit(&mut g);
+    assert_eq!(window(&out).title, "Cleared tracks");
+    assert_eq!(texts(&out)[0], "You have cleared $fff1 of 2$z$s RPG tracks.");
+    assert!(!texts(&out).iter().any(|l| l.contains("in the chat")), "only where it is");
+    assert!(window_after(&visit(&mut g), "ann").is_none());
+    // From everywhere the number is.
+    for command in ["/lb cleared", "/list notcleared"] {
+        let out = g.chat("ann", command);
+        let about = window(&out).tabs().find(|t| t.text == "What is a cleared track?").unwrap().action;
+        let out = g.click("ann", about);
+        assert_eq!(window(&out).title, "Cleared tracks");
+    }
+    assert_eq!(window(&g.click("ann", warden::ui::action::CLEAR)).title, "Cleared tracks");
 }
 
 #[test]
