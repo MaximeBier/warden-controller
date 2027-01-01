@@ -433,7 +433,8 @@ pub fn import_stars(db: &mut Connection, text: &str) -> Result<(usize, usize)> {
 }
 
 /// Reads lines of `uid;number`, the numbers on TMX, for the maps already known whose number is not.
-/// Returns how many lines and how many maps that is.
+/// The pages of the players on tmrpg.com can be read again then. Returns how many lines and how many maps
+/// that is.
 pub fn import_numbers(db: &mut Connection, text: &str) -> Result<(usize, usize)> {
     let tx = db.transaction()?;
     let (mut lines, mut maps) = (0, 0);
@@ -446,6 +447,10 @@ pub fn import_numbers(db: &mut Connection, text: &str) -> Result<(usize, usize)>
         maps += tx
             .prepare_cached("UPDATE maps SET tmx_id = ?2 WHERE uid = ?1 AND tmx_id IS NULL")?
             .execute(params![uid, number])?;
+    }
+    if maps > 0 {
+        // The pages read today had times on these maps.
+        tx.execute("UPDATE site_pages SET asked_at = 0", [])?;
     }
     tx.commit()?;
     Ok((lines, maps))
@@ -470,10 +475,16 @@ mod tests {
     fn numbers_go_to_the_maps_without_one() {
         let mut db = crate::store::open(Path::new(":memory:")).unwrap();
         db.execute("INSERT INTO maps(uid, tmx_id) VALUES ('a', NULL), ('b', 5)", []).unwrap();
+        db.execute("INSERT INTO site_pages VALUES ('tmnf', 'ann', 9, 9)", []).unwrap();
         let text = "\u{feff}uid;tmx\r\na;12\r\nb;13\r\nc;14\r\nd;\r\n";
         assert_eq!(import_numbers(&mut db, text).unwrap(), (3, 1));
         let numbers = db.query_row("SELECT min(tmx_id), max(tmx_id) FROM maps", [], |r| Ok((r.get(0)?, r.get(1)?)));
         assert_eq!(numbers.unwrap(), (5, 12));
+        let asked = |db: &Connection| db.query_row("SELECT asked_at FROM site_pages", [], |r| r.get::<_, i64>(0));
+        assert_eq!(asked(&db), Ok(0));
+        // The second time, nothing is new.
+        db.execute("UPDATE site_pages SET asked_at = 9", []).unwrap();
+        assert_eq!((import_numbers(&mut db, text).unwrap(), asked(&db)), ((3, 0), Ok(9)));
     }
 
     const DUMP: &str = r"-- made-up data

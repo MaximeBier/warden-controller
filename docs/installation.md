@@ -24,7 +24,7 @@ Les ports XML-RPC du serveur de jeu et la base ne doivent jamais être ouverts s
 | `warden visits FICHIER SERVEUR` | Reprend le nombre de visites de chacun sur un serveur avant Warden, depuis la même sauvegarde. `SERVEUR` est sa clé (`key`) *(0.50)* |
 | `warden blacklist FICHIER` | Importe une liste noire partagée, et dit quels joueurs connus elle bloque |
 | `warden stars FICHIER` | Importe les étoiles des circuits, une ligne `uid;étoiles` par circuit |
-| `warden numbers FICHIER` | Importe les numéros TMX des circuits, une ligne `uid;numéro` par circuit, pour ceux qui n'en ont pas. Avec [`player_pages`](reglages.md#tmrpg), un circuit sans numéro n'est reconnu que par son nom *(0.52)* |
+| `warden numbers FICHIER` | Importe les numéros TMX des circuits, une ligne `uid;numéro` par circuit, pour ceux qui n'en ont pas. Avec [`player_pages`](reglages.md#tmrpg), un circuit sans numéro n'est reconnu que par son nom : la page de chaque joueur est donc relue ensuite, au prochain circuit ou à sa prochaine arrivée *(0.52)* |
 | `warden routes REPLAY CIRCUIT` | Montre la route des courses finies qu'il trouve dans un replay fait par `SaveCurrentReplay`. Avec `save` à la fin, il les garde pour `/secrecs` et `/cptms`, sans changer aucun temps *(0.39)* |
 | `warden free-chat` | Rend le chat au serveur de jeu, après un arrêt brutal |
 
