@@ -984,15 +984,16 @@ impl Runner {
         let start = Instant::now();
         let reply = client.send(&Call::new("SaveBestGhostsReplay", vec![login.as_str().into(), name.into()]));
         let (store, key) = (self.shared.store.clone(), self.server.key.clone());
+        let (client, tracks) = (client.clone(), tracks.clone());
         tokio::spawn(async move {
             let reply = reply.await;
             // The game server may do nothing else meanwhile, as when it saves the ways of the cars.
             tracing::info!("{key}: the replay of a run of {time} ms was asked in {} ms", start.elapsed().as_millis());
             match reply {
                 Ok(Ok(_)) if wait_for_file(&file).await => {
-                    look_for_times(file.clone(), time).await;
                     let subject = format!("{uid}/{login}");
                     let payload = tmrpg::Delivery { file, uid, login, time };
+                    complete_times(&client, &tracks, &payload).await;
                     store.write(Write::Deliver {
                         server: key,
                         service: Remote::Rpg.key().into(),
@@ -1304,16 +1305,49 @@ async fn add_from_tmx(
     Ok(TmxResult::Added(map))
 }
 
-/// Some replays left without the times of their checkpoints, and nobody knows why yet.
-async fn look_for_times(file: PathBuf, time: u32) {
+/// The game server often writes the best run of a player without the times of its checkpoints. The
+/// one file that had them was asked for a second time, so that is done here when they are missing.
+/// The new file takes the place of the first one only when it is the same run and has them.
+async fn complete_times(client: &Client, tracks: &Path, run: &tmrpg::Delivery) {
+    let Some((_, count)) = times_in(&run.file, run).await else { return };
+    if count > 0 {
+        return;
+    }
+    sleep(Duration::from_secs(1)).await;
+    let name = format!("{REPLAYS}-{}-again.Replay.Gbx", milliseconds());
+    let file = tracks.join("Replays").join(&name);
+    let start = Instant::now();
+    let reply = client.call("SaveBestGhostsReplay", vec![run.login.as_str().into(), name.as_str().into()]).await;
+    let took = start.elapsed().as_millis();
+    if let Err(e) = reply {
+        tracing::info!("the replay of a run of {} ms was not saved again: {e}", run.time);
+        return;
+    }
+    let found = if wait_for_file(&file).await { times_in(&file, run).await } else { None };
+    let (same, count) = found.unwrap_or((false, 0));
+    tracing::info!(
+        "the replay of a run of {} ms was asked again in {took} ms: {count} times, the same run: {same}",
+        run.time
+    );
+    let done =
+        if same && count > 0 { tokio::fs::rename(&file, &run.file).await } else { tokio::fs::remove_file(&file).await };
+    if let Err(e) = done {
+        tracing::warn!("{} stays there: {e}", file.display());
+    }
+}
+
+/// Whether a replay is of this run, and how many times of checkpoints it has.
+async fn times_in(file: &Path, run: &tmrpg::Delivery) -> Option<(bool, usize)> {
+    let (file, run) = (file.to_owned(), run.clone());
     let look = move || {
         let file = std::fs::read(&file).ok()?;
         let saved = replay::read(&file).ok()?;
         let (count, found) = (saved.checkpoints.len(), replay::describe_times(&file));
-        tracing::debug!("the replay of a run of {time} ms for tmrpg.com has {count} times: {found}");
-        Some(())
+        tracing::debug!("the replay of a run of {} ms for tmrpg.com has {count} times: {found}", run.time);
+        let same = saved.uid == run.uid && saved.time == run.time && saved.login.eq_ignore_ascii_case(&run.login);
+        Some((same, count))
     };
-    let _ = tokio::task::spawn_blocking(look).await;
+    tokio::task::spawn_blocking(look).await.ok()?
 }
 
 /// Logins may hold characters that file systems refuse.

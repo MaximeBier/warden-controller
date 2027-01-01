@@ -816,6 +816,56 @@ async fn an_rpg_record_gets_its_checkpoints_from_tmx() {
 }
 
 #[tokio::test]
+async fn a_replay_leaves_with_the_times_of_its_checkpoints_when_the_game_gives_them() {
+    let run = [9_000, 18_000, 27_000];
+    let whole = replay_file("uid1", "ann", &run, false);
+    // The list is there, and empty.
+    let list: Vec<u8> = run.iter().flat_map(|t: &u32| [t.to_le_bytes(), [0; 4]].concat()).collect();
+    let at = whole.windows(list.len()).position(|w| w == list).unwrap();
+    let bare = [&whole[..at - 8], &4_u32.to_le_bytes(), &0_u32.to_le_bytes(), &whole[at + list.len()..]].concat();
+    let other = replay_file("uid1", "ann", &[9_000, 18_000, 26_000], false);
+    // The first file, those after it, what leaves, and how many were asked for.
+    for (first, again, sent, asked) in
+        [(&whole, &other, &whole, 1), (&bare, &whole, &whole, 2), (&bare, &bare, &bare, 2), (&bare, &other, &bare, 2)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let game = FakeServer::start(dir.path().to_owned()).await;
+        let (site, requests) = web(|request, base| match request {
+            "GET /api/pyxaseco/maps/uid1/records" => {
+                (200, br#"{"challenge_uid":"uid1","stars":3,"records":[]}"#.to_vec())
+            }
+            "POST /createReplayUrl" => (200, format!("{{\"url\":\"{base}/upload?signature=1\"}}").into_bytes()),
+            "PUT /upload?signature=1" => (200, vec![]),
+            _ => (404, vec![]),
+        })
+        .await;
+        {
+            let mut state = game.state.lock().unwrap();
+            (state.best, state.best_again) = (Some(first.clone()), Some(again.clone()));
+        }
+        let warden = Running::start(&config(dir.path(), &site, &[&game], ""), "http://127.0.0.1:1");
+        until("start", || game.count("GetCurrentRanking", "") > 0).await;
+        game.join("ann");
+        game.expect("ChatSendServerMessage", "ann joined").await;
+        until("records", || requests.lock().unwrap().iter().any(|(r, _)| r.contains("/records"))).await;
+        for (i, time) in run.into_iter().enumerate() {
+            game.checkpoint("ann", i as i32, time as i32);
+        }
+        game.finish("ann", &run.map(|t| t as i32));
+        let uploads = || -> Vec<Vec<u8>> {
+            let requests = requests.lock().unwrap();
+            requests.iter().filter(|(r, _)| r.starts_with("PUT")).map(|(_, body)| body.clone()).collect()
+        };
+        until("upload", || !uploads().is_empty()).await;
+        assert!(uploads() == [sent.clone()]);
+        assert_eq!(game.count("SaveBestGhostsReplay", ""), asked);
+        let files = std::fs::read_dir(dir.path().join("Replays")).unwrap().flatten().filter(|f| f.path().is_file());
+        assert_eq!(files.count(), 0, "the files do not pile up");
+        warden.stop().await;
+    }
+}
+
+#[tokio::test]
 async fn no_replay_leaves_for_a_map_the_site_does_not_know() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;
