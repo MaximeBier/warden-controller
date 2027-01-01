@@ -1,11 +1,12 @@
 # Versions
 
-En service sur les serveurs Warden : **0.54.0**.
+En service sur les serveurs Warden : **0.55.0**.
 
 La colonne « Base » donne le numéro du format de la base. Tant qu'il ne change pas, revenir à la version d'avant ne demande que de remettre le programme.
 
 | Version | Base | À faire dans `warden.toml` |
 |---|---|---|
+| 0.55.0 | 33 | Rien |
 | 0.54.0 | 33 | Rien. `announce_week = false` dans `[discord]` éteint l'annonce du circuit de la semaine |
 | 0.53.0 | 33 | `top_pages` dans `[tmrpg]`, avec l'accord du site, facultatif |
 | 0.52.0 | 33 | `player_pages` dans `[tmrpg]`, avec l'accord du site, facultatif |
@@ -59,6 +60,10 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 | 0.3.0 | 16 | `weekly_track = false`, pour ne pas avoir de circuit de la semaine |
 | 0.2.0 | 14 | Rien |
 | 0.1.0 | 14 | |
+
+## 0.55.0
+
+- La base ne change pas.
 
 ## 0.54.0
 
