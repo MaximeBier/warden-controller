@@ -63,6 +63,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.55.0
 
+- Quand le serveur de jeu donne un replay sans les temps des checkpoints, Warden le redemande une fois avant de l'envoyer à tmrpg.com. Le journal dit si le second les a.
 - La base ne change pas.
 
 ## 0.54.0

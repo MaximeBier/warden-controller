@@ -15,7 +15,7 @@ The server never announces positions. It records them, though, and a controller 
 ([methods]) for the first line, **V** 2026-12-29 for the rest.
 
 - `SaveCurrentReplay` does not write where you ask: look in `Autosaves`. **V** 2026-12-29
-- The file of `SaveBestGhostsReplay` names the right player and has the exact final time and the way of the car, but the list of checkpoint times was not where the replays of players have it (part `0x0309200B` of the ghost): 14 files of 14, all saved right after the finish. Of two others, saved the same way, one had it. Why is not known. Keep the times of the callbacks. **F** 2027-01-01
+- The file of `SaveBestGhostsReplay` names the right player and has the exact final time and the way of the car, but the list of checkpoint times was not where the replays of players have it (part `0x0309200B` of the ghost): 30 files of 30, all asked for once, right after the finish. The part is there, with a count of 0. One file had the times: it was the second of two calls for the same player in the same millisecond. Keep the times of the callbacks. **F** 2027-01-01
 - `SaveCurrentReplay` may answer the fault -1000, "No replay to save". Seen once, at the end of a track. **F** 2027-01-01
 - The call may return before the file is complete: wait until its size stops growing. **V** 2026-12-27
 - `GetValidationReplay(login)` returns the replay as base64, with what is needed to validate the best time. ([methods]) Not tried.
