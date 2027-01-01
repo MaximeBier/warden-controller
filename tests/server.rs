@@ -1337,6 +1337,43 @@ async fn the_page_of_a_player_is_read_once_a_day_and_never_after_a_refusal() {
 }
 
 #[tokio::test]
+async fn the_pages_of_the_first_players_follow_when_nobody_waits() {
+    const PAGE: &str = r#"<table><tr><th>#</th><th>Map</th><th>WR Time</th></tr>
+        <tr><td>1</td><td><a href="/maps?game=tmnf&map=8"><div class="player_name">Two</div></a></td>
+        <td data-raw="90000">x</td></tr></table>"#;
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|_, _| (200, PAGE.into())).await;
+    let text = config(dir.path(), &site, &[&game], "ranking = \"rpg\"\n");
+    let text = text.replace("[tmrpg]\n", "[tmrpg]\nplayer_pages = true\ntop_pages = 3\n");
+    let config = Config::parse(&text).unwrap();
+    let (store, _) = Store::start(&config.database).unwrap();
+    let ranked = |login: &str| warden::services::ranking::Ranked {
+        login: login.into(),
+        nickname: login.into(),
+        points: 1,
+        average: 1.0,
+        finished: 1,
+        medals: None,
+    };
+    store.write(Write::Ranking { game: Ranking::Rpg, players: ["a", "b", "c", "d"].map(ranked).to_vec() });
+    // Read a while ago, and not long ago.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    for (login, days) in [("a", 8), ("b", 2)] {
+        let at = now - days * 86_400;
+        store.write(Write::Page { game: Ranking::Rpg, login: login.into(), at, times: vec![], records: vec![] });
+    }
+    store.flush();
+    let shared = Arc::new(Shared::new(config, store, "http://127.0.0.1:1").unwrap());
+    shared.want_page(Ranking::Rpg, "d".into());
+    let task = tokio::spawn(warden::services::pages::keep_every(shared, Duration::from_millis(50)));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    task.abort();
+    let asked: Vec<String> = requests.lock().unwrap().iter().map(|(r, _)| r.clone()).collect();
+    assert_eq!(asked, ["d", "c", "a"].map(|login| format!("GET /?game=tmnf&player={login}")));
+}
+
+#[tokio::test]
 async fn a_refusal_of_tmx_stops_the_reading() {
     let dir = tempfile::tempdir().unwrap();
     let game = FakeServer::start(dir.path().to_owned()).await;

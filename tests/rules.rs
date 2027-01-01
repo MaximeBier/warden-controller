@@ -7772,7 +7772,7 @@ fn what_is_known_here_counts_until_the_times_of_the_site_are_read() {
     assert_eq!(title(&g.chat("ann", "/list notcleared")), "Not cleared: 1 (2/3 cleared)");
     let board = g.chat("bob", "/lb cleared");
     // The numbers of the others are too low.
-    assert_eq!(title(&board), "Leaderboard: RPG (players seen here)");
+    assert_eq!(title(&board), "Leaderboard: RPG (players loaded: 1)");
     assert_eq!(texts(&board), ["1.|$0F0ann|2/3|66%"]);
 
     // The site has the last word, and then nobody is left out.
@@ -9579,20 +9579,46 @@ fn names_have_their_number_of_cleared_tracks_in_the_chat_when_configured() {
     assert_eq!(calls(&start).iter().filter(|c| c.starts_with("ChatEnableManualRouting")).count(), 1);
     assert!(g.session.chat_is_routed());
     let line = |who: &str| format!("ChatSendServerMessageToLogin $z$s{who}$z$s$ff0] $f00hello|ann,bob,boss");
-    assert_eq!(full(&g.chat("ann", "$f00hello")), [line("$0f02$fff $ff0[$fff$0F0ann")]);
-    assert_eq!(full(&g.chat("bob", "$f00hello")), [line("$ff0[$fff$0F0bob")], "none in this part of the site");
+    assert_eq!(full(&g.chat("ann", "$f00hello")), [line("$ff0[$fff2$ff0]$fff $ff0[$fff$0F0ann")]);
+    assert_eq!(full(&g.chat("bob", "$f00hello")), [line("$ff0[$fff1$ff0]$fff $ff0[$fff$0F0bob")]);
     assert!(full(&g.chat("ann", "/pb")).is_empty(), "commands stay private");
     assert!(full(&g.chat("ann", "/pm bob hi")).is_empty());
     g.chat("boss", "/mute bob");
     assert!(full(&g.chat("bob", "hello")).is_empty());
-    assert!(texts(&g.chat("bob", "/players"))[0].starts_with("$0f02$fff $0F0ann"));
+    assert!(texts(&g.chat("bob", "/players"))[0].starts_with("$ff0[$fff2$ff0]$fff $0F0ann"));
 
-    // The part of the site changes with the track.
+    // This server has tracks of both parts: they add up, whatever the track is.
     g.input(Input::MapEnded);
     g.input(Input::MapBegan(map(9)));
     g.chat("boss", "/unmute bob");
-    assert_eq!(full(&g.chat("bob", "$f00hello")), [line("$0f01$fff $ff0[$fff$0F0bob")]);
-    assert_eq!(full(&g.chat("ann", "$f00hello")), [line("$ff0[$fff$0F0ann")]);
+    assert_eq!(full(&g.chat("bob", "$f00hello")), [line("$ff0[$fff1$ff0]$fff $ff0[$fff$0F0bob")]);
+    assert_eq!(full(&g.chat("ann", "$f00hello")), [line("$ff0[$fff2$ff0]$fff $ff0[$fff$0F0ann")]);
+    let page = texts(&g.chat("bob", "/cleared"));
+    assert_eq!(page[0], "You have cleared 1 of 3 tracks: 0 RPG and 1 Mini RPG.");
+    assert!(page.iter().any(|l| l == "It is shown before your name in the chat."));
+    assert!(page.iter().all(|l| !l.contains('$')), "the same style everywhere");
+    // Both pages are read there.
+    let out = g.input(Input::Joined(person("zed")));
+    assert_eq!(out.iter().filter(|a| matches!(a, Action::ReadPages { .. })).count(), 1);
+}
+
+#[test]
+fn a_server_with_one_part_of_the_site_only_counts_that_one() {
+    let servers = vec![("test".into(), Some(Ranking::Mini)), ("rpg".into(), Some(Ranking::Rpg))];
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Mini), open_servers: servers.clone(), ..settings() });
+    g.start(&["ann"]);
+    on_the_site(&mut g, 1, Ranking::Mini, &[("ann", 90_000)]);
+    on_the_site(&mut g, 2, Ranking::Rpg, &[("ann", 90_000)]);
+    g.store.flush();
+    assert_eq!(texts(&g.chat("ann", "/cleared"))[0], "You have cleared 1 of 1 tracks.");
+    let asked = |out: &[Action]| {
+        let pages = out.iter().filter_map(|a| if let Action::ReadPages { game, .. } = a { Some(*game) } else { None });
+        pages.collect::<Vec<_>>()
+    };
+    assert_eq!(asked(&g.input(Input::Joined(person("bob")))), [Ranking::Mini]);
+    let mut g = Game::new(Settings { open_servers: servers, ..settings() });
+    g.start(&[]);
+    assert_eq!(asked(&g.input(Input::Joined(person("bob")))), [Ranking::Rpg, Ranking::Mini]);
 }
 
 #[test]
@@ -9624,11 +9650,11 @@ fn what_a_cleared_track_is_opens_when_asked_and_never_by_itself() {
     let welcome = visit(&mut g);
     assert!(window(&welcome).title.starts_with("Welcome"));
     let row = texts(&welcome).into_iter().find(|r| r.starts_with("/cleared")).unwrap();
-    assert_eq!(row, "/cleared|You have cleared 1 of 2 tracks. See what it means");
+    assert_eq!(row, "/cleared|You have cleared 1 of 2 tracks");
     g.chat("ann", "/list");
     assert!(window_after(&visit(&mut g), "ann").is_none());
     let out = g.chat("ann", "/cleared");
-    assert_eq!(texts(&out)[0], "You have cleared $fff1 of 2$z$s RPG tracks.");
+    assert_eq!(texts(&out)[0], "You have cleared 1 of 2 tracks.");
     assert!(!texts(&out).iter().any(|l| l.contains("in the chat")), "only where it is");
     // From everywhere the number is.
     for command in ["/lb cleared", "/list notcleared"] {

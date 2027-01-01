@@ -1,13 +1,13 @@
 //! Tracks cleared: those where the time of a player on tmrpg.com is close enough to the world record.
 //!
 //! Nothing is won for good: with a better record, the track is there to clear again. The number of
-//! a player counts one part of the site, on the tracks of all open servers. `/cleared` explains it.
+//! a player counts the tracks of all open servers, in the part of the site of this server. One without
+//! a part has both added up. `/cleared` explains it.
 //! The times driven here count too, as not every time of the site is known.
 
 use super::{
     Action, Remote, Session,
     session::RemoteState,
-    text::{self, color::HIGHLIGHT},
     windows::{OpenWindow, RECORDS_ICON, Row, Tab, button, cell},
 };
 use crate::{config::Ranking, store::OnSite};
@@ -70,10 +70,14 @@ impl Clearing {
 /// Seconds a number is kept: one is asked for with each message in the chat.
 const TALLY_AGE: i64 = 60;
 
+/// The parts of the site, in the order they are told.
+const PARTS: [Ranking; 2] = [Ranking::Rpg, Ranking::Mini];
+
 /// The number of one player.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Tally {
-    pub part: Ranking,
+    /// Those cleared and all of them, in each of the [`PARTS`] that counts here.
+    parts: [(usize, usize); 2],
     pub cleared: usize,
     pub tracks: usize,
     /// Finished, but the time is not known yet.
@@ -98,8 +102,8 @@ pub(super) struct Counts {
     /// How many tracks there are to clear, and on how many all times are known.
     pub tracks: usize,
     pub known: usize,
-    /// Only those whose page on the site was read.
-    pub chosen: bool,
+    /// Only so many players are counted, those whose page on the site was read.
+    pub chosen: Option<usize>,
 }
 
 impl Session {
@@ -112,9 +116,21 @@ impl Session {
         part.or(self.settings.ranking)
     }
 
-    /// The page of a player tells all their times in the part of the site that is driven here.
+    /// The pages of a player tell all their times, in each part of the site that counts here.
     pub(super) fn read_pages(&mut self, login: &str) {
-        if let Some(game) = self.part_here().filter(|_| self.settings.rpg) {
+        if !self.settings.rpg {
+            return;
+        }
+        let mut games: Vec<Ranking> = match self.settings.ranking {
+            Some(game) => vec![game],
+            None => self.settings.open_servers.iter().filter_map(|(_, game)| *game).collect(),
+        };
+        if games.is_empty() {
+            games.extend(self.part_here());
+        }
+        games.sort_unstable();
+        games.dedup();
+        for game in games {
             let logins = self.accounts.of(login).into_iter().map(str::to_owned).collect();
             self.act(Action::ReadPages { game, logins });
         }
@@ -174,8 +190,7 @@ impl Session {
         here
     }
 
-    /// The number of a player, in the part of the site with the current track. Nothing without any
-    /// track of it.
+    /// The number of a player, whatever the current track is. Nothing without any track to clear.
     pub(super) fn tally(&self, login: &str) -> Option<Tally> {
         if !self.settings.rpg {
             return None;
@@ -185,11 +200,18 @@ impl Session {
             return Some(tally).filter(|t| t.tracks > 0);
         }
         let all = self.all_clearings(login, false);
-        let here = all.get(&self.map.uid).and_then(|(part, _)| *part);
-        let part = self.part_here().or(here).unwrap_or(Ranking::Rpg);
-        let there: Vec<Option<bool>> = all.values().filter(|(p, _)| *p == Some(part)).map(|(_, c)| c.cleared).collect();
-        let count = |wanted| there.iter().filter(|c| **c == wanted).count();
-        let tally = Tally { part, cleared: count(Some(true)), tracks: there.len(), unknown: count(None) };
+        let mut tally = Tally { parts: [(0, 0); 2], cleared: 0, tracks: 0, unknown: 0 };
+        for (part, clearing) in all.values() {
+            let Some(i) = PARTS.iter().position(|p| *part == Some(*p)) else { continue };
+            if self.settings.ranking.is_some_and(|only| only != PARTS[i]) {
+                continue;
+            }
+            let cleared = usize::from(clearing.cleared == Some(true));
+            tally.parts[i] = (tally.parts[i].0 + cleared, tally.parts[i].1 + 1);
+            tally.cleared += cleared;
+            tally.tracks += 1;
+            tally.unknown += usize::from(clearing.cleared.is_none());
+        }
         self.tallies.borrow_mut().insert(login.to_owned(), (self.now, tally));
         Some(tally).filter(|t| t.tracks > 0)
     }
@@ -205,25 +227,29 @@ impl Session {
         let mut rows: Vec<Row> = Vec::new();
         let mut line = |text: String| rows.push(vec![cell(text)]);
         if let Some(t) = tally {
-            line(format!("You have cleared {HIGHLIGHT}{} of {}$z$s {} tracks.", t.cleared, t.tracks, t.part.name()));
+            let several: Vec<String> = PARTS
+                .iter()
+                .zip(t.parts)
+                .filter(|(_, (_, tracks))| *tracks > 0)
+                .map(|(part, (cleared, _))| format!("{cleared} {}", part.name()))
+                .collect();
+            line(match several.as_slice() {
+                [rpg, mini] => format!("You have cleared {} of {} tracks: {rpg} and {mini}.", t.cleared, t.tracks),
+                _ => format!("You have cleared {} of {} tracks.", t.cleared, t.tracks),
+            });
+            if t.unknown > 0 {
+                line(format!("Your times on {} tracks are still loading.", t.unknown));
+            }
             if self.chat_is_routed() {
-                line("This is the number before your name in the chat.".into());
+                line("It is shown before your name in the chat.".into());
             }
             line(String::new());
         }
-        line("You clear a track when your time is close enough to the world record:".into());
-        line("  RPG: 90% of the world record. For 10:00.00, you need 11:06.66 or faster.".into());
-        line("  Mini RPG: 97% of the world record. For 1:00.00, you need 1:01.85 or faster.".into());
-        if let Some(target) = self.clearing_here(login).and_then(|c| c.target) {
-            line(format!("  This track: you need {HIGHLIGHT}{}$z$s or faster.", text::time(target)));
-        }
+        line("To clear a track, your time must reach:".into());
+        line("  RPG: 90% of the world record".into());
+        line("  Mini RPG: 97% of the world record".into());
         line(String::new());
-        line("That is when your time counts towards the stars of the track on tmrpg.com.".into());
-        line("Your number can go down: after a new world record, you may have to clear a track again.".into());
-        line("All your times on tmrpg.com count, from any server.".into());
-        if let Some(t) = tally.filter(|t| t.unknown > 0) {
-            line(format!("Your number may still go up: your times on {} tracks are not loaded yet.", t.unknown));
-        }
+        line("Your time then counts towards the stars of the track on tmrpg.com.".into());
         let tab = |text: &str, command: &str| Tab { text: text.into(), command: command.into(), selected: false };
         let lines = rows.len();
         let window = OpenWindow::new(TITLE, RECORDS_ICON, &[1.0], rows)
@@ -237,9 +263,9 @@ impl Session {
     pub(super) fn cleared_in_words(&self, login: &str) -> Option<Row> {
         let t = self.tally(login)?;
         let what = match t.cleared {
-            0 => "Clear a track: drive close to its world record".into(),
-            n if self.chat_is_routed() => format!("{n} of {} tracks cleared: the number before your name", t.tracks),
-            n => format!("You have cleared {n} of {} tracks. See what it means", t.tracks),
+            0 => "Get close to the world record to clear a track".into(),
+            n if self.chat_is_routed() => format!("{n} of {} tracks cleared: the number in the chat", t.tracks),
+            n => format!("You have cleared {n} of {} tracks", t.tracks),
         };
         Some(vec![button("/cleared", "cleared"), cell(what)])
     }
@@ -305,8 +331,8 @@ impl Session {
         // Until all times are known, only these players have their right number.
         let pages = facts.site.pages.iter().filter(|(game, _)| part.is_none_or(|part| part == *game));
         let whole: HashSet<&str> = pages.map(|(_, login)| self.accounts.main(login)).collect();
-        let chosen = known < tracks && !whole.is_empty();
-        if chosen {
+        let chosen = Some(whole.len()).filter(|&read| known < tracks && read > 0);
+        if chosen.is_some() {
             players.retain(|p| whole.contains(self.accounts.main(&p.login)));
         }
         players.sort_by(|a, b| b.cleared.cmp(&a.cleared).then_with(|| a.login.cmp(&b.login)));

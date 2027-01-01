@@ -21,10 +21,11 @@ Warden marche sans aucun service. Une panne d'un site ne bloque jamais le jeu : 
   - une fois par jour et par classement, Warden lit les records récents du site. Seules les places 1 à 10 y figurent ;
   - il relit les circuits de cette liste, un par minute ;
   - il relit aussi les circuits lus il y a le plus longtemps, répartis sur la journée. Ceux à 1 étoile n'en font pas partie : seules leurs dix premières places donnent des points.
-- Avec `player_pages` *(0.52)*, Warden lit la page d'un joueur présent, dans la partie du site du circuit en cours :
+- Avec `player_pages` *(0.52)*, Warden lit la page d'un joueur présent, dans la partie du site de ce serveur. Sans `ranking`, ce sont les parties des autres serveurs, donc deux pages en général *(0.53)* :
   - une fois par jour au plus pour chacun, 100 pages par jour en tout, et 20 secondes entre deux ;
   - seulement si le site connaît son login. Chaque compte d'un même joueur est lu ;
   - la page donne ses temps et ses rangs, et le record du monde de chaque circuit.
+- Avec `top_pages` en plus *(0.53)*, Warden lit les pages des premiers de chaque classement quand aucun joueur présent n'attend la sienne : une par minute et 80 par jour au plus, chacune une fois par semaine. Il s'arrête aussi après un refus.
 - Ces lectures demandent l'accord du propriétaire du site.
 - Quand le site refuse une demande (403 ou 429), Warden arrête toutes ses lectures en arrière-plan pendant un jour, ou plus longtemps si le site le demande. Une relance n'y change rien. *(0.33)*
   - Ce qu'un joueur attend est encore demandé : les records du circuit joué, et le replay d'un record auquel il se compare.

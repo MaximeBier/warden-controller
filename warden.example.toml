@@ -110,6 +110,10 @@ send = false
 # pages a day in all. It has all their times, which /cleared counts. Ask the
 # owner of the site first.
 # player_pages = true
+# With player_pages: also read the pages of the first players of each ranking,
+# for /leaderboard cleared. One a minute and 80 a day at most, each once a week.
+# Ask the owner of the site first.
+# top_pages = 100
 # Read the checkpoints of a record from its replay when a player compares with
 # it. Ask the owner of the site first.
 # replays = true
