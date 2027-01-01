@@ -1,5 +1,6 @@
 //! The pages of the players on tmrpg.com: all their times in one request, and the world record of
-//! every track. Read when a player is here, once a day at most for each.
+//! every track. Read when a player is here, once a day at most for each. With `top_pages`, those of the
+//! first players of the rankings follow slowly.
 
 use super::{activity::bare, ranking};
 use crate::{
@@ -9,7 +10,11 @@ use crate::{
     store::{Numbered, Write},
 };
 use anyhow::{Context, Result, ensure};
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::time::sleep;
 
 const DAY: i64 = 24 * 3600;
@@ -19,6 +24,11 @@ const PAUSE: Duration = Duration::from_secs(20);
 const LOOK: Duration = Duration::from_secs(1);
 /// For all servers together.
 const PAGES_A_DAY: usize = 100;
+/// The first players of the rankings leave the rest to those who are here.
+const TOP_PAGES_A_DAY: usize = 80;
+/// They are read this many times slower.
+const TOP_PAUSES: u32 = 3;
+const WEEK: i64 = 7 * DAY;
 
 /// A track on the page of a player.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,9 +50,25 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
     if !tmrpg.read || !tmrpg.player_pages {
         return;
     }
+    let mut games: Vec<Ranking> = shared.config.servers.iter().filter_map(|s| s.ranking).collect();
+    games.sort_unstable();
+    games.dedup();
+    let mut last_top = Instant::now();
     loop {
+        // Those who are here come first.
         let Some((game, login)) = shared.next_page() else {
-            sleep(LOOK).await;
+            sleep(LOOK.min(pause)).await;
+            if tmrpg.top_pages > 0 && last_top.elapsed() >= pause * TOP_PAUSES {
+                last_top = Instant::now();
+                let next = store.next_top_page(&games, tmrpg.top_pages, now() - WEEK, now() - DAY);
+                if let Some((game, login)) = next
+                    && store.site_rest() <= now()
+                    && store.pages_asked_since(now() - DAY) < TOP_PAGES_A_DAY
+                {
+                    keep_page(&shared, game, login).await;
+                    sleep(pause).await;
+                }
+            }
             continue;
         };
         // Those left out are asked for again with the next track.
@@ -53,26 +79,28 @@ pub async fn keep_every(shared: Arc<Shared>, pause: Duration) {
             tracing::info!("the page of {login} on tmrpg.com waits: {PAGES_A_DAY} were read in a day");
             continue;
         }
-        shared.store.write(Write::PageAsked { game, login: login.clone(), at: now() });
-        match timed("reading the page of a player on tmrpg.com".into(), read(&shared, game, &login)).await {
-            Ok(lines) => {
-                let maps = store.numbered_maps();
-                let (found, unknown) = on_maps(&lines, &maps);
-                let records = found.iter().map(|(uid, line)| ((*uid).to_owned(), line.record)).collect();
-                let times: Vec<_> = found
-                    .iter()
-                    .filter_map(|(uid, l)| l.own.map(|(rank, time)| ((*uid).to_owned(), rank, time)))
-                    .collect();
-                tracing::info!(
-                    "the {} page of {login} on tmrpg.com: {} times, {unknown} tracks not here",
-                    game.name(),
-                    times.len()
-                );
-                shared.store.write(Write::Page { game, login, at: now(), times, records });
-            }
-            Err(e) => tracing::warn!("the {} page of {login} on tmrpg.com is not known: {e:#}", game.name()),
-        }
+        keep_page(&shared, game, login).await;
         sleep(pause).await;
+    }
+}
+
+async fn keep_page(shared: &Shared, game: Ranking, login: String) {
+    shared.store.write(Write::PageAsked { game, login: login.clone(), at: now() });
+    match timed("reading the page of a player on tmrpg.com".into(), read(shared, game, &login)).await {
+        Ok(lines) => {
+            let maps = shared.store.reader().map_or_else(|_| Vec::new(), |store| store.numbered_maps());
+            let (found, unknown) = on_maps(&lines, &maps);
+            let records = found.iter().map(|(uid, line)| ((*uid).to_owned(), line.record)).collect();
+            let times: Vec<_> =
+                found.iter().filter_map(|(uid, l)| l.own.map(|(rank, time)| ((*uid).to_owned(), rank, time))).collect();
+            tracing::info!(
+                "the {} page of {login} on tmrpg.com: {} times, {unknown} tracks not here",
+                game.name(),
+                times.len()
+            );
+            shared.store.write(Write::Page { game, login, at: now(), times, records });
+        }
+        Err(e) => tracing::warn!("the {} page of {login} on tmrpg.com is not known: {e:#}", game.name()),
     }
 }
 

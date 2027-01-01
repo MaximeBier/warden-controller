@@ -36,7 +36,7 @@ Avant la 0.21, il était expulsé.
 - `/pm <login> <message>` envoie un message privé, `/r <message>` répond au dernier. Ils ne sont écrits dans aucun journal.
 - `/afk` prévient tout le monde qu'on s'absente et passe en spectateur. On revient jouer quand on veut. *(0.11)*
 - `/chatlog` montre les derniers messages publics.
-- Avec `chat_prefix`, le nombre de [circuits validés](circuits.md#circuits-validés-051) du joueur précède son pseudo, en vert. Rien devant celui qui n'en a aucun. Il remplace les signes du rang et du gagnant de la semaine. *(0.51)*
+- Avec `chat_prefix`, le nombre de [circuits validés](circuits.md#circuits-validés-051) du joueur précède son pseudo, entre crochets et en blanc : `[100] [Pseudo] message` *(0.53 ; en vert et sans crochets avant)*. Rien devant celui qui n'en a aucun. Il remplace les signes du rang et du gagnant de la semaine. *(0.51)*
 - Le jeu ne sait pas ajouter ce nombre : avec `chat_prefix`, tout le chat passe par Warden. Le serveur de jeu le reprend quand Warden s'arrête, même brutalement, si le service a la ligne `ExecStopPost` de `deploy/warden.service`.
 
 ## Karma

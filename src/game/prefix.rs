@@ -7,9 +7,6 @@ use super::{
     text::{self, color::*},
 };
 
-/// The green of a cleared track under Best times.
-const CLEARED: &str = "$0f0";
-
 impl Session {
     /// The rest of the time, the game server delivers the chat alone.
     pub(super) fn route_chat(&mut self) {
@@ -46,10 +43,10 @@ impl Session {
     /// What stands before the name. Nothing for those without any.
     pub(super) fn number_of(&self, login: &str) -> String {
         let number = self.tally(login).filter(|t| t.cleared > 0);
-        number.map_or_else(String::new, |t| format!("{CLEARED}{}{HIGHLIGHT} ", t.cleared))
+        number.map_or_else(String::new, |t| format!("{SERVER}[{HIGHLIGHT}{}{SERVER}]{HIGHLIGHT} ", t.cleared))
     }
 
-    /// `42 [Name] message`, with the rest as the game writes it.
+    /// `[42] [Name] message`, with the rest as the game writes it.
     fn with_number(&self, login: &str, message: &str) -> String {
         let number = self.number_of(login);
         let nickname = self.players.get(login).map(|p| &p.nickname).or_else(|| self.nickname_at_door(login));

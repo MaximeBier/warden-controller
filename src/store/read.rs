@@ -1033,6 +1033,22 @@ impl Reader {
         self.one(sql, [game.key(), login], |r| r.get(0)).unwrap_or(0)
     }
 
+    /// The next of the `top` first players of these rankings whose page was not read since then, and not
+    /// asked for since `tried`.
+    pub fn next_top_page(&self, games: &[Ranking], top: u32, since: i64, tried: i64) -> Option<(Ranking, String)> {
+        let next = |&game: &Ranking| {
+            self.one(
+                "SELECT coalesce(p.read_at, 0), r.place, r.login FROM site_ranking r
+                 LEFT JOIN site_pages p ON p.game = r.game AND p.login = r.login
+                 WHERE r.game = ?1 AND r.place <= ?2 AND coalesce(p.read_at, 0) < ?3 AND coalesce(p.asked_at, 0) < ?4
+                 ORDER BY 1, 2 LIMIT 1",
+                params![game.key(), top, since, tried],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, game, r.get::<_, String>(2)?)),
+            )
+        };
+        games.iter().filter_map(next).min().map(|(_, _, game, login)| (game, login))
+    }
+
     pub fn pages_asked_since(&self, since: i64) -> usize {
         let sql = "SELECT count(*) FROM site_pages WHERE asked_at > ?1";
         self.one(sql, [since], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize

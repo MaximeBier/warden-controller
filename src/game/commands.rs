@@ -282,7 +282,9 @@ pub(super) static PLAYER_COMMANDS: &[Group] = &[
                 Session::leaderboard,
             )
             .asks(&[HOLDERS]),
-            player(&["cleared"], "", "Explains how you clear a track, and counts yours", |s, l, _| s.cleared_window(l)),
+            player(&["cleared"], "", "How many tracks you cleared, and how to clear one", |s, l, _| {
+                s.cleared_window(l)
+            }),
             player(&["week"], "[winners|leaderboard]", "Displays the track of the week", Session::week_window)
                 .asks(&[choose("Page", Pick::List(&[("Winners", "winners"), ("Leaderboard", "leaderboard")]))
                     .or("This week")]),

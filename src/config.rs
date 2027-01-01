@@ -132,6 +132,9 @@ pub struct Tmrpg {
     /// Read the page of each player who is here, once a day at most: it has all their times. Ask
     /// the owner of the site first.
     pub player_pages: bool,
+    /// With `player_pages`, also read the pages of so many of the first players of each ranking,
+    /// slowly and once a week. Ask the owner of the site first.
+    pub top_pages: u32,
     /// Download the replay of a record somebody compares with, for its checkpoints.
     /// Ask the owner of the site first.
     pub replays: bool,
@@ -153,6 +156,7 @@ impl Default for Tmrpg {
             fill_ranks: false,
             refresh_ranks: 0,
             player_pages: false,
+            top_pages: 0,
             replays: false,
             fill_replays: false,
             replays_url: "https://replays.tmrpg.com".into(),

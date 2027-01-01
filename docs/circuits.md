@@ -86,15 +86,16 @@ Un objectif de longue haleine : valider tous les circuits. Un circuit est valid�
 
 C'est le « % of max » de tmrpg.com. Tous les temps du site comptent, où qu'ils aient été faits.
 
-- `/cleared` explique tout cela dans le jeu, avec le nombre du joueur et le temps à battre sur le circuit en cours. La page s'ouvre aussi depuis la fenêtre de bienvenue, l'onglet « Cleared » et la liste « Not cleared ». Elle ne s'ouvre jamais toute seule *(0.52 ; en 0.51, une fois à l'arrivée)*.
-- Le nombre d'un joueur compte une partie du site, celle du circuit en cours, sur les circuits de tous les serveurs ouverts. Il est donc le même partout. Il est devant son pseudo dans `/players`, sur sa fiche (`/stats`), et dans le chat avec [`chat_prefix`](joueurs.md#messages).
+- `/cleared` donne le nombre du joueur et la règle. La page s'ouvre aussi depuis la fenêtre de bienvenue, la ligne « Clear », l'onglet « Cleared » et la liste « Not cleared ». Elle ne s'ouvre jamais toute seule *(0.52 ; en 0.51, une fois à l'arrivée)*.
+- Le nombre d'un joueur porte sur les circuits de tous les serveurs ouverts, quel que soit le circuit en cours *(0.53)*. Un serveur avec [`ranking`](reglages.md#servers) compte sa partie du site. Un serveur sans `ranking` additionne RPG et Mini RPG, et `/cleared` donne le détail. Le nombre est devant le pseudo dans `/players`, sur la fiche du joueur (`/stats`), et dans le chat avec [`chat_prefix`](joueurs.md#messages).
 - **Rien n'est acquis.** Quand le record du monde tombe, le temps à battre baisse aussi, et le circuit peut être à valider de nouveau.
 - En course, la ligne « Clear » de Best times donne le temps à battre. Elle est verte quand le circuit est validé. Un clic ouvre `/cleared`.
 - `/list notcleared`, ou le bouton « Not cleared » de `/list`, montre les circuits qui restent, les plus proches d'abord. Le titre compte ceux du serveur qui sont validés.
 - L'onglet « Cleared » de `/leaderboard` classe les joueurs par nombre de circuits validés, voir [Statistiques](statistiques.md#classement-des-joueurs-047).
 - Le décompte vient de tmrpg.com. Avec [`player_pages`](reglages.md#tmrpg) *(0.52)*, Warden lit la page d'un joueur quand il est là : tous ses temps y sont, et les records du monde. Son nombre est juste une minute ou deux après sa première arrivée.
 - Les temps connus de Warden comptent tout de suite *(0.52)* : ceux faits ici, même si tmrpg.com ne les a pas, et ceux dont le site a le replay.
-- Pour les joueurs qui ne sont pas venus depuis la 0.52, les temps arrivent circuit par circuit, avec `refresh_ranks`, en trois semaines environ. D'ici là, le classement ne montre que ceux dont la page est lue, et son titre dit « players seen here ». Sans `player_pages`, il montre tout le monde, et sur combien de circuits les temps sont lus.
+- Avec `top_pages` *(0.53)*, Warden lit aussi, peu à peu, les pages des premiers de chaque classement, pour remplir l'onglet « Cleared ». Entre deux lectures, leur nombre suit les records du monde connus.
+- Pour les autres joueurs, les temps arrivent circuit par circuit, avec `refresh_ranks`, en trois semaines environ. D'ici là, le classement ne montre que les joueurs dont la page est lue, et son titre dit combien ils sont : « players loaded ». Sans `player_pages`, il montre tout le monde, et sur combien de circuits les temps sont lus.
 
 « Not loaded » veut dire que les rangs de tmrpg.com ne sont pas encore lus pour ce circuit, ou que le temps du joueur n'y est pas encore connu. Voir `fill_ranks` dans les [réglages](reglages.md).
 
