@@ -30,7 +30,8 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 | Écrire | Compare avec |
 |---|---|
 | `/c next` | Le record juste devant le sien. C'est le choix de départ |
-| `/c me` | Son propre meilleur temps |
+| `/c me` | Son propre meilleur temps dont les temps intermédiaires sont connus, toutes listes confondues |
+| `/c me rpg` | Son propre record dans cette liste, et aucun autre. Aussi `/c me dedi` et `/c me local` *(0.53)* |
 | `/c 1` | Le premier sur tmrpg.com, ou sur Dedimania si lui seul a des temps intermédiaires |
 | `/c rpg 3` | Le troisième sur tmrpg.com |
 | `/c dedi 2` | Le deuxième sur Dedimania |
@@ -46,6 +47,7 @@ Tout le monde voit le message si le temps entre dans les 100 premiers du serveur
 - La fenêtre se met à jour à chaque checkpoint et suit la page. *(0.25)*
 - Le choix reste d'un circuit à l'autre et après une relance de Warden.
 - Cliquer sur un record fait la même chose. Un second clic arrête.
+- Cliquer sur sa propre ligne prend le record de cette liste. Si ses temps intermédiaires ne sont connus nulle part, Warden le dit et ne met rien à la place. *(0.53)* Avant, il pouvait prendre un autre de ses temps.
 - En spectateur, l'écart affiché est celui du pilote suivi, avec le record que l'on a choisi soi-même. *(0.10)*
 - « Next » en spectateur donne le record juste devant celui du pilote suivi, ou le dernier s'il n'en a pas, même s'il se compare à un autre. *(0.27)*
 - Le panneau Gap History montre les neuf derniers écarts du pilote suivi, voir [Écran et thèmes](ecran.md#panneaux). *(0.37)*

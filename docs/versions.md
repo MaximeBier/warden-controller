@@ -61,6 +61,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.53.0
 
+- Un clic sur son propre record compare avec celui-là. Avant, un autre de ses temps pouvait le remplacer, par exemple un record local moins bon que le record RPG cliqué. Voir [Records](records.md#comparer-sa-course).
 - La base ne change pas.
 
 ## 0.52.0
