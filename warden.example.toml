@@ -106,6 +106,10 @@ send = false
 # ranks are read again. So many other tracks a day are read again too, the oldest
 # first. Ask the owner of the site first.
 # refresh_ranks = 40
+# Read the page of each player who is here, once a day at most for each and 100
+# pages a day in all. It has all their times, which /cleared counts. Ask the
+# owner of the site first.
+# player_pages = true
 # Read the checkpoints of a record from its replay when a player compares with
 # it. Ask the owner of the site first.
 # replays = true

@@ -159,7 +159,7 @@ fn to_read(changes: &[Change], maps: &[RanksRead]) -> (Vec<String>, usize) {
 }
 
 /// `Polaris [RPG]` on the site may be `$f00Polaris` in the game.
-fn bare(name: &str) -> String {
+pub(super) fn bare(name: &str) -> String {
     let name = text::searchable(name);
     let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !["rpg", "mrpg"].contains(w));
     words.collect()

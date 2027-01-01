@@ -246,7 +246,9 @@ impl Session {
             });
             (rows, own) = self.top(login, list.collect());
             (heading, widths) = (vec!["Rank", "Player", "Cleared", ""], vec![0.09, 0.77, 0.18, 0.12]);
-            part = if counts.known < counts.tracks {
+            part = if counts.chosen {
+                " (players seen here)".into()
+            } else if counts.known < counts.tracks {
                 format!(" ({} of {} tracks)", counts.known, counts.tracks)
             } else {
                 String::new()

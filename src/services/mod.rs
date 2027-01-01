@@ -5,6 +5,7 @@ pub mod dedimania;
 pub mod gbx;
 pub mod karma;
 pub mod nations;
+pub mod pages;
 pub mod ranking;
 pub mod replay;
 pub mod saved;

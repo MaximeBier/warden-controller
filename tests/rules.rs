@@ -7724,6 +7724,77 @@ fn a_track_is_cleared_near_the_record_until_the_record_falls() {
 }
 
 #[test]
+fn what_is_known_here_counts_until_the_times_of_the_site_are_read() {
+    let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
+    let out = g.start(&["ann", "bob"]);
+    let asked = |out: &[Action]| {
+        let pages = out.iter().filter_map(|a| match a {
+            Action::ReadPages { game, logins } => Some((*game, logins.join(" "))),
+            _ => None,
+        });
+        pages.collect::<Vec<_>>()
+    };
+    assert!(asked(&out).is_empty());
+    for n in 1..=3 {
+        on_the_site(&mut g, n, Ranking::Rpg, &[("x", 27_000), ("ann", 28_000), ("bob", 29_000)]);
+    }
+    // The site has Bob's replay of the second one.
+    g.store.write(Write::SiteReplay { uid: map(2).uid, login: "bob".into(), time: 30_000 });
+    g.store.flush();
+    let db = rusqlite::Connection::open(g._dir.path().join("w.db")).unwrap();
+    db.execute("UPDATE rpg_ranks SET time = NULL", []).unwrap();
+    db.execute("UPDATE maps SET listed_record = 27000 WHERE uid IN ('uid1', 'uid2')", []).unwrap();
+    let title = |out: &[Action]| window(out).title.clone();
+    assert_eq!(title(&g.chat("bob", "/list notcleared")), "Not cleared: 0 (1/3 cleared, 2 not loaded)");
+
+    // Too slow, but the one on the site may be better.
+    g.drive("ann", &[11_000, 22_000, 33_000]);
+    g.store.flush();
+    assert_eq!(title(&g.chat("ann", "/list notcleared")), "Not cleared: 0 (0/3 cleared, 3 not loaded)");
+    g.drive("ann", &[10_000, 20_000, 30_000]);
+    g.reads_again();
+    assert_eq!(title(&g.chat("ann", "/list notcleared")), "Not cleared: 0 (1/3 cleared, 2 not loaded)");
+    let board = g.chat("ann", "/lb cleared");
+    assert_eq!(title(&board), "Leaderboard: RPG (0 of 3 tracks)");
+    assert_eq!(texts(&board), ["1.|x|3/3|100%", "$ffc2.|$0F0ann|$ffc1/3|$ffc33%", "3.|$0F0bob|1/3|33%"]);
+
+    // Her page says all. Her latest time is not there yet, and the record of the third fell.
+    let times = [(1, 2, 40_000), (2, 2, 28_000), (3, 3, 29_000)];
+    g.store.write(Write::Page {
+        game: Ranking::Rpg,
+        login: "ann".into(),
+        at: 1,
+        times: times.map(|(n, rank, time)| (map(n).uid, rank, time)).to_vec(),
+        records: [(1, 27_000), (2, 27_000), (3, 20_000)].map(|(n, record)| (map(n).uid, record)).to_vec(),
+    });
+    g.store.flush();
+    g.reads_again();
+    assert_eq!(title(&g.chat("ann", "/list notcleared")), "Not cleared: 1 (2/3 cleared)");
+    let board = g.chat("bob", "/lb cleared");
+    // The numbers of the others are too low.
+    assert_eq!(title(&board), "Leaderboard: RPG (players seen here)");
+    assert_eq!(texts(&board), ["1.|$0F0ann|2/3|66%"]);
+
+    // The site has the last word, and then nobody is left out.
+    for n in 1..=3 {
+        on_the_site(&mut g, n, Ranking::Rpg, &[("x", 20_000), ("ann", 21_000), ("bob", 29_000)]);
+    }
+    g.reads_again();
+    let board = g.chat("bob", "/lb cleared");
+    assert_eq!(title(&board), "Leaderboard: RPG");
+    assert_eq!(texts(&board), ["1.|$0F0ann|3/3|100%", "2.|x|3/3|100%"]);
+    assert_eq!(title(&g.chat("bob", "/list notcleared")), "Not cleared: 3 (0/3 cleared)");
+
+    // For those who are here with each track, and for those who come.
+    let out = g.remote(Remote::Rpg, vec![record("x", &[9_000, 18_000, 20_000])]);
+    assert_eq!(asked(&out).len(), 2);
+    g.input(Input::Joined(person("boss")));
+    g.chat("boss", "/link bob ann");
+    g.input(Input::Left { login: "bob".into() });
+    assert_eq!(asked(&g.input(Input::Joined(person("bob")))), [(Ranking::Rpg, "ann bob".to_owned())]);
+}
+
+#[test]
 fn a_new_time_does_not_pass_for_a_reading_of_the_site() {
     let mut g = Game::with(&["ann"]);
     let old = vec![record("x", &[9_000, 18_000, 27_000]), record("ann", &[11_000, 22_000, 33_000])];
@@ -9540,7 +9611,7 @@ fn a_stranger_at_the_door_still_reads_and_writes_in_a_chat_that_passes_through_w
 }
 
 #[test]
-fn what_a_cleared_track_is_opens_once_by_itself() {
+fn what_a_cleared_track_is_opens_when_asked_and_never_by_itself() {
     let mut g = Game::new(Settings { ranking: Some(Ranking::Rpg), ..settings() });
     g.start(&["ann"]);
     on_the_site(&mut g, 1, Ranking::Rpg, &[("x", 27_000), ("ann", 33_000)]);
@@ -9555,11 +9626,10 @@ fn what_a_cleared_track_is_opens_once_by_itself() {
     let row = texts(&welcome).into_iter().find(|r| r.starts_with("/cleared")).unwrap();
     assert_eq!(row, "/cleared|You have cleared 1 of 2 tracks. See what it means");
     g.chat("ann", "/list");
-    let out = visit(&mut g);
-    assert_eq!(window(&out).title, "Cleared tracks");
+    assert!(window_after(&visit(&mut g), "ann").is_none());
+    let out = g.chat("ann", "/cleared");
     assert_eq!(texts(&out)[0], "You have cleared $fff1 of 2$z$s RPG tracks.");
     assert!(!texts(&out).iter().any(|l| l.contains("in the chat")), "only where it is");
-    assert!(window_after(&visit(&mut g), "ann").is_none());
     // From everywhere the number is.
     for command in ["/lb cleared", "/list notcleared"] {
         let out = g.chat("ann", command);

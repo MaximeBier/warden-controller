@@ -183,6 +183,8 @@ impl Session {
             && let Some(board) = self.board(remote)
         {
             self.save(Write::RpgRanks { uid: uid.into(), records: board.times(), part: self.part_here() });
+            let players: Vec<String> = self.players.keys().cloned().collect();
+            players.iter().for_each(|login| self.read_pages(login));
         }
         if remote == Remote::Rpg {
             self.keep_track_page();

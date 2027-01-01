@@ -79,6 +79,7 @@ Comment `/secrecs` reconnaît les routes, et quand cacher un temps trop rapide o
 | `send` | `false` | Envoie les replays | 0.1 |
 | `fill_ranks` | `false` | Lit à l'avance les rangs de tous les circuits | 0.7, à utiliser depuis la 0.8 |
 | `refresh_ranks` | `0` | Tient les rangs à jour : lit chaque jour les records récents du site, relit les circuits qui ont bougé, puis ce nombre d'autres circuits par jour, les plus anciens d'abord. `0` : rien. Demander l'accord du site | 0.32 |
+| `player_pages` | `false` | Lit la page de chaque joueur présent, avec tous ses temps, une fois par jour au plus et 100 pages par jour en tout. Sert aux [circuits validés](circuits.md#circuits-validés-051). Demander l'accord du site | 0.52 |
 | `replays` | `false` | Lit les checkpoints d'un record dans son replay quand un joueur s'y compare. Demander l'accord du site | 0.17 |
 | `fill_replays` | `false` | Avec `replays`, lit aussi peu à peu les replays des autres records du circuit joué, un toutes les cinq minutes et 30 par jour au plus. Demander l'accord du site | 0.39 |
 | `replays_url` | `https://replays.tmrpg.com` | Adresse des replays | 0.17 |

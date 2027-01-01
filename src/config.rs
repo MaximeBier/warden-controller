@@ -129,6 +129,9 @@ pub struct Tmrpg {
     /// tracks where something changed. So many others are read again too, the
     /// oldest first. Ask the owner of the site first.
     pub refresh_ranks: u32,
+    /// Read the page of each player who is here, once a day at most: it has all their times. Ask
+    /// the owner of the site first.
+    pub player_pages: bool,
     /// Download the replay of a record somebody compares with, for its checkpoints.
     /// Ask the owner of the site first.
     pub replays: bool,
@@ -149,6 +152,7 @@ impl Default for Tmrpg {
             send: false,
             fill_ranks: false,
             refresh_ranks: 0,
+            player_pages: false,
             replays: false,
             fill_replays: false,
             replays_url: "https://replays.tmrpg.com".into(),

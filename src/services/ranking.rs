@@ -62,18 +62,22 @@ pub async fn keep(shared: Arc<Shared>) {
 }
 
 async fn read(shared: &Shared, game: Ranking) -> Result<Vec<Ranked>> {
-    let address = format!("{}/?game={}", shared.config.tmrpg.url, game.key());
+    parse(&page(shared, format!("{}/?game={}", shared.config.tmrpg.url, game.key())).await?)
+}
+
+/// The text of a page of the site.
+pub(super) async fn page(shared: &Shared, address: String) -> Result<String> {
     let mut response = tmrpg::get(shared, address).await?.error_for_status()?;
     let mut page = Vec::new();
     while let Some(part) = response.chunk().await? {
         page.extend_from_slice(&part);
         ensure!(page.len() <= MAX_PAGE, "the page is too large");
     }
-    parse(&String::from_utf8_lossy(&page))
+    Ok(String::from_utf8_lossy(&page).into_owned())
 }
 
 /// The text of a part of the page, without its tags.
-fn words(html: &str) -> String {
+pub(super) fn words(html: &str) -> String {
     let mut text = String::new();
     let mut in_tag = false;
     for c in html.chars() {
@@ -88,7 +92,7 @@ fn words(html: &str) -> String {
 }
 
 /// Without the codes of a page, nor spaces around.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find('&') {
@@ -124,13 +128,13 @@ fn plain(text: &str) -> String {
 }
 
 /// What an attribute holds, in the first tag that has it.
-fn attribute<'a>(html: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn attribute<'a>(html: &'a str, name: &str) -> Option<&'a str> {
     let start = html.find(&format!("{name}=\""))? + name.len() + 2;
     html[start..].split('"').next()
 }
 
 /// The cells of a row, each with its own tag.
-fn cells<'a>(row: &'a str, tag: &str) -> Vec<&'a str> {
+pub(super) fn cells<'a>(row: &'a str, tag: &str) -> Vec<&'a str> {
     row.split(tag).skip(1).collect()
 }
 

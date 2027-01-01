@@ -14,6 +14,7 @@ use super::{
     text,
 };
 use crate::{
+    config::Ranking,
     rpc::Call,
     services::{karma::GlobalKarma, tmrpg::Upload},
     store::{Bill, Facts, Prize, Write},
@@ -360,6 +361,11 @@ pub enum Action {
     ReadRanking,
     /// Reads what the statistics are made of.
     ReadFacts(Limits),
+    /// Reads the pages of these players on tmrpg.com, when it is time to. They go to the database.
+    ReadPages {
+        game: Ranking,
+        logins: Vec<String>,
+    },
     /// Reads where the checkpoints of a track are, in its file.
     ReadGates {
         uid: String,

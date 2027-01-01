@@ -5,7 +5,6 @@ use super::{
     activity::Kind,
     checkpoints::SECTOR_MESSAGES,
     clear::{self, Moving, OfTheGame},
-    cleared,
     commands::ban_text,
     compare::{SECTOR_GAP, Target},
     driving::is_on_lan,
@@ -86,7 +85,6 @@ impl Session {
             all_stats: false,
             shortcuts_hidden: preferences.get("shortcuts").is_some_and(|v| v == "off"),
             knows_commands: preferences.contains_key(welcome::KNOWS),
-            knows_cleared: preferences.contains_key(cleared::SEEN),
             clearing: clear::read(&preferences),
             moving: Moving::No,
             chat_hidden: preferences.get(clear::CHAT).is_some_and(|v| v == "hidden"),
@@ -186,13 +184,13 @@ impl Session {
         self.show_panels(&login);
         self.fetch_pictures(&login);
         self.load_remote();
+        self.read_pages(&login);
         self.shared_karma.wanted |= self.settings.share_karma;
         self.refresh_vote();
         if !self.settings.join_message.is_empty() {
             self.whisper(&login, self.settings.join_message.clone());
         }
         self.welcome(&login);
-        self.present_cleared(&login);
         self.arrivals.push(login);
     }
 

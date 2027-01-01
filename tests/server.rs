@@ -17,7 +17,7 @@ use tokio::{
     task::JoinHandle,
 };
 use warden::{
-    config::Config,
+    config::{Config, Ranking},
     game::{MapInfo, PAYMENT, replays::TmxTrack},
     rpc::Value,
     server::{self, Shared, now},
@@ -1280,6 +1280,59 @@ async fn a_refusal_of_the_site_stops_the_reading() {
         tokio::time::sleep(Duration::from_millis(2500)).await;
         task.abort();
         assert_eq!(count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn the_page_of_a_player_is_read_once_a_day_and_never_after_a_refusal() {
+    const PAGE: &str = r#"<table><tr><th>#</th><th>Map</th><th>Place</th><th>Time</th><th>Delta</th></tr>
+        <tr><td>1</td><td><a href="/maps?game=tmnf&map=7"><div class="player_name">One</div></a></td>
+        <td data-raw="2">2</td><td data-raw="61000">x</td><td data-raw="1000">x</td></tr></table>
+        <table><tr><th>#</th><th>Map</th><th>WR Time</th></tr>
+        <tr><td>1</td><td><a href="/maps?game=tmnf&map=8"><div class="player_name">Two</div></a></td>
+        <td data-raw="90000">x</td></tr></table>"#;
+    let dir = tempfile::tempdir().unwrap();
+    let game = FakeServer::start(dir.path().to_owned()).await;
+    let (site, requests) = web(|request, _| match request {
+        "GET /?game=tmnf&player=an.n" => (200, PAGE.into()),
+        _ => (403, vec![]),
+    })
+    .await;
+    for wanted in [false, true] {
+        let setting = format!("[tmrpg]\nplayer_pages = {wanted}\n");
+        let text = config(dir.path(), &site, &[&game], "").replace("[tmrpg]\n", &setting);
+        let config = Config::parse(&text).unwrap();
+        let (store, _) = Store::start(&config.database).unwrap();
+        for (uid, number) in [("one", 7), ("two", 8)] {
+            store.write(Write::Map(MapInfo { uid: uid.into(), name: uid.into(), ..MapInfo::default() }));
+            store.write(Write::MapOnRpg { uid: uid.into(), known: true });
+            store.write(Write::TmxNumbers(vec![(uid.into(), number)]));
+        }
+        let ranks = ["an.n", "bob", "cat"].map(|login| (login.to_owned(), 99_000)).to_vec();
+        store.write(Write::RpgRanks { uid: "two".into(), records: ranks, part: None });
+        store.flush();
+        let shared = Arc::new(Shared::new(config, store.clone(), "http://127.0.0.1:1").unwrap());
+        // The site does not know Zoe, and refuses with Bob.
+        for login in ["zoe", "an.n", "an.n", "bob", "cat"] {
+            shared.want_page(Ranking::Rpg, login.into());
+        }
+        let task = tokio::spawn(warden::services::pages::keep_every(shared.clone(), Duration::from_millis(200)));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        shared.want_page(Ranking::Rpg, "an.n".into());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        task.abort();
+        store.flush();
+        let asked: Vec<String> = requests.lock().unwrap().iter().map(|(r, _)| r.clone()).collect();
+        if !wanted {
+            assert!(asked.is_empty());
+            continue;
+        }
+        assert_eq!(asked, ["GET /?game=tmnf&player=an.n", "GET /?game=tmnf&player=bob"]);
+        let mut times = store.reader().unwrap().site_times("an.n", true);
+        times.sort_by(|a, b| a.uid.cmp(&b.uid));
+        let times: Vec<_> = times.iter().map(|t| (t.part, t.record, t.rank, t.time)).collect();
+        let part = Some(Ranking::Rpg);
+        assert_eq!(times, [(part, Some(60_000), Some(2), Some(61_000)), (part, Some(90_000), Some(1), Some(99_000))]);
     }
 }
 

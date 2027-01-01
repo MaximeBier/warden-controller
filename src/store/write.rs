@@ -79,6 +79,21 @@ pub enum Write {
         /// Those who lost one place.
         passed: Vec<String>,
     },
+    /// Written before the site answers.
+    PageAsked {
+        game: Ranking,
+        login: String,
+        at: i64,
+    },
+    /// What the page of a player on tmrpg.com says: map, rank and time of those they finished, and
+    /// the world records.
+    Page {
+        game: Ranking,
+        login: String,
+        at: i64,
+        times: Vec<(String, u32, u32)>,
+        records: Vec<(String, u32)>,
+    },
     RankingAsked {
         game: Ranking,
         at: i64,
@@ -416,7 +431,7 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
         Write::RpgRanks { uid, records, part } => {
             let map = map_id(db, uid)?;
             db.execute(
-                "UPDATE maps SET ranks_at = unixepoch(), part = coalesce(?2, part) WHERE id = ?1",
+                "UPDATE maps SET ranks_at = unixepoch(), part = coalesce(?2, part), listed_record = NULL WHERE id = ?1",
                 params![map, part.map(Ranking::key)],
             )?;
             db.execute("DELETE FROM rpg_ranks WHERE map_id = ?1", [map])?;
@@ -499,6 +514,34 @@ pub fn apply(db: &Connection, write: &Write) -> Result<()> {
                     medals.execute(params![game.key(), login, now as i64, was as i64])?;
                 }
             }
+        }
+        Write::PageAsked { game, login, at } => {
+            db.execute(
+                "INSERT INTO site_pages(game, login, asked_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO UPDATE SET asked_at = excluded.asked_at",
+                params![game.key(), login, at],
+            )?;
+        }
+        Write::Page { game, login, at, times, records } => {
+            let mut listed =
+                db.prepare_cached("UPDATE maps SET listed_record = ?2, part = coalesce(part, ?3) WHERE uid = ?1")?;
+            for (uid, record) in records {
+                listed.execute(params![uid, record, game.key()])?;
+            }
+            // A better time was driven here, and the site does not show it yet.
+            let mut insert = db.prepare_cached(
+                "INSERT INTO rpg_ranks SELECT id, ?2, ?3, ?4 FROM maps WHERE uid = ?1
+                 ON CONFLICT DO UPDATE SET rank = excluded.rank, time = excluded.time
+                     WHERE time IS NULL OR excluded.time <= time",
+            )?;
+            for (uid, rank, time) in times {
+                insert.execute(params![uid, login, rank, time])?;
+            }
+            db.execute(
+                "INSERT INTO site_pages VALUES (?1, ?2, ?3, ?3)
+                 ON CONFLICT DO UPDATE SET read_at = excluded.read_at",
+                params![game.key(), login, at],
+            )?;
         }
         Write::RankingAsked { game, at } => {
             db.execute("INSERT OR REPLACE INTO site_ranking_asked VALUES (?1, ?2)", params![game.key(), at])?;
