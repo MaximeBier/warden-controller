@@ -53,6 +53,7 @@ pub mod text;
 mod tracks;
 pub mod vote;
 mod week;
+mod week_prizes;
 mod welcome;
 mod windows;
 
@@ -64,6 +65,7 @@ pub use others::{Crowd, Crowds};
 pub use pay::{Order, PAYMENT, Payment};
 pub use session::{Session, Settings};
 pub use week::{NOT_SAVED, monday};
+pub use week_prizes::{TOLD, prizes_of_week, prizes_setting};
 
 use crate::{config::Ranking, rpc::Value};
 use records::Record;

@@ -56,10 +56,10 @@ Le réglage `discord` de chaque serveur :
 - les deux premiers de la semaine finie, sauf si personne n'a roulé ;
 - le circuit, avec un lien vers sa page sur tmrpg.com, ou sur TMX si tmrpg.com ne l'a pas ;
 - le début et la fin, que Discord montre à chacun dans son fuseau horaire ;
-- les prix de `weekly_prizes`, s'il y en a ;
+- les prix de la semaine, s'il y en a : ceux de `weekly_prizes`, ou ceux choisis avec `/weekprizes` *(0.57)* ;
 - *(0.56)* une invitation à envoyer ses idées de circuits au propriétaire du bot. Il est nommé, sans recevoir de notification.
 
-Chaque serveur ouvert qui a un circuit de la semaine a son message, une seule fois. Si Warden ou Discord était arrêté, il part en retard, tant que la semaine n'est pas finie. La semaine en cours quand ce réglage arrive n'est pas annoncée. Un changement avec `/thisweek` après le message ne le corrige pas.
+Chaque serveur ouvert qui a un circuit de la semaine a son message, une seule fois. Si Warden ou Discord était arrêté, il part en retard, tant que la semaine n'est pas finie. La semaine en cours quand ce réglage arrive n'est pas annoncée. Un changement avec `/thisweek` ou `/weekprizes` après le message ne le corrige pas.
 
 Le rôle devient mentionnable par tous un instant, le temps de l'envoi : sans cela, il faudrait donner au bot le droit de mentionner @everyone. `announce_week = false` éteint l'annonce.
 

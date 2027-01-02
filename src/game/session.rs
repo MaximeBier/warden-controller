@@ -29,6 +29,7 @@ use super::{
     text::{self, color::*},
     vote::Vote,
     week::Week,
+    week_prizes::WeekPrizes,
     windows::Click,
 };
 use crate::{
@@ -222,6 +223,7 @@ pub struct Session {
     pub(super) chat_history: VecDeque<ChatLine>,
     pub(super) week: Week,
     pub(super) payments: Payments,
+    pub(super) week_prizes: WeekPrizes,
     pub(super) fees: Option<Fees>,
     /// Those the game asks for coppers, and since when.
     pub(super) donating: HashMap<String, i64>,
@@ -327,6 +329,7 @@ impl Session {
             film_pages: None,
             week,
             payments,
+            week_prizes: WeekPrizes::default(),
             fees: None,
             donating: HashMap::new(),
             week_choice: None,
@@ -379,6 +382,7 @@ impl Session {
             }
             Input::Coppers(coppers) => {
                 self.fees_read(&coppers);
+                self.coppers_for_week(&coppers);
                 self.coppers_to_pay(&coppers);
                 self.coppers(coppers);
             }

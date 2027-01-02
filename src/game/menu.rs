@@ -154,6 +154,7 @@ impl Session {
             "week" => self.settings.weekly_track && !self.week_is_off(),
             "thisweek" | "nextweek" => self.settings.weekly_track,
             "prizes" => self.has_prizes(),
+            "weekprizes" => self.settings.weekly_track && !self.settings.weekly_prizes.coppers.is_empty(),
             "donate" | "topdons" => self.settings.donations,
             "cleared" => self.settings.rpg,
             "extend" => self.settings.time_limit > 0 || self.time_left().is_some(),

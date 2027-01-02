@@ -89,7 +89,7 @@ impl Payments {
     }
 
     /// From the clock, so that a button from before a relaunch is no other one.
-    fn next_number(&mut self, now: i64) -> i64 {
+    pub fn next_number(&mut self, now: i64) -> i64 {
         self.number = now.max(self.number + 1);
         self.number
     }
@@ -212,7 +212,8 @@ impl Session {
         if prize.and_then(|(week, place)| self.open_prize(week, place)).is_some_and(|open| open.unclear) {
             warnings.push("This prize may have been paid already: ask the player first.".to_owned());
         }
-        let prizes: i64 = self.settings.weekly_prizes.coppers.iter().filter(|c| **c > 0).map(|c| with_fees(*c)).sum();
+        let prizes = self.monday_now().map_or_else(Vec::new, |week| self.prizes_of(week));
+        let prizes: i64 = prizes.iter().filter(|c| **c > 0).map(|c| with_fees(*c)).sum();
         if left < prizes {
             warnings.push(format!("Not enough is left for the weekly prizes: they need {prizes}."));
         }

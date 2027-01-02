@@ -127,6 +127,7 @@ La colonne « Rang » donne le plus petit rang nécessaire. Les rangs au-dessus 
 | `/shuffle` | `/shufflemaps` | Mélange l'ordre des circuits, après confirmation. Voir [Mélanger](circuits.md#mélanger-les-circuits-048) | Moderator | 0.48 |
 | `/nextweek` | | Choisit le prochain circuit de la semaine. `auto` : au hasard *(0.10)* | MasterAdmin | 0.3 |
 | `/thisweek` | | Change celui de cette semaine. `auto` : au hasard *(0.10)*. `off` : plus de circuit de la semaine *(0.11)* | MasterAdmin | 0.3 |
+| `/weekprizes` | | Change les [prix d'une seule semaine](semaine.md#changer-les-prix-dune-seule-semaine) : `/weekprizes next 3000 1000`, après confirmation. Sans rien après : les prix de cette semaine et de la prochaine | MasterAdmin | 0.57 |
 | `/prizes` | | Liste les prix de la semaine à payer à la main. « Pay » les paie avec `/pay` *(0.43)*, « Paid » dit que c'est fait | MasterAdmin | 0.42 |
 | `/pay` | | Envoie des coppers du compte du serveur : `/pay <login> <coppers>`, après confirmation. Voir [Payer un joueur](semaine.md#payer-un-joueur) | MasterAdmin | 0.43 |
 | `/delsec` | | Cache le meilleur temps d'une section. Peut être rendu | Moderator | 0.1 |
