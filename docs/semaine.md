@@ -37,8 +37,29 @@ Facultatif. `weekly_prizes` donne des coppers aux premiers de la semaine, une ou
 - Le compte du serveur de jeu paie. Le jeu prend ses frais après coup, sans doute 5 % et 2 coppers par prix : pour 1500 et 500, il lui faut 2104 coppers. Le deuxième prix compte les frais du premier que le jeu n'a pas encore pris *(0.45)*.
 - Un MasterAdmin garde sa place et son titre, mais ne reçoit rien, et son prix ne va à personne d'autre. Les Moderators et les Friends reçoivent le leur.
 - Une semaine sans aucun temps n'a pas de prix.
-- `weekly_limit` fixe le maximum pour une semaine, sans les frais.
+- `weekly_limit` fixe le maximum pour une semaine, sans les frais. Un MasterAdmin peut le dépasser pour [une seule semaine](#changer-les-prix-dune-seule-semaine) *(0.57)*.
 - Un prix n'est envoyé qu'une fois. Warden l'écrit dans sa base avant de le demander au jeu, et ne recommence jamais.
+
+### Changer les prix d'une seule semaine
+
+*(0.57)* `/weekprizes` fixe d'autres prix pour la semaine en cours ou pour la prochaine. Ceux de `weekly_prizes` reviennent ensuite tout seuls. La commande est réservée aux MasterAdmins et ne marche que dans le jeu.
+
+| Commande | Effet |
+|---|---|
+| `/weekprizes` | Montre les prix de cette semaine et de la prochaine, avec un bouton pour les changer |
+| `/weekprizes this 3000 1000` | 3000 et 1000 coppers pour cette semaine |
+| `/weekprizes next 3000 1000` | Pareil pour la semaine prochaine |
+| `/weekprizes next usual` | Revient aux prix habituels. Marche aussi avec `this` |
+
+Une place sans montant n'a pas de prix : `/weekprizes next 3000` ne paie que le premier.
+
+Une fenêtre montre d'abord les prix, les frais possibles et le solde du serveur. Elle prévient si :
+
+- le solde ne suffit pas. Pour la semaine prochaine, les prix de cette semaine sont comptés d'abord ;
+- le total dépasse `weekly_limit`. Accepter relève ce maximum pour cette semaine-là, et pour elle seule ;
+- l'annonce de la semaine est déjà partie sur Discord. Elle garde les anciens prix.
+
+Rien ne change sans le bouton « Change », et la commande n'envoie aucun copper : les prix partent à la fin de leur semaine, comme d'habitude. Le panneau, `/week`, la fenêtre de bienvenue et l'annonce sur Discord montrent toujours les prix de la semaine en cours.
 
 ### Quand un prix n'est pas payé
 

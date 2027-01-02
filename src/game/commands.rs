@@ -118,7 +118,7 @@ const NO_WEEK: &str = "This server has no track of the week!";
 pub(super) fn not_here(command: &Command) -> &'static str {
     match command.names[0] {
         "extend" => NO_LIMIT,
-        "prizes" => "This server has no weekly prizes!",
+        "prizes" | "weekprizes" => "This server has no weekly prizes!",
         _ => NO_WEEK,
     }
 }
@@ -366,6 +366,13 @@ pub(super) static ADMIN_COMMANDS: &[Group] = &[
                 |s, l, a| s.choose_week(l, a, true),
             )
             .asks(&[choose("Track", Pick::Tracks)]),
+            admin(
+                &["weekprizes"],
+                "[this|next] [coppers|usual]",
+                "Changes the weekly prizes of one week",
+                Right::ServerSettings,
+                Session::choose_prizes,
+            ),
             admin(&["prizes"], "", "Displays weekly prizes to pay by hand", Right::ServerSettings, Session::prizes),
             admin(
                 &["pay"],

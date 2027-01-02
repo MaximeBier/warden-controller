@@ -855,6 +855,9 @@ async fn a_new_week_is_told_once() {
     let place = |login: &str, time| WeeklyPlace { login: login.into(), time, coppers: None };
     let places = vec![place("ann", 61_230), place("bob", 62_000)];
     store.write(Write::WeeklyPlaces { server: "s0".into(), week: week - 7, places });
+    // This week has its own prizes, chosen in the game.
+    let (server, name) = ("s0".to_owned(), warden::game::prizes_setting(week));
+    store.write(Write::Setting { server, name, value: "90 40".into() });
     forget();
     fake.status.store(503, Ordering::SeqCst);
     let warden = Running::start(&text);
@@ -870,7 +873,7 @@ async fn a_new_week_is_told_once() {
     for part in [
         "<@&500>\n\n**Track of the Week on Long RPG**\n\n",
         "**Last week**: ann won on Map 1 & co in 1:01.23. GG!\n**2nd**: bob in 1:02.00\n\n**This week**: ",
-        ":R>)\n\n1st: 70 coppers\n2nd: 30 coppers\n\nOnly times driven on Long RPG",
+        ":R>)\n\n1st: 90 coppers\n2nd: 40 coppers\n\nOnly times driven on Long RPG",
         "\n\nTrack requests are welcome: send them to <@42>.",
         &link,
     ] {

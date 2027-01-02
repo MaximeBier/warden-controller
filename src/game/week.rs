@@ -173,7 +173,7 @@ impl Session {
         let panel = self.week.current.as_ref().map(|current| WeekPanel {
             track: text::colored(&current.name),
             left: self.time_of_week(current),
-            prize: self.settings.weekly_prizes.coppers.first().copied().filter(|c| *c > 0),
+            prize: self.prizes_of(current.week).first().copied().filter(|c| *c > 0),
         });
         if panel != self.week.shown {
             self.week.shown = panel;
@@ -181,6 +181,11 @@ impl Session {
                 self.show_week(&login);
             }
         }
+    }
+
+    /// Its prizes changed.
+    pub(super) fn show_week_again(&mut self) {
+        self.week.shown_for = (-1, String::new());
     }
 
     pub(super) fn show_week(&mut self, login: &str) {
@@ -198,8 +203,8 @@ impl Session {
 
     /// For the welcome of a new player.
     pub(super) fn week_in_words(&self) -> Option<String> {
-        self.week.current.as_ref()?;
-        Some(match self.settings.weekly_prizes.coppers.first() {
+        let week = self.week.current.as_ref()?.week;
+        Some(match self.prizes_of(week).first() {
             Some(coppers) if *coppers > 0 => format!("Track of the Week: {coppers} coppers for the winner"),
             _ => "Track of the Week: a new one every Monday".to_owned(),
         })
@@ -313,10 +318,11 @@ impl Session {
             let what = format!("Won the track of the week {}", text::plain(&over.name));
             self.keep(Kind::Player, &first.login, &what, "");
         }
+        let prizes = self.prizes_of(over.week);
         let place = |(i, r): (usize, Record)| {
             // The coppers are theirs already.
             let own = self.settings.master_admins.contains(&r.login);
-            let coppers = self.settings.weekly_prizes.coppers.get(i).copied().filter(|c| *c > 0 && !own);
+            let coppers = prizes.get(i).copied().filter(|c| *c > 0 && !own);
             WeeklyPlace { login: r.login, time: r.time, coppers }
         };
         let places = best.into_iter().take(3).enumerate().map(place).collect();
@@ -433,7 +439,7 @@ impl Session {
         self.week.tried.insert((prize.week, prize.place));
         let server = self.settings.key.clone();
         let sent = self.store.prizes_sent(&server, prize.week);
-        if sent.saturating_add(prize.coppers) > self.settings.weekly_prizes.weekly_limit {
+        if sent.saturating_add(prize.coppers) > self.prizes_limit(prize.week) {
             return self.leave_prize(prize, false, "it is above weekly_limit");
         }
         let (coppers, needed) = (self.without_fees(before), with_fees(prize.coppers));
@@ -619,7 +625,7 @@ impl Session {
             return self.open(login, window);
         }
         let times = self.weekly_times(&current.uid, current.week);
-        let prizes = &self.settings.weekly_prizes.coppers;
+        let prizes = self.prizes_of(current.week);
         let first = times.first().map_or(0, |r| r.time);
         let row = |(i, r): (usize, &Record)| -> Row {
             let m = if self.accounts.same(&r.login, login) { IN_WINDOW } else { "" };
@@ -653,9 +659,21 @@ impl Session {
         let left = self.time_of_week(&current);
         let title = format!("Track of the Week: {}$z  {left}", text::colored(&current.name));
         let window = OpenWindow::new(title, ICON, &[0.1, 0.42, 0.2, 0.16, 0.14], rows);
-        let prize = if self.settings.weekly_prizes.coppers.is_empty() { "" } else { "Prize" };
+        let prize = if prizes.is_empty() { "" } else { "Prize" };
         let window = window.wide().heading(&["Rank", "Player", "Time", "Gap", prize]).tabs(tabs).actions(actions);
         self.open(login, window);
+    }
+
+    /// Of the week that runs, even when it was not looked at yet.
+    pub(super) fn monday_now(&self) -> Option<i64> {
+        let now = self.local_now().map(monday)?;
+        // The clock may go back.
+        Some(self.week.current.as_ref().map_or(now, |w| w.week.max(now)))
+    }
+
+    /// Whether this one or the next has a track, as far as is known.
+    pub(super) fn has_week_on(&self, week: i64) -> bool {
+        self.week.off_until.is_none_or(|until| until <= week)
     }
 
     fn this_week(&self) -> Option<i64> {

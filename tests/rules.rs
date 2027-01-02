@@ -4,8 +4,9 @@ use warden::{
     config::{Ranking, WeeklyPrizes},
     game::{
         Action, BillResult, Crowd, Crowds, Input, MapInfo, NOT_SAVED, News, PAYMENT, Payment, PlayerInfo, Presence,
-        REFUSED, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings, TmxResult,
+        REFUSED, Remote, RemoteRecords, ServerDetails, ServerTime, Session, Settings, TOLD, TmxResult,
         dashboard::Reply,
+        prizes_setting,
         rank::Rank,
         records::Record,
         replay_queue::ReplaySite,
@@ -9641,6 +9642,175 @@ fn with_the_same_time_the_first_who_drove_it_wins() {
     g.wait(60);
     let first = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
     assert_eq!((first.login.as_str(), first.coppers), ("bob", 1_500));
+}
+
+/// Prizes that a master admin chose for one week, once the button is pressed.
+fn change_prizes(g: &mut Game, command: &str, coppers: i64) -> (String, Vec<Action>) {
+    let (out, lines) = question(g, command, coppers);
+    assert!(sends(&out).is_empty() && paid(&out).is_empty());
+    (lines, g.click("boss", button(&out, "Change")))
+}
+
+/// A running week with the usual prizes, and the day that it ends on.
+fn usual_prizes() -> Game {
+    let mut g = weekly(&["boss"]);
+    g.settings_of_prizes(&[1_500, 500], 2_000);
+    g.start(&["boss", "ann", "bob"]);
+    g.wait(60);
+    g.chat("boss", "/thisweek 1");
+    g
+}
+
+fn prize_shown(out: &[Action]) -> Option<u32> {
+    week_panel(out, "ann").flatten().and_then(|w| w.prize)
+}
+
+#[test]
+fn the_prizes_of_this_week_alone_change() {
+    let mut g = usual_prizes();
+    let (out, lines) = question(&mut g, "/weekprizes this 3000 1000", 2_200);
+    for line in [
+        "This week: from 21/12/2026",
+        "1st: 3000  $ccc(usual: 1500)",
+        "2nd: 1000  $ccc(usual: 500)",
+        "Fees, at most: 204",
+        "Needed, with fees: 4204",
+        "The server has: 2200",
+        "Not enough: 2004 coppers are missing.",
+        "Above weekly_limit (2000): accepted for this one week only.",
+    ] {
+        assert!(lines.contains(line), "{line}: {lines}");
+    }
+    assert!(!lines.contains("Discord") && !lines.contains("This week needs"), "{lines}");
+    assert!(g.chat("ann", "/week").iter().all(|a| !format!("{a:?}").contains("3000 C")), "nothing before the button");
+
+    // The button counts once, and sends nothing.
+    let change = button(&out, "Change");
+    let out = g.click("boss", change);
+    assert!(said(&out, "Prizes of this week: 3000, 1000 coppers.") && only_for(&out, "boss"));
+    assert_eq!((asked(&out), paid(&out).len(), prize_shown(&out)), (0, 0, Some(3_000)));
+    let again = g.chat("boss", &format!("/weekprizes yes {}", g.now));
+    assert!(said(&again, "This question has expired, start again!"));
+    let welcome = g.chat("ann", "/welcome");
+    assert!(window(&welcome).rows.iter().flatten().any(|c| c.text.contains("3000 coppers for the winner")));
+
+    // Started again, they are still there.
+    g.settings_of_prizes(&[1_500, 500], 2_000);
+    g.start(&["boss", "ann", "bob"]);
+    assert_eq!(prize_shown(&g.wait(60)), Some(3_000));
+    let list = g.chat("ann", "/week");
+    let coppers: Vec<_> = window(&list).rows.iter().map(|r| r[4].text.clone()).collect();
+    assert_eq!(coppers, ["3000 C", "1000 C"]);
+
+    // Who wins this week gets them, and the next one has the usual prizes.
+    g.now += 1;
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    g.now += 1;
+    g.drive("bob", &[10_000, 20_000, 31_000]);
+    g.store.flush();
+    g.now += 3 * 86_400;
+    assert_eq!(prize_shown(&g.wait(60)), Some(1_500));
+    g.store.flush();
+    assert_eq!(asked(&g.wait(60)), 1);
+    let first = paid(&g.input(Input::Coppers(Ok(9_000)))).remove(0);
+    assert_eq!((first.login.as_str(), first.coppers), ("ann", 3_000));
+    g.input(Input::Prize { prize: first, result: BillResult::Paid });
+    g.store.flush();
+    assert_eq!(asked(&g.wait(60)), 1);
+    let second = paid(&g.input(Input::Coppers(Ok(6_000)))).remove(0);
+    assert_eq!((second.login.as_str(), second.coppers), ("bob", 1_000));
+}
+
+#[test]
+fn the_prizes_of_the_next_week_wait_for_it() {
+    let mut g = usual_prizes();
+    let (lines, out) = change_prizes(&mut g, "/weekprizes next 1800", 5_000);
+    for line in ["Next week: from 28/12/2026", "2nd: nothing  $ccc(usual: 500)", "This week needs: 2104"] {
+        assert!(lines.contains(line), "{line}: {lines}");
+    }
+    assert!(!lines.contains("missing") && !lines.contains("weekly_limit"), "{lines}");
+    assert!(said(&out, "Prizes of next week: 1800 coppers."));
+    assert_eq!(prize_shown(&out), None, "the panel stays");
+    let list = window(&g.chat("boss", "/weekprizes")).rows.clone();
+    assert_eq!((&*list[0][2].text, &*list[1][2].text), ("1500, 500 C", "1800 C"));
+    assert_eq!((&*list[0][4].text, &*list[1][4].text), ("", "Usual"));
+
+    // The winner of this week gets the usual prize.
+    g.drive("ann", &[10_000, 20_000, 29_000]);
+    g.store.flush();
+    g.now += 3 * 86_400;
+    assert_eq!(prize_shown(&g.wait(60)), Some(1_800));
+    g.store.flush();
+    g.wait(60);
+    assert_eq!(paid(&g.input(Input::Coppers(Ok(9_000))))[0].coppers, 1_500);
+
+    // They are of this week now.
+    let out = g.chat("boss", "/weekprizes this usual");
+    assert!(said(&out, "Prizes of this week: 1500, 500 coppers."));
+    assert_eq!(prize_shown(&out), Some(1_500));
+    g.store.flush();
+    g.settings_of_prizes(&[1_500, 500], 2_000);
+    g.start(&["boss", "ann"]);
+    assert_eq!(prize_shown(&g.wait(60)), Some(1_500));
+}
+
+#[test]
+fn a_question_about_prizes_ends_with_its_week() {
+    let mut g = usual_prizes();
+    let (out, _) = question(&mut g, "/weekprizes this 3000", 9_000);
+    g.now += 3 * 86_400;
+    assert!(said(&g.click("boss", button(&out, "Change")), "This question has expired, start again!"));
+    assert_eq!(prize_shown(&g.wait(60)), Some(1_500));
+    // Another question replaces the first one.
+    question(&mut g, "/weekprizes this 3000", 9_000);
+    let old = format!("/weekprizes yes {}", g.now);
+    question(&mut g, "/weekprizes this 4000", 9_000);
+    assert!(said(&g.chat("boss", &old), "This question has expired, start again!"));
+    g.chat("boss", "/weekprizes this 5000");
+    let out = g.input(Input::Coppers(Err("timeout".into())));
+    assert!(said(&out, "Nothing was changed: the coppers of the server cannot be read!"));
+}
+
+#[test]
+fn the_prizes_told_on_discord_are_not_changed_there() {
+    let mut g = usual_prizes();
+    let told = Write::Setting { server: "test".into(), name: TOLD.into(), value: "20808".into() };
+    g.store.write(told);
+    g.store.flush();
+    let text = "Discord has already announced the old prizes.";
+    let (lines, out) = change_prizes(&mut g, "/weekprizes this 3000", 9_000);
+    assert!(lines.contains(text) && said(&out, text));
+    let (lines, out) = change_prizes(&mut g, "/weekprizes next 3000", 9_000);
+    assert!(!lines.contains(text) && !said(&out, text));
+}
+
+#[test]
+fn only_master_admins_change_the_prizes() {
+    let mut g = usual_prizes();
+    let refused = "You don't have the required admin rights to do that!";
+    assert!(said(&g.chat("ann", "/weekprizes this 3000"), refused));
+    for wrong in ["soon 5", "this 0", "this 5 x", "this 1 2 3 4", "next -5", "this 2147483647 1"] {
+        let out = g.chat("boss", &format!("/weekprizes {wrong}"));
+        assert!(said(&out, "Use /weekprizes next 3000 1000 or") && asked(&out) == 0, "{wrong}");
+    }
+    let from_afar = Input::Dashboard { id: 1, by: "boss".into(), command: "weekprizes this 3000".into() };
+    assert_eq!(asked(&g.input(from_afar)), 0);
+    // The amounts can be written after the window.
+    g.chat("boss", "/weekprizes this");
+    assert_eq!(asked(&g.chat("boss", "/ 3000 1000")), 1);
+    g.input(Input::Coppers(Ok(1)));
+    g.chat("boss", "/thisweek off");
+    assert!(said(&g.chat("boss", "/weekprizes next 5"), "There is no track of the week then"));
+
+    // Without the setting, nothing is ever paid.
+    let mut g = weekly(&["boss"]);
+    assert!(said(&g.chat("boss", "/weekprizes this 5"), "This server has no weekly prizes!"));
+    let own = Write::Setting { server: "test".into(), name: prizes_setting(20_808), value: "3000".into() };
+    g.store.write(own);
+    g.settings_of_prizes(&[], 0);
+    g.start(&["boss", "ann"]);
+    g.wait(60);
+    assert_eq!(prize_shown(&g.chat("boss", "/thisweek 1")), None);
 }
 
 #[test]

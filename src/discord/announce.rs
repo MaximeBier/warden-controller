@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     config::{self, Ranking, Shown},
-    game::{monday, text},
+    game::{TOLD, monday, prizes_of_week, text},
     server::{Shared, now},
     store::{Reader, Write},
 };
@@ -27,8 +27,6 @@ use tokio::time::sleep;
 
 const DAY: i64 = 86_400;
 const PERIOD: Duration = Duration::from_secs(5);
-/// The setting with the last week told, by its Monday.
-const TOLD: &str = "week told on Discord";
 /// Messages where the one of this week is looked for.
 const LATELY: usize = 50;
 
@@ -151,7 +149,8 @@ fn week(shared: &Shared, reader: &Reader, server: &config::Server, monday: i64) 
     // The clock of this machine may change in between.
     let end = (monday + 7) * DAY - 60;
     let moment = |local: i64| Some(local - reader.local_time(local)?.1);
-    let prizes = server.weekly_prizes.as_ref().map(|p| p.coppers.clone()).unwrap_or_default();
+    let usual = server.weekly_prizes.as_ref().map(|p| p.coppers.as_slice()).unwrap_or_default();
+    let prizes = prizes_of_week(reader, &server.key, usual, monday);
     Some(Week {
         server: name_of(&names(shared), &server.key),
         track: plain(&now.name),

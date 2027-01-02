@@ -65,6 +65,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 
 ## 0.57.0
 
+- `/weekprizes` : d'autres prix pour une seule semaine, celle en cours ou la prochaine, après confirmation. Les prix habituels reviennent ensuite. Voir [Changer les prix d'une seule semaine](semaine.md#changer-les-prix-dune-seule-semaine).
 - La base ne change pas.
 - `/best-cps` montre aussi les temps du record choisi dans `/c`, et l'écart avec lui. Voir [Meilleur passage](records.md#meilleur-passage-à-chaque-checkpoint-045).
 
