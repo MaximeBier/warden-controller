@@ -66,6 +66,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.57.0
 
 - La base ne change pas.
+- `/best-cps` montre aussi les temps du record choisi dans `/c`, et l'écart avec lui. Voir [Meilleur passage](records.md#meilleur-passage-à-chaque-checkpoint-045).
 
 ## 0.56.0
 

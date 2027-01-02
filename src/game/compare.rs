@@ -292,6 +292,13 @@ impl Session {
         self.reference(&driver.login, Target::Next).map(Cow::Owned)
     }
 
+    /// What `/compare` compares with for this player now, when its checkpoint times are known.
+    pub(super) fn compared_now(&self, login: &str) -> Option<Reference> {
+        let viewer = self.players.get(login)?;
+        let reference = self.shown_reference(viewer, self.driver(viewer).unwrap_or(viewer))?;
+        (!reference.checkpoints.is_empty()).then(|| reference.into_owned())
+    }
+
     /// Chooses the reference again, except in the middle of a run.
     pub(super) fn refresh_compare(&mut self, login: &str) {
         let Some(player) = self.players.get(login) else { return };

@@ -6,7 +6,9 @@
 use super::{
     Session,
     checkpoints::{ROUTES, gap, on},
+    compare::Reference,
     rank::Right,
+    route::begins_with,
     sections::{Hidden, Passage, Passages},
     text::{self, color::IN_WINDOW},
     windows::{Cell, OpenWindow, RECORDS_ICON, Row, Tab, button, button_row, cell},
@@ -73,8 +75,23 @@ impl Session {
         there.into_iter().collect()
     }
 
+    /// The record of `/compare`, up to where it left this route. When nobody knows its way, all of
+    /// its times count: the player chose it.
+    fn compared_on(&self, login: &str, route: usize) -> Option<Reference> {
+        let mut reference = self.compared_now(login)?;
+        let way = self.way_of_run(&reference.login, &reference.checkpoints).unwrap_or_default();
+        let (_, _, drives) = self.drives.as_ref()?;
+        if let Some(route) = drives.routes.get(route)
+            && let Some(left) = (0..way.len()).find(|i| !begins_with(&route.gates, &way[..=*i]))
+        {
+            reference.checkpoints.truncate(left);
+        }
+        Some(reference).filter(|r| !r.checkpoints.is_empty())
+    }
+
     fn best_cps_window(&mut self, login: &str, route: usize) {
         let (passages, people) = self.passages(login, route);
+        let compared = self.compared_on(login, route);
         let (hidden, routes) = (passages.hidden.len(), self.drives().routes.len());
         if passages.shown.is_empty() && hidden == 0 && routes < 2 {
             return self.tell(login, NOTHING);
@@ -86,7 +103,7 @@ impl Session {
             let own = there.iter().find(|p| self.accounts.same(&people[p.who].0, login)).map(|p| p.time);
             let number = self.section_name(best.checkpoint);
             let mark = if self.accounts.same(who, login) { IN_WINDOW } else { "" };
-            let row = vec![
+            let mut row = vec![
                 cell(number.clone()),
                 cell(text::colored(nickname)),
                 cell(format!("{mark}{}", text::time(best.time))),
@@ -96,6 +113,14 @@ impl Session {
                     _ => cell(""),
                 },
             ];
+            if let Some(reference) = &compared {
+                let theirs = reference.checkpoints.get(best.checkpoint).copied();
+                row.push(cell(theirs.map_or_else(|| "--".into(), text::time)));
+                row.push(match (own, theirs) {
+                    (Some(own), Some(theirs)) => gap(i64::from(own) - i64::from(theirs)),
+                    _ => cell(""),
+                });
+            }
             rows.push(button_row(row, &format!("best-cps {}{number}", on(route))));
         }
         if rows.is_empty() {
@@ -106,9 +131,15 @@ impl Session {
             ..tab(format!("Route {}", r + 1), format!("best-cps {}", on(r)).trim_end().to_owned())
         });
         let title = format!("Best CPs on {}", text::plain(&self.map.name));
-        let window = OpenWindow::new(title, RECORDS_ICON, &[0.1, 0.46, 0.22, 0.22, 0.22], rows)
+        let (mut columns, mut heading) =
+            (vec![0.1, 0.46, 0.22, 0.22, 0.22], vec!["CP", "Player", "Best", "You", "Gap"]);
+        if let Some(reference) = &compared {
+            columns = vec![0.08, 0.3, 0.18, 0.18, 0.15, 0.18, 0.15];
+            heading.extend([&*reference.label, "Gap"]);
+        }
+        let window = OpenWindow::new(title, RECORDS_ICON, &columns, rows)
             .wide()
-            .heading(&["CP", "Player", "Best", "You", "Gap"])
+            .heading(&heading)
             .actions(ways.collect())
             .actions(Self::hidden_cps_tab(route, hidden));
         self.open(login, window);

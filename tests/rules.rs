@@ -3755,6 +3755,7 @@ fn best_cps_show_how_soon_each_player_got_there() {
     // Only the warning about the sector itself.
     assert!(chat(&out).iter().all(|(_, t)| t.contains(" in sector 2 beats all")), "{:?}", chat(&out));
     g.drive("bob", &[10_000, 21_000, 31_000]);
+    g.chat("ann", "/c off");
 
     let rows = ["1|$0F0ann|$ffc9.00|9.00|", "2|$0F0bob|18.00|20.00|$f76+2.00", "F|$0F0ann|$ffc30.00|30.00|"];
     for command in ["/best-cps", "/bcp", "/BEST-CPS", "/BCP"] {
@@ -3813,6 +3814,7 @@ fn best_cps_of_another_route_are_read_when_nobody_drives() {
     for (login, times) in [("ann", [10_000, 20_000, 30_000]), ("bob", [9_000, 12_000, 31_000])] {
         drive_and_read(&mut g, login, &times, &ways);
     }
+    g.chat("ann", "/c off");
     let shown = |g: &mut Game, route: u32| {
         texts(&g.chat("ann", &format!("/bcp route {route}"))).iter().map(|l| text::plain(l)).collect::<Vec<_>>()
     };
@@ -3837,6 +3839,60 @@ fn best_cps_of_another_route_are_read_when_nobody_drives() {
     assert_eq!(own(&mut g), "22.00");
     // Nothing is left to read.
     assert!(asked_paths(&g.input(Input::MapEnded)).is_none());
+}
+
+#[test]
+fn best_cps_stand_beside_the_record_to_compare_with() {
+    let mut g = Game::with(&["ann", "bob"]);
+    g.remote(Remote::Rpg, vec![record("x", &[9_000, 19_000, 29_000]), remote_record("y", 30_000, &[])]);
+    g.drive("bob", &[9_500, 20_500, 32_000]);
+    g.now += 100;
+    g.pass("ann", 0, 8_800);
+    g.pass("ann", 1, 21_000);
+    g.input(Input::Finish { login: "ann".into(), time: 0 });
+    g.chat("ann", "/c rpg 1");
+    let out = g.chat("ann", "/bcp");
+    assert_eq!(window(&out).heading, ["CP", "Player", "Best", "You", "Gap", "RPG 1", "Gap"]);
+    let rows = [
+        "1|$0F0ann|$ffc8.80|8.80||9.00|$6bf-0.20",
+        "2|$0F0bob|20.50|21.00|$f76+0.50|19.00|$f76+2.00",
+        "F|$0F0bob|32.00|--||29.00|",
+    ];
+    assert_eq!(texts(&out), rows);
+    // Each player has their own choice.
+    g.chat("bob", "/c local 1");
+    assert_eq!(window(&g.chat("bob", "/bcp")).heading[5], "Local 1");
+    assert_eq!(texts(&g.chat("ann", "/bcp")), rows);
+    // As before without a record, or when its checkpoint times are not known.
+    for command in ["/c off", "/c rpg 2"] {
+        g.chat("ann", command);
+        let out = g.chat("ann", "/bcp");
+        assert_eq!(window(&out).heading, ["CP", "Player", "Best", "You", "Gap"]);
+        assert_eq!(texts(&out)[1], "2|$0F0bob|20.50|21.00|$f76+0.50");
+    }
+}
+
+#[test]
+fn best_cps_leave_the_record_where_it_took_another_route() {
+    let mut g = Game::new(settings());
+    let longer = MapInfo { checkpoints: Some(4), ..map(1) };
+    let players = vec![person("ann"), person("bob")];
+    g.input(Input::Started { map: longer, maps: vec![], players, ranking: vec![] });
+    let gate = |id| Gate { id, place: [0; 3], turned: false, heights: [0.0, 1.0] };
+    g.input(Input::Gates { uid: map(1).uid, gates: Ok([1, 2, 3, FINISH].map(gate).to_vec()) });
+    let ways: [(&str, &[u16]); 2] = [("ann", &[1, 2, 3, FINISH]), ("bob", &[1, 3, 2, FINISH])];
+    for (login, times) in [("ann", [10_000, 20_000, 30_000, 40_000]), ("bob", [9_000, 16_000, 29_000, 41_000])] {
+        drive_and_read(&mut g, login, &times, &ways);
+    }
+    let theirs = |g: &mut Game, route: u32| -> Vec<String> {
+        let out = g.chat("ann", &format!("/bcp route {route}"));
+        texts(&out).iter().map(|l| text::plain(l).split('|').skip(5).collect::<Vec<_>>().join(" ")).collect()
+    };
+    g.chat("ann", "/c local 2");
+    assert_eq!(theirs(&mut g, 1), ["9.00 +1.00", "-- ", "-- ", "-- "]);
+    assert_eq!(theirs(&mut g, 2), ["9.00 +1.00", "16.00 ", "29.00 ", "41.00 "]);
+    g.chat("ann", "/c me");
+    assert_eq!(theirs(&mut g, 1), ["10.00 0.00", "20.00 0.00", "30.00 0.00", "40.00 0.00"]);
 }
 
 #[test]
