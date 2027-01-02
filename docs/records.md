@@ -151,6 +151,7 @@ Un modérateur peut cacher un temps avec `/delsec`. Rien n'est jamais supprimé 
 
 - Les courses non finies comptent, aussi celles en cours et celles d'avant la 0.45. Rien ne s'écrit dans le chat.
 - Chaque ligne donne le meilleur temps, son auteur, son propre temps et l'écart. Un clic, ou `/bcp 5`, montre tous les joueurs à ce checkpoint.
+- Deux colonnes de plus donnent les temps du record choisi dans `/c`, et l'écart de son propre temps avec lui. Elles n'apparaissent pas sans comparaison, ou quand ses temps par checkpoint ne sont pas connus. Là où l'on sait qu'il a pris une autre route, il n'a pas de temps. *(0.57)*
 - Un temps vient toujours d'une seule course. Warden n'additionne pas des sections de courses différentes.
 - Les routes sont celles de `/secrecs`, avec les mêmes numéros et les mêmes boutons. Leurs temps sont communs tant qu'elles sont pareilles.
 - Là où les routes se séparent, un temps ne s'affiche qu'une fois le parcours lu. Warden ne lit jamais un parcours pendant la course pour ce seul écran : il profite des lectures de `/secrecs`, et lit ce qui manque à la fin du circuit, quand plus personne ne roule.
