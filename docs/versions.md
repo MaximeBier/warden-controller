@@ -65,6 +65,7 @@ La colonne « Base » donne le numéro du format de la base. Tant qu'il ne chang
 ## 0.56.0
 
 - La base ne change pas.
+- Discord : l'annonce du circuit de la semaine invite à envoyer ses idées de circuits au propriétaire, à la place de la ligne sur le rôle à prendre.
 
 ## 0.55.0
 

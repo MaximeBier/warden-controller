@@ -12,7 +12,7 @@ use super::{
     lines::{safe, with_emojis},
     name_of, names,
     rest::Problem,
-    roles::{DOORS, WEEK, WEEK_ROLE},
+    roles::{WEEK, WEEK_ROLE},
 };
 use crate::{
     config::{self, Ranking, Shown},
@@ -98,7 +98,7 @@ pub async fn keep(shared: &Arc<Shared>, home: &Home) -> Infallible {
         if loud {
             loud = mentionable(home, &role, false).await.is_err();
         }
-        let Some((channel, doors)) = channels(shared) else { continue };
+        let Some(channel) = channel(shared) else { continue };
         let all = shared.clone();
         let found = tokio::task::spawn_blocking(move || new_weeks(&all)).await.unwrap_or_default();
         for (place, key, number, week) in found {
@@ -106,7 +106,7 @@ pub async fn keep(shared: &Arc<Shared>, home: &Home) -> Infallible {
                 continue;
             }
             let emojis = home.emojis.lock().map(|e| e.clone()).unwrap_or_default();
-            let words = message(&week, &role, &doors, &emojis);
+            let words = message(&week, &role, &home.owner, &emojis);
             match tell(home, &channel, &role, &format!("w{number}-{place}"), &week, &words, &mut loud).await {
                 Ok(()) => {
                     remember(shared, &key, number);
@@ -123,10 +123,9 @@ pub async fn keep(shared: &Arc<Shared>, home: &Home) -> Infallible {
     }
 }
 
-/// Where it is told, and where its role is given.
-fn channels(shared: &Shared) -> Option<(String, String)> {
-    let known = Known::load(&Known::path(&shared.config.database)).ok()?;
-    Some((known.channels.get(WEEK)?.clone(), known.channels.get(DOORS)?.clone()))
+/// Where it is told.
+fn channel(shared: &Shared) -> Option<String> {
+    Known::load(&Known::path(&shared.config.database)).ok()?.channels.get(WEEK).cloned()
 }
 
 /// Place, key, Monday and words of the servers whose week was not told yet.
@@ -205,8 +204,8 @@ fn link(words: &str, page: &str, emojis: &Emojis) -> String {
     format!("[{}]({page})", with_emojis(&words.replace('[', "(").replace(']', ")"), emojis))
 }
 
-/// `doors` is the channel where the role is given.
-fn message(week: &Week, role: &str, doors: &str, emojis: &Emojis) -> String {
+/// `owner` is named for the requests, and not called: only the role is.
+fn message(week: &Week, role: &str, owner: &str, emojis: &Emojis) -> String {
     let shown = |name: &str| if name.is_empty() { "?".to_owned() } else { with_emojis(name, emojis) };
     let mut parts = vec![format!("<@&{role}>"), title(week)];
     if let Some((track, places)) = &week.last {
@@ -231,7 +230,7 @@ fn message(week: &Week, role: &str, doors: &str, emojis: &Emojis) -> String {
         "Only times driven on {} this week count. Type /week in the game to see the ranking.",
         safe(&week.server)
     ));
-    parts.push(format!("Get pinged every week: take the {WEEK_ROLE} role in <#{doors}>."));
+    parts.push(format!("Track requests are welcome: send them to <@{owner}>."));
     parts.retain(|part| !part.is_empty());
     parts.join("\n\n")
 }
@@ -311,7 +310,7 @@ mod tests {
              **Start**: <t:1799020800:F>\n**End**: <t:1799625540:F> (<t:1799625540:R>)\n\n"
         );
         let end = "Only times driven on Long RPG this week count. Type /week in the game to see the ranking.\n\n\
-                   Get pinged every week: take the Track of the Week role in <#8>.";
+                   Track requests are welcome: send them to <@8>.";
         let all = format!(
             "<@&5>\n\n**Track of the Week on Long RPG**\n\n\
              **Last week**: @\u{200b}everyone won on Old in 1:01.23. GG!\n\
