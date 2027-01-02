@@ -278,9 +278,13 @@ impl FakeDiscord {
 
     /// The answer to the owner. The tracks may still be read, for a minute at most.
     async fn this_week(&self, track: &str) -> String {
+        self.of_the_week("thisweek", track).await
+    }
+
+    async fn of_the_week(&self, command: &str, track: &str) -> String {
         for _ in 0..80 {
             let answered = self.answers().len();
-            self.command(&format!("w{answered}"), "42", 2, "thisweek", json!([{ "name": "track", "value": track }]));
+            self.command(&format!("w{answered}"), "42", 2, command, json!([{ "name": "track", "value": track }]));
             until("answer", || self.answers().len() > answered).await;
             let answer = self.answers().pop().unwrap();
             if !answer.contains("still being read") {
@@ -867,7 +871,7 @@ async fn a_new_week_is_told_once() {
         "<@&500>\n\n**Track of the Week on Long RPG**\n\n",
         "**Last week**: ann won on Map 1 & co in 1:01.23. GG!\n**2nd**: bob in 1:02.00\n\n**This week**: ",
         ":R>)\n\n1st: 70 coppers\n2nd: 30 coppers\n\nOnly times driven on Long RPG",
-        "role in <#111>.",
+        "\n\nTrack requests are welcome: send them to <@42>.",
         &link,
     ] {
         assert!(words.contains(part), "{part} in {words}");
@@ -891,6 +895,52 @@ async fn a_new_week_is_told_once() {
     until("ready", || fake.count(2) == 4).await;
     tokio::time::sleep(Duration::from_secs(12)).await;
     assert_eq!(told().len(), sent);
+    warden.stop().await;
+}
+
+#[tokio::test]
+async fn the_track_chosen_for_next_week_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let server = FakeServer::start(dir.path().to_owned()).await;
+    let fake = FakeDiscord::start(Reading::Asked).await;
+    let text = config(dir.path(), &fake.api, &[(&server, "")])
+        .replace("[discord]\n", "[discord]\nroles = true\ntrack_of_the_week = true\n");
+    let warden = Running::start(&text);
+    until("ready", || fake.count(2) == 1).await;
+    assert!(fake.this_week("uid:uid1").await.contains("Map 1 & co"));
+    let answer = fake.of_the_week("nextweek", "uid:uid3").await;
+    assert!(answer.contains("Next Track of the Week: Map 3 & co"), "{answer}");
+    server.join("ann");
+    let reader = warden.shared.store.reader().unwrap();
+    until("the player", || reader.player("ann").is_some()).await;
+    until("the week", || reader.weekly_tracks("s0", 1).first().is_some_and(|w| w.uid == "uid1")).await;
+    warden.stop().await;
+
+    // A week goes by: what was of this one is of the last one.
+    let (store, _) = Store::start(&dir.path().join("w.db")).unwrap();
+    let now = reader.weekly_tracks("s0", 1).remove(0);
+    let (week, before) = (now.week, now.week - 7);
+    let at = (before + 3) * 86_400;
+    let (uid, login) = (now.uid.clone(), "ann".to_owned());
+    store.write(Write::Run { server: "s0".into(), uid, login, time: 61_230, checkpoints: vec![61_230], at });
+    store.write(Write::NoWeeklyTrack { server: "s0".into(), week });
+    store.write(Write::WeeklyTrack { server: "s0".into(), track: WeeklyTrack { week: before, ..now } });
+    let name = "week told on Discord".to_owned();
+    store.write(Write::Setting { server: "s0".into(), name, value: before.to_string() });
+    store.flush();
+    drop(store);
+
+    let warden = Running::start(&text);
+    until("told", || reader.setting("s0", "week told on Discord") == Some(week.to_string())).await;
+    let all = fake.asked("POST /channels/");
+    let told: Vec<_> = all.iter().filter(|m| m["content"].as_str().is_some_and(|c| c.starts_with("<@&"))).collect();
+    assert_eq!(told.len(), 1);
+    let words = told[0]["content"].as_str().unwrap();
+    assert!(words.contains("**Last week**: ann won on Map 1 & co in 1:01.23. GG!\n\n**This week**: "), "{words}");
+    assert!(words.contains("**This week**: Map 3 & co\n") || words.contains("**This week**: [Map 3 & co]("), "{words}");
+    // The choice was for one week.
+    assert_eq!(reader.setting("s0", "next track of the week").as_deref(), Some(""));
     warden.stop().await;
 }
 

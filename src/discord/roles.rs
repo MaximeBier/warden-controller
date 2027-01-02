@@ -19,7 +19,7 @@ use tokio::time::sleep;
 /// By then, Warden has met the game servers that run.
 const SOON: Duration = Duration::from_secs(5);
 /// The channel with the buttons.
-pub const DOORS: &str = "roles";
+const DOORS: &str = "roles";
 const TEXT: &str = "**Choose what you see here**\n\
     Press a button to see the channels of a server: who joins, new records and the game chat. \
     Press it again to hide them.\n\n\
